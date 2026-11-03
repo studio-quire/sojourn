@@ -375,7 +375,7 @@ the client sees as `ErrorDeviceLost`. A device loss anywhere in the frame loop e
 
 ## About, problem and crash reports, the viewer statistics
 
-Written by Claude Opus 5.5, 2026-11-01 (batch R; the TPV policy's side in `docs/tpv-policy.md`).
+Written by Claude Opus 5.5, one day (batch R; the TPV policy's side in `docs/tpv-policy.md`).
 - **About** is the settings menu's last section, in the headset and on the desktop (`Control/AboutMenu.cs`): the name,
   version and commit, the disclaimer, who made it (the models, and the user's role, credited as Shoalstone), the
   licence and source, support (none formal: report a problem, or GitHub issues); then **report a problem** (a page),
@@ -389,10 +389,11 @@ Written by Claude Opus 5.5, 2026-11-01 (batch R; the TPV policy's side in `docs/
   folder and public addresses masked), with the person's note, and for a crash how it ended (the exit code in words)
   and the .NET runtime's last words from the console ("Unhandled exception." or "Fatal error." and its frames), folded
   into the log before filtering so the same filter covers them. It goes to the studio relay (`LogSend.cs`, shared
-  with Access; `kind` and `exit_code` beside Access's fields): with a Studio Quire token kept (`ProviderKeys`, the
-  launcher's key box) to `/relay/log` as Access's logs go, without one to `/relay/report`, which takes Sojourn's reports
-  from anyone within its limits (three a day from one address, fifty a day in all; the address itself isn't kept;
-  `tools/relay/README.md`; the user's ask, 2026-11-01). Either way kept 30 days. Or, the person's other choice, it's
+  with Access; `kind` and `exit_code` beside Access's fields): from the VR client and its launcher always without a
+  token (they offer no Studio Quire token: `ProviderKeys.RelayOffered`, the user) to `/relay/report`, which
+  takes Sojourn's reports from anyone within its limits (three a day from one address, fifty a day in all; the address itself isn't kept;
+  `tools/relay/README.md`; the user's ask); in Sojourn Access, whose assistant can send one through the same
+  op, with its tester's token to `/relay/log` as its logs go. Either way kept 30 days. Or, the person's other choice, it's
   saved as `reports/sojourn-<kind>-<time>.txt` in the base dir (the newest ten kept), shown in Explorer, and GitHub's
   new-issue page opens for them to attach it.
 - **Report a problem**: the menu's page says what goes and where, reviews it in the reader, and sends it (send to
@@ -405,7 +406,7 @@ Written by Claude Opus 5.5, 2026-11-01 (batch R; the TPV policy's side in `docs/
   modules, the newest three kept), for us to open in a debugger; it holds memory, so it never goes in a report, and
   packaged builds make none. createdump writes no exception record on Windows and fires only for managed crashes and
   faults on .NET's threads (a crash on a native thread such as a driver's leaves none), so the report relies on the
-  console and exit code instead (checked 2026-11-01).
+  console and exit code instead (checked one day).
 - **The viewer statistics** (`Session/Release/ViewerStats.cs`, both apps; TPV policy 2.h): as the official viewer's
   `send_viewer_stats`, an LLSD POST to the region's ViewerStats cap once a login's region has its capabilities, every
   300 s, and at logout (`AgentSession.BeforeLogout`, 3 s at most). `agent`: start and run time (0 before 150 s),
@@ -415,8 +416,8 @@ Written by Claude Opus 5.5, 2026-11-01 (batch R; the TPV policy's side in `docs/
   what we don't measure (download totals, packet counts, distance travelled), `ui` (Firestorm drops it too), the
   inventory's validation, and the viewer's preferences at quit (ours aren't the viewer's). `mac_address` (the first
   adapter's, as the viewer formats it) and `serial_number` (the MD5 of C:'s volume serial, as the viewer makes it) only
-  with `stats_hardware_ids`, off by default (the user's call, 2026-11-01: left out). `SojournRelease stats` shows the report as it would go (`send: true`
-  sends one now). Checked 2026-11-01 on the local grid: OpenSim gives no ViewerStats cap, so it says so once and sends
+  with `stats_hardware_ids`, off by default (the user's call: left out). `SojournRelease stats` shows the report as it would go (`send: true`
+  sends one now). Checked one day on the local grid: OpenSim gives no ViewerStats cap, so it says so once and sends
   nothing; the POST itself is first exercised on Second Life (the log says `viewer stats: sent (200)`).
 
 ## The local grid
