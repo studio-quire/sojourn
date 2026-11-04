@@ -137,13 +137,19 @@ Disturb (`PeopleTake`); other listeners ask `PeopleHide`, which has no side effe
   its name taken out until the person sets theirs (`setResponse {kind: teleports|friendships, text}`, confirmed); sent
   as BusyAutoResponse IMs, logged as `autoresponse` events without the words. In DND these get only the reject sentence
   (Firestorm's order). A turned-away friendship offer is also declined, a deliberate departure from Firestorm (which
-  lets it lapse; 2026-10-29): the sender gets the sentence and the usual "declined", and nothing is left pending (OpenSim
+  lets it lapse; one day): the sender gets the sentence and the usual "declined", and nothing is left pending (OpenSim
   keeps an unanswered offer as a half friendship, sent again at each login and blocking an offer the other way).
 - `reject_group_invites` (FSRejectAllGroupInvitesMode): invitations dropped without a word.
 - `auto_accept_inventory` off | viewer | all (AutoAcceptNewInventory: the official viewer's for notecards, textures and
   landmarks, Firestorm's for anything): kept without the offer notice, and a notice (`InvOfferAutoAcceptUser`,
   `InvOfferAutoAcceptObject`) says what came, as Firestorm's FSShowAutoAcceptInventoryInNotifications does by default.
   Do Not Disturb still turns objects' offers away first.
+- `auto_grant_animation` on | off (Radegast's auto-accept, which Sojourn Access's blind tester asked for; off
+  by default): a script question asking only PERMISSION_TRIGGER_ANIMATION (a dance ball, a pose) is granted without the
+  notice, and a tip (`ScriptQuestionAutoGranted`) says which object may now animate the person; anything asking more,
+  and experiences, ask as usual. Turning it on is a permissions confirmation for any caller but the person's own keys
+  (`PeopleWiring.Kind`), so the assistant can't lower it by itself; turning it off isn't asked. In Sojourn Access, Alt+0's
+  "Animation permission, given without asking".
 
 ## A group's chat (GroupChat)
 
