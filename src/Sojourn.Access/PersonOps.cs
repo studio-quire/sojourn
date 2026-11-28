@@ -114,6 +114,8 @@ public sealed class PersonOps
         w = Regex.Replace(w, $@"^{Arg}: (?!.*{Arg})", "");
         w = Regex.Replace(w, @"\s*\(HTTP \d+\)", "");
         w = Regex.Replace(w, @"^object not found( in this region)?$", "it isn't here any more");
+        // the region's refusals name the sighted viewer's tools ("Use the land tool to see land ownership.")
+        w = Regex.Replace(w, @"\s*Use the land tool to see land ownership\.?", "");
         // a request the grid never answered ("the notice: no answer from the grid")
         w = Regex.Replace(w, @"^[^:]+: no answer from the grid$", "the grid didn't answer");
         // a clause or bracket naming an API or another op ("(TesselInventory copy)", ": find their id with TesselAgent
