@@ -874,8 +874,12 @@ public sealed class PathPlanner
                                 nearest = MathF.Min(nearest, MathF.Sqrt(d));
                             }
                         }
-                // and one nobody stands at before any where someone does, up to GoalReach further than the nearest spot
-                float within = MathF.Min(r, nearest + aside);
+                // and one nobody stands at before any where someone does, up to GoalReach further than the nearest spot,
+                // as far out as the rings go: capped at r, a person's or a point's nearest spot 6 to 12 m out (a height
+                // between floors counting) had every free spot refused and only one where someone stood taken (the blind
+                // tester's walks to her partner from her deck, 2026-11-21 and 22: "no way: nothing she can get to within
+                // 12 m", her deck's nearest spot about 7 m from him counting the 2 m between them)
+                float within = MathF.Min(rings, nearest + aside);
                 bool anyFree = cand.Any(c => c.D <= within && !blocked[c.M]);
                 foreach (var (m, d, flatD) in cand)
                     if (d <= within && blocked[m] != anyFree && d < bestD) (bestD, bestFlat) = (d, flatD);

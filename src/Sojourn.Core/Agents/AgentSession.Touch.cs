@@ -192,6 +192,13 @@ public sealed partial class AgentSession
         return (ScriptControlChange)f;
     }
 
+    int _takes, _releases;
+
+    /// <summary>How many takes and releases have come, of any controls: a let-go and a take in one packet or two in the
+    /// same moment leave ControlsTaken as it was, and a tick reading it can't see they happened (a train's script
+    /// starting over as it crosses a border, Sojourn Access's WalkMode.SeatKeys).</summary>
+    public (int Takes, int Releases) ControlChanges { get { lock (_kept) return (_takes, _releases); } }
+
     /// <summary>LLAgent::processScriptControlChange: a block per take or release.</summary>
     void OnScriptControl(PacketReceivedEventArgs e)
     {
@@ -202,6 +209,7 @@ public sealed partial class AgentSession
                 var counts = d.PassToAgent ? _passed : _kept;
                 for (int i = 0; i < counts.Length; i++)
                     if ((d.Controls & (1u << i)) != 0) counts[i] = Math.Max(0, counts[i] + (d.TakeControls ? 1 : -1));
+                if (d.TakeControls) _takes++; else _releases++;
             }
         LogControls(e.Simulator, p);
     }

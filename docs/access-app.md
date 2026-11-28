@@ -470,7 +470,9 @@ key lost the rest.) Walk mode's F1 does the same with its own keys.
     - Only the local grid has shown changing what a card holds and copying out of one in an object; whether Second Life
       takes a card saved with a thing we put in is still to be seen (it takes the viewer's, written the same way).
   - Unbox rezzes the box 2 m ahead, copies what's inside into a new folder named after it at the top of the inventory,
-    then puts the box away (deleted when the inventory still has it, taken back when it was no-copy). The copy is
+    then puts the box away (deleted when the inventory still has it, taken back when it was no-copy). Where the parcel
+    doesn't let her put things out, or is full, it says so plainly and that a sandbox lets anyone (`RezRefused`,
+    2026-11-28; the region's "Use the land tool..." left out of what she hears, `PersonOps.Words`). The copy is
     `copyAllFromContents` with `move` (Taking what's inside into her inventory, below): the folder waited for until the
     inventory service lists it, as what's moved into one it doesn't have yet is lost on Second Life (until 2026-11-22
     each item went one at a time, straight after making the folder), then everything at once, a no-copy item moved out;
@@ -1135,10 +1137,20 @@ at all, at most every 20 s and not in the sit's first 3 s; Page Up and Down aren
 those). (On 0.1.0.1240 her partner boarding
 his train had its script let go of hers, a script holding one avatar's permissions at a time, and nothing said so: she
 logged in again to drive, 2026-11-26.) Stood up by anything but her own `//stand` (or a walk's standing up first) is
-said too: "You're off Gryphon Express, while it was moving." as before, and now "You're off Gryphon Express." where it
-stood still, judged 2 s on: still standing, within 8 m of where she sat, no teleport started since (the region stands
-a seated avatar up before it teleports her, and before a sit onto another seat; `AgentSession.TeleportSeenAt`); while
-driving after someone, its own "You're off your seat" instead.
+said too: "You're off Gryphon Express, while it was moving." or "You're off Gryphon Express." where it stood still,
+both judged 2 s on: still standing, within 8 m of where she sat, no teleport started since (the region stands a seated
+avatar up before it teleports her, and before a sit onto another seat; `AgentSession.TeleportSeenAt`; the moving one was
+said at once until 2026-11-28, so a sit from a kart that seemed to move onto another said it); while driving after
+someone, its own "You're off your seat" instead.
+
+A seat's script starting over just after a border is said once the seat stands still for a second: "Yule Flyer's
+script started over as you crossed into Torva, as if you'd just sat on it, so it's stopped. It has your keys."
+(`WalkMode.SeatKeys.RestartTick`). That's a take of the kept keys within 10 s of a seated crossing, a release of them
+under 3 s before it, the seat moving within 6 s before; one that drives on within 8 s isn't said, only logged. The
+let-go and the take come in the same moment, so the keys read as held at every tick and nothing else saw it:
+`AgentSession.ControlChanges` counts takes and releases. On Second Life the region re-runs the train's sit handling at
+about one border in eighteen (the blind tester's Yule Flyer at 3 of 53 on 2026-11-28, her partner's Gryphon Express at 2
+on 11-26), each time with the train's own "Stopped" and its sitting greeting, and she couldn't tell why it stopped.
 
 A HUD or anything else worn that has taken keys gets them in walk mode the same way, seated or not (a tour's HUD that
 teleports on Page Down, 2026-11-14). Page Up and Page Down where she types (Say, a conversation) do nothing there, so

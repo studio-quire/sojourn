@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using LibreMetaverse;
@@ -1143,11 +1144,11 @@ public sealed partial class MainForm
     }
 
     /// <summary>Rezzes an object 2 m ahead and sets it down with its bottom on the ground; its id, or null (said).</summary>
-    async Task<UUID?> RezOnGroundAsync(InventoryItem item)
+    async Task<UUID?> RezOnGroundAsync(InventoryItem item, bool unboxing = false)
     {
         if (await InFrontAsync() is not { } at) { Answer("Not in a region yet."); return null; }
         var r = await _ops.DoAsync("TesselBuild", "rez", new JsonObject { ["item_id"] = item.UUID.ToString(), ["pos"] = Xyz(at.Pos.X, at.Pos.Y, at.Pos.Z) });
-        if (PersonOps.Error(r) is { } e || !UUID.TryParse(r.Str("id"), out var id)) { Answer($"Couldn't rez {item.Name}: {PersonOps.Error(r) ?? "no object came"}"); return null; }
+        if (PersonOps.Error(r) is { } e || !UUID.TryParse(r.Str("id"), out var id)) { Answer(RezRefused(item, PersonOps.Error(r), unboxing)); return null; }
         var got = await _ops.ReadAsync("TesselObjects", "get", new JsonObject { ["ids"] = new JsonArray(id.ToString()), ["timeout"] = 3 });
         if ((got["objects"] as JsonArray)?.FirstOrDefault() is JsonObject o && o["scale"] is JsonArray s && s.Count >= 3)
         {
@@ -1155,6 +1156,20 @@ public sealed partial class MainForm
             await _ops.DoAsync("TesselBuild", "modify", new JsonObject { ["id"] = id.ToString(), ["pos"] = Xyz(at.Pos.X, at.Pos.Y, at.Ground + half) });
         }
         return id;
+    }
+
+    /// <summary>A rez that didn't come, said. Unboxing where the parcel shuts her out or is full says why plainly and where it
+    /// can be done (docs/access-gaps.md: the failure didn't suggest a sandbox): the op's hint names a closed parcel, and
+    /// the region's alert says "does not allow it" or "too full".</summary>
+    static string RezRefused(InventoryItem item, string? why, bool unboxing)
+    {
+        bool closed = why is not null && (why.Contains("no building on this parcel", StringComparison.Ordinal) || why.Contains("does not allow", StringComparison.OrdinalIgnoreCase));
+        bool full = why is not null && Regex.IsMatch(why, @"too full|parcel is full|object limit|prim limit", RegexOptions.IgnoreCase);
+        if (unboxing && (closed || full))
+            return $"Couldn't unbox {item.Name} here: unboxing puts the box out first, and this parcel "
+                + (full ? "has no room for more objects." : "doesn't let you put things out.")
+                + " A sandbox lets anyone; Alt+5 searches places for one.";
+        return $"Couldn't rez {item.Name}: {why ?? "no object came"}";
     }
 
     /// <summary>A position for an op (as doubles: the ops read a float JsonValue as nothing, which put a rez at 0, 0, 0).</summary>
@@ -1174,7 +1189,7 @@ public sealed partial class MainForm
     async Task UnboxAsync(InventoryItem box)
     {
         Answer($"Unboxing {box.Name}.");
-        if (await RezOnGroundAsync(box) is not { } id) return;
+        if (await RezOnGroundAsync(box, unboxing: true) is not { } id) return;
         JsonArray items = new();
         for (int i = 0; i < 6 && items.Count == 0; i++)
         {

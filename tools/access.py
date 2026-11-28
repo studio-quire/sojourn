@@ -1869,6 +1869,7 @@ def step_list(run, nonce, tester_id, procs):
         ("driving after someone lost at a border", lambda: driving_after_lost(run)),
         ("driving after someone, the seat not sent over a border", lambda: driving_after_doubt(run)),
         ("a seat letting go of the keys", lambda: seat_keys(run)),
+        ("a seat's script starting over at a border", lambda: seat_restart(run)),
         ("links", lambda: links(run)),
         ("walking round people", lambda: walking_round_people(run)),
         ("recording a route", lambda: route_recording(run)),
@@ -14615,6 +14616,43 @@ def border_kart(run, visitor_x=22, row=0, kart="Border Kart"):
     return y, got
 
 
+def seat_restart(run):
+    """A seat's script starting over just after a border (Walk/WalkMode.SeatKeys.cs: her train at one border of twenty on
+    2026-11-28, "we can't tell why", and her partner's at two on 11-26): the visitor's Restart Kart near Atelier's east
+    edge, driven by a held Up into Atelier East and let go, and as it rolls its script lets go of her keys and takes them
+    in the same moment, as a train's re-run sit does. Once it stands still, said: "Restart Kart's script started over
+    as you crossed into Atelier East, as if you'd just sat on it, so it's stopped. It has your keys." Needs no renderer."""
+    at = border_kart(run, row=4, kart="Restart Kart")
+    if not at:
+        return
+    y = at[0]
+    try:
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        m = mark()
+        u("keydown focus | 38")
+        crossed = walk_said(m, ["Now in Atelier East"], 10)
+        u("keyup focus | 38")
+        if not run.check("(the kart crosses into Atelier East)", crossed, f"not said; at {walk_pos()}"):
+            return
+        m = mark()
+        v("sayon 7134 release")
+        v("sayon 7134 take")
+        run.expect("(its script lets go of her keys and takes them again)", ["kart controls taken"], m, 10)
+        said = walk_said(m, ["started over as you crossed into Atelier East"], 12)
+        run.check("once it stands still, its script starting over at the border is said",
+                  said and said["text"] == "Restart Kart's script started over as you crossed into Atelier East, as if you'd just sat on it, so it's stopped. It has your keys.",
+                  (said or {}).get("text") or " | ".join(e.get("text") or "" for e in said_since(m))[-300:] or "nothing said")
+        texts = [e.get("text") or "" for e in said_since(m)]
+        run.check("and not as the keys let go", not any("let go of your keys" in t for t in texts), " | ".join(texts))
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
+    finally:
+        say_in_app("//stand")
+        time.sleep(2)
+        back_to_chat()
+
+
 def seat_keys(run):
     """A vehicle's script letting go of her keys while she stays on it (Walk/WalkMode.SeatKeys.cs; on 0.1.0.1240 her
     partner boarding his train had its script let go of hers, 2026-11-26, and nothing said so): the visitor's kart lets
@@ -14717,6 +14755,28 @@ def seat_keys(run):
                 time.sleep(4)
                 texts = [e.get("text") or "" for e in said_since(m)]
                 run.check("sitting from one seat onto another isn't said as being stood up", not any("You're off" in t for t in texts), " | ".join(texts))
+        # stood up by the kart's script while it drives: said, a moment on (the region left her behind, as her train out
+        # of Bhaga did on 2026-11-02), since a sit onto another seat stands her up first too
+        m = mark()
+        say_in_app("//sit Keys Kart")
+        if walk_said(m, ["Nothing called Keys Kart"], 4):
+            # (the first kart not found once in three runs after the second's sit: the fixture's, not the app's)
+            print("     (the first kart not found nearby again: the moving stand-up not checked)")
+        elif run.expect("(on the first kart again)", ["Sitting on Keys Kart"], m, 10):
+            time.sleep(3)
+            key("f3")
+            wait_focus(lambda d: d["id"] == "walkPad", 5)
+            u("keydown focus | 38")
+            time.sleep(1.5)
+            m = mark()
+            v("sayon 7134 unsit")
+            time.sleep(0.5)
+            u("keyup focus | 38")
+            off = walk_said(m, ["You're off Keys Kart"], 8)
+            run.check("stood up by the seat's script as it drives: said, as off something moving",
+                      off and off["text"] == "You're off Keys Kart, while it was moving.", (off or {}).get("text") or " | ".join(e.get("text") or "" for e in said_since(m)) or "nothing said")
+            key("esc")
+            wait_focus(lambda d: d["id"] == "chatInput", 5)
     finally:
         say_in_app("//stand")
         time.sleep(1.5)

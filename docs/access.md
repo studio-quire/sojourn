@@ -1591,7 +1591,27 @@ Read 2026-11-28 (Claude Opus 5.5).
   take ended in a region she's left would otherwise stay till a relog; and a link's shape kept an app link's third part
   as written even when it wasn't an app kind (someone's words). On the local grid, teleporting into another region,
   OpenSim has the old region let go of a worn take as she leaves and the new one never send it, though it holds it;
-  Second Life sends neither (her logs).
+  Second Life sends neither (her logs). Those in 0.1.0.1259, sent in 1255's place (#386).
+
+### Her train stopping at borders, and her partner boarding (0.1.0.1259, the blind tester, 2026-11-28 morning)
+
+Two logs of one session (09:31 to 10:05), driving the Yule Flyer her partner gave her, him riding: `tester-20261128T145625-e26a9a`
+(her note, our words: the train keeps stopping and they can't tell why; neither of them gets errors) and
+`tester-20261128T150528-186533` ("the stopping happened here, too"). Read the same morning (Claude Opus 5.5).
+- **The stops**: at 3 of 53 seated crossings (into Torva 09:54:35, Nolidae 10:01:02, Celerio 10:04:41) the new region
+  let go of the train's take ("let go of 7865151"), and in the same second the train took her keys again with its
+  sitting greeting ("Touch train for Engineer's Menu ...") and said "Stopped", as it does at a sit: the region re-ran
+  its sit handling as she crossed, at speed (15 m/s into Torva). Her partner's Gryphon Express did the same at two
+  borders on 11-26. Nothing said why: the keys were gone for under a tick, so "let go of your keys" never came. Now
+  said once it stands still ("Yule Flyer's script started over as you crossed into Torva, as if you'd just sat on it,
+  so it's stopped. It has your keys.", `WalkMode.SeatKeys.RestartTick`, counting takes and releases in
+  `AgentSession.ControlChanges`). Why the region does it at those borders isn't known: nothing in the log sets those
+  three apart from the other fifty. Whether it happens with her partner driving in his own viewer is asked.
+- **Her partner boarding** (09:47:25): his "has boarded!" let go of her keys again, said ("Yule Flyer let go of your
+  keys ..."), and she sat again to drive (09:48:14), as 1244 meant. Her words in chat then: if she doesn't move quickly
+  after taking a seat, she can't control the train unless she sits again; most likely this, his boarding after her.
+- Seen while testing the line: "You're off X, while it was moving." was said at once, so a sit from one kart that
+  seemed to move onto another said it (the scripted test, 2 of 3 runs); now judged 2 s on like the other.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -1643,10 +1663,13 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   foot runs along their side (1212). Now only where a narrower body has no way either; if a log shows it again, aiming
   along the goal's floor's own way up from the meeting (the way it was followed out) is the next step, or picking the
   meeting with the most room rather than the first found.
-- A person or a point whose nearest spot she can get to is 6 to 12 m off (a height between floors counting as
-  distance) is no way unless someone stands at a spot (`PathPlanner.Solve`: the rings go to twice `GoalReach` since
-  837b9ef, but `within` stayed capped at once): her route's step 4, where no way was right, as she wasn't up. Most
-  likely an oversight; left, as a teleport beside a person can serve better than a walk that far short.
+- A person or a point whose nearest spot she can get to was 6 to 12 m off (a height between floors counting as
+  distance) was no way unless someone stood at a spot: `PathPlanner.Solve`'s rings go to twice `GoalReach` since
+  837b9ef, but `within`, which decides whether a free spot counts, stayed capped at once. Fixed 2026-11-28 (capped
+  at the rings; Claude Opus 5.5): her six walks to her partner from her deck on 11-21 and 11-22 said "nothing she
+  can get to within 12 m", the deck's nearest spot about 7 m from him counting the 2 m between floors. Builds since
+  reach him other ways (his trail, the region's lift), so a walk that far short is rarer now, and it says how far
+  short it ends.
 - The collision model's mesh physics (ad4d0e8, 2026-11-20: flat decomposition hulls as plates, physics models from
   both sides; 2026-11-22: a flat base hull as a plate too, and a mesh under 0.2 m in two sizes as its box, as the
   viewer's `determinePhysicsShape` has it; both in the build after 1187). Whether the region meets a flat hull as a
@@ -1710,6 +1733,11 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   are the real check.
 
 ### Questions for a blind tester
+
+- For the next build (after her grid drive of 2026-11-27, where its Nav HUD asked for Page Down at each leg and she
+  pressed F3, Page Down and Escape after the Say box's hint): when a script has taken Page Down or Page Up, would she
+  rather the key from the Say box went straight to it, with no walk mode? (Not built: it changes what keys do where
+  she types.)
 
 - Sent with 0.1.0.1217 (#367, 2026-11-22 evening; 1220 in its place, #369, with the worn-object paste's words; then 1226, #374, walk mode's position at a stop; then 1232, #375, 2026-11-25, walks after a review of the walking code; then 1237, #378, that evening, walk mode's answers in the chat history and V in a crossing; then 1240, #379, an hour on, its warnings kept out of the history as she'd been told), after her log on 1212 at her partner's stairs: a //go to him from the
   landing point, a log either way, whose plan line says whether it was planned for a narrower body (the planner
