@@ -10,32 +10,43 @@ using Microsoft.Extensions.Logging;
 namespace Sojourn.Core.Agents;
 
 /// <summary>
-/// Makes region crossings hold, around what LibreMetaverse 3.2.0 gets wrong when the agent moves into a region it
-/// already has a (child) circuit to, which is every walk, flight or ride across a border:
+/// Makes region crossings hold, around what LibreMetaverse gets wrong when the agent moves into a region it already has
+/// a (child) circuit to, which is every walk, flight or ride across a border.
+///
+/// Sessions run with LibreMetaverse 3.5.0's AgentSettings.FastRegionCrossing (AgentSession.NewClient): a crossing into
+/// a neighbour whose circuit is up and has shaken hands goes straight to CompleteAgentMovement, keeps the region's
+/// capabilities and event queue when the crossing brings the seed it already had, and keeps the appearance state, as
+/// the viewer's process_crossed_region does (NetworkManager.ReuseCircuitForMoveIn, Simulator.SetSeedCaps). Until 3.5.0
+/// every crossing went what's called the slow way below: UseCircuitCode again on the circuit it already had (3), the
+/// handshake flag cleared (2), the region's capabilities and event queue started again, and a fresh appearance pass
+/// (which Look turns off anyway). Whether any of that is why a region let go of the blind tester's train at 3 of 53
+/// crossings and its script ran its sit handling again (2026-11-28) only her rides can show; each crossing logs which
+/// way it went (<see cref="SaidWay"/>), so her logs tell a slow or rebuilt one from the viewer's.
 ///
 /// 1. Its crossing state machine (AgentManager.RegionCrossing.cs) calls Network.Connect, which sends
-///    CompleteAgentMovement, makes the region current (SimChanged, caps reconnect) and only then waits for the reply. A
-///    region that answers quickly (always on a local grid, possible on the main grid) has its AgentMovementComplete
-///    dropped. 30 s later the machine's timeout "recovers": the old region becomes current again with a
-///    CompleteAgentMovement of its own (OpenSim makes the agent root there, past its edge), and the new circuit is
-///    dropped without a close, so the new region times the root agent out after 60 s and the session logs in afresh
-///    at the start location. The guard takes the missed step itself: the machine's own Completed transition, by
-///    reflection (RegionCrossed fires as usual); without that (another LibreMetaverse) it asks the region again, and
-///    the reply then finds the machine waiting.
-/// 2. Connect also clears the circuit's handshake flag and waits for a RegionHandshake that the region sent once, when
+///    CompleteAgentMovement, makes the region current and only then waits for the reply. Up to 3.2.0 a region that
+///    answered quickly (always on a local grid, possible on the main grid) had its AgentMovementComplete dropped, the
+///    machine "recovered" into the old region 30 s on and the session was lost. The guard took the missed step itself
+///    until 3.5.0, which records the early reply and completes on it (upstream 8c357619, EarlyMovementComplete); taking
+///    the step here as well would be a second Completed, refused by the machine as an invalid transition, so it's left
+///    to LibreMetaverse.
+/// 2. The slow way clears the circuit's handshake flag and waits for a RegionHandshake that the region sent once, when
 ///    the circuit opened, and doesn't send again. Until the flag is back, LibreMetaverse sends no AgentUpdate at all
 ///    (SendManualUpdate), so the region keeps the last controls (a flight carries on over the water) and the session's
 ///    watchdog, which wants a handshaken region, logs in afresh after 30 s. Once the region has answered the
-///    CompleteAgentMovement, the guard restores the flag for a circuit that did complete its handshake.
-/// 3. Before any of that, Connect sends UseCircuitCode again on the circuit it already has and blocks, for up to 60 s
-///    (the login timeout), until the region acknowledges it; only then does CompleteAgentMovement go out. The viewer
-///    never sends UseCircuitCode on a crossing (process_crossed_region sends CompleteAgentMovement and nothing else).
-///    On the main grid, 2026-11-01, a region didn't acknowledge it (nor LibreMetaverse's three resends) while the
-///    blind tester rode a train over its border: the crossing waited the whole minute, the region never got the
-///    agent, the train's script stopped with "Driver missing!" and the session lost its region and logged in again.
-///    So for a region whose circuit is already up, the guard lets the wait go at once (the acknowledgement's own
-///    event, by reflection), and CompleteAgentMovement follows within milliseconds, as from the viewer. The same for a
-///    teleport's TeleportFinish into a neighbour already connected (the same Connect). Recheck on an upgrade.
+///    CompleteAgentMovement, the guard restores the flag for a circuit that did complete its handshake. Fast crossings
+///    never clear it, so this is only for a crossing that goes the slow way: into a circuit whose flag was already
+///    down, which fast crossing won't reuse (a teleport into a neighbour already connected clears it too).
+/// 3. The slow way also sends UseCircuitCode again on the circuit it already has and blocks, for up to 60 s (the login
+///    timeout), until the region acknowledges it; only then does CompleteAgentMovement go out. The viewer never sends
+///    UseCircuitCode on a crossing (process_crossed_region sends CompleteAgentMovement and nothing else). On the main
+///    grid, 2026-11-01, a region didn't acknowledge it (nor LibreMetaverse's three resends) while the blind tester rode
+///    a train over its border: the crossing waited the whole minute, the region never got the agent, the train's
+///    script stopped with "Driver missing!" and the session lost its region and logged in again. So for a region whose
+///    circuit is already up, the guard lets the wait go at once (the acknowledgement's own event, by reflection), and
+///    CompleteAgentMovement follows within milliseconds, as from the viewer. A fast crossing sends no UseCircuitCode,
+///    so it's left alone; a teleport's TeleportFinish into a neighbour already connected still goes through the same
+///    Connect and wait (3.5.0 leaves teleports as they were). Recheck on an upgrade.
 /// 4. A crossing that arrives while the machine is still busy with the last one (a vehicle over a corner, two
 ///    borders seconds apart, the first region's reply slow) is ignored by it, so the agent never moves into the
 ///    region the vehicle carried it to. The guard ends the stale crossing and lets the new one begin, as the viewer
@@ -44,14 +55,16 @@ namespace Sojourn.Core.Agents;
 ///    and dropped the new region's circuit, and the session lost its region 30 s on (staged on the local grid,
 ///    tools/crossing.py --corner). So for 30 s, or until the agent crosses or teleports into it again, a reply from a
 ///    superseded crossing's region is dropped before LibreMetaverse sees it (<see cref="LateReply"/>, called by
-///    TeleportWatch's handler for the reply).
+///    TeleportWatch's handler for the reply). 3.5.0's machine still refuses a crossing while one is under way (only a
+///    Recovering one is cancelled, BeginRegionCrossing) and still reads a reply from the region a crossing started
+///    from as that region refusing the agent (NotifyMovementComplete), so this stays.
 /// A crossing that fails anyway (no answer for 30 s) is logged and told to the person, with what usually follows; if the
 /// region left current doesn't take the agent back, the session's watchdog logs in again (<see cref="Lost"/>).
 /// For testing: SOJOURN_CROSSING_GUARD=0 turns 3 and 4 off; with it off, SOJOURN_CROSSING_NOACK=MS holds each crossing MS
 /// ms before it connects, as the unacknowledged wait did, so what that does to a seated crossing shows on a local grid.
 /// SOJOURN_ARRIVAL_DELAY_MS (TeleportWatch) holds every reply, heard late here too, so a second crossing can come while
-/// the first waits (4).
-/// Written by Claude Opus 5.5 (1 and 2 2026-10-21; 3 and 4 2026-11-01).
+/// the first waits (4). SOJOURN_FAST_CROSSING=0 (AgentSession) has every crossing go the slow way, as up to 3.2.0.
+/// Written by Claude Opus 5.5 (1 and 2 2026-10-21; 3 and 4 2026-11-01; for 3.5.0's fast crossing 2026-11-28).
 /// </summary>
 public sealed class CrossingGuard
 {
@@ -65,15 +78,17 @@ public sealed class CrossingGuard
     readonly ConcurrentDictionary<IPEndPoint, long> _superseded = new();   // regions whose crossing a newer one ended, when
     static readonly ConditionalWeakTable<GridClient, CrossingGuard> Guards = new();
 
-    sealed record Target(IPEndPoint Ep, ulong Handle)
+    /// <param name="Circuit">the region's Simulator as the crossing began (null: no circuit there yet), with its
+    /// capabilities then and why LibreMetaverse will move in on it the slow way (null: the fast way)</param>
+    sealed record Target(IPEndPoint Ep, ulong Handle, Simulator? Circuit, Caps? CapsThen, string? SlowWhy)
     {
         public volatile string? Name;   // once its circuit is known: a failed crossing has dropped it by the time it's said
+        public int Said;                // its way logged (SaidWay), once
     }
 
     static readonly bool On = Environment.GetEnvironmentVariable("SOJOURN_CROSSING_GUARD") != "0";
     static readonly int NoAckMs = int.TryParse(Environment.GetEnvironmentVariable("SOJOURN_CROSSING_NOACK"), out var ms) ? ms : 0;
 
-    static readonly MethodInfo? Transition = typeof(AgentManager).GetMethod("TransitionCrossingStateAsync", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly FieldInfo? Current = typeof(AgentManager).GetField("_currentCrossing", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly FieldInfo? Handshake = typeof(Simulator).GetField("handshakeComplete", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly FieldInfo? AckField = typeof(Simulator).GetField("GotUseCircuitCodeAck", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -120,7 +135,11 @@ public sealed class CrossingGuard
         {
             // SimChanged fires inside Network.Connect: a crossing is still Connecting then (a login or teleport isn't)
             if (c.Network.CurrentSim is not { } sim || !c.Self.IsCrossing()) return;
-            if (g._target is { } t && t.Ep.Equals(sim.IPEndPoint) && sim.Name is { Length: > 0 } n) t.Name = n;
+            if (g._target is { } t && t.Ep.Equals(sim.IPEndPoint))
+            {
+                if (sim.Name is { Length: > 0 } n) t.Name = n;
+                g.SaidWay(t, sim);
+            }
             _ = g.WatchAsync(sim, Environment.TickCount64);
         };
         c.Network.SimDisconnected += (_, e) =>
@@ -154,10 +173,12 @@ public sealed class CrossingGuard
                 if (msg is CrossedRegionMessage m)
                 {
                     var ep = new IPEndPoint(m.IP, m.Port);
-                    _target = new Target(ep, m.RegionHandle) { Name = _c.Network.FindSimulator(ep)?.Name is { Length: > 0 } n ? n : null };
+                    var circuit = _c.Network.FindSimulator(ep);
+                    var slowWhy = SlowWhy(circuit);
+                    _target = new Target(ep, m.RegionHandle, circuit, circuit?.Caps, slowWhy) { Name = circuit?.Name is { Length: > 0 } n ? n : null };
                     _superseded.TryRemove(ep, out long _);   // back into it: its reply is wanted again
                     if (On) Supersede(ep);
-                    Release(ep, "crossing");
+                    if (slowWhy != null) Release(ep, "crossing");   // (the fast way sends no UseCircuitCode, so nothing waits)
                 }
             }
             catch (Exception e) { _log.LogWarning("region crossing guard: {Msg}", e.Message); }
@@ -205,9 +226,36 @@ public sealed class CrossingGuard
         return true;
     }
 
+    /// <summary>Why a crossing into <paramref name="circuit"/> will go the slow way, or null for the fast way: what
+    /// NetworkManager.ReuseCircuitForMoveIn (internal) asks once the crossing machine connects, a moment after
+    /// CrossedRegion.</summary>
+    string? SlowWhy(Simulator? circuit) =>
+        circuit == null ? "no circuit there yet"
+        : !_c.Settings.Agent.FastRegionCrossing ? "fast crossing off"
+        : !circuit.Connected ? "its circuit wasn't up"
+        : !circuit.HandshakeComplete ? "its circuit hadn't shaken hands"
+        : null;
+
+    /// <summary>Which way a crossing went, once, as the region becomes current inside Network.Connect (its
+    /// capabilities are settled by then: SetCurrentSim sets the seed before SimChanged): on the circuit as it was, as the
+    /// viewer does, or the slow way; and whether its capabilities and event queue were kept. For reading the main
+    /// grid's logs, where nothing else shows it.</summary>
+    void SaidWay(Target t, Simulator sim)
+    {
+        if (Interlocked.Exchange(ref t.Said, 1) == 1) return;
+        string way = t.Circuit == null || !ReferenceEquals(t.Circuit, sim) ? "on a new circuit (none there as it began)"
+            : t.SlowWhy is { } why ? $"the slow way ({why})"
+            : "on its circuit as it was, as the viewer does";
+        string caps = t.CapsThen == null ? "capabilities fetched (it had none yet)"
+            : ReferenceEquals(sim.Caps, t.CapsThen) ? "capabilities kept"
+            : _c.Settings.Agent.FastRegionCrossing ? "capabilities started again (the crossing brought another seed)"
+            : "capabilities started again";
+        _log.LogInformation("crossing into {Region}: {Way}; {Caps}", sim.Name is { Length: > 0 } n ? n : t.Ep.ToString(), way, caps);
+    }
+
     /// <summary>3: while Network.Connect waits for UseCircuitCode's acknowledgement on a circuit already up to the
-    /// region at <paramref name="ep"/>, the wait is let go (CompleteAgentMovement goes out next). Ends once the region is
-    /// current (Connect has returned) or after 10 s.</summary>
+    /// region at <paramref name="ep"/> (a teleport into a neighbour, or a crossing the slow way), the wait is let go
+    /// (CompleteAgentMovement goes out next). Ends once the region is current (Connect has returned) or after 10 s.</summary>
     void Release(IPEndPoint ep, string why)
     {
         if (!On) return;
@@ -301,44 +349,14 @@ public sealed class CrossingGuard
 
     bool Answered(Simulator sim, long since) => _completeAt.TryGetValue(sim, out long at) && at >= since - 5_000;
 
+    /// <summary>2: a crossing that went the slow way gets its circuit's handshake flag back once the region has taken
+    /// the agent in. (An arrival reply that comes before the machine waits for it is LibreMetaverse's own since 3.5.0:
+    /// 1.)</summary>
     async Task WatchAsync(Simulator sim, long changedAt)
     {
         try
         {
-            var self = _c.Self;
-            bool resent = false;
             long until = changedAt + 25_000;
-            while (self.IsCrossing() && _c.Network.CurrentSim == sim && Environment.TickCount64 < until)
-            {
-                if (self.GetCrossingState() is AgentManager.CrossingState.WaitingForComplete)
-                {
-                    // a reply that came in time is being handled on its own; give that a moment
-                    if (Answered(sim, changedAt))
-                    {
-                        await Task.Delay(100).ConfigureAwait(false);
-                        if (self.GetCrossingState() is not AgentManager.CrossingState.WaitingForComplete) break;
-                        if (await CompleteAsync())
-                        {
-                            _log.LogInformation("crossing into {Region}: its arrival came before LibreMetaverse listened for it; completed the crossing", sim.Name);
-                            break;
-                        }
-                        // the machine can't be stepped here (another LibreMetaverse): a second reply finds it waiting.
-                        // Only then: a reply that's merely slow is waited for, as the viewer does; asking again made
-                        // OpenSim hold the agent 10 s in its second CompleteMovement, and a vehicle couldn't cross meanwhile
-                        if (!resent)
-                        {
-                            _log.LogInformation("crossing into {Region}: its arrival came before LibreMetaverse listened for it; asking again", sim.Name);
-                            _completeAt.TryRemove(sim, out long _);
-                            changedAt = Environment.TickCount64;
-                            self.CompleteAgentMovement(sim);
-                            resent = true;
-                        }
-                    }
-                }
-                await Task.Delay(20).ConfigureAwait(false);
-            }
-
-            // the circuit's handshake, once the region has taken the agent in
             while (_c.Network.CurrentSim == sim && !sim.HandshakeComplete && Environment.TickCount64 < until)
             {
                 if (Answered(sim, changedAt) && _handshaken.ContainsKey(sim) && Handshake != null)
@@ -356,15 +374,5 @@ public sealed class CrossingGuard
         {
             _log.LogWarning("region crossing guard: {Msg}", e.Message);
         }
-    }
-
-    /// <summary>The state machine's own step to Completed (clears its timeout, raises RegionCrossed, goes idle).</summary>
-    async Task<bool> CompleteAsync()
-    {
-        if (Transition == null || Current == null) return false;
-        var crossing = Current.GetValue(_c.Self);
-        if (crossing?.GetType().GetField("WorkCts")?.GetValue(crossing) is not CancellationTokenSource cts) return false;
-        if (Transition.Invoke(_c.Self, new object[] { AgentManager.CrossingState.Completed, cts.Token }) is not Task<bool> t) return false;
-        return await t.ConfigureAwait(false);
     }
 }

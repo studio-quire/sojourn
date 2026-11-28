@@ -541,11 +541,15 @@ docstring with its checks in full):
   Ctrl+F4's menu (its people or "Nobody else in voice", then Mute everyone else, Unmute everyone, Reconnect voice),
   Escape, `//voice mute all` and `unmute all` said and in `SojournVoice status`, `//voice reconnect` said with its
   outcome.
-- **a seat's script starting over at a border**: the visitor's Restart Kart driven by a held Up over Atelier's east
-  border and let go; its script then lets go of her keys and takes them in one moment (`sayon 7134 release`, `take`), as
-  a train's re-run sit does on Second Life; once it stands still, "Restart Kart's script started over as you crossed
+- **a seat's script starting over at a border**: the visitor's Restart Kart (`kart ... restart 1`: it looks at its
+  region every 0.2 s while sat on, OpenSim giving its script nothing usable at a crossing, and on a new one stops, lets
+  go of her keys and asks for them again, as her train's re-run sit did on Second Life) driven by a held Up, let go short
+  of Atelier's east border so it coasts over; once it stands still, "Restart Kart's script started over as you crossed
   into Atelier East, as if you'd just sat on it, so it's stopped. It has your keys." and nothing of the keys let go. On
   the local grid the karts' own crossings re-take nothing (seen 2026-11-28), so the other border steps don't hear it.
+- **a worn copy of what she sits on**: seated on the visitor's Twin Kart, wearing a box also called Twin Kart whose
+  script speaks on her word (`/7312 speak`): "Twin Kart, worn: Driver missing! stopping..."; the kart's own line not
+  marked.
 - **a worn script's keys over a teleport**: a box worn on her right hand whose script takes the mouse button, a `//tp`,
   and walk mode's Enter still clicks for it (a teleport's end had cleared every take, and on Second Life no region
   sends an attachment's again: the blind tester's tour HUDs, 2026-11-27); then the script takes it passed on, and Enter

@@ -37,6 +37,10 @@ public sealed partial class WalkMode
     long _keysReleasedAt = long.MinValue / 2, _keysMovingAt = long.MinValue / 2;
     // a seat's script that took her keys afresh just after a border, waiting to see whether the seat stops
     long _restartAt, _restartStillSince;
+    long _seatPressedAt = long.MinValue / 2;   // an arrow or Space pressed seated (WalkMode.Keys, Stop)
+
+    /// <summary>A key of hers on what she sits on: a stop after it is hers.</summary>
+    void SeatKeyPressed() => _seatPressedAt = Environment.TickCount64;
     string? _restartRegion;
 
     /// <summary>She asked to stand (Commands): the seat letting go of her keys as she does isn't news.</summary>
@@ -46,13 +50,16 @@ public sealed partial class WalkMode
     {
         if (_keysRegion != null && b.RegionName != _keysRegion) _keysCrossedAt = now;
         _keysRegion = b.RegionName;
+        // a crossing's moment, the seat not sent yet: as it was, and the takes and releases meanwhile left to be read once
+        // it's known (her train's start-over at Torva came a second into the crossing, in that moment; read then and set
+        // aside, it was never judged: 1265)
+        if (!b.Sitting && SeatInDoubt(b)) return;
         var (takes, releases) = S.ControlChanges;
         bool tookNow = _keysTakesSeen >= 0 && takes != _keysTakesSeen;
         if (_keysReleasesSeen >= 0 && releases != _keysReleasesSeen) _keysReleasedAt = now;
         (_keysTakesSeen, _keysReleasesSeen) = (takes, releases);
         if (!b.Sitting)
         {
-            if (SeatInDoubt(b)) return;   // a crossing's moment, the seat not sent yet: as it was
             _keysSeat = null;
             _keysHeld = _keysTold = _keysSpoke = false;
             _keysGoneAt = _keysSatAt = _restartAt = 0;
@@ -93,10 +100,18 @@ public sealed partial class WalkMode
     }
 
     /// <summary>After a seat's script took her keys afresh at a border: said once the seat has stood still for a second,
-    /// within 8 s; one that drives on was only taking them again, and isn't.</summary>
+    /// within 10 s; one that drives on was only taking them again, and isn't.</summary>
     void RestartTick(Body b, string seat, long now)
     {
         if (_restartAt == 0) return;
+        // her own keys on it since (a train slowing at a station after a border, Zephyr taking them again at every one):
+        // her stop, not its script's
+        if (_seatPressedAt > _restartAt)
+        {
+            Log($"{seat} took the keys afresh at the border into {_restartRegion}, and she pressed its keys after: not said");
+            _restartAt = 0;
+            return;
+        }
         if (Speed(b) >= 0.5f) _restartStillSince = 0;
         else if (_restartStillSince == 0) _restartStillSince = now;
         if (_restartStillSince != 0 && now - _restartStillSince >= 1000)
@@ -107,7 +122,7 @@ public sealed partial class WalkMode
                      + (KeysKept ? " It has your keys." : ""));
             _restartAt = 0;
         }
-        else if (now - _restartAt > 8000)
+        else if (now - _restartAt > 10_000)
         {
             Log($"{seat} took the keys afresh at the border into {_restartRegion} and drove on: not said");
             _restartAt = 0;

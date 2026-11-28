@@ -198,7 +198,8 @@ public sealed partial class MainForm : Form
         if (host.Audio is { } audio) audio.ConversationSound = false;
         host.Social.AppAlertSound = true;
         host.Session.Api.Register(new Sojourn.Access.Walk.WalkApi(host.Session, _walk, f => (Task)Invoke(f)));
-        _set.Register(host.SettingsApi, () => BeginInvoke(() => { RefreshHistories(); _walk?.ApplyFootsteps(); }), view, host.Audio?.Sounds);
+        _set.Register(host.SettingsApi, () => BeginInvoke(() => { RefreshHistories(); _walk?.ApplyFootsteps(); }), view, host.Audio?.Sounds,
+            (() => host.Session.Camera.FarClip, f => { host.Settings.DrawDistance = f; host.SaveSettings(); host.Session.Camera.SetFarClip(f); }));
         StartNames();
         StartIncognito();
         AddIncognitoSettings(host.SettingsApi);

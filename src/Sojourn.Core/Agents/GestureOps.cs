@@ -474,7 +474,8 @@ public sealed class GestureOps
     public void WarmTriggers()
     {
         if (_s.Client is not { } c) return;
-        foreach (var asset in c.Self.ActiveGestures.Values.Distinct().ToList())
+        // (LibreMetaverse keeps a login entry without its asset as UUID.Zero)
+        foreach (var asset in c.Self.ActiveGestures.Values.Distinct().Where(a => a != UUID.Zero).ToList())
             _ = Task.Run(async () =>
             {
                 try { await DecodeAssetAsync(asset, CancellationToken.None); }

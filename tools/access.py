@@ -1870,6 +1870,7 @@ def step_list(run, nonce, tester_id, procs):
         ("driving after someone, the seat not sent over a border", lambda: driving_after_doubt(run)),
         ("a seat letting go of the keys", lambda: seat_keys(run)),
         ("a seat's script starting over at a border", lambda: seat_restart(run)),
+        ("a worn copy of what she sits on", lambda: worn_twin(run)),
         ("links", lambda: links(run)),
         ("walking round people", lambda: walking_round_people(run)),
         ("recording a route", lambda: route_recording(run)),
@@ -8631,6 +8632,8 @@ def paying_and_buying(run, nonce):
             key("enter")
             run.expect("bought, free", ["Bought"], m, 10)
             run.check("it's in the inventory", wait(lambda: any(box_name in n for f in (root, api("LLInventory", "getBasicFolderID", ft_name="object")["id"]) for n in inv_items(f)), 15), "")
+            # (where it went said: the blind tester's hunt prize bought 100 m off that she couldn't find, 2026-11-28)
+            run.expect("and where it went is said", [f"{box_name} is in your inventory now"], m, 25)
         back_to_chat()
         m = mark()
         say_in_app(f"//buy {jar_name}")
@@ -14577,7 +14580,7 @@ def driving_after(run):
     time.sleep(2)
 
 
-def border_kart(run, visitor_x=22, row=0, kart="Border Kart"):
+def border_kart(run, visitor_x=22, row=0, kart="Border Kart", options=""):
     """The tester seated in the visitor's Border Kart (or a kart of another name) in Atelier, on the strip at its east
     edge as high as Atelier East's flat, and the visitor standing just inside Atelier East (35 m east of the kart at
     visitor_x 22); row: that many rows of 6 m from the middle one (clear of a kart an earlier step left). (y, the
@@ -14601,7 +14604,7 @@ def border_kart(run, visitor_x=22, row=0, kart="Border Kart"):
     gz = max(rows[y])
     v(f"tp {REGION} 230 {y + 3} {gz + 1.5}", timeout=40)
     time.sleep(2)
-    made = v(f"kart {kart} 222 {y} {gz + 0.4} facing 0", timeout=60)
+    made = v(f"kart {kart} 222 {y} {gz + 0.4} facing 0{(' ' + options) if options else ''}", timeout=60)
     if not run.check("(the visitor's kart is out)", made.startswith("kart"), made):
         return None
     got = v(f"tp {COURSE_REGION} {visitor_x} {y} {22.5}", timeout=40)
@@ -14618,11 +14621,13 @@ def border_kart(run, visitor_x=22, row=0, kart="Border Kart"):
 
 def seat_restart(run):
     """A seat's script starting over just after a border (Walk/WalkMode.SeatKeys.cs: her train at one border of twenty on
-    2026-11-28, "we can't tell why", and her partner's at two on 11-26): the visitor's Restart Kart near Atelier's east
-    edge, driven by a held Up into Atelier East and let go, and as it rolls its script lets go of her keys and takes them
-    in the same moment, as a train's re-run sit does. Once it stands still, said: "Restart Kart's script started over
-    as you crossed into Atelier East, as if you'd just sat on it, so it's stopped. It has your keys." Needs no renderer."""
-    at = border_kart(run, row=4, kart="Restart Kart")
+    2026-11-28, "we can't tell why", and her partner's at two on 11-26): the visitor's Restart Kart (restart 1) near
+    Atelier's east edge, driven by a held Up into Atelier East, where its script stops it, lets go of her keys and asks
+    for them again as it crosses (CHANGED_REGION), as her train's re-run sit did a second into the crossing, while the
+    seat isn't known yet (taken then and set aside, it went unjudged in 1265). Once it stands still, said: "Restart
+    Kart's script started over as you crossed into Atelier East, as if you'd just sat on it, so it's stopped. It has your
+    keys." Up is let go just short of the border, so the kart coasts over it and stops by itself. Needs no renderer."""
+    at = border_kart(run, row=4, kart="Restart Kart", options="restart 1")
     if not at:
         return
     y = at[0]
@@ -14631,15 +14636,12 @@ def seat_restart(run):
         wait_focus(lambda d: d["id"] == "walkPad", 5)
         m = mark()
         u("keydown focus | 38")
-        crossed = walk_said(m, ["Now in Atelier East"], 10)
+        wait(lambda: not 100 < walk_pos()[0] <= 250 or None, 10, 0.1)   # (under 100: across already, in the region's own metres)
         u("keyup focus | 38")
-        if not run.check("(the kart crosses into Atelier East)", crossed, f"not said; at {walk_pos()}"):
+        crossed = walk_said(m, ["Now in Atelier East"], 10)
+        if not run.check("(the kart coasts into Atelier East)", crossed, f"not said; at {walk_pos()}"):
             return
-        m = mark()
-        v("sayon 7134 release")
-        v("sayon 7134 take")
-        run.expect("(its script lets go of her keys and takes them again)", ["kart controls taken"], m, 10)
-        said = walk_said(m, ["started over as you crossed into Atelier East"], 12)
+        said = walk_said(m, ["started over as you crossed into Atelier East"], 14)
         run.check("once it stands still, its script starting over at the border is said",
                   said and said["text"] == "Restart Kart's script started over as you crossed into Atelier East, as if you'd just sat on it, so it's stopped. It has your keys.",
                   (said or {}).get("text") or " | ".join(e.get("text") or "" for e in said_since(m))[-300:] or "nothing said")
@@ -14651,6 +14653,60 @@ def seat_restart(run):
         say_in_app("//stand")
         time.sleep(2)
         back_to_chat()
+
+
+TWIN_SCRIPT = """// Access Twin (tools/access.py, a worn copy of what she sits on): says a train's line when its owner says "speak" on 7312
+default
+{
+    attach(key id) { if (id != NULL_KEY) { llListen(7312, "", id, "speak"); llSay(0, "twin worn"); } }
+    listen(integer ch, string n, key id, string m) { llSay(0, "Driver missing! stopping..."); }
+}
+"""
+
+
+def worn_twin(run):
+    """A worn copy of what she sits on (Social/SocialFeed.WornLabel; the blind tester wore a copy of her train while
+    riding it, 2026-11-28, and its "Driver missing! stopping..." at every border read as the train under her): seated on
+    the visitor's Twin Kart, wearing a box also called Twin Kart whose script speaks on her word; its line is read
+    "Twin Kart, worn: Driver missing! stopping...", and the kart's own line isn't marked. Needs no renderer."""
+    name = "Twin Kart"
+    root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
+    at = border_kart(run, row=5, kart=name)
+    if not at:
+        return
+    item = None
+    try:
+        x, y, z, _ = tester_where()
+        box = api("TesselBuild", "create", 20, shape="box", pos=[x + 1.5, y, z + 1], scale=[0.1, 0.1, 0.1], name=name)["id"]
+        script = api("TesselInventory", "createScript", 60, name="Access Twin script", text=TWIN_SCRIPT)
+        if not gated(run, "(its script put in)", "TesselBuild", "addToContents", id=box, item_id=script["item_id"]):
+            return
+        api("TesselBuild", "take", 30, ids=[box], folder_id=root)
+        item = wait(lambda: inv_items(root).get(name), 10)
+        if not run.check("(the worn twin in the inventory)", item, ""):
+            return
+        m = mark()
+        api("TesselAgent", "attach", 30, item_id=item, point="Left Hand")
+        if not run.expect("(worn)", ["twin worn"], m, 20):
+            return
+        time.sleep(1)
+        m = mark()
+        say_in_app("/7312 speak")
+        got = run.expect("a worn thing named as her seat: its line read as the worn one's", ["Twin Kart, worn: Driver missing!"], m, 10)
+        v(f"tp {REGION} 226 {at[0] + 3} 24", timeout=40)   # (in chat range of the kart, for its listen)
+        time.sleep(2)
+        m = mark()
+        v("sayon 7134 release")
+        own = run.expect("(the kart's own line)", ["kart controls released"], m, 10)
+        run.check("and the kart's own line isn't marked worn", own and ", worn" not in own["text"], (own or {}).get("text", ""))
+    finally:
+        if item and attached(item):
+            api("TesselAgent", "detach", 30, item_id=item)
+        say_in_app("//stand")
+        time.sleep(1.5)
+        back_to_chat()
+        if item:
+            gated(run, "(the twin deleted)", "TesselInventory", "delete", 30, ids=[item], purge=True)
 
 
 def seat_keys(run):

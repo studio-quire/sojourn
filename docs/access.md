@@ -1612,6 +1612,44 @@ Two logs of one session (09:31 to 10:05), driving the Yule Flyer her partner gav
   after taking a seat, she can't control the train unless she sits again; most likely this, his boarding after her.
 - Seen while testing the line: "You're off X, while it was moving." was said at once, so a sit from one kart that
   seemed to move onto another said it (the scripted test, 2 of 3 runs); now judged 2 s on like the other.
+- All in 0.1.0.1265, sent that morning (#387) with what her logs showed, asking whether her partner's trains ever stop
+  so at a border when he drives in his own viewer.
+- Her answer (#388): as she recalls, he doesn't have these problems; she's asking him. Her worry (#389) that sitting
+  again after his boarding set off the later stops: no, answered (#390), each stop came on its own at one border
+  many minutes on. That points at our crossing: LibreMetaverse 3.5.0's opt-in viewer-style crossing being tried
+  on a branch (Open threads).
+- A new user she knows is trying Sojourn Access and may write to us (#391). Without a code of her own she can't
+  (no builders' line, assistant or Send a log); offered her one, as the user agreed for the tester's friends on
+  2026-11-01, asking how she'd like it to reach her (#392). Through her (#393): `tester-friend-3`, $40 a month, sent
+  for her to pass on by IM with how to put it in (#395); her friend's messages will come under that name.
+- On 1265 (`tester-20261128T165837-18ac07`, 11:52 to 11:58; her note: another stop, she thinks a switch): into
+  Modest the train's own script said "Lost track of 'Guide' - stopped, attempting to rerail." and "Scan target
+  'Guide' not within 20m", the region let go of its take, and "Now in Modest; the crossing left you standing."
+  The switch before it (Achemon) had been said set for her line. Not the start-over: none at the 10 crossings.
+  Answered (#404). Her earlier session where she'd worn a copy of the train while riding one, with "lots of
+  places where it says I am missing from my train" (#401, #402), not sent yet: asked for (#403). In this log the
+  filter turned the inventory menu's "Rez on the ground" into "person 12 on the ground": someone nearby is
+  called Rez (more replaced than needed, as LogShare means it).
+- Her session before it (`tester-20261128T170154-f592b6`, 11:24 to 11:50, no note), on her Zephyr: at every
+  one of 29 crossings the region let go of its take and took it in the same moment, and it drove on; about 7 s on
+  each time "Zephyr: Driver missing! stopping..." and an IM "Driver lost on region change" came from a Zephyr
+  she wore (2 HUDs and 5 other things worn at 11:50, one more than usual, then "Took off Zephyr."): the worn
+  copy's script finding no driver as it crossed with her, read as the train under her (#401, #402). Now marked
+  "Zephyr, worn: ..." when what she wears is named as her seat (`SocialFeed.WornLabel`). It also showed 1265's
+  start-over line most likely couldn't fire on Second Life: the takes were read during a crossing's first moment
+  and set aside, where her train's came; now read once the seat is known, and a stop after her own keys isn't
+  taken for one (Zephyr's takes at every border then go unsaid unless it stops by itself).
+- Her ask (#407, #410): looking for things should reach past 125 m. Objects can't list past the draw distance,
+  fixed at 128 m in Access; now a General row, "How far the region sends what's around you" (64 to 512 m),
+  with Objects' range up to 512, the row and the answer (#411) saying it costs memory her PC is short of.
+  Her friend's questions on her code (tester-friend-3, #1 to #11): settings, chat logs, volumes, landmarks,
+  voice, each answered with the rows' own names.
+- Her hunt (`tester-20261128T182417-b6f6b6`, 11:52 to 13:18; her note: an object bought a ways away didn't
+  appear in her inventory though it said she'd bought it): Frostival's Legend Sounds, #2 to #12 each "Buy the
+  contents" for L$25, said bought; #13 (13:13:51) "Buy a copy", paid, then not found by her search even
+  after F5 read the inventory again (13:15:56: 1372 folders against 870 at login, 12 more items found). Whether
+  the copy came the log can't say. Now where a purchase went is said, or that it hasn't come 20 s on, and
+  logged. Her search for #8 there is what had her ask for more than 125 m.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -1630,6 +1668,17 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
 
 ### Open threads (ours, not hers to answer)
 
+- A seat's script starting over at a border (her logs of 2026-11-28: 3 of 53 seated crossings; 11-26: 2): the new
+  region lets go of the train's take and its sit handling runs again. Whether Sojourn Access plays a part is open,
+  and asked of her partner (#387: do his trains stop so in his own viewer?). One difference from the viewer to weigh
+  if they don't: up to LibreMetaverse 3.2.0 every crossing sent UseCircuitCode again on the circuit it already had
+  (CrossingGuard only stopped it waiting for the answer), where the viewer's process_crossed_region sends only
+  CompleteAgentMovement, and started the region's capabilities and event queue again. Since the move to 3.5.0 with
+  its `FastRegionCrossing` (Claude Opus 5.5, 2026-11-28, branch `lmv-3.5`) a crossing into a neighbour already
+  connected does neither, and her log says so at each: `crossing into X: on its circuit as it was, as the viewer
+  does; capabilities kept` (or `the slow way (why)`, or `capabilities started again`). Only her rides can show
+  whether it mattered: about one restart in eighteen crossings before, so a ride of fifty with none would say
+  something, and a restart after a viewer's-way line says it wasn't that.
 - Her partner's steps (her logs of 2026-11-22, His steps in the model but cut off, and Straight on from the corner of
   his steps' foot, above): their foot most likely closed by the steps' side stood at its whole height, now counted only
   as high as it is over each cell, and where the planner still finds no way a narrower body's way is walked. Neither is

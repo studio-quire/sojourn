@@ -1146,9 +1146,15 @@ someone, its own "You're off your seat" instead.
 A seat's script starting over just after a border is said once the seat stands still for a second: "Yule Flyer's
 script started over as you crossed into Torva, as if you'd just sat on it, so it's stopped. It has your keys."
 (`WalkMode.SeatKeys.RestartTick`). That's a take of the kept keys within 10 s of a seated crossing, a release of them
-under 3 s before it, the seat moving within 6 s before; one that drives on within 8 s isn't said, only logged. The
-let-go and the take come in the same moment, so the keys read as held at every tick and nothing else saw it:
-`AgentSession.ControlChanges` counts takes and releases. On Second Life the region re-runs the train's sit handling at
+under 3 s before it, the seat moving within 6 s before; one that drives on within 10 s, or that she presses its keys or
+Space on after, isn't said, only logged (her Zephyr takes her keys again at every border and drives on). The let-go and
+the take come in the same moment, so the keys read as held at every tick and nothing else saw it:
+`AgentSession.ControlChanges` counts takes and releases, read once the crossing's seat is known (in 1265 they were read
+during the crossing's first moment and set aside, so her train's start-over a second into a crossing went unjudged).
+
+Something she wears named as what she sits on has its lines marked: "Zephyr, worn: Driver missing! stopping..."
+(`SocialFeed.WornLabel`, nearby chat and an object's IMs alike, in the read-out and the history). She'd worn a copy of
+her train while riding one (2026-11-28), and the copy's "Driver missing!" at every border read as the train under her. On Second Life the region re-runs the train's sit handling at
 about one border in eighteen (the blind tester's Yule Flyer at 3 of 53 on 2026-11-28, her partner's Gryphon Express at 2
 on 11-26), each time with the train's own "Stopped" and its sitting greeting, and she couldn't tell why it stopped.
 
@@ -1365,8 +1371,11 @@ Rail Consortium's free tools follow), and first met on real track on 2026-11-02 
 
 **A newer build** (`MainForm.Updates.cs`): once after logging in, a packaged build asks GitHub for its front door's newest release, and says so if that's newer, with the page in the history and Control+Shift+K's list; silent when it can't tell. Test builds are folders, and the blind tester went on running older ones without knowing, once while saving a notecard on a build that lost what's embedded.
 
-**How far Objects lists**: Alt+0's "How far Objects nearby lists" (`access_objects_range`, 10 to 125 m, 30 by default,
-the nearest 200 past 30 m). Beyond the draw distance (128 m by default) the region sends nothing.
+**How far Objects lists**: Alt+0's "How far Objects nearby lists" (`access_objects_range`, 10 to 512 m, 30 by default,
+the nearest 200 past 30 m). Beyond the draw distance the region sends nothing: General's "How far the region sends what's
+around you" (`draw_distance`, as the VR client's row: 64 to 512 m, 128 as the viewers start; the session's far clip,
+kept with the session's own settings), whose row says a farther reach costs memory and network, so on a small PC it's
+raised when needed (the blind tester wanted more than 125 m, 2026-11-28; her PC had about half a gigabyte free).
 
 **Links** (`MainForm.Links.cs`; Claude Opus 5.5, 2026-11-04, the blind tester's ask): Control+K in a notecard or script opens the first link on the caret's line (Enter makes a new line there). Enter on a line of a history opens
 the first link on it; Control+Shift+K (`//links`, the Read-out menu) lists the last 50 seen in chat, IMs and notices, newest
@@ -3302,7 +3311,10 @@ so a paid confirmation and a paid purchase haven't run there: only the amount, t
 Her own payment (a person or a thing) is said once, by its answer ("Paid Kestrel L$50. You have L$1480."): Second Life's
 "You paid ..." notice for it isn't read while it's under way or for 10 s after a confirmed answer, though it's still a line
 in the history (`PayConfirmedAsync`, `OwnPayNotice`); in the blind tester's log of 2026-11-10 each tip was said three times,
-the notice cut off by a key and said again. One the grid hasn't confirmed, or one the assistant made, is read as ever.
+the notice cut off by a key and said again. One the grid hasn't confirmed, or one the assistant made, is read as ever. Once bought, where it went is said within 20 s (`WhereItCameAsync`: a new folder at the top for its contents, "Legend
+Sounds #2 is in your inventory now: a folder at the top, with 3 things in it.", a copy in Objects), or that it hasn't come yet,
+F5 asking the grid again; each in the log (`bought (contents): arrived ...`). The blind tester bought a hunt's prize as a
+copy 100 m off and couldn't find it (2026-11-28), and nothing had said where any of her purchases went.
 
 ### Sending a log
 

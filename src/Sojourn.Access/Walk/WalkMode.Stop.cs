@@ -109,6 +109,7 @@ public sealed partial class WalkMode
         if (_convoy is { } convoy) EndConvoy($"The wheel's yours: no longer driving after {convoy.Name}.");
         if (b is { Sitting: true } seated && Moving(seated))
         {
+            SeatKeyPressed();
             bool heldUp = DrivenByHolding();
             StopOthers?.Invoke();
             ReleaseAll();

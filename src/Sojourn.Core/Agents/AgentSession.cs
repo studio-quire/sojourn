@@ -420,6 +420,12 @@ public sealed partial class AgentSession : IAsyncDisposable
         // Neighbour connections (child agents): a region only lets an avatar cross its border when the client has
         // set up the neighbour. They also feed the neighbours' shared worlds, so a renderer can see across borders.
         s.Agent.MultipleSims = true;
+        // A crossing into a neighbour whose circuit is up moves in as the viewer's process_crossed_region does: no second
+        // UseCircuitCode, the region's capabilities and event queue kept for the same seed, the appearance state kept
+        // (LibreMetaverse 3.5.0; CrossingGuard's header has what each meant before). Both apps: a walk, flight or ride
+        // over a border is the same protocol in either, and LibreMetaverse's appearance pass, the one part that could
+        // differ between them, is off in both (Look.Wire). SOJOURN_FAST_CROSSING=0 for comparing.
+        s.Agent.FastRegionCrossing = Environment.GetEnvironmentVariable("SOJOURN_FAST_CROSSING") != "0";
         s.Connection.MfaEnabled = true;
         c.Self.Movement.Camera.Far = Config.DrawDistance;
         World.Bind(c, GridKey, m => Log.LogInformation("{Msg}", m));

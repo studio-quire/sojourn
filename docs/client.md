@@ -518,8 +518,8 @@ lab 8300-8899; Tessel 9063, 9070, 9020, 9080.
   (by reflection, as above) and puts that position into the reply before LibreMetaverse applies it (`teleport: the
   arrival reply came after the region's own updates; kept theirs`). Setting it back afterwards left a moment in which
   the old one was read. `SOJOURN_ARRIVAL_DELAY_MS` holds every reply back that long, for testing.
-- The agent's own position: LibreMetaverse 3.2.0 moves Client.Self by any terse update carrying the agent's local id,
-  from any region, though local ids are only unique within one (SL's simulators number their own; OpenSim starts each
+- The agent's own position: LibreMetaverse 3.2.0 moved Client.Self by any terse update carrying the agent's local id,
+  from any region (3.5.0 takes only the current region's, but still by the id alone), though local ids are only unique within one (SL's simulators number their own; OpenSim starts each
   region's at a random base, so on the local grid they practically never meet), so a moving object in a neighbour, or
   in the old region after a teleport or crossing, could move the agent there (and the headset's view with it, in a cut,
   and back); after a teleport the id stays the old region's until the new region's full update for the avatar, so an
@@ -531,16 +531,22 @@ lab 8300-8899; Tessel 9063, 9070, 9020, 9080.
   reply above). `SOJOURN_SELF_GUARD=0` for comparing; `SOJOURN_SELF_ID_COLLIDE=FIRST-LAST` gives terse updates for
   those ids from any region but the current one the agent's id, so the case can be made on the local grid (a falling
   prim in a neighbour: without the guard the agent and the view followed it down).
-- Region crossings: LibreMetaverse 3.2.0 undoes a crossing whose arrival reply comes before it listens (30 s later it
-  moves the agent back into the old region) and leaves the new circuit without its handshake flag, which stops every
-  AgentUpdate. Before either, its Connect resends UseCircuitCode on the circuit it already has and blocks up to 60 s
-  for the acknowledgement before CompleteAgentMovement goes out (the viewer sends only CompleteAgentMovement): on the
-  main grid a region didn't acknowledge it while the blind tester rode a train over its border (2026-11-01), so the
-  region never took her in, the train's script stopped for want of a driver and the session lost its region. And it
-  ignores a crossing that comes while the last is unfinished (a vehicle over two borders in seconds).
-  `Agents/CrossingGuard.cs` finishes the crossing, restores the flag, lets the acknowledgement wait go at once for a
-  circuit already up (crossings, and teleports into a connected neighbour), ends a stale crossing for a newer one, and
-  says a crossing that fails (notice `CrossingFailed`). After a failure LibreMetaverse "recovers" into the old region;
+- Region crossings: sessions run with LibreMetaverse 3.5.0's `FastRegionCrossing` (`AgentSession.NewClient`; both
+  apps): a crossing into a neighbour whose circuit is up and has shaken hands sends only CompleteAgentMovement, as the
+  viewer's process_crossed_region does, keeps the region's capabilities and event queue when the crossing brings the
+  seed it had, and keeps the appearance state. The console says which way each went (`crossing into X: on its circuit
+  as it was, as the viewer does; capabilities kept`, or `the slow way (why)`); `SOJOURN_FAST_CROSSING=0` sends every
+  one the slow way, for comparing. The slow way, every crossing up to 3.2.0: Connect resends UseCircuitCode on the
+  circuit it already has and blocks up to 60 s for the acknowledgement before CompleteAgentMovement goes out (on the
+  main grid a region didn't acknowledge it while the blind tester rode a train over its border, 2026-11-01, so the
+  region never took her in, the train's script stopped for want of a driver and the session lost its region), clears
+  the circuit's handshake flag, which stops every AgentUpdate, and starts the region's capabilities and event queue
+  again. Up to 3.2.0 LibreMetaverse also undid a crossing whose arrival reply came before it listened (30 s later it
+  moved the agent back into the old region); 3.5.0 records the early reply itself. And it ignores a crossing that
+  comes while the last is unfinished (a vehicle over two borders in seconds). `Agents/CrossingGuard.cs` restores the
+  flag and lets the acknowledgement wait go at once for a circuit already up (a crossing the slow way, and teleports
+  into a connected neighbour), ends a stale crossing for a newer one, and says a crossing that fails (notice
+  `CrossingFailed`). After a failure LibreMetaverse "recovers" into the old region;
   on Second Life that region may never take the agent back (the blind tester's train, 2026-11-16: it held the circuit,
   never sent her avatar, and her home teleport got no answer; the watchdog, wanting only a handshaken region, waited),
   so if 20 s on the region left current hasn't sent a full update of the agent's own avatar, the watchdog logs in
@@ -550,10 +556,10 @@ lab 8300-8899; Tessel 9063, 9070, 9020, 9080.
   Ending a stale crossing wasn't enough by itself: the stale
   region's late reply then made LibreMetaverse "recover" into that region and drop the new one's circuit (the session
   lost its region 30 s on), so the guard drops a superseded crossing's reply (for 30 s, or until the agent crosses or
-  teleports there again; TeleportWatch's handler asks it). It never asks a region again for a reply that's merely slow
-  (the viewer doesn't; OpenSim then held the agent 10 s in a second CompleteMovement and the vehicle couldn't cross
-  meanwhile), only when one came early and the machine can't be stepped by reflection. All by reflection on private
-  members: recheck them on a LibreMetaverse upgrade; the guard logs "crossing into ..." when it acts.
+  teleports there again; TeleportWatch's handler asks it). It never asks a region again for a reply (the viewer
+  doesn't; OpenSim then held the agent 10 s in a second CompleteMovement and the vehicle couldn't cross meanwhile). All
+  by reflection on private members: recheck them on a LibreMetaverse upgrade; the guard logs "crossing into ..." when
+  it acts.
   `SOJOURN_CROSSING_GUARD=0` turns the acknowledgement release and the superseding off; with it,
   `SOJOURN_CROSSING_NOACK=MS` holds each crossing MS ms as the wait did. `SOJOURN_ARRIVAL_DELAY_MS` holds every reply
   (the guard hears it late too), as a slow region's. OpenSim takes a late CompleteAgentMovement 40 s on and keeps the

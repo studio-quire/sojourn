@@ -281,7 +281,13 @@ def main():
                 v("quit", 5)
             except (OSError, RuntimeError):
                 pass
-            clear_kart()
+            try:
+                clear_kart()
+            except OSError as e:
+                # the grid's console now and then never answers a request (grid.console's notes); the checks above
+                # stand, and the next run clears the kart first. Once a 30 s timeout here ended a run whose checks had
+                # all been made in a traceback that hid them (2026-11-28)
+                print(f"     (the kart wasn't cleared: the grid's console {e})", flush=True)
             for p in (probe, visitor):
                 try:
                     p.wait(timeout=30)

@@ -18,9 +18,9 @@ Our own Second Life client, built for VR first, with a personal AI that operates
   launcher), and RLV/RLVa (2026-11-01, off by default: `docs/rlv.md`). The old phases 1-3 are done; phase 4 (embodiment) has its first pass.
 - **Sojourn Access**: milestones M0-M5 built (2026-10-29), M6's uploads (2026-11-01), a first build editor (2026-11-02)
   and About Land (2026-11-03); test builds (the assistant bundled) published as releases on its front door,
-  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1265 (2026-11-28: a train's script starting over at
-  a border said, a walk to someone 6 to 12 m beyond reach walked, an unboxing refused said plainly; 1259 before it: map
-  links with more on their end, taken keys kept over a teleport). A blind tester uses them daily, first on Second Life 2026-10-30, and sends logs
+  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1275 (2026-11-28: LibreMetaverse 3.5.0 with crossings
+  the viewer's way, to see whether her train still starts over at borders; a worn copy of her seat marked, a draw
+  distance to set, where a purchase went said). A blind tester uses them daily, first on Second Life 2026-10-30, and sends logs
   from the app; most work now follows them, lately walks to her partner up his steps. What each build changed and what
   her logs showed: `docs/access.md` > What a blind tester tells us (newest last) and its Open threads; how a session
   watches for her messages and logs and answers: `docs/access.md` > The builders' line. `docs/access.md` (plan,

@@ -14,8 +14,8 @@ namespace Sojourn.Core.Appearance;
 /// fresh body arrives with a ready-made face. With it, a face, skin detail, hair grain or an iris is whatever the
 /// resident paints and uploads; the system avatar mesh and its shape sliders stay.
 ///
-/// The baker's layers are swapped in its own resource cache (a private static of LibreMetaverse 3.2.0's Baker), so the
-/// switch is process-wide, as a host config is. Bakes made this way are cached under their own file names.
+/// The baker's layers are swapped in its own resource cache (a private static of LibreMetaverse's Baker, there in 3.5.0
+/// too), so the switch is process-wide, as a host config is. Bakes made this way are cached under their own file names.
 /// </summary>
 public static class PlainBodies
 {

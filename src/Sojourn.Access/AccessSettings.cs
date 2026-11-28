@@ -294,8 +294,19 @@ public sealed class AccessSettings
     /// <summary>The switches on SojournSettings; changed: the app shows them again. view: the renderer out of sight,
     /// if one runs (its rate and size apply at once).</summary>
     public void Register(SettingsApi api, Action changed, Sojourn.Session.Offscreen.OffscreenRenderer? view = null,
-        Sojourn.Session.Audio.WorldSounds? audio = null)
+        Sojourn.Session.Audio.WorldSounds? audio = null, (Func<float> Get, Action<float> Set)? drawDistance = null)
     {
+        // how far the region sends what's around her, as the viewers' draw distance (the VR client's own row has the same
+        // name): Objects nearby can't list past it. The blind tester wanted more than 125 m (2026-11-28); a farther reach
+        // costs memory, which her PC has little of, so the row says so rather than holding it back
+        if (drawDistance is { } dd)
+        {
+            string[] reaches = { "64", "96", "128", "192", "256", "362", "512" };
+            api.Add("draw_distance", new SettingsApi.Setting("access", "how far the region sends what's around you, metres (128 as the viewers "
+                + "start; farther lets Objects nearby list farther, and uses more memory and network, so on a small PC raise it when you need it)",
+                string.Join(", ", reaches), () => ((int)Math.Round(dd.Get())).ToString(),
+                SettingsApi.Choice("draw_distance", reaches, i => { dd.Set(int.Parse(reaches[i])); changed(); })));
+        }
         if (view != null)
         {
             (view.IdleHz, view.IdleSize) = (ViewRate, ViewSize);
@@ -445,9 +456,9 @@ public sealed class AccessSettings
         api.Add("access_people_range", new SettingsApi.Setting("access", "Sojourn Access: how far People nearby lists, metres (what's in view, then the map's "
             + "rough places, here and next door; Radegast's reaches 362)", string.Join(", ", peopleRanges), () => PeopleRange.ToString(),
             SettingsApi.Choice("access_people_range", peopleRanges, i => { PeopleRange = int.Parse(peopleRanges[i]); Save(); changed(); })));
-        string[] ranges = { "10", "20", "30", "50", "75", "100", "125" };
+        string[] ranges = { "10", "20", "30", "50", "75", "100", "125", "192", "256", "362", "512" };
         api.Add("access_objects_range", new SettingsApi.Setting("access", "Sojourn Access: how far Objects nearby lists, metres (the nearest "
-            + "200 at most; what's beyond the draw distance isn't known)", string.Join(", ", ranges), () => ObjectsRange.ToString(),
+            + "200 at most; nothing past how far the region sends what's around you, draw_distance, 128 m to begin with)", string.Join(", ", ranges), () => ObjectsRange.ToString(),
             SettingsApi.Choice("access_objects_range", ranges, i => { ObjectsRange = int.Parse(ranges[i]); Save(); changed(); })));
         Sojourn.Core.World.NameCache.Style = NameStyle;
         api.Add("access_names", new SettingsApi.Setting("access", "Sojourn Access: how people's names are said in chat, IMs, lists, "

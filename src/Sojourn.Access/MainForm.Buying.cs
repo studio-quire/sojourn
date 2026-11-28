@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
 using LibreMetaverse;
 using Sojourn.Core;
 using Sojourn.Session.Objects;
@@ -75,10 +76,55 @@ public sealed partial class MainForm
         if (!f.Known) { Answer($"{name}: Second Life hasn't said what it sells for yet. Try again in a moment."); return; }
         if (f.Mine) { Answer($"{f.Name} is yours already."); return; }
         if (f.Sale == SaleType.Not) { Answer($"{f.Name} isn't for sale."); return; }
+        var before = InventoryTops();
         if (await ConfirmedAsync("TesselObjects", "buy", new JsonObject { ["id"] = root.ToString(), ["price"] = f.Price }) is not { } r) return;
         if (PersonOps.Error(r) is { } e) { Answer($"Not bought: {e}"); return; }
         Answer(f.Price == 0 ? $"Bought {f.Name}, free: it comes to your inventory if the region lets you take it."
             : r["balance"] is { } b ? $"Bought {f.Name} for L${f.Price}. You have L${b}." : $"Buying {f.Name} for L${f.Price}; the grid hasn't confirmed yet.");
+        _ = WhereItCameAsync(f.Name, f.Sale, before);
+    }
+
+    /// <summary>The top of her inventory and its Objects folder as they are, to tell what a purchase adds.</summary>
+    HashSet<UUID> InventoryTops()
+    {
+        var had = new HashSet<UUID>();
+        if (Store is not { } store || Host?.Session is not { } s) return had;
+        foreach (var folder in new[] { store.RootFolder.UUID, s.Inventory.FolderFor(FolderType.Object) })
+            foreach (var n in store.GetContents(folder)) had.Add(n.UUID);
+        return had;
+    }
+
+    /// <summary>A purchase said once it's in her inventory, where (the contents as a folder at the top, a copy in Objects),
+    /// or that it hasn't come 20 s on: the blind tester bought a copy of a hunt's prize 100 m off and couldn't find it,
+    /// her other twelve bought as contents (2026-11-28), and nothing said where any had gone. Each in the log.</summary>
+    async Task WhereItCameAsync(string name, SaleType sale, HashSet<UUID> had)
+    {
+        if (Store is not { } store || Host?.Session is not { } s) return;
+        var objects = s.Inventory.FolderFor(FolderType.Object);
+        InventoryBase? Arrived() => new[] { store.RootFolder.UUID, objects }.SelectMany(store.GetContents)
+            .FirstOrDefault(n => !had.Contains(n.UUID) && string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase));
+        long start = Environment.TickCount64;
+        InventoryBase? got = null;
+        while (Environment.TickCount64 - start < 20_000 && (got = Arrived()) == null) await Task.Delay(500);
+        string kind = sale == SaleType.Contents ? "contents" : sale.ToString().ToLowerInvariant();
+        if (got is InventoryFolder folder)
+        {
+            int count = store.GetContents(folder).Count;
+            Host?.Log.LogInformation("bought ({Kind}): arrived as a folder at the top, {N} things, {Ms} ms on", kind, count, Environment.TickCount64 - start);
+            Answer(count > 0 ? $"{name} is in your inventory now: a folder at the top, with {count} {(count == 1 ? "thing" : "things")} in it."
+                : $"{name} is in your inventory now: a folder at the top.");
+        }
+        else if (got is InventoryItem item)
+        {
+            var where = store.Contains(item.ParentUUID) ? store[item.ParentUUID].Name : "your inventory";
+            Host?.Log.LogInformation("bought ({Kind}): arrived in {Folder}, {Ms} ms on", kind, item.ParentUUID == objects ? "Objects" : "the top", Environment.TickCount64 - start);
+            Answer($"{name} is in your inventory now, in {where}.");
+        }
+        else
+        {
+            Host?.Log.LogInformation("bought ({Kind}): nothing of that name at the top or in Objects 20 s on", kind);
+            Answer($"{name} hasn't come into your inventory yet. Second Life can take a while; F5 in your inventory asks it again.");
+        }
     }
 
     async Task TakeCopyAsync(UUID root, string name)

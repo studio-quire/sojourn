@@ -202,6 +202,7 @@ public sealed partial class MainForm
         {
             ("maturity", "Highest rating of region you go into"),
             ("access_objects_range", "How far Objects nearby lists, metres"),
+            ("draw_distance", "How far the region sends what's around you, metres"),
             ("access_people_range", "How far People nearby lists, metres"),
             // (Radegast's Sort by date)
             ("access_inventory_sort", "Inventory order in each folder: by name or newest first"),

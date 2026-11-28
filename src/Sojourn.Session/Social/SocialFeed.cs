@@ -350,9 +350,12 @@ public sealed class SocialFeed
             case "LLChat": Chat(d); break;
             case "TesselEvents" when S(d, "event") == "im": Im(d); break;
             case "TesselEvents" when S(d, "event") == "object_im":
-                Add(FeedKind.Im, "object:" + S(d, "object_id"), S(d, "from"), UUID.Zero, S(d, "from"), S(d, "message"), FeedStyle.Object, false,
+            {
+                var objectName = WornLabel(Id(d, "object_id"), S(d, "from"));
+                Add(FeedKind.Im, "object:" + S(d, "object_id"), objectName, UUID.Zero, objectName, S(d, "message"), FeedStyle.Object, false,
                     ObjectLife(S(d, "message")));
                 break;
+            }
             case "ClaudeNotify": Notice(d); break;
         }
     }
@@ -379,10 +382,24 @@ public sealed class SocialFeed
         }
         // RLV's @shownames: the stand-in the session gave them, not their name
         var name = source == (int)ChatSourceType.Agent && d["rlv_anonym"] is null ? NameOf(from, S(d, "from")) : S(d, "from");
+        if (source == (int)ChatSourceType.Object) name = WornLabel(from, name);
         bool mention = Mentions(msg);
         msg = Shown(msg);
         Add(FeedKind.Nearby, null, null, from, name, msg.TrimStart(), style, mine, style == FeedStyle.Object ? ObjectLife(msg) : Life(FeedKind.Nearby, msg),
             mention: mention);
+    }
+
+    /// <summary>An object's name with ", worn" when it's something the person wears named as what they sit on: the blind
+    /// tester wore a copy of her train while riding it (2026-11-28), and the worn one's "Driver missing! stopping..." at
+    /// every border read as the train under her ("it says I am missing from my train, but somehow I am getting caught
+    /// up again"). Only then: a HUD's own lines are known for what they are.</summary>
+    string WornLabel(UUID from, string name)
+    {
+        if (name.Length == 0 || from == UUID.Zero || _s.Client is not { } c || c.Self.SittingOn == 0 || _s.Region is not { } w) return name;
+        if (!w.Prims.TryGetValue(c.Self.SittingOn, out var seatPrim) || w.PrimById(from) is not { } speaker) return name;
+        if (!_s.Objects.IsAttachment(w, speaker, out var wearer, out _) || wearer?.ID != c.Self.AgentID) return name;
+        var seat = _s.Objects.RootOf(w, seatPrim).Properties?.Name;
+        return string.Equals(seat, name, StringComparison.OrdinalIgnoreCase) ? $"{name}, worn" : name;
     }
 
     /// <summary>Script errors from the person's own objects joining the feed as notices (Sojourn Access: no window to look

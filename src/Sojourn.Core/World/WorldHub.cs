@@ -270,7 +270,11 @@ public sealed class WorldHub
     /// person's own body, sharing its pose, its worn state and its dead reckoning (2026-10-27: the body gone on the
     /// main grid after walking from Mirromere into Calas Galadhon; on the local grid a crossing soon after login left
     /// a copy at the border). So once the current region has the avatar: its local id is the one LibreMetaverse
-    /// tracks, and every other region's copy goes, with what it wears.</summary>
+    /// tracks, and every other region's copy goes, with what it wears. LibreMetaverse 3.5.0 drops the copy in the
+    /// region a crossing left itself as the crossing completes (upstream 213a5fea, AgentManager.ForgetSelfIn, through
+    /// the kill events this hub hears from a region), so after a crossing that copy is often gone before this looks;
+    /// it still learns the local id only from a full update once the region is current, and does nothing for a
+    /// teleport's old region, so this stays.</summary>
     void SelfIn(string gridKey, GridClient c, Simulator? sim, Action<string>? log)
     {
         var current = c.Network.CurrentSim;

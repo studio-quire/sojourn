@@ -1040,10 +1040,11 @@ static class Program
     /// <summary>A physical kart (an LSL car vehicle) for seated border crossings: its script takes the sitter's keys,
     /// turns physical while sat on, drives forward at up to 10 m/s and steers (or, as a train, drives itself once started);
     /// "kart controls taken" when it has them. "release" from its owner on channel 7134 lets go of them (said in a long
-    /// line, as a train's script says its own news), "take" takes them again, "unsit" stands the sitter up.</summary>
+    /// line, as a train's script says its own news), "take" takes them again, "unsit" stands the sitter up; with restart 1,
+    /// crossing into a region it stops and asks for the keys again, as at a sit.</summary>
     static async Task<string> Kart(string rest)
     {
-        const string usage = "ERR kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1]";
+        const string usage = "ERR kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1] [restart 1]";
         // the options after the place, in any order
         var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
         string Option(string key)
@@ -1072,6 +1073,9 @@ static class Program
         if (Option("lose") is { } ls && (!int.TryParse(ls, out lose) || lose < 0)) return usage;
         if (Option("start") is { } ss && !int.TryParse(ss, out start)) return usage;
         bool quiet = Option("quiet") == "1";
+        // restart 1: crossing into a region, it starts over as the blind tester's train did at some borders on Second Life
+        // (2026-11-26, 11-28): stopped, its keys let go of and asked for again, as at a sit
+        bool restart = Option("restart") == "1";
         rest = string.Join(" ", words);
         if (NameAndPos(rest, "Walk Kart") is not var (name, pos)) return usage;
         var sim = client.Network.CurrentSim;
@@ -1084,6 +1088,7 @@ static class Program
             + "integer STEP = " + step + "; float ENDX = " + endx.ToString(System.Globalization.CultureInfo.InvariantCulture) + "; "
             + "integer thr; integer ended; integer nags; integer nagTicks; integer HOVER = " + (hover ? 1 : 0) + "; integer hoverTicks; "
             + "integer LOSE = " + lose + "; integer START = " + start + "; integer QUIET = " + (quiet ? 1 : 0) + "; integer presses; "
+            + "integer RESTART = " + (restart ? 1 : 0) + "; string REG; "
             + "default { state_entry() { llSitTarget(<0, 0, 0.75>, ZERO_ROTATION); "
             + "if (HOVER) llSetText(\"Throttle 0%\\nSpeed 0 km/h\", <1, 1, 1>, 1.0); else llSetText(\"\", ZERO_VECTOR, 0); "
             + "K = CONTROL_FWD | CONTROL_BACK | CONTROL_ROT_LEFT | CONTROL_ROT_RIGHT | CONTROL_LEFT | CONTROL_RIGHT; "
@@ -1097,12 +1102,17 @@ static class Program
             + "else if (msg == \"unsit\" && llAvatarOnSitTarget() != NULL_KEY) llUnSit(llAvatarOnSitTarget()); } "
             + "changed(integer c) { if (c & CHANGED_LINK) { key who = llAvatarOnSitTarget(); "
             + "if (who != NULL_KEY) { llSetStatus(STATUS_PHYSICS, TRUE); llRequestPermissions(who, PERMISSION_TAKE_CONTROLS); if (LOOP != \"\") llLoopSound(LOOP, 1.0); "
+            // (restart: the region looked at every 0.2 s while sat on; OpenSim gave the script nothing usable at a crossing)
+            + "if (RESTART && !STEP && !TRAIN) { REG = llGetRegionName(); llSetTimerEvent(0.2); } "
             + "if (STEP) { thr = START; if (START) llOwnerSay(\"throttle \" + (string)thr); llSetTimerEvent(0.1); } } "
             + "else { llSetStatus(STATUS_PHYSICS, FALSE); llStopSound(); if (STEP) llSetTimerEvent(0); llSay(0, \"kart empty\"); } } } "
             + "run_time_permissions(integer p) { if (p & PERMISSION_TAKE_CONTROLS) { llTakeControls(K, TRUE, FALSE); llSay(0, \"kart controls taken\"); } } "
             // a train drives on its own once started, whatever the keys (ticks of 0.1 s; the motor set again each, as it decays)
             // a throttle train: the motor at the throttle each tick; past ENDX the track ends, said as the blind tester's train says it
-            + "timer() { if (STEP) { llSetVehicleVectorParam(VEHICLE_LINEAR_MOTOR_DIRECTION, <thr * 0.1, 0, 0>); "
+            + "timer() { if (RESTART && !STEP && !TRAIN) { if (llGetRegionName() != REG && llAvatarOnSitTarget() != NULL_KEY) { REG = llGetRegionName(); "
+            + "llSetVehicleVectorParam(VEHICLE_LINEAR_MOTOR_DIRECTION, ZERO_VECTOR); llReleaseControls(); llSay(0, \"Stopped\"); "
+            + "llRequestPermissions(llAvatarOnSitTarget(), PERMISSION_TAKE_CONTROLS); } return; } "
+            + "if (STEP) { llSetVehicleVectorParam(VEHICLE_LINEAR_MOTOR_DIRECTION, <thr * 0.1, 0, 0>); "
             + "if (ENDX > 0 && !ended && llGetPos().x > ENDX) { ended = TRUE; nags = 2; nagTicks = 0; llSay(0, \"sensor : No further track guide detected\"); } "
             + "else if (ended && nags > 0 && ++nagTicks >= 20) { nagTicks = 0; if (llVecMag(llGetVel()) > 0.5) { nags--; llSay(0, \"no_sensor : No Guide found\"); } } "
             + "if (HOVER && ++hoverTicks >= 10) { hoverTicks = 0; llSetText(\"Throttle \" + (string)thr + \"%\\nSpeed \" + (string)llRound(llVecMag(llGetVel()) * 3.6) + \" km/h\", <1, 1, 1>, 1.0); } "
