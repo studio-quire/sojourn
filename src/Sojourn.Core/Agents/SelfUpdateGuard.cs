@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace Sojourn.Core.Agents;
 
 /// <summary>
-/// Keeps other objects' movement off the agent's own position. LibreMetaverse 3.2.0 (ObjectManager's
+/// Keeps other objects' movement off the agent's own position. LibreMetaverse up to 3.2.0 (ObjectManager's
 /// ImprovedTerseObjectUpdateHandler) moves Client.Self by any terse update whose local id is the agent's, from any
 /// region: local ids are only unique within a region (OpenSim starts each region's at a random base, so there they
 /// practically never meet; SL's simulators number their own), so an object in a neighbour (every region the agent has a
@@ -23,6 +23,11 @@ namespace Sojourn.Core.Agents;
 /// block updates its own object as LibreMetaverse would (decoded the same way, the TerseObjectUpdate event raised for
 /// it), never the agent. By reflection on LibreMetaverse's private handler, event field and helpers: recheck them on an
 /// upgrade (it logs a warning and leaves LibreMetaverse's handler alone if they're gone).
+/// LibreMetaverse 3.5.0 (upstream d1d0a781, AgentManager.IsSelfIn) takes the agent's id only from the current region
+/// itself, which covers the neighbours; it still compares the id alone there, so the new region's object under the
+/// id that's still the old region's (after a teleport or crossing, until WorldHub.SelfIn) moved the agent as before,
+/// and the replacement stays (checked against 3.5.0's handler: the same decoding, the id check its only change). It's
+/// also what dates the agent's updates (<see cref="LastArrival"/>, <see cref="NewerThanReply"/>).
 /// SOJOURN_SELF_GUARD=0 leaves LibreMetaverse's handler in place, for comparing.
 /// Written by Claude Opus 5.5, 2026-10-28.
 /// </summary>

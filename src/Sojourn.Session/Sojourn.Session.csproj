@@ -18,9 +18,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="SkiaSharp" Version="4.152.0" />
+    <PackageReference Include="SkiaSharp" Version="4.156.1" />
     <!-- shaping for text in fallback faces: emoji sequences (ZWJ, skin tones, keycaps), combining marks (Assistant/FallbackText.cs) -->
-    <PackageReference Include="SkiaSharp.HarfBuzz" Version="4.152.0" />
+    <PackageReference Include="SkiaSharp.HarfBuzz" Version="4.156.1" />
   </ItemGroup>
 
   <ItemGroup>

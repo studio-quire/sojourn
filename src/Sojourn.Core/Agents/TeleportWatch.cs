@@ -7,8 +7,8 @@ using Microsoft.Extensions.Logging;
 namespace Sojourn.Core.Agents;
 
 /// <summary>
-/// What a teleport is doing, read from the protocol itself. LibreMetaverse 3.2.0's own teleport status misses what a
-/// person needs to hear:
+/// What a teleport is doing, read from the protocol itself. LibreMetaverse's own teleport status (3.2.0, and 3.5.0,
+/// whose teleport code is the same) misses what a person needs to hear:
 /// - A request is answered by TeleportStart, TeleportLocal or TeleportFailed (the message template says so); a refusal
 ///   comes without a TeleportStart before it. LibreMetaverse drops a TeleportFailed while its status is None or
 ///   Finished, and its TeleportAsync sets None before sending, so every refusal of that kind went unheard and its

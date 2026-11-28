@@ -120,14 +120,12 @@ public sealed class Look
         });
     }
 
-    /// <summary>LibreMetaverse 3.2.0 keeps the login response's active gestures (its "gestures" list, which the official
-    /// viewer activates) but never makes them active, and OpenSim marks an active gesture's item with flag 1: both go
-    /// into the active list once the inventory has loaded, and their assets are read so their triggers work.</summary>
+    /// <summary>The login response's active gestures (its "gestures" list, which the official viewer activates) are
+    /// LibreMetaverse's own since 3.5.0 (upstream e9464e1b: 3.2.0 never read the list, so until then none came back
+    /// active on Second Life), and OpenSim marks an active gesture's item with flag 1 instead: those go into the active
+    /// list once the inventory has loaded, and every active gesture's asset is read so its trigger works.</summary>
     void RestoreActiveGestures(GridClient c)
     {
-        if (c.Network.LoginResponseData?.Gestures is { } atLogin)
-            foreach (var (item, asset) in atLogin)
-                if (item != UUID.Zero && asset != UUID.Zero) c.Self.ActiveGestures[item] = asset;
         try { RestoreFlaggedGestures(c); }
         finally { _s.Gestures.WarmTriggers(); }
     }

@@ -4,7 +4,7 @@ Written by Claude Opus 5.5, 2026-10-20. Agent-facing. Checked 2026-10-20 against
 - https://wiki.secondlife.com/wiki/Channel_and_Version_Requirements (last edited 2013)
 - https://wiki.secondlife.com/wiki/AGENT_AUTOMATED, https://wiki.secondlife.com/wiki/Third_Party_Viewer_Directory
 - https://www.lindenlab.com/tos (Terms of Service, "Effective: July 31, 2017"), https://www.lindenlab.com/legal/second-life-terms-and-conditions (SL Policy), https://www.lindenlab.com/legal/community-standards
-- Official viewer source (secondlife/viewer, develop): `lllogininstance.cpp`, `lltranslate.cpp`; LibreMetaverse master `LibreMetaverse/Login.cs` (we use the 3.2.0 package; assumed close)
+- Official viewer source (secondlife/viewer, develop): `lllogininstance.cpp`, `lltranslate.cpp`; LibreMetaverse master `LibreMetaverse/Login.cs` (we use the 3.5.0 package; assumed close)
 
 # Linden Lab's TPV policy and what it means for Sojourn
 

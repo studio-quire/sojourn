@@ -7,8 +7,8 @@ namespace Sojourn.Core.Agents;
 
 /// <summary>
 /// Opening a circuit to a region (at login, on a teleport, a crossing or a neighbour) begins with UseCircuitCode, and
-/// LibreMetaverse 3.2.0 sends it once: it resends unacknowledged packets only from timers it starts after the region's
-/// handshake, so a lost UseCircuitCode, or one the region dropped because it wasn't expecting the agent yet, leaves it
+/// LibreMetaverse sends it once (3.2.0, and 3.5.0 alike): it resends unacknowledged packets only from timers it starts
+/// after the region's handshake, so a lost UseCircuitCode, or one the region dropped because it wasn't expecting the agent yet, leaves it
 /// waiting the full 60 s for an ACK that never comes, the teleport stuck between regions. On the main grid's way out,
 /// 2026-10-28, the region sent the agent home and the circuit to home never answered ("Failed to get ACK for
 /// UseCircuitCode packet" a minute later; the session got back only by logging in again). The viewer sends it

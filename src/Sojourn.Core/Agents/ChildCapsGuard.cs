@@ -7,7 +7,8 @@ using Microsoft.Extensions.Logging;
 namespace Sojourn.Core.Agents;
 
 /// <summary>
-/// Connects the neighbouring regions (child agents) in place of LibreMetaverse 3.2.0's own handlers, which lose one.
+/// Connects the neighbouring regions (child agents) in place of LibreMetaverse's own handlers, which lose one (3.2.0;
+/// 3.5.0's are the same).
 /// A neighbour comes as EnableSimulator (its endpoint, handle and size) and EstablishAgentCommunication (its seed
 /// capability) on the current region's event queue, usually in one batch; LibreMetaverse raises each event on a task
 /// of its own, so the two handlers run at once. Each looks the endpoint up, and when both miss (the other hasn't added
@@ -69,7 +70,8 @@ public sealed class ChildCapsGuard
     }
 
     /// <summary>Take one of LibreMetaverse's event handlers off (its delegate is equal to one made from the same method
-    /// and object). False, logged, if 3.2.0's method isn't there: then its handler stays and the check below is all.</summary>
+    /// and object). False, logged, if LibreMetaverse's method isn't there: then its handler stays and the check below
+    /// is all.</summary>
     static bool Unregister(GridClient c, object owner, string evt, string method, ILogger log)
     {
         var mi = owner.GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);

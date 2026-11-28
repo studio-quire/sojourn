@@ -165,6 +165,10 @@ public sealed partial class InventoryOps
             // (as RequestUpdateItems: the asset isn't the viewer's to set, a transaction's hash stands for it)
             if (update.Remove("asset_id") | update.Remove("shadow_id"))
                 if (item.TransactionID != UUID.Zero) update["hash_id"] = item.TransactionID;
+            // LibreMetaverse 3.5.0 writes the thumbnail LibreMetaverse last knew into the item's OSD, and InventoryMeta
+            // sets and removes thumbnails without telling it, so a rename could put back one taken off; the viewer
+            // sends only what changed, and a thumbnail is never changed here
+            update.Remove("thumbnail");
             try { await PatchAsync(cap, false, item.UUID, update, $"change to {item.Name}", ct); }
             catch (LeapError)
             {

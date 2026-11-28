@@ -43,13 +43,13 @@ file.
 
 | Package | Licence |
 |---|---|
-| LibreMetaverse, LibreMetaverse.Imaging.Skia, .ModelFormats, .Rendering.MeshFoundry (3.2.0; 3.3.0 in one tool) | BSD 3-Clause |
-| CoreJ2K, CoreJ2K.Skia (2.4.1) | BSD 3-Clause |
+| LibreMetaverse, LibreMetaverse.Imaging.Skia, .ModelFormats, .Rendering.MeshFoundry (3.5.0; 3.3.0 in one tool) | BSD 3-Clause |
+| CoreJ2K, CoreJ2K.Skia (2.4.2) | BSD 3-Clause |
 | Silk.NET: Vulkan, OpenXR, Windowing, Input, Shaderc and their extensions (2.23.0) | MIT |
 | Silk.NET.Shaderc.Native (shaderc) | Apache 2.0 |
 | Ultz.Native.GLFW (GLFW, through Silk.NET) | zlib |
-| SkiaSharp (4.152.0) | MIT |
-| SkiaSharp.HarfBuzz (4.152.0), HarfBuzzSharp (14.2.1; HarfBuzz itself under the Old MIT licence) | MIT |
+| SkiaSharp (4.156.1) | MIT |
+| SkiaSharp.HarfBuzz (4.156.1), HarfBuzzSharp (14.4.0; HarfBuzz itself under the Old MIT licence) | MIT |
 | NVorbis (0.10.5) | MIT |
 | OggVorbisEncoder (1.2.2) | MIT |
 | Microsoft.Diagnostics.Tracing.TraceEvent (3.1, `tools/heapwho`, `tools/alloctrace` only) | MIT |
