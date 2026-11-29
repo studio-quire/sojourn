@@ -323,7 +323,7 @@ docstring with its checks in full):
   landmark out and Enter again teleporting by it, the notecard copied and opened from its copy, Escape back; Control+S
   keeping both; a marker taken out coming back at the end, said. By the ops: a rewrite with no places in it keeping both
   (the new asset's embedded block byte for byte the old one's, read from the grid's `Asset.db`), `append`, a copy out
-  after all that, and the same card in a box through `object.content.save`, confirmed by keys. The card in the box by keys
+  after all that, and the same card in a box through `object.content.save`, which doesn't ask in her own box. The card in the box by keys
   (Objects, Contents, Enter): what it holds said and listed, Enter copying the landmark out of it there. Then by keys on the
   card in her inventory: a landmark copied (Control+C) and put in at the caret by Control+Shift+V, its marker numbered apart
   from the one of the same name, its line saying it goes in; the inner card marked by Delete, its line saying so; one save
@@ -331,6 +331,10 @@ docstring with its checks in full):
   list read again, the new one copying out. Only the local grid: Second Life still has to show a save and a copy out on a
   real card, no-copy items with a shadow_id among them, and a card saved with something put in (OpenSim's copy out goes by
   the item's id in its owner's inventory, not by the card's block).
+- **a no-modify notecard** (`ACCESS_STEPS=no-modify`; under a minute): the visitor's `nomodcard` offers a card whose next
+  owner may copy and transfer it but not modify it. From the inventory it opens read only, said so, typing and Control+S
+  changing nothing and Escape closing it without asking; put in her box, `object.content.get` says `can_modify` false
+  and `object.content.save` is refused in words naming it.
 - **every part**: the `treasure` chest's four parts listed and named, Enter on the lid heard by its script (not the
   root's), its faces (with the renderer "The top, face 0", Enter there heard as face 0; without, the list says it needs
   the view), the object's line saying touchable and the menu's Touch landing on the lid, `//touch` by name, by part and by face.

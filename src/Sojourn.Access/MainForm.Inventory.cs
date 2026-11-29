@@ -1236,6 +1236,8 @@ public sealed partial class MainForm
         // (a blank window says nothing to a screen reader: the blind tester's scripts opened so, 2026-11-15)
         bool empty = string.IsNullOrWhiteSpace(r.Str("text")) && r["embedded"] is not JsonArray { Count: > 0 };
         var card = script ? null : new CardHeld(this, p, item.Name, item.UUID, UUID.Zero, r);
+        // read only without modify on it, as the viewer's preview opens it (LLPreview::canModify)
+        bool canModify = (item.Permissions.OwnerMask & PermissionMask.Modify) != 0;
         var editor = new EditorForm(script ? "Script" : "Notecard", item.Name, r.Str("text") ?? "", async text =>
         {
             if (card != null) return await card.SaveAsync(text);
@@ -1245,9 +1247,9 @@ public sealed partial class MainForm
             return w["compiled"]?.GetValue<bool>() == false && errors.Count == 0
                 ? ("Saved. This grid compiles a script only once it's inside an object.", null, null)
                 : ScriptSaved(errors);
-        }, text => Reader?.Answer(text, keep: false));
+        }, text => Reader?.Answer(text, keep: false), readOnly: !canModify, caretAtEnd: false);
         card?.Opened(editor);
-        var heldSaid = card?.Said;
+        var heldSaid = Joined(canModify ? null : NoModifyWords(item.Name, card), card?.Said);
         editor.OpenFirstLink = OpenFirstLink;
         editor.FormClosed += (_, _) =>
         {

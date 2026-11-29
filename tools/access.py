@@ -1803,6 +1803,7 @@ def step_list(run, nonce, tester_id, procs):
         ("pasting into what's inside an object, and copying all of it out", lambda: paste_into_contents(run, nonce, tester_id)),
         ("inventory", lambda: inventory(run, nonce)),
         ("notecards with things in them", lambda: notecards_embedded(run, nonce, tester_id)),
+        ("a no-modify notecard", lambda: notecard_no_modify(run, nonce, tester_id)),
         ("every part", lambda: parts(run)),
         ("your HUDs", lambda: huds(run, nonce)),
         ("a HUD that's one picture of buttons", lambda: hud_picture(run, nonce)),
@@ -6261,8 +6262,10 @@ def notecards_embedded(run, nonce, tester_id):
         m = mark()
         t = threading.Thread(target=save, daemon=True)
         t.start()
-        confirm_once_said(m, 30, ended=lambda: not t.is_alive())
+        asked = confirm_once_said(m, 30, ended=lambda: not t.is_alive())
         t.join(30)
+        # (it asked as a script's save until 2026-11-29, with words about scripts: only a script can act as her)
+        run.check("a card's save inside her own box doesn't ask", not asked, "it asked")
         run.check("object.content.save names both as moved", len(saved_in.get("moved_to_end", [])) == 2, json.dumps(saved_in)[:300])
         got = rpc("object.content.get", prim_id=box, item_id=inside["item_id"])
         run.check("and they're still in it", land in got.get("content", "") and inner in got.get("content", "") and "Rewritten" in got.get("content", ""), ascii(got)[:300])
@@ -6277,6 +6280,67 @@ def notecards_embedded(run, nonce, tester_id):
     left = [i for f in (lm_folder, folder) for n, i in inv_items(f).items() if n and n.startswith("Access Embed ")]
     if left:
         gated(run, "the step's things deleted", "TesselInventory", "delete", 30, ids=left, purge=True)
+
+
+def notecard_no_modify(run, nonce, tester_id):
+    """A card she may copy but not modify, as a bought thing's terms card (the blind tester's in a sound box, 2026-11-28:
+    opened from its Contents as if editable, then a save failed with "Upload failed: failure"): opened from the
+    inventory it's read only, said so, Control+S and typing change nothing and Escape closes it without asking; inside
+    her own box the read says it can't be changed (can_modify) and a save is refused in words, before any upload."""
+    name = f"Access No Mod {nonce}"
+    folder = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+    m = mark()
+    v(f"nomodcard {name} {tester_id}")
+    if not run.expect("(the visitor offers a no-modify card)", [name], m, NOTICE_SECS) or not open_newest_notice(run, [name]):
+        return
+    key("1")
+    card = wait(lambda: inv_items(folder).get(name), 10)
+    if not run.check("(kept, in Notecards)", card, ", ".join(inv_items(folder))):
+        return
+    box = None
+    try:
+        key("alt+4")
+        wait_focus(lambda d: d["id"] == "inventory", 4)
+        inv_search(name, name)
+        m = mark()
+        key("enter")
+        ed = wait_focus(lambda d: d["id"] == "editorText", 6)
+        if run.check("Enter opens it, the focus in the text", ed, label(ed) if ed else focus_label()):
+            run.expect("it's said to be no-modify, to read and not change", [f"{name} is no-modify", "you can read it", "not change it"], m, 5)
+            was = value_of("id=editorText")
+            type_text("x")
+            m = mark()
+            key("ctrl+s")
+            time.sleep(1.5)
+            run.check("typing and Control+S change nothing", value_of("id=editorText") == was and not any("Saving" in (e.get("text") or "") for e in said_since(m)),
+                      ascii(value_of("id=editorText"))[:80])
+            key("esc")
+            run.check("Escape closes it without asking to save", wait_focus(lambda d: d["id"] == "inventory" or d["type"] == "TreeItem", 4), focus_label())
+        back_to_chat()
+
+        x, y, z, _ = tester_where()
+        box = api("TesselBuild", "create", 20, shape="box", pos=[x + 1.5, y, z], scale=[0.4, 0.4, 0.4], name=f"Access No Mod Box {nonce}")["id"]
+        api("TesselBuild", "addToContents", 20, id=box, item_id=card)
+        inside = wait(lambda: next((i for i in api("TesselBuild", "contents", 20, id=box, running=False).get("items", []) if i.get("name") == name), None), 8)
+        if run.check("(the card put in her box)", inside, ""):
+            got = editor_rpc("object.content.get", prim_id=box, item_id=inside["item_id"])
+            run.check("inside her box, read as one she can't change", got.get("can_modify") is False and "no modify" in got.get("content", ""), json.dumps(got)[:200])
+            req = urllib.request.Request(f"http://127.0.0.1:{API_PORT}/rpc", json.dumps({"method": "object.content.save", "params": {
+                "prim_id": box, "item_id": inside["item_id"], "content": "changed"}, "timeout": 30}).encode(), {"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=40) as r:
+                    out = json.load(r)
+            except urllib.error.HTTPError as e:   # (the bridge answers a refusal with 400 and the error)
+                out = json.loads(e.read() or b"{}")
+            run.check("and a save refused in words, naming it", "is no-modify" in json.dumps(out) and name in json.dumps(out), json.dumps(out)[:200])
+    finally:
+        back_to_chat()
+        if box:
+            api("TesselBuild", "take", 30, ids=[box], folder_id=folder)
+            time.sleep(1)
+        left = [i for n, i in inv_items(folder).items() if n and n.startswith("Access No Mod ")]
+        if left:
+            gated(run, "the step's things deleted", "TesselInventory", "delete", 30, ids=left, purge=True)
 
 
 def card_in_box_by_keys(run, name, boxname, lm_folder):

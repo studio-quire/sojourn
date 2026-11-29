@@ -38,10 +38,12 @@ public sealed partial class EditorForm : Form
     /// <param name="save">Saves the text: what to say, a script's errors (null when none), and the text as it now is when
     /// saving changed it (null otherwise).</param>
     /// <param name="embedded">What a notecard holds, listed under the text (null when nothing).</param>
-    /// <param name="readOnly">Something to read (a chat log): the same keys for moving around, nothing to save, the caret at the end.</param>
-    public EditorForm(string what, string name, string text, Func<string, Task<(string Said, string? Errors, string? Now)>> save, Action<string> say, ListView? embedded = null, bool readOnly = false)
+    /// <param name="readOnly">Something to read (a chat log, a no-modify card): the same keys for moving around, nothing to save.</param>
+    /// <param name="caretAtEnd">Where the caret starts: the end for a log, by default when read only; else the start.</param>
+    public EditorForm(string what, string name, string text, Func<string, Task<(string Said, string? Errors, string? Now)>> save, Action<string> say, ListView? embedded = null, bool readOnly = false, bool? caretAtEnd = null)
     {
         _readOnly = readOnly;
+        bool atEnd = caretAtEnd ?? readOnly;
         _what = what;
         _name = name;
         _save = save;
@@ -77,14 +79,17 @@ public sealed partial class EditorForm : Form
         ActiveControl = _text;
         Shown += (_, _) =>
         {
-            _text.SelectionStart = readOnly ? _text.TextLength : 0;
+            _text.SelectionStart = atEnd ? _text.TextLength : 0;
             _text.SelectionLength = 0;
             _text.Focus();
-            if (readOnly) _text.ScrollToCaret();
+            if (atEnd) _text.ScrollToCaret();
         };
     }
 
     public string Current => _text.Text;
+
+    /// <summary>Nothing here can be saved (a log, a no-modify card).</summary>
+    public bool IsReadOnly => _readOnly;
 
     /// <summary>What a notecard holds, put under the text (when a card that held nothing is given something, too).</summary>
     public void Held(ListView list)

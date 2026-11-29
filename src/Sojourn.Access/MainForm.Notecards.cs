@@ -72,7 +72,8 @@ public sealed partial class MainForm
                 copy.Visible = e is { Coming: false };
                 teleport.Visible = e is { Coming: false, Kind: "landmark" };
                 open.Visible = e is { Coming: false, Kind: "notecard" };
-                off.Visible = e != null;
+                off.Visible = e != null && Editor is not { IsReadOnly: true };
+                putIn.Visible = Editor is not { IsReadOnly: true };
                 off.Text = e is { Off: true } ? "&Keep it in the card" : e is { Coming: true } ? "&Don't put it in" : "&Remove from the card";
                 copy.ShortcutKeyDisplayString = e?.Copy == null ? "Enter" : "";
                 teleport.ShortcutKeyDisplayString = open.ShortcutKeyDisplayString = e?.Copy != null ? "Enter" : "";
@@ -93,6 +94,14 @@ public sealed partial class MainForm
         }
 
         bool InObject => _object != UUID.Zero;
+
+        /// <summary>A card opened read only (no-modify): said so, for a key that would change what it holds.</summary>
+        bool NoModify()
+        {
+            if (Editor is not { IsReadOnly: true }) return false;
+            _f.Answer($"{_cardName} is no-modify: you can copy what it holds into your inventory, but nothing can be taken off it or put on it.");
+            return true;
+        }
         public bool Any => _things.Count > 0;
         public bool Pending => _things.Any(t => t.Off || t.Coming);
 
@@ -112,6 +121,7 @@ public sealed partial class MainForm
         {
             Editor = editor;
             if (Any) editor.Held(Rows);
+            if (editor.IsReadOnly) return;
             editor.PutIn = PutInAsync;
             editor.PendingChanges = () => Pending;
         }
@@ -143,6 +153,7 @@ public sealed partial class MainForm
         /// out of the text again).</summary>
         void Toggle(Embedded e)
         {
+            if (NoModify()) return;
             if (e.Coming)
             {
                 _things.Remove(e);
@@ -161,6 +172,7 @@ public sealed partial class MainForm
         async Task PutInAsync()
         {
             await Task.Yield();
+            if (NoModify()) return;
             var store = _f.Store;
             var copied = _f._invClip.Select(id => store is { } s && s.Contains(id) ? s[id] : null).OfType<InventoryBase>().ToList();
             if (copied.Count == 0)

@@ -2541,10 +2541,18 @@ files, Mono, Running and Reset 2026-11-08).
     markers in the file, and keep their places when it's opened into the same card again. Radegast's open from and save to disk.
     Tests set `SOJOURN_TEST_FILES`, a folder standing in for both windows (the file named as the Save window would name it).
 - **Inside an object**: in the build editor's Content tab (or Objects' Contents), Enter on a script or notecard opens it from the object in
-  the same window. Control+S there goes through her confirmation, as anything changing a script in an object does at the gate
+  the same window. Control+S on a script there goes through her confirmation, as anything changing a script in an object does at the gate
   (`object.content.save`): this window comes forward with it selected in Notices, Enter or Escape, and the editor comes back. A
+  notecard's save asks only when the object isn't hers and things go on the card (they'd become its owner's); in her own it just
+  saves (until 2026-11-29 it asked with a script's warning). A
   notecard keeps and lists what it holds as one in the inventory does (Keys > What a notecard holds). A script needs copy and modify
   on it, as in the viewer, and says so. Space on a script in the Content list runs or stops it.
+- **No-modify** (the viewer's previews, `LLPreview::canModify`: modify on the item, and for one inside an object modify on the
+  object too): a card or script without it opens read only, said first ("Terms is no-modify: you can read it and copy what it
+  holds, but not change it."), no Save, Control+S and typing doing nothing, Escape closing it without asking; Delete and
+  Control+Shift+V on what it holds say why they can't. `object.content.get` says `can_modify`, and `object.content.save` refuses
+  one in words before any upload (Second Life answers a no-modify card's upload only with "failure", which is what the blind
+  tester heard after copying calling cards out of a sound box's terms card, 2026-11-28).
 - **Mono, Running and Reset**, a script inside an object's (the official viewer's two boxes and button, and Radegast's): check boxes and
   a button in the row after Save, a Tab from the text, each saying what it does when reached (Mono's description: "Compiles the
   script for Mono, Second Life's usual engine: faster, with 64 KB of memory where the older LSL2 has 16. Most scripts want it.

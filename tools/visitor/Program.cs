@@ -295,6 +295,7 @@ static class Program
                 }
             case "embedcard": return await EmbedCard(rest);
             case "nocopycard": return await NoCopyCard(rest);
+            case "nomodcard": return await NoModCard(rest);
             // a line of a conference as SL's event queue sends one: dialog 0, the session not the pair's. The session is the
             // visitor's own id, so a reply into it (a session's message, addressed to the session's id) reaches the visitor;
             // the packet by hand, as LibreMetaverse's InstantMessage turns that session into the pair's
@@ -1339,6 +1340,21 @@ static class Program
             AssetType.Notecard, UUID.Zero, InventoryType.Notecard, PermissionMask.Modify | PermissionMask.Transfer | PermissionMask.Move)
             ?? throw new Exception("couldn't create the notecard");
         await UploadCard(item, Encoding.UTF8.GetBytes("Linden text version 2\n{\nLLEmbeddedItems version 1\n{\ncount 0\n}\nText length 8\nno copy\n}\n"));
+        client.Inventory.GiveItem(item.UUID, item.Name, AssetType.Notecard, to, false);
+        return "offered " + name;
+    }
+
+    // nomodcard NAME TO: the same with copy and transfer for the next owner but not modify, a creator's terms card as
+    // bought things carry (the blind tester's in a sound box, 2026-11-28)
+    static async Task<string> NoModCard(string rest)
+    {
+        var parts = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var name = string.Join(' ', parts[..^1]);
+        var to = UUID.Parse(parts[^1]);
+        var item = await client.Inventory.CreateItemAsync(client.Inventory.FindFolderForType(FolderType.Notecard), name, "no modify for the next owner",
+            AssetType.Notecard, UUID.Zero, InventoryType.Notecard, PermissionMask.Copy | PermissionMask.Transfer | PermissionMask.Move)
+            ?? throw new Exception("couldn't create the notecard");
+        await UploadCard(item, Encoding.UTF8.GetBytes("Linden text version 2\n{\nLLEmbeddedItems version 1\n{\ncount 0\n}\nText length 9\nno modify\n}\n"));
         client.Inventory.GiveItem(item.UUID, item.Name, AssetType.Notecard, to, false);
         return "offered " + name;
     }

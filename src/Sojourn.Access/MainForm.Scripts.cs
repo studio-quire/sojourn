@@ -35,6 +35,12 @@ public sealed partial class MainForm
         ? ("Saved and compiled.", null, null)
         : ($"Saved; {errors.Count} {(errors.Count == 1 ? "error" : "errors")}, F8 goes to each: {string.Join(" ", errors.Take(3))}", string.Join("\r\n", errors), null);
 
+    /// <summary>Said on opening something read only for want of modify rights.</summary>
+    static string NoModifyWords(string name, CardHeld? card) =>
+        $"{name} is no-modify: you can read it{(card is { Any: true } ? " and copy what it holds" : "")}, but not change it.";
+
+    static string? Joined(string? a, string? b) => a == null ? b : b == null ? a : $"{a} {b}";
+
     static string RpcError(JsonNode? r) => r?["rpc_error"]?["message"]?.ToString() ?? r?["error"]?.ToString() ?? "no answer";
 
     async Task<JsonObject> ContentRpcAsync(string method, JsonObject args)
@@ -63,6 +69,10 @@ public sealed partial class MainForm
         // a Lua script stays Lua; otherwise Mono unless the grid says it's LSL2 (Mono is Second Life's default)
         var vm = got.Str("vm");
         var card = script ? null : new CardHeld(this, _pane, c.Name, c.Id, prim, got);
+        // read only without modify on it or on the object, as the viewer's editors open it (LLPreview::canModify): a
+        // creator's no-modify card in the blind tester's sound box was saved and failed with "Upload failed: failure"
+        // after she copied what it held (2026-11-28)
+        bool canModify = got["can_modify"]?.GetValue<bool>() ?? true;
         EditorForm? editor = null;
         editor = new EditorForm(script ? "Script" : "Notecard", c.Name, got.Str("content") ?? "", async text =>
         {
@@ -76,12 +86,12 @@ public sealed partial class MainForm
             var diags = (done["diagnostics"] as JsonArray)?.OfType<JsonObject>().Select(d => d.Int("row", 0) is > 0 and var row
                 ? $"Line {row}, column {d.Int("column", 0)}: {d.Str("message")}" : d.Str("message") ?? "").Where(x => x.Length > 0).ToList() ?? new();
             return ScriptSaved(ScriptErrorLines(diags));
-        }, text => Reader?.Answer(text, keep: false));
+        }, text => Reader?.Answer(text, keep: false), readOnly: !canModify, caretAtEnd: false);
         if (script)
             editor.UseScriptSwitches(mono: vm != "lsl2", monoShown: vm != "luau", running: got["running"]?.GetValue<bool>() ?? c.Running == true,
                 setRunning: want => SetRunningAsync(prim, c, want), reset: () => ResetScriptAsync(prim, c));
         card?.Opened(editor);
-        if (card?.Said is { } heldSaid) editor.Shown += (_, _) => Reader?.Answer(heldSaid, keep: false);
+        if (Joined(canModify ? null : NoModifyWords(c.Name, card), card?.Said) is { } heldSaid) editor.Shown += (_, _) => Reader?.Answer(heldSaid, keep: false);
         else if (empty) editor.Shown += (_, _) => Reader?.Answer($"{c.Name} came with no text: it's empty there, or Second Life sent none.", keep: false);
         editor.OpenFirstLink = OpenFirstLink;
         editor.FormClosed += (_, _) =>

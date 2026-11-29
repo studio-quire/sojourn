@@ -1688,6 +1688,14 @@ train's lines pasted), `tester-20261128T214253-61944c` (a stop where four region
   (`CrossingGuard.SecondGrantAsync`), the capabilities it adds logged once ("its second grant has N capabilities where
   the neighbour's had M"). Thumbnails, the other user of that service, were as affected; anything else a neighbour's
   grant lacks shows in that line.
+- All in 0.1.0.1281, sent the next night (#415) with what the logs showed, asking whether her partner's trains start
+  over at Torva in his own viewer.
+- Not raised by her (15:55): she opened the terms card inside one of her Legend Sounds boxes, copied its two calling
+  cards out, and a save followed (her Control+S or a Yes on closing; the log can't say which), asked with a script's
+  warning ("A script acts as you in-world...") and failed with "Not saved: Upload failed: failure": the card was most
+  likely no-modify, as a creator's terms card is, which the viewer opens read only. Now so here (`can_modify`, said on
+  opening), a no-modify save refused in words, and a card's save in her own object asks nothing (docs/access-app.md >
+  Scripts).
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 

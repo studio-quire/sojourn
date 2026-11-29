@@ -22,6 +22,17 @@ public sealed class ScriptEditor
     readonly ConcurrentDictionary<UUID, string> _vm = new();                  // script item id -> vm we saved it as
     readonly ConcurrentDictionary<UUID, SemaphoreSlim> _createGate = new();
     readonly ConcurrentDictionary<UUID, UUID> _savedAsset = new();             // item id -> asset our last save made
+    readonly ConcurrentDictionary<UUID, AssetType> _taskTypes = new();         // item id in a prim's contents -> its type, as listed
+
+    /// <summary>What an item in a prim's contents is, as its last listing said (null if never listed this session): for
+    /// the confirmations, which ask before a save that could run a script and not before a notecard's.</summary>
+    public AssetType? TaskItemType(UUID itemId) => _taskTypes.TryGetValue(itemId, out var t) ? t : null;
+
+    List<InventoryBase> Listed(List<InventoryBase> items)
+    {
+        foreach (var it in items.OfType<InventoryItem>()) _taskTypes[it.UUID] = it.AssetType;
+        return items;
+    }
 
     public ScriptEditor(AgentSession s) => _s = s;
 
@@ -165,9 +176,9 @@ public sealed class ScriptEditor
                     if (c.Network.CurrentSim?.Caps?.CapabilityURI("RequestTaskInventory") is not null)
                     {
                         var list = await c.Inventory.GetTaskInventoryAsync(prim.ID, prim.LocalID, c.Network.CurrentSim, cts.Token);
-                        if (!cts.IsCancellationRequested) return list ?? new List<InventoryBase>();
+                        if (!cts.IsCancellationRequested) return Listed(list ?? new List<InventoryBase>());
                     }
-                    else return await TaskInventoryUdpAsync(c, prim, cts.Token);
+                    else return Listed(await TaskInventoryUdpAsync(c, prim, cts.Token));
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
                 ct.ThrowIfCancellationRequested();
@@ -316,6 +327,11 @@ public sealed class ScriptEditor
         var items = await TaskInventoryAsync(prim, ct);
         var item = items.OfType<InventoryItem>().FirstOrDefault(i => i.UUID == itemId)
                    ?? throw new RpcFail(-32602, "Invalid params: Item not found in object");
+        // (Second Life answers a no-modify one's upload with "failure" and nothing more)
+        if ((item.Permissions.OwnerMask & PermissionMask.Modify) == 0)
+            throw new RpcFail(-32003, $"Forbidden: {item.Name} is no-modify, so it can't be changed");
+        if ((_s.State.PrimFlagsOf(prim) & PrimFlags.ObjectModify) == 0)
+            throw new RpcFail(-32003, "Forbidden: the object is no-modify for you, so nothing inside it can be changed");
         if (item.AssetType == AssetType.Notecard)
         {
             // read first, so what's embedded stays; if the card can't be read nothing is saved, rather than risk losing it
@@ -508,6 +524,9 @@ public sealed class ScriptEditor
         // the region's listing can lag a save (OpenSim doesn't bump the inventory serial for it): the asset we made, if any
         var data = await TaskTextAsync(prim, item, "Timeout: asset fetch failed", ct);
         var result = new JsonObject { ["success"] = true, ["prim_id"] = primId.ToString(), ["item_id"] = itemId.ToString() };
+        // sojourn: whether a save could go back, as the viewer's previews decide it (LLPreview::canModify: modify on the
+        // item, and on the object, permModify); a no-modify card is read only there
+        result["can_modify"] = (item.Permissions.OwnerMask & PermissionMask.Modify) != 0 && (_s.State.PrimFlagsOf(prim) & PrimFlags.ObjectModify) != 0;
         if (item.AssetType == AssetType.Notecard)
         {
             // sojourn: what the card holds, as readNotecard lists it
