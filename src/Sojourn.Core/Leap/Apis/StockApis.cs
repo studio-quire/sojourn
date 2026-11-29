@@ -275,6 +275,7 @@ public sealed class LLAgent : SessionApi
         }
         var p = Target(a, true) ?? throw new LeapError("requestSit could not find the sit target");
         if (S.RlvActive && S.RlvRefused(S.Rlv.CanSit(p.ID, S.RlvObject(p.ID)?.Position)) is { } rlv) throw new LeapError(rlv);
+        S.SitAsked();
         c.Self.RequestSit(p.ID, Vector3.Zero);   // the region's answer is taken up in AgentSession (AvatarSitResponse -> Sit)
         for (var i = 0; i < 25 && c.Self.SittingOn == 0; i++) await Task.Delay(200, ct);
         if (c.Self.SittingOn == 0) throw new LeapError("the region didn't seat me there (too far away, or no room to sit on it)");

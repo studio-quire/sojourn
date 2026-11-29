@@ -165,6 +165,7 @@ public sealed partial class AgentSession
     internal void SendSitUnchecked(ulong region, UUID id, Vector3 offset)
     {
         if (Client is not { } c || SimFor(c, region) is not { } sim) return;
+        SitAsked();
         c.Network.SendPacket(new AgentRequestSitPacket
         {
             AgentData = { AgentID = c.Self.AgentID, SessionID = c.Self.SessionID },
