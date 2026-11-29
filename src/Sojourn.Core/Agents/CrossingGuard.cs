@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using LibreMetaverse;
 using LibreMetaverse.Messages.Linden;
 using LibreMetaverse.Packets;
+using LibreMetaverse.StructuredData;
 using Microsoft.Extensions.Logging;
 
 namespace Sojourn.Core.Agents;
@@ -19,9 +21,10 @@ namespace Sojourn.Core.Agents;
 /// the viewer's process_crossed_region does (NetworkManager.ReuseCircuitForMoveIn, Simulator.SetSeedCaps). Until 3.5.0
 /// every crossing went what's called the slow way below: UseCircuitCode again on the circuit it already had (3), the
 /// handshake flag cleared (2), the region's capabilities and event queue started again, and a fresh appearance pass
-/// (which Look turns off anyway). Whether any of that is why a region let go of the blind tester's train at 3 of 53
-/// crossings and its script ran its sit handling again (2026-11-28) only her rides can show; each crossing logs which
-/// way it went (<see cref="SaidWay"/>), so her logs tell a slow or rebuilt one from the viewer's.
+/// (which Look turns off anyway). None of that was why a region let go of the blind tester's train at some borders and
+/// its script ran its sit handling again: on 1275 all 82 crossings of her ride went the viewer's way and 3 still did
+/// (2026-11-28). Each crossing logs which way it went (<see cref="SaidWay"/>) and its moments (<see cref="TimingsAsync"/>).
+/// A crossing that keeps the capabilities asks the seed for them again, as the viewer does (<see cref="SecondGrantAsync"/>).
 ///
 /// 1. Its crossing state machine (AgentManager.RegionCrossing.cs) calls Network.Connect, which sends
 ///    CompleteAgentMovement, makes the region current and only then waits for the reply. Up to 3.2.0 a region that
@@ -64,6 +67,8 @@ namespace Sojourn.Core.Agents;
 /// ms before it connects, as the unacknowledged wait did, so what that does to a seated crossing shows on a local grid.
 /// SOJOURN_ARRIVAL_DELAY_MS (TeleportWatch) holds every reply, heard late here too, so a second crossing can come while
 /// the first waits (4). SOJOURN_FAST_CROSSING=0 (AgentSession) has every crossing go the slow way, as up to 3.2.0.
+/// SOJOURN_TEST_CHILD_CAPS=A,B takes those out of a kept grant as a crossing moves in, as Second Life's neighbour grant
+/// lacks some (OpenSim grants the same either way), so the second grant has to bring them back (SecondGrantAsync).
 /// Written by Claude Opus 5.5 (1 and 2 2026-10-21; 3 and 4 2026-11-01; for 3.5.0's fast crossing 2026-11-28).
 /// </summary>
 public sealed class CrossingGuard
@@ -80,11 +85,14 @@ public sealed class CrossingGuard
 
     /// <param name="Circuit">the region's Simulator as the crossing began (null: no circuit there yet), with its
     /// capabilities then and why LibreMetaverse will move in on it the slow way (null: the fast way)</param>
-    sealed record Target(IPEndPoint Ep, ulong Handle, Simulator? Circuit, Caps? CapsThen, string? SlowWhy)
+    sealed record Target(IPEndPoint Ep, ulong Handle, Simulator? Circuit, Caps? CapsThen, string? SlowWhy, long HeardTs)
     {
         public volatile string? Name;   // once its circuit is known: a failed crossing has dropped it by the time it's said
         public int Said;                // its way logged (SaidWay), once
+        public long MovedTs, ReplyTs;   // Stopwatch timestamps: made current (CompleteAgentMovement just sent), its reply
     }
+
+    long _releaseTs, _takeTs;           // the last ScriptControlChange letting go of keys, and taking them (Stopwatch)
 
     static readonly bool On = Environment.GetEnvironmentVariable("SOJOURN_CROSSING_GUARD") != "0";
     static readonly int NoAckMs = int.TryParse(Environment.GetEnvironmentVariable("SOJOURN_CROSSING_NOACK"), out var ms) ? ms : 0;
@@ -108,6 +116,8 @@ public sealed class CrossingGuard
         var g = new CrossingGuard(c, log, tell);
         Guards.AddOrUpdate(c, g);
         g.WrapCrossedRegion();
+        PoolLag.Start();
+        if (CapsMap == null) log.LogWarning("region crossing guard: LibreMetaverse's Caps has no _Caps; a crossing that keeps a neighbour's capabilities can't take the region's second grant");
         // a teleport into a neighbour already connected meets the same wait (3); the catch-all handler runs on its own
         // task beside LibreMetaverse's, which is blocked in Connect meanwhile
         c.Network.RegisterEventCallback("", (name, msg, _) =>
@@ -119,9 +129,18 @@ public sealed class CrossingGuard
         c.Network.SimConnected += (_, e) => { if (e.Simulator != null) g._up[e.Simulator] = true; };
         c.Self.RegionCrossed += (_, e) => { if (e.NewSimulator == null) g.Failed(); };
         c.Objects.AvatarUpdate += (_, e) => g.AvatarSent(e.Simulator, e.Avatar.ID);
+        c.Network.RegisterCallback(PacketType.ScriptControlChange, (_, e) =>
+        {
+            if (e.Packet is not ScriptControlChangePacket p) return;
+            long now = Stopwatch.GetTimestamp();
+            foreach (var d in p.Data)
+                if (d.TakeControls) Volatile.Write(ref g._takeTs, now);
+                else Volatile.Write(ref g._releaseTs, now);
+        }, false);
         c.Network.RegisterCallback(PacketType.AgentMovementComplete, (_, e) =>
         {
             if (e.Simulator is not { } sim) return;
+            if (g._target is { ReplyTs: 0 } t && t.Ep.Equals(sim.IPEndPoint)) t.ReplyTs = Stopwatch.GetTimestamp();
             // (test) a reply held back is heard late here too, as LibreMetaverse hears it (TeleportWatch.WireReply)
             if (TeleportWatch.ArrivalDelayMs > 0)
                 _ = Task.Delay(TeleportWatch.ArrivalDelayMs).ContinueWith(_ => g._completeAt[sim] = Environment.TickCount64);
@@ -137,8 +156,10 @@ public sealed class CrossingGuard
             if (c.Network.CurrentSim is not { } sim || !c.Self.IsCrossing()) return;
             if (g._target is { } t && t.Ep.Equals(sim.IPEndPoint))
             {
+                if (t.MovedTs == 0) t.MovedTs = Stopwatch.GetTimestamp();
                 if (sim.Name is { Length: > 0 } n) t.Name = n;
                 g.SaidWay(t, sim);
+                _ = g.TimingsAsync(t);
             }
             _ = g.WatchAsync(sim, Environment.TickCount64);
         };
@@ -168,6 +189,7 @@ public sealed class CrossingGuard
         _c.Network.UnregisterEventCallback("CrossedRegion", lmv);
         _c.Network.RegisterEventCallback("CrossedRegion", (name, msg, sim) =>
         {
+            long heard = Stopwatch.GetTimestamp();
             try
             {
                 if (msg is CrossedRegionMessage m)
@@ -175,7 +197,7 @@ public sealed class CrossingGuard
                     var ep = new IPEndPoint(m.IP, m.Port);
                     var circuit = _c.Network.FindSimulator(ep);
                     var slowWhy = SlowWhy(circuit);
-                    _target = new Target(ep, m.RegionHandle, circuit, circuit?.Caps, slowWhy) { Name = circuit?.Name is { Length: > 0 } n ? n : null };
+                    _target = new Target(ep, m.RegionHandle, circuit, circuit?.Caps, slowWhy, heard) { Name = circuit?.Name is { Length: > 0 } n ? n : null };
                     _superseded.TryRemove(ep, out long _);   // back into it: its reply is wanted again
                     if (On) Supersede(ep);
                     if (slowWhy != null) Release(ep, "crossing");   // (the fast way sends no UseCircuitCode, so nothing waits)
@@ -246,11 +268,90 @@ public sealed class CrossingGuard
         string way = t.Circuit == null || !ReferenceEquals(t.Circuit, sim) ? "on a new circuit (none there as it began)"
             : t.SlowWhy is { } why ? $"the slow way ({why})"
             : "on its circuit as it was, as the viewer does";
+        bool kept = t.CapsThen != null && ReferenceEquals(sim.Caps, t.CapsThen);
         string caps = t.CapsThen == null ? "capabilities fetched (it had none yet)"
-            : ReferenceEquals(sim.Caps, t.CapsThen) ? "capabilities kept"
+            : kept ? "capabilities kept"
             : _c.Settings.Agent.FastRegionCrossing ? "capabilities started again (the crossing brought another seed)"
             : "capabilities started again";
-        _log.LogInformation("crossing into {Region}: {Way}; {Caps}", sim.Name is { Length: > 0 } n ? n : t.Ep.ToString(), way, caps);
+        string name = sim.Name is { Length: > 0 } n ? n : t.Ep.ToString();
+        _log.LogInformation("crossing into {Region}: {Way}; {Caps}", name, way, caps);
+        if (kept) _ = SecondGrantAsync(sim, t.CapsThen!, name);
+    }
+
+    /// <summary>A crossing's moments in milliseconds from its CrossedRegion reaching us, logged a few seconds after it
+    /// moved in: CompleteAgentMovement sent, the region's reply, a script letting go of the keys and taking them (any
+    /// seat's, from half a second before to 5 s after), and the thread pool's longest wait from a second before to the reply
+    /// (<see cref="PoolLag"/>: LibreMetaverse hands CrossedRegion to the pool, so a busy pool holds the crossing back).
+    /// For the blind tester's train, whose script starts over as if just sat on at some borders (8 of about 200 by
+    /// 2026-11-28, Torva both times she crossed it): whether those crossings were slow here, or the regions slow.</summary>
+    async Task TimingsAsync(Target t)
+    {
+        try
+        {
+            for (int i = 0; i < 40 && t.ReplyTs == 0; i++) await Task.Delay(100).ConfigureAwait(false);
+            await Task.Delay(2500).ConfigureAwait(false);   // a script's take comes about a second after its release
+            long f = Stopwatch.Frequency;
+            string Ms(long ts) => $"{(ts - t.HeardTs) * 1000 / f:+0;-0} ms";
+            bool Near(long ts) => ts != 0 && ts > t.HeardTs - f / 2 && ts < t.HeardTs + 5 * f;
+            var parts = new List<string> { $"CompleteAgentMovement sent {Ms(t.MovedTs)}",
+                t.ReplyTs != 0 ? $"the region's reply {Ms(t.ReplyTs)}" : "no reply from the region within 4 s" };
+            long rel = Volatile.Read(ref _releaseTs), take = Volatile.Read(ref _takeTs);
+            if (Near(rel)) parts.Add($"a script let go of keys {Ms(rel)}");
+            if (Near(take)) parts.Add($"took keys {Ms(take)}");
+            parts.Add(PoolLag.LongestMs(t.HeardTs - f, Math.Max(t.ReplyTs, t.MovedTs)) is { } pool
+                ? $"the thread pool's longest wait from a second before to then {pool} ms" : "the thread pool not sampled");
+            _log.LogInformation("crossing into {Region}, timed from its CrossedRegion reaching us: {Parts}", t.Name ?? t.Ep.ToString(), string.Join("; ", parts));
+        }
+        catch (Exception e) { _log.LogDebug(e, "crossing timings"); }
+    }
+
+    static readonly FieldInfo? CapsMap = typeof(Caps).GetField("_Caps", BindingFlags.Instance | BindingFlags.NonPublic);
+    string? _lastAdded;
+    static readonly string[] TestChildLacks = (Environment.GetEnvironmentVariable("SOJOURN_TEST_CHILD_CAPS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>A crossing that kept the region's capabilities asks its seed for them again and takes the second grant
+    /// if it's bigger, as the viewer's setSeedCapability does on a duplicate seed (requestBaseCapabilitiesCompleteCoro,
+    /// "most likely content": Second Life grants an agent in a neighbour fewer, the inventory service among them, SH-3895).
+    /// Without it, from the first crossing on 1275 the region said it had no inventory service and Access's favourites
+    /// told the blind tester the grid didn't have them (2026-11-28). The new set is swapped in whole, so a reader on
+    /// another thread keeps the one it had.</summary>
+    async Task SecondGrantAsync(Simulator sim, Caps caps, string name)
+    {
+        if (CapsMap == null || caps.SeedCapsURI is not { } seed) return;
+        try
+        {
+            var (resp, data) = await _c.HttpCapsClient.PostAsync(seed, OSDFormat.Xml, Caps.AllCapabilities, CancellationToken.None).ConfigureAwait(false);
+            if (resp is not { IsSuccessStatusCode: true } || data is not { Length: > 0 } || OSDParser.Deserialize(data) is not OSDMap m)
+            {
+                _log.LogInformation("crossing into {Region}: its seed asked again answered {Status}; capabilities as they were",
+                    name, resp == null ? "nothing" : (int)resp.StatusCode);
+                return;
+            }
+            if (!ReferenceEquals(sim.Caps, caps) || CapsMap.GetValue(caps) is not Dictionary<string, Uri> had) return;
+            if (TestChildLacks.Length > 0)
+            {
+                // (test) a neighbour's grant as Second Life's, short of these, before the second grant is weighed
+                had = had.Where(kv => !TestChildLacks.Contains(kv.Key)).ToDictionary();
+                CapsMap.SetValue(caps, had);
+            }
+            var got = new Dictionary<string, Uri>();
+            foreach (var k in m.Keys)
+                if (m[k]?.AsUri() is { } u) got[k] = u;
+            if (got.Count <= had.Count)
+            {
+                _log.LogDebug("crossing into {Region}: the second grant has {Got} capabilities, as many as before or fewer; kept", name, got.Count);
+                return;
+            }
+            var added = got.Keys.Where(k => !had.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
+            foreach (var k in added) _c.CapsRateLimiter.RegisterCapUri(k, got[k]);
+            CapsMap.SetValue(caps, got);
+            // on Second Life every crossing does this: said whole when what it adds changes, else only in debug
+            string what = string.Join(", ", added);
+            var level = Interlocked.Exchange(ref _lastAdded, what) == what ? LogLevel.Debug : LogLevel.Information;
+            _log.Log(level, "crossing into {Region}: its second grant has {Got} capabilities where the neighbour's had {Had}, taken as the viewer does (added {Added})",
+                name, got.Count, had.Count, what);
+        }
+        catch (Exception e) { _log.LogInformation("crossing into {Region}: its seed asked again failed ({Msg}); capabilities as they were", name, e.Message); }
     }
 
     /// <summary>3: while Network.Connect waits for UseCircuitCode's acknowledgement on a circuit already up to the

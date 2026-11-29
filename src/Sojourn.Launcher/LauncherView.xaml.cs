@@ -579,7 +579,7 @@ public partial class LauncherView : UserControl
         string? hash;
         if (_account is { } a)
         {
-            hash = PasswordHash.Of(PassBox.SecurePassword) ?? LoginStore.HashOf(a);
+            hash = PasswordHash.Of(PassBox.SecurePassword, a.Grid) ?? LoginStore.HashOf(a);
             if (hash == null) { Wrong(PassBox); return; }
             account = a;
         }
@@ -589,7 +589,7 @@ public partial class LauncherView : UserControl
             if (name.Length is 0 or > 2) { Wrong(UserBox); return; }
             string grid = GridSl.IsChecked == true ? Grids.Main : GridBeta.IsChecked == true ? Grids.Beta : Grids.Normalise(UriBox.Text) ?? "";
             if (grid.Length == 0) { Wrong(UriBox); return; }
-            hash = PasswordHash.Of(PassBox.SecurePassword);
+            hash = PasswordHash.Of(PassBox.SecurePassword, grid);
             if (hash == null) { Wrong(PassBox); return; }
             account = new SavedAccount { First = name[0], Last = name.Length > 1 ? name[1] : "Resident", Grid = grid };
         }

@@ -14531,7 +14531,10 @@ def driving_after(run):
     run.check("the kart steers to about 6 m from them", near, f"{start:.0f} m away at the start, {away(target):.1f} now")
     run.expect("and says it's with them once stopped", [f"With {VISITOR[0]} {VISITOR[1]}"], m, 15)
     stopped = away(target)
-    run.check("not running into them", stopped > 3.5, f"stopped {stopped:.1f} m away")
+    # (the kart is 2 m long with her at its middle, so it meets them about 1.3 m from her; asked for 6, its stops went
+    # 2.6 to 6.0 m short on LibreMetaverse 3.2.0 and 3.5.0 alike, 2026-11-27 and 28, the shortest under load: 3.5 failed
+    # now and then for no change of ours)
+    run.check("not running into them", stopped > 2.5, f"stopped {stopped:.1f} m away")
 
     target = (x0 + 10, y + 8)
     v(f"goto {target[0]} {target[1]}")

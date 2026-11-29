@@ -205,7 +205,7 @@ public sealed class LoginForm : Form
             var id = Ids.Of(grid, c.First, c.Last);
             if (c.Remember)
                 _store.Logged(new SavedAccount { First = c.First, Last = c.Last, Grid = grid, Start = c.Start.StartsWith("uri:") ? "last" : c.Start },
-                    LoginStore.Hash(c.Password), remember: true);
+                    LoginStore.Hash(c.Password, grid), remember: true);
             else if (_store.Accounts().Any(a => a.Id == id && a.Remembered))
                 _store.ForgetPassword(id);
             _remembered = c.Remember ? _store.Accounts().FirstOrDefault(a => a.Id == id) : null;

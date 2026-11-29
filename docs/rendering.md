@@ -428,7 +428,11 @@ post). What it showed:
   if unsaid; RenderMaterialsCapability asks a second, 1 if unsaid), a rate-limited ask goes back in line with nothing
   counted against it and the region's pace halving each time (to 1/16). Unanswered asks (no cap yet, network) are
   retried at 2, 4, 8, 16, 30 s, none after six; failed materials count as waiting so their faces re-resolve. Not
-  confirmed on that ground.
+  confirmed on that ground. The ids themselves went as LLSD UUIDs until 2026-11-28, where the viewer sends each as 16
+  bytes of binary (LLMaterialID::asLLSD; LibreMetaverse's own ask did the same until 3.5.0, whose test says so), and
+  Second Life's simulator most likely read none of them, so legacy materials may never have drawn there; OpenSim reads
+  either. Now binary, and each region's first answer is logged (`materials: X's first answer has N of the M legacy
+  materials asked`): a sitting on Second Life, or an Access log, says whether they come.
 
 ## Animated objects (animesh)
 

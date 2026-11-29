@@ -103,7 +103,9 @@ public sealed class RegionSource
     };
 
     /// <summary>POST ids to the region's RenderMaterials cap (LLMaterialMgr::processGetQueue: a zipped LLSD array of
-    /// ids, the answer zipped the same way). Our own rather than LibreMetaverse's RequestMaterialsAsync, which logs the
+    /// ids, each as LLMaterialID::asLLSD's 16 bytes of binary, the answer zipped the same way). As UUIDs, sent until
+    /// 2026-11-28, Second Life's simulator most likely read none (an LLSD UUID has no binary form there), while OpenSim
+    /// reads either. Our own rather than LibreMetaverse's RequestMaterialsAsync, which logs the
     /// grid's rate-limit reply ("cap invocation rate ...", not LLSD) as a parse failure and returns nothing, so the
     /// store couldn't tell "slow down" from "these don't exist" (2026-10-31: 282 such replies in one sitting).</summary>
     public static async Task<MaterialsReply> FetchMaterials(GridClient client, Simulator sim, IReadOnlyCollection<UUID> ids, CancellationToken ct)
@@ -111,7 +113,7 @@ public sealed class RegionSource
         var cap = sim.Caps?.CapabilityURI("RenderMaterials");
         if (cap == null || ids.Count == 0) return MaterialsReply.NotAnswered;
         var array = new OSDArray();
-        foreach (var id in ids) array.Add(id);
+        foreach (var id in ids) array.Add(OSD.FromBinary(id.GetBytes()));
         var request = new OSDMap { ["Zipped"] = Helpers.ZCompressOSD(array) };
         try
         {

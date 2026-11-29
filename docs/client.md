@@ -320,7 +320,8 @@ one, Back and Try again. A grid asking the ToS or a code on a later reconnect br
 `/accept`, `/decline` and `/mfa` still work.
 
 Credentials: the password never becomes a string. It's hashed from the field's buffer as the viewers send it ("$1$"
-+ MD5, as LibreMetaverse does for a plain one) and the buffer cleared; the hash is the session's config, in memory.
++ MD5; on Linden's grids of the first 16 characters only, as the viewers and LibreMetaverse hash no more of it there,
+`LoginStore.HashedChars`) and the buffer cleared; the hash is the session's config, in memory.
 It's kept only with remember on and only after a login that worked, under DPAPI for this Windows user, in
 `local/secrets/logins/accounts.json` when run from the repo (else `%LOCALAPPDATA%\Sojourn\secrets\logins`); the
 usernames are there too (TPV 2.e). Both folders are named in the assistant's deny rules and its shell hook
@@ -534,9 +535,13 @@ lab 8300-8899; Tessel 9063, 9070, 9020, 9080.
 - Region crossings: sessions run with LibreMetaverse 3.5.0's `FastRegionCrossing` (`AgentSession.NewClient`; both
   apps): a crossing into a neighbour whose circuit is up and has shaken hands sends only CompleteAgentMovement, as the
   viewer's process_crossed_region does, keeps the region's capabilities and event queue when the crossing brings the
-  seed it had, and keeps the appearance state. The console says which way each went (`crossing into X: on its circuit
-  as it was, as the viewer does; capabilities kept`, or `the slow way (why)`); `SOJOURN_FAST_CROSSING=0` sends every
-  one the slow way, for comparing. The slow way, every crossing up to 3.2.0: Connect resends UseCircuitCode on the
+  seed it had, and keeps the appearance state. Kept capabilities are a neighbour's grant, which on Second Life lacks
+  some (the inventory service among them), so the guard asks the seed again and takes the bigger grant, as the
+  viewer's setSeedCapability does on a duplicate seed (`SecondGrantAsync`; `SOJOURN_TEST_CHILD_CAPS=A,B` stands in for
+  a short grant on the local grid). The console says which way each went (`crossing into X: on its circuit
+  as it was, as the viewer does; capabilities kept`, or `the slow way (why)`), and a few seconds on its moments in ms
+  from CrossedRegion reaching us, with the thread pool's longest wait (`PoolLag`); `SOJOURN_FAST_CROSSING=0` sends
+  every one the slow way, for comparing. The slow way, every crossing up to 3.2.0: Connect resends UseCircuitCode on the
   circuit it already has and blocks up to 60 s for the acknowledgement before CompleteAgentMovement goes out (on the
   main grid a region didn't acknowledge it while the blind tester rode a train over its border, 2026-11-01, so the
   region never took her in, the train's script stopped for want of a driver and the session lost its region), clears

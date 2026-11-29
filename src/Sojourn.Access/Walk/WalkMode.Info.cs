@@ -229,7 +229,8 @@ public sealed partial class WalkMode
     /// <summary>Crossing a border seated (a vehicle): said with whether the seat held, once the new region has sent the
     /// avatar, and the seat it sits on ("Now in Bay City, still on Kart."). The window's own "Now in X." leaves seated
     /// crossings to this. (Judged 2.5 s after the crossing whatever had come, it said "the crossing left you standing"
-    /// seven times on the blind tester's ride of 2026-11-02, each time a second or three before the avatar arrived seated.)</summary>
+    /// seven times on the blind tester's ride of 2026-11-02, each time a second or three before the avatar arrived seated.
+    /// Standing is judged 5 s on.)</summary>
     public bool SeatedRecently => _seated || _crossed != null;
 
     /// <summary>Seated before and the region can't say yet whether still (a crossing's first seconds, or the seat not
@@ -250,7 +251,10 @@ public sealed partial class WalkMode
         bool? seated = b.Sitting ? true : _crossed != null || _seated ? SeatKnown() : false;
         if (b.Sitting) NoteSeat();
         bool judged = false;
-        if (_crossed is { } x && now - x.At > 2500 && (seated != null || now - x.At > 15_000))
+        // standing judged only 5 s on: at a corner of four regions the region between can have her standing a moment
+        // while the seat goes on into the next, which takes her in seated (her train, Telea into Agirus, 2026-11-28:
+        // "the crossing left you standing" was said there a second before Agirus had her on it again)
+        if (_crossed is { } x && now - x.At > 2500 && (seated == true || seated == false && now - x.At > 5000 || now - x.At > 15_000))
         {
             _crossed = null;
             judged = true;

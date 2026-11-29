@@ -91,6 +91,7 @@ public sealed class MaterialStore
         public readonly List<UUID> Waiting = new();
         public bool Running;
         public int Slow = 1;   // the pace's divisor, doubled by each rate-limit reply (to 16), halved by each answer
+        public bool Told;      // its first answer logged
     }
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<RegionSource, Pump> _pumps = new();
     const int SlowestPace = 16;
@@ -155,6 +156,13 @@ public sealed class MaterialStore
             else
             {
                 lock (pump) pump.Slow = Math.Max(1, pump.Slow / 2);
+                // once a region: whether it answers with materials at all (until 2026-11-28 the ids went in a form
+                // Second Life most likely couldn't read: RegionSource.FetchMaterials)
+                if (reply.Answered && !pump.Told)
+                {
+                    pump.Told = true;
+                    Log?.Invoke($"materials: {region.Name}'s first answer has {reply.Materials.Count} of the {ids.Count} legacy materials asked");
+                }
                 Settle(ids, reply);
             }
             int pace;

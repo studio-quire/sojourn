@@ -125,7 +125,7 @@ one restarts the app with the form filled in (each account's state is its own).
 
 Remember password (a check box, Alt+M, off by default; Radegast's guide ticks its own in step one): ticked, the
 password is kept once a login with it works, as the VR client's saved logins keep it (`LoginStore`: "$1$" and the MD5,
-the form every viewer sends, under Windows' data protection for this user, in `local/secrets/logins` from the repo or
+the form every viewer sends, of the first 16 characters on Linden's grids as theirs is, under Windows' data protection for this user, in `local/secrets/logins` from the repo or
 `%LOCALAPPDATA%\Sojourn\secrets\logins` installed). For an account with a kept password the box is ticked and the
 Password box, still empty, says "Remembered: Enter logs in with it, or type another."; a password typed there wins.
 Unticking forgets it at once ("Password forgotten."), and a login with it unticked forgets it too. Before, the password

@@ -220,12 +220,27 @@ public sealed class LoginStore
     /// <summary>The kept "$1$..." for an account, or null.</summary>
     public static string? HashOf(SavedAccount a) => a.Secret is { } s ? Unprotect(s) : null;
 
-    /// <summary>A password as the viewers send it, "$1$" + the MD5 of its UTF-8 (as LibreMetaverse makes it of a plain
-    /// one); one that's already that comes back as it is.</summary>
-    public static string Hash(string password)
+    /// <summary>How many of a password's characters go into its hash on a grid: on Linden's grids (a host in
+    /// lindenlab.com or secondlife.com) the first 16, as the viewers hash no more of it there and Second Life's login
+    /// server reads no more; elsewhere all of it, as OpenSim keeps a hash of the whole password. LibreMetaverse's
+    /// <c>LoginRequest.HashPassword</c> cuts a plain one by the same rule (not called here: the launcher builds this
+    /// file without LibreMetaverse).</summary>
+    public static int HashedChars(string grid, int length)
+    {
+        bool linden = Uri.TryCreate(Grids.UriOf(grid), UriKind.Absolute, out var u)
+            && (Under(u.Host, "lindenlab.com") || Under(u.Host, "secondlife.com"));
+        return linden ? Math.Min(length, 16) : length;
+
+        static bool Under(string host, string domain) => host.Equals(domain, StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A password as the viewers send it to <paramref name="grid"/>, "$1$" + the MD5 of its UTF-8, cut as
+    /// <see cref="HashedChars"/>; one that's already that comes back as it is.</summary>
+    public static string Hash(string password, string grid)
     {
         if (password.Length == 35 && password.StartsWith("$1$", StringComparison.Ordinal)) return password;
-        var bytes = Encoding.UTF8.GetBytes(password);
+        var bytes = Encoding.UTF8.GetBytes(password, 0, HashedChars(grid, password.Length));
         try { return "$1$" + Convert.ToHexString(System.Security.Cryptography.MD5.HashData(bytes)).ToLowerInvariant(); }
         finally { Array.Clear(bytes); }
     }

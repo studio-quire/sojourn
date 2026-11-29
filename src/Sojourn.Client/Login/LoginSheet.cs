@@ -287,7 +287,7 @@ public sealed partial class LoginSheet
         if (_selected >= 0)
         {
             var a = _accounts[_selected];
-            hash = _pass.Length > 0 ? _pass.TakeHash() : LoginStore.HashOf(a);
+            hash = _pass.Length > 0 ? _pass.TakeHash(a.Grid) : LoginStore.HashOf(a);
             if (hash == null) { _note = "password?"; _focus = _pass; return; }
             account = a;
         }
@@ -298,7 +298,7 @@ public sealed partial class LoginSheet
             string grid = _grid switch { 0 => Grids.Main, 1 => Grids.Beta, _ => Grids.Normalise(_uri.Text) ?? "" };
             if (grid.Length == 0) { _note = "login URI?"; _focus = _uri; return; }
             if (_pass.Length == 0) { _note = "password?"; _focus = _pass; return; }
-            hash = _pass.TakeHash();
+            hash = _pass.TakeHash(grid);
             account = new SavedAccount
             {
                 First = name[0], Last = name.Length > 1 ? name[1] : "Resident", Grid = grid,
@@ -338,7 +338,7 @@ public sealed partial class LoginSheet
         if (_session == null) return;
         if (_pass.Length > 0)
         {
-            var hash = _pass.TakeHash();
+            var hash = _pass.TakeHash(Chosen?.Account.Grid ?? "");
             _session.Config.Password = hash;
             if (Chosen is { } c) Chosen = c with { Hash = hash };
         }
@@ -496,12 +496,14 @@ public sealed partial class LoginSheet
         public void Clear() { Array.Clear(_buf); _len = 0; }
         public void Set(string s) { Clear(); foreach (var ch in s) Add(ch); }
 
-        public string TakeHash()
+        /// <summary>The password as sent to <paramref name="grid"/> (cut as <c>LoginStore.HashedChars</c>), the field cleared.</summary>
+        public string TakeHash(string grid)
         {
-            var bytes = new byte[Encoding.UTF8.GetMaxByteCount(_len)];
+            int len = LoginStore.HashedChars(grid, _len);
+            var bytes = new byte[Encoding.UTF8.GetMaxByteCount(len)];
             try
             {
-                int n = Encoding.UTF8.GetBytes(_buf, 0, _len, bytes, 0);
+                int n = Encoding.UTF8.GetBytes(_buf, 0, len, bytes, 0);
                 var md5 = System.Security.Cryptography.MD5.HashData(bytes.AsSpan(0, n));
                 return "$1$" + Convert.ToHexString(md5).ToLowerInvariant();
             }

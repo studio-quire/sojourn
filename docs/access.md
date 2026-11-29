@@ -1650,6 +1650,44 @@ Two logs of one session (09:31 to 10:05), driving the Yule Flyer her partner gav
   after F5 read the inventory again (13:15:56: 1372 folders against 870 at login, 12 more items found). Whether
   the copy came the log can't say. Now where a purchase went is said, or that it hasn't come 20 s on, and
   logged. Her search for #8 there is what had her ask for more than 125 m.
+- All in 0.1.0.1275 with LibreMetaverse 3.5.0's viewer-style crossing (an agent's branch, merged b26f114), sent
+  that afternoon (#412): if her train still starts over at borders on it, our crossing is ruled out, and her
+  log's crossing lines ("on its circuit as it was, as the viewer does") say which way each went.
+
+### Her train still starting over on 1275, and favourites gone after a crossing (0.1.0.1275, the blind tester, 2026-11-28 evening)
+
+Five logs of one session (15:41 to 16:46), read the next night (Claude Opus 5.5): `tester-20261128T211333-ead5dc` (her
+note: she can't see her favourites, it says this grid doesn't have them), `tester-20261128T211502-1c2f96` (an object
+found by name shows as a favourite but isn't under Favorites), `tester-20261128T212253-51ce8d` (another stop, the
+train's lines pasted), `tester-20261128T214253-61944c` (a stop where four regions meet, her partner says),
+`tester-20261128T214627-c60258` (another, pasted).
+- **The start-over, on the viewer's crossing**: all 82 crossings went "on its circuit as it was, as the viewer does",
+  and the Yule Flyer still started over at 3 (Torva 16:20:06, Agirus 16:40:47, Immidae 16:45:41), each said once it
+  stood still ("...script started over as you crossed into Torva...") except Agirus (below). So the three differences
+  from the viewer's crossing are ruled out. Torva restarted both times she's crossed it (the morning's 09:54 too);
+  the rest vary (Crumbi and Lota on 11-26, Nolidae and Celerio that morning), about 8 of 200 crossings in all, with no
+  pattern of how soon after the last border. At normal crossings the region sends nothing about the keys; at these it
+  lets go of them in the crossing's first second and the train takes them about a second later with its sit greeting:
+  the region re-seated her. Why is the region's own business unless our CompleteAgentMovement is late there:
+  LibreMetaverse hands CrossedRegion to .NET's thread pool, so a busy pool on her four cores would hold it. Each
+  crossing now logs its moments in milliseconds from CrossedRegion reaching us (CompleteAgentMovement sent, the
+  region's reply, a script letting go of and taking keys) with the pool's longest wait then (`CrossingGuard.TimingsAsync`,
+  `PoolLag`), so a ride with a restart says whether those crossings were slow here. Asked again whether her partner's
+  trains start over at Torva in his own viewer.
+- **Agirus, where four regions meet**: the train went from Aglia straight into Agirus while she was handed to Telea for
+  two seconds ("sounds of objects that crossed from Aglia now heard from Agirus"; Telea knew 25 of the train's 58
+  prims), and Telea had her standing, so "Now in Telea; the crossing left you standing." was said a second before
+  Agirus had her seated again, script started over; that standing, judged as a stand-up, also kept the start-over line
+  from being said. Second Life's routing, not ours; now standing is judged 5 s after a crossing, not 2.5, so a crossing
+  straight on into the next is judged in the region it ends in.
+- **Favourites gone after a crossing**: favourites read at login (15 in 8 s), then from the first crossing (Sweetbay,
+  16:11:57) Favorites said "Favorites aren't on this grid". Second Life grants an agent in a neighbouring region fewer
+  capabilities, the inventory service (InventoryAPIv3) among them; the viewer asks the seed again after each crossing
+  into a region it already had and takes the bigger grant (`setSeedCapability` on a duplicate seed, SH-3895), and
+  3.5.0's fast crossing kept the neighbour's grant without asking. Now asked again as the viewer does
+  (`CrossingGuard.SecondGrantAsync`), the capabilities it adds logged once ("its second grant has N capabilities where
+  the neighbour's had M"). Thumbnails, the other user of that service, were as affected; anything else a neighbour's
+  grant lacks shows in that line.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -1668,17 +1706,13 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
 
 ### Open threads (ours, not hers to answer)
 
-- A seat's script starting over at a border (her logs of 2026-11-28: 3 of 53 seated crossings; 11-26: 2): the new
-  region lets go of the train's take and its sit handling runs again. Whether Sojourn Access plays a part is open,
-  and asked of her partner (#387: do his trains stop so in his own viewer?). One difference from the viewer to weigh
-  if they don't: up to LibreMetaverse 3.2.0 every crossing sent UseCircuitCode again on the circuit it already had
-  (CrossingGuard only stopped it waiting for the answer), where the viewer's process_crossed_region sends only
-  CompleteAgentMovement, and started the region's capabilities and event queue again. Since the move to 3.5.0 with
-  its `FastRegionCrossing` (Claude Opus 5.5, 2026-11-28, branch `lmv-3.5`) a crossing into a neighbour already
-  connected does neither, and her log says so at each: `crossing into X: on its circuit as it was, as the viewer
-  does; capabilities kept` (or `the slow way (why)`, or `capabilities started again`). Only her rides can show
-  whether it mattered: about one restart in eighteen crossings before, so a ride of fifty with none would say
-  something, and a restart after a viewer's-way line says it wasn't that.
+- A seat's script starting over at a border (about 8 of 200 seated crossings, 2026-11-26 to 28; Torva both times):
+  the new region lets go of the train's take and re-seats her, and its sit handling runs again. Our crossing's
+  differences from the viewer's are ruled out (1275's ride, all 82 the viewer's way, 3 restarts). Left: our
+  CompleteAgentMovement held by a busy thread pool, which her next ride's `crossing into X, timed from its
+  CrossedRegion reaching us` lines show against the clean crossings (a restart with the message sent within tens of
+  ms says it's the region's); and whether her partner's trains start over at Torva in his own viewer (asked again).
+  If it's the region's, all that's ours is saying it, which 1265 does.
 - Her partner's steps (her logs of 2026-11-22, His steps in the model but cut off, and Straight on from the corner of
   his steps' foot, above): their foot most likely closed by the steps' side stood at its whole height, now counted only
   as high as it is over each cell, and where the planner still finds no way a narrower body's way is walked. Neither is
