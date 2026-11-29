@@ -61,6 +61,37 @@ public sealed partial class AgentSession
         if (theirs != null) c.Network.RegisterCallback(type, theirs, false);
     }
 
+    long _sitAskedAt = long.MinValue / 2;
+
+    /// <summary>A sit we've asked a region for (AgentRequestSit): its AvatarSitResponse may be answered.</summary>
+    internal void SitAsked() => _sitAskedAt = Environment.TickCount64;
+
+    /// <summary>A region's AvatarSitResponse answered with AgentSit only as the viewer does (process_avatar_sit_response:
+    /// only where the region asks for autopilot, the object is known and she isn't on it already; near_sit_object sends
+    /// it once the walk there ends, which here goes at once), and only for a sit asked for. Until 2026-11-29 every one
+    /// was answered, so one a region sent as a seated crossing moved her in (if they do: the viewer's "Received sit approval
+    /// for unknown object" would be one) had AgentSit go to a region that had her seated already: the likeliest reason the blind tester's
+    /// train started over as if just sat on at some borders, where her partner's own viewer never does (#417). One not
+    /// answered is logged, so her logs show whether regions send them as she crosses. OpenSim always says autopilot and
+    /// seats her itself, ignoring an AgentSit from someone seated, so the local grid shows nothing either way.</summary>
+    void OnSitResponse(GridClient c, AvatarSitResponseEventArgs e)
+    {
+        bool asked = Environment.TickCount64 - _sitAskedAt < 15_000;
+        var p = Region?.PrimById(e.ObjectID);
+        bool onIt = p != null && c.Self.SittingOn != 0 && Region is { } w && w.Prims.TryGetValue(c.Self.SittingOn, out var seat)
+                    && Objects.RootOf(w, seat).ID == Objects.RootOf(w, p).ID;
+        if (asked && e.Autopilot && p != null && !onIt)
+        {
+            c.Self.Sit();
+            return;
+        }
+        string why = !asked ? "not a sit asked for" : p == null ? "an object not known here" : onIt ? "already on it" : "no autopilot asked";
+        var level = asked ? LogLevel.Debug : LogLevel.Information;
+        Log.Log(level, "sit: {Region}'s sit response for {Obj} (autopilot {Auto}) not answered: {Why}, as the viewer does{Crossing}",
+            c.Network.CurrentSim?.Name, p is { } q ? $"{Objects.RootOf(Region!, q).Properties?.Name ?? "an object"}" : e.ObjectID.ToString(),
+            e.Autopilot, why, c.Self.IsCrossing() ? "; mid-crossing" : "");
+    }
+
     void WireEvents(GridClient c)
     {
         c.Self.ChatFromSimulator += (_, e) => Guard("chat", () => OnChat(c, e));
@@ -74,7 +105,7 @@ public sealed partial class AgentSession
         c.Self.TeleportProgress += (_, e) => Guard("teleport", () => OnTeleport(e));
         c.Self.MoneyBalanceReply += (_, e) => Guard("money", () => OnMoney(c, e));
         c.Self.MoneyBalance += (_, e) => Guard("balance", () => _balanceKnown = true);
-        c.Self.AvatarSitResponse += (_, e) => Guard("sit", () => c.Self.Sit());
+        c.Self.AvatarSitResponse += (_, e) => Guard("sit", () => OnSitResponse(c, e));
         c.Groups.CurrentGroups += (_, e) => Guard("groups", () =>
         {
             State.Groups.Clear();

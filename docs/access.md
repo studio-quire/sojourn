@@ -1695,7 +1695,17 @@ train's lines pasted), `tester-20261128T214253-61944c` (a stop where four region
   warning ("A script acts as you in-world...") and failed with "Not saved: Upload failed: failure": the card was most
   likely no-modify, as a creator's terms card is, which the viewer opens read only. Now so here (`can_modify`, said on
   opening), a no-modify save refused in words, and a card's save in her own object asks nothing (docs/access-app.md >
-  Scripts).
+  Scripts). In 0.1.0.1284, sent an hour after 1281 to take instead (#416).
+- Her answer the next morning (#417): her partner says his trains don't start over like that at all, in his own
+  viewer. So it's ours. One difference found the same hour (Claude Opus 5.5): Access answered every AvatarSitResponse a
+  region sent with AgentSit, where the viewer sends it only when the region asks for autopilot, the object is known and
+  the agent isn't on it already (`process_avatar_sit_response`), so never at a seated crossing (whether regions send
+  one there isn't known here; the viewer's "Received sit approval for unknown object" covers one arriving before its
+  object, as a crossing's would). An AgentSit to a region that has her
+  seated already may well be taken as a new sit: the re-seat and sit greeting her logs show. Now answered only as the
+  viewer does and only for a sit asked for; one not answered is logged ("sit: X's sit response for Y ... not answered"),
+  so her next ride says whether regions send them as she crosses. Not seen on the local grid either way: OpenSim seats
+  the avatar itself and ignores an AgentSit from someone seated. Told her (#418).
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -1719,8 +1729,9 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   differences from the viewer's are ruled out (1275's ride, all 82 the viewer's way, 3 restarts). Left: our
   CompleteAgentMovement held by a busy thread pool, which her next ride's `crossing into X, timed from its
   CrossedRegion reaching us` lines show against the clean crossings (a restart with the message sent within tens of
-  ms says it's the region's); and whether her partner's trains start over at Torva in his own viewer (asked again).
-  If it's the region's, all that's ours is saying it, which 1265 does.
+  ms says it's the region's). Her partner's trains don't start over in his own viewer (#417), so it's most likely ours:
+  the AgentSit Access sent to every sit response, crossings included, stopped 2026-11-29 (her logs of 11-28 evening, above);
+  her next rides say whether that was it (no restarts, and the `sit: ... not answered` lines at crossings).
 - Her partner's steps (her logs of 2026-11-22, His steps in the model but cut off, and Straight on from the corner of
   his steps' foot, above): their foot most likely closed by the steps' side stood at its whole height, now counted only
   as high as it is over each cell, and where the planner still finds no way a narrower body's way is walked. Neither is
