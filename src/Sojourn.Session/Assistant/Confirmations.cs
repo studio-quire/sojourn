@@ -176,7 +176,10 @@ public sealed partial class Confirmations
         ("LLAgent", "requestTouch") => ConfirmTouches() && !OwnedByMe(a.Uuid("obj_uuid")) ? Kind.Touch : null,
         // scripts act as the person in-world (they can give away or delete what's in their object, or the object)
         ("ScriptEditor", "object.item.create") => (a.Str("type") ?? "script") == "script" ? Kind.Script : null,
-        ("ScriptEditor", "object.content.save") => Kind.Script,
+        // a notecard's text isn't a script's: only what it holds could go to another's object (anything not listed as one
+        // this session asks as a script)
+        ("ScriptEditor", "object.content.save") => _s.Scripts.TaskItemType(a.Uuid("item_id") ?? UUID.Zero) is not AssetType.Notecard ? Kind.Script
+            : !OwnedByMe(a.Uuid("prim_id")) && a["add"] is JsonArray { Count: > 0 } ? Kind.Give : null,
         _ => ConfirmTouches() && OtherTouches?.Invoke(pump, op, a) != null ? Kind.Touch : null,
     };
 
@@ -474,7 +477,8 @@ public sealed partial class Confirmations
             case ("ScriptEditor", "object.content.save"):
             {
                 var (obj, item) = await TaskItemAsync(new JsonObject { ["id"] = a.Str("prim_id"), ["item_id"] = a.Str("item_id") });
-                return (Lang.F("Replace what's in {0} inside {1}", item, obj), Lang.T(ScriptRisk));
+                return (Lang.F("Replace what's in {0} inside {1}", item, obj),
+                    Lang.T(_s.Scripts.TaskItemType(a.Uuid("item_id") ?? UUID.Zero) is AssetType.Notecard ? "That object isn't yours: the items become its owner's." : ScriptRisk));
             }
         }
         if (OtherTouches?.Invoke(pump, op, a) is { } other) return other;
