@@ -1725,7 +1725,64 @@ train's lines pasted), `tester-20261128T214253-61944c` (a stop where four region
   ("the seat first sent by the region -2000 ms" would be that gap). The second grant worked: Sweetbay's added
   GroupAPIv1, InventoryAPIv3, InventoryThumbnailUpload and LibraryAPIv3.
 - She offered the train's script, through Tessel (#421): what it does on entering a region would say what starts it
-  over.
+  over. Two more logs of that ride (`tester-20261129T144823-68165d`, `tester-20261129T145302-3b98ba`, the way back):
+  start-overs at Mocis (09:47:25, the pool busy for a second then, the region's reply 90 ms, the keys at +805 ms) and
+  Nessus (09:52:11, +756 ms), the train's sound in each region the same second as her CrossedRegion; and her pasted
+  "Script error in Yule Flyer: llStopAnimation: Script trying to stop animations but agent not found" (Zale): the
+  script ran in a region she wasn't in yet. Her partner notices the errors more often the longer a run is (#424).
+  Her second thought on the crossing line (#423): maybe keep "still on" while stops still happen.
+- All in 0.1.0.1289, sent that morning (#425): the script welcomed through Tessel (a note to Tessel asking to save its
+  text on Lantern and reply with the path), what the logs show, the switch for "still on", and whether her partner's
+  "more often the longer the run" is in his own viewer too.
+- **The train's script** (Tessel had it within minutes, 10:04, at her partner's suggestion; read by Claude Opus 5.5,
+  kept in `local/ref/yule-flyer/`, not in the repo): VRC's open-source locomotive script 2.9. Its `changed` returns at
+  once on CHANGED_REGION, but on any other CHANGED_LINK it counts its riders (`RidersCurrent`: the links after the prims,
+  only those `llGetAgentSize` finds in the region) against its roll: an engineer not found has "left", so it stops the
+  train, releases the keys and stops her animation (her "agent not found" error), and when she's found at the next link
+  change she's a new engineer, asked for permissions, given the keys and the greeting. So a start-over is a link change
+  reaching the train in the new region before her avatar has arrived there; she rode alone on 11-29, so it's her own
+  avatar's arrival, not a passenger's. Why more for her than in her partner's viewer is still open: how long she trails
+  the train into a region, which 1289's `the seat first sent by the region` measures. Suggested to her partner (#429), his
+  call: count every linked avatar in `RidersCurrent` (the loop's body `lRiders += [llGetLinkKey(iIndex)];`), as one who
+  stands up is no longer linked (`local/ref/yule-flyer/suggested.lsl`; not tried on Second Life). He's making a test
+  build of the train with it (#431); asked for a log after a ride on it (#432). Her first run on it
+  (`tester-20261129T153901-0d3a9c`, on 1286, 10:17 to 10:38): 58 crossings, no start-over and no take or release of her
+  keys at any (before it, 8 in about 300 crossings); one run could be luck (about one in ten at that rate), so the run
+  back was asked for (#435). The run back (`tester-20261129T154541-e15c4e`, 10:44): 73 crossings on it by then, still no
+  start-over; it stopped at Burnet with the train's own "End of track - train stopped. Flip to reverse, then Start."
+  as it went from Lappet through a corner of Lyonet into Burnet in one second (its guide sensor finding nothing ahead at
+  the four-region corner), with no change to her keys: not ours, said so (#440; her partner, looking: she had derailed, #439). Next she rides with her partner aboard
+  (#437).
+- Her run with her partner aboard (`tester-20261129T160933-9b8f48`, 11:03 to 11:09; her note: a very weird derail,
+  the train just vanished): no start-over again. At Sweetbay's west edge the train drifted off its rail (the switch
+  tracker had it 1.8 m off at 11:05:00), its own scan found no guide within 20 m and its rerail stood her up; her
+  partner returned the stuck train from Calleta four minutes on, which is where it went. Ours: "You're off Yule Flyer,
+  while it was moving." though it had stopped 2 s before; now only a seat that went over 1 m/s in the last 1.5 s of
+  her being seated (a tick counted once the next is seated too: the stand-up's own jump read as moving) is said so.
+  Told her (#443).
+- After logging in again (`tester-20261129T163242-a983ad`, 11:10 to 11:32, her partner aboard): a start-over at Zale
+  (11:31:26, the keys at +758 ms, as before). She rezzed "Yule Flyer" from Objects (#446), but her partner's changed
+  copy went into Objects beside her original at 10:16:41, both under that name, so which ran isn't known; suggested
+  renaming one (#447). The changed copy he returned at 11:08 is in her Lost and Found. She's sure it was the changed
+  one: she deletes the old train before he gives her a new one (#448). So on the changed train: alone, 73 crossings
+  and none; with him aboard, about 57 and one (old train: about one in thirty, alone or not, 11-26 to 29). Most
+  likely a passenger's arrival in the new region is a link change too, and if it comes before she's linked there she
+  still isn't counted. The fuller fix, a few seconds' grace after a region change before an engineer counts as gone,
+  with her keys asked for again quietly if the region let go of them meanwhile, offered to her partner, his to write
+  or ours (#449). He asked for it (#450); written as the whole script with both changes (4 s of grace; keys asked for
+  again quietly if lost; no animation stop on an engineer not in the region), read through but not tried in Second
+  Life (`local/ref/yule-flyer/suggested2.lsl`: OpenSim's compiler couldn't be reached without a person's confirmation),
+  given to him as a notecard by Tessel at 11:59 (#453).
+- His question (#451, #452, and through Tessel): why her, never him, with the same scripts in his viewer? Answered
+  honestly (#454): not known. What differs that could matter in a crossing's first second: how soon we're told (1289
+  measures the seat's lead), and what the new region is told of her. Two of the second found and changed (Claude Opus
+  5.5): the camera in every AgentUpdate came from LibreMetaverse's `SimPosition`, which looks the seat up by
+  `Self.SittingOn`, the old region's local id until her next full update, so after a crossing it could stand at her
+  offset from the region's corner; now from the region's objects (`CameraControl.FollowPose`). And it moved once a
+  second while seated, 15 m on a train at 15 m/s, where the viewer's follows the vehicle every frame; now every tick
+  while seated. LibreMetaverse sends an AgentUpdate every 500 ms (the viewer's every frame), not changed. Each
+  crossing's timing now lists every take and release of her keys in order (it kept only the last, so a start-over's
+  first release, the moment the script lost her, went unseen) and the last AgentUpdate's camera.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -1751,8 +1808,10 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   CrossedRegion reaching us` lines show against the clean crossings (a restart with the message sent within tens of
   ms says it's the region's). Her partner's trains don't start over in his own viewer (#417), so it's most likely ours:
   the AgentSit Access sent to every sit response, crossings included, stopped 2026-11-29 (her logs of 11-28 evening, above);
-  not that (none came on her ride of 11-29); the 2 s by which her CrossedRegion trailed the train into Immidae is the
-  lead now: the event queues' rate limit opened, and each crossing says how far she trailed her seat.
+  not that (none came on her ride of 11-29). The train's script shows the mechanism (her logs of 11-29, above): a link
+  change while she's not yet in the region the train has reached reads as its engineer leaving. Left for us: how far she
+  trails her seat into a region (the event queues' rate limit opened in 1289, and each crossing says it), against her
+  partner's viewer if he can say.
 - Her partner's steps (her logs of 2026-11-22, His steps in the model but cut off, and Straight on from the corner of
   his steps' foot, above): their foot most likely closed by the steps' side stood at its whole height, now counted only
   as high as it is over each cell, and where the planner still finds no way a narrower body's way is walked. Neither is
@@ -1813,6 +1872,10 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   side raised to 0.1 m, and a prim or sculpt under 0.2 m boxed. The VR client stops counting a floor the region lets
   the avatar through; Access has nothing like it, so a wrong floor there stays.
 
+- A stand-up she didn't ask for goes unsaid when walk mode had her last seated position as her raw offset on the seat
+  (the scripted test's kart, 2026-11-29: "not said, 234.8 m from where she was last seen seated" in the walk log, in
+  3 of 5 runs of a seat letting go of the keys, its check of a stand-up while driving): `Me()` takes
+  `RegionPosition(av)` where the seat's chain isn't all known. Not seen in her logs yet.
 - A follow with neither a planned way nor a trail still steers straight at the one followed, as it always has: in a
   staged run with the visitor flying down, that walked her off a 2 m deck after it, and from a high floor it would be a
   high fall (seen by the agent fixing 66da1c0, 2026-11-19). Not changed: before the floors work it was the only way a

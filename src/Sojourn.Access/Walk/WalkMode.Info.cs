@@ -291,7 +291,19 @@ public sealed partial class WalkMode
                 S.Log.LogInformation("seated crossing into {Region}: still not known 2 minutes on: {Where}", u.Region, SeatWhere());
             }
         }
-        if (b.Sitting && Speed(b) > 1f) _seatMovingAt = now;
+        if (b.Sitting)
+        {
+            // when the seat last went faster than 1 m/s (its velocity as the body has it: a scripted seat's from how it
+            // moves); a tick counted only once the next is seated too, as the tick that stands her up can still read as
+            // seated, with the jump to beside the seat in it
+            if (_seatFastPending != 0) { _seatFastAt = _seatFastPending; _seatFastPending = 0; }
+            _satTickAt = _satTickPending;
+            if (!_seatWasSitting) _seatFastAt = 0;
+            if (Speed(b) > 1f) _seatFastPending = now;
+            _satTickPending = now;
+        }
+        else _seatFastPending = 0;
+        _seatWasSitting = b.Sitting;
         _region = b.RegionName;
         // (not while the region hasn't said: a moment without the avatar or its seat isn't standing up)
         if (_crossed == null && seated != null)
@@ -309,7 +321,9 @@ public sealed partial class WalkMode
                 // something moving too: the region left her behind (the tester's train crossed out of Bhaga without her
                 // on 2026-11-02, and only its own chat said so); said at once until 2026-11-28, so a sit from a kart that
                 // seemed to move onto another had "You're off Keys Kart, while it was moving." (the scripted test, 2 of 3)
-                bool moving = now - _seatMovingAt < 5000;
+                // (not when it stood still for a second before she was off it: her train lost its guide on 2026-11-29,
+                // stopped, and its rerail stood her up 2 s on, said as "while it was moving")
+                bool moving = _seatFastAt != 0 && _satTickAt - _seatFastAt < 1500;
                 if (_satAt is var (region, pos) && region == b.Region) _offPending = (_seatName ?? "your seat", region, pos, now, moving);
                 else if (moving) _offPending = (_seatName ?? "your seat", b.Region, b.Pos, now, true);
             }
@@ -319,7 +333,9 @@ public sealed partial class WalkMode
         }
     }
 
-    long _seatMovingAt = long.MinValue / 2;
+    long _seatFastAt, _seatFastPending;    // seated, when it last went over 1 m/s (0: not yet), and a tick not yet borne out
+    long _satTickAt, _satTickPending;      // the last seated tick borne out by the next, and the newest
+    bool _seatWasSitting;
     (ulong Region, Vector3 Pos)? _satAt;   // where she sat as last seen seated (a stand-up lands beside it; a teleport, not)
     (string Seat, ulong Region, Vector3 Pos, long At, bool Moving)? _offPending;   // stood up, not asked: said 2 s on if it still holds
 
@@ -335,7 +351,11 @@ public sealed partial class WalkMode
         }
         if (now - o.At < 2000) return;
         _offPending = null;
-        if (b.Region != o.Region || Vector3.Distance(o.Pos, b.Pos) >= 8f) return;   // moved far: a teleport, which says itself
+        if (b.Region != o.Region || Vector3.Distance(o.Pos, b.Pos) >= 8f)
+        {
+            Log($"off {o.Seat}: not said, {Vector3.Distance(o.Pos, b.Pos):0.0} m from where she was last seen seated, in {b.RegionName}");
+            return;   // moved far: a teleport, which says itself
+        }
         Log($"off {o.Seat}{(o.Moving ? " while it was moving" : "")}, not asked by her, in {b.RegionName}");
         Line(o.Moving ? $"You're off {o.Seat}, while it was moving." : $"You're off {o.Seat}.");
     }

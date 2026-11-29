@@ -398,7 +398,8 @@ public sealed class Motion
         else if (p is not null) TickPilot(c, p);
 
         _sinceCamera += dt;
-        if (m is not null || p is not null || _sinceCamera >= 1.0)
+        // (seated, every tick: a train at 15 m/s moved 15 m between the camera's updates, where the viewer's follows it)
+        if (m is not null || p is not null || _sinceCamera >= 1.0 || c.Self.SittingOn != 0)
         {
             _sinceCamera = 0;
             _s.Camera.Update(c);
@@ -440,6 +441,13 @@ public sealed class CameraControl
     public (Vector3 Pos, Vector3 Focus) FollowPose(GridClient c)
     {
         var me = c.Self.SimPosition;
+        // seated, where the seat is as the region's objects have it: LibreMetaverse's SimPosition looks the seat up by
+        // Self.SittingOn, which keeps the old region's local id after a crossing until the avatar's next full update,
+        // so the camera (in every AgentUpdate) could sit at the seat's offset from the region's corner for a while
+        // where the viewer's follows the vehicle (the blind tester's train, 2026-11-29)
+        if (c.Self.SittingOn != 0 && _s.Region is { } w && w.AvatarById(c.Self.AgentID) is { ParentID: not 0 } av
+            && w.TryRegionPosition(av, out var seated))
+            me = seated;
         var r = Vector3.UnitX * c.Self.Movement.BodyRotation;
         var fwd = new Vector3(r.X, r.Y, 0);
         if (fwd.LengthSquared() < 1e-6) fwd = Vector3.UnitX;

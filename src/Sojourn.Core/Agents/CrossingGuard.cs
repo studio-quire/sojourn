@@ -92,7 +92,9 @@ public sealed class CrossingGuard
         public long MovedTs, ReplyTs;   // Stopwatch timestamps: made current (CompleteAgentMovement just sent), its reply
     }
 
-    long _releaseTs, _takeTs;           // the last ScriptControlChange letting go of keys, and taking them (Stopwatch)
+    readonly ConcurrentQueue<(long Ts, bool Take)> _keyChanges = new();   // ScriptControlChanges as they came (Stopwatch)
+    static readonly FieldInfo? LastCamera = typeof(AgentManager.AgentMovement).GetField("LastCameraCenter", BindingFlags.Instance | BindingFlags.NonPublic);
+    static readonly FieldInfo? DupCount = typeof(AgentManager.AgentMovement).GetField("duplicateCount", BindingFlags.Instance | BindingFlags.NonPublic);
 
     static readonly bool On = Environment.GetEnvironmentVariable("SOJOURN_CROSSING_GUARD") != "0";
     static readonly int NoAckMs = int.TryParse(Environment.GetEnvironmentVariable("SOJOURN_CROSSING_NOACK"), out var ms) ? ms : 0;
@@ -141,8 +143,10 @@ public sealed class CrossingGuard
             if (e.Packet is not ScriptControlChangePacket p) return;
             long now = Stopwatch.GetTimestamp();
             foreach (var d in p.Data)
-                if (d.TakeControls) Volatile.Write(ref g._takeTs, now);
-                else Volatile.Write(ref g._releaseTs, now);
+            {
+                g._keyChanges.Enqueue((now, d.TakeControls));
+                while (g._keyChanges.Count > 16) g._keyChanges.TryDequeue(out (long, bool) _);
+            }
         }, false);
         c.Network.RegisterCallback(PacketType.AgentMovementComplete, (_, e) =>
         {
@@ -339,8 +343,9 @@ public sealed class CrossingGuard
     }
 
     /// <summary>A crossing's moments in milliseconds from its CrossedRegion reaching us, logged a few seconds after it
-    /// moved in: CompleteAgentMovement sent, the region's reply, a script letting go of the keys and taking them (any
-    /// seat's, from half a second before to 5 s after), and the thread pool's longest wait from a second before to the reply
+    /// moved in: when the region first sent her seat, CompleteAgentMovement sent, the region's reply, every take and
+    /// release of keys by a script (any seat's, from half a second before to 5 s after), the thread pool's longest wait
+    /// from a second before to the reply, the last AgentUpdate's camera, and how many regions and event queues there are
     /// (<see cref="PoolLag"/>: LibreMetaverse hands CrossedRegion to the pool, so a busy pool holds the crossing back).
     /// For the blind tester's train, whose script starts over as if just sat on at some borders (8 of about 200 by
     /// 2026-11-28, Torva both times she crossed it): whether those crossings were slow here, or the regions slow.</summary>
@@ -358,11 +363,21 @@ public sealed class CrossingGuard
             // (before: the region had her seat that long before it told us to move in with it)
             if (_seatSeen.TryGetValue(t.Handle, out long seen) && seen > t.HeardTs - 30 * f)
                 parts.Insert(0, $"the seat first sent by the region {Ms(seen)}");
-            long rel = Volatile.Read(ref _releaseTs), take = Volatile.Read(ref _takeTs);
-            if (Near(rel)) parts.Add($"a script let go of keys {Ms(rel)}");
-            if (Near(take)) parts.Add($"took keys {Ms(take)}");
+            // every take and release in the window, in order (a start-over is a release as the seat sees its engineer
+            // gone, then a take as it finds them again: the first is the moment that matters)
+            var keys = _keyChanges.Where(k => Near(k.Ts)).Select(k => $"{(k.Take ? "took" : "let go of")} keys {Ms(k.Ts)}").ToList();
+            if (keys.Count > 0) parts.Add("a script " + string.Join(", ", keys));
             parts.Add(PoolLag.LongestMs(t.HeardTs - f, Math.Max(t.ReplyTs, t.MovedTs)) is { } pool
                 ? $"the thread pool's longest wait from a second before to then {pool} ms" : "the thread pool not sampled");
+            // the last AgentUpdate LibreMetaverse sent (its camera; it stops sending after 10 the same): the viewer sends
+            // one every frame, its camera following the vehicle (her partner's trains never start over in his, 2026-11-29)
+            if (LastCamera?.GetValue(_c.Self.Movement) is Vector3 lc && DupCount?.GetValue(_c.Self.Movement) is int dup)
+                parts.Add($"the last AgentUpdate's camera at {lc.X:0},{lc.Y:0},{lc.Z:0} in {(_c.Network.CurrentSim?.Name ?? "?")}" + (dup >= 10 ? ", updates held back as unchanged" : ""));
+            // (her partner: the errors come more often the longer a run is, 2026-11-29; whether anything here grows)
+            List<Simulator> sims;
+            try { sims = _c.Network.Simulators.ToList(); }   // (its lock is LibreMetaverse's own; a change meanwhile throws)
+            catch (InvalidOperationException) { sims = new(); }
+            parts.Add($"{sims.Count} regions connected, {sims.Count(x => x.Caps?.IsEventQueueRunning == true)} event queues running");
             _log.LogInformation("crossing into {Region}, timed from its CrossedRegion reaching us: {Parts}", t.Name ?? t.Ep.ToString(), string.Join("; ", parts));
         }
         catch (Exception e) { _log.LogDebug(e, "crossing timings"); }

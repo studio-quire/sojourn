@@ -14901,6 +14901,31 @@ def seat_keys(run):
             off = walk_said(m, ["You're off Keys Kart"], 8)
             run.check("stood up by the seat's script as it drives: said, as off something moving",
                       off and off["text"] == "You're off Keys Kart, while it was moving.", (off or {}).get("text") or " | ".join(e.get("text") or "" for e in said_since(m)) or "nothing said")
+            # stopped first, then stood up by its script (her train's rerail, 2026-11-29): not "while it was moving"
+            key("esc")
+            wait_focus(lambda d: d["id"] == "chatInput", 5)
+            m = mark()
+            say_in_app("//sit Keys Kart")
+            if run.expect("(on it again)", ["Sitting on Keys Kart"], m, 10):
+                time.sleep(2)
+                key("f3")
+                wait_focus(lambda d: d["id"] == "walkPad", 5)
+                u("keydown focus | 38")
+                time.sleep(1.5)
+                u("keyup focus | 38")
+
+                def still():
+                    a = walk_pos()
+                    time.sleep(1.5)
+                    b = walk_pos()
+                    return abs(a[0] - b[0]) + abs(a[1] - b[1]) < 0.2
+                # (the kart coasts at about 1 m/s for seconds after the key goes up)
+                stopped = wait(still, 20, 0.1)
+                m = mark()
+                v("sayon 7134 unsit")
+                off = walk_said(m, ["You're off Keys Kart"], 8)
+                run.check("stood up by its script after it stopped: said, not as moving",
+                          off and off["text"] == "You're off Keys Kart.", ((off or {}).get("text") or "nothing said") + ("" if stopped else " (it never stood still)"))
             key("esc")
             wait_focus(lambda d: d["id"] == "chatInput", 5)
     finally:
