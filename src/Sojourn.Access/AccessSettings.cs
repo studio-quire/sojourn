@@ -214,6 +214,9 @@ public sealed class AccessSettings
     /// <summary>A walk with no way around what's in the way ends in a teleport there (where the region allows it).</summary>
     public bool WalkSpeed => !Walk.TryGetValue("speed", out var v) || v == "on";
     public bool WalkTeleportFallback => !Walk.TryGetValue("teleport_fallback", out var v) || v == "on";
+    /// <summary>A seated crossing that held says the seat too ("Now in Torva, still on Yule Flyer."); off, the region's
+    /// name alone, the seat said only when the crossing went wrong (the blind tester's ask, 2026-11-29, #420).</summary>
+    public bool WalkCrossingSeat => Walk.TryGetValue("crossing_seat", out var v) && v == "on";
     /// <summary>Always run (Radegast's and the viewer's Always Run): walk mode's arrows, //go and following run, not walk.</summary>
     public bool WalkAlwaysRun => Walk.TryGetValue("always_run", out var v) && v == "on";
     public void SetAlwaysRun(bool on)
@@ -395,6 +398,10 @@ public sealed class AccessSettings
         api.Add("walk_speed", new SettingsApi.Setting("access", "Sojourn Access: while seated on a moving vehicle, its speed said "
             + "when it settles at a new one (V says it any time)", "on, off", () => WalkSpeed,
             SettingsApi.Switch("walk_speed", on => { Walk["speed"] = on ? "on" : "off"; Save(); changed(); })));
+        api.Add("walk_crossing_seat", new SettingsApi.Setting("access", "Sojourn Access: crossing a border seated, also say you're "
+            + "still on your seat (\"Now in Torva, still on Yule Flyer.\"); off, only the region's name, and the seat only when the "
+            + "crossing left you standing or unsure", "on, off", () => WalkCrossingSeat,
+            SettingsApi.Switch("walk_crossing_seat", on => { Walk["crossing_seat"] = on ? "on" : "off"; Save(); changed(); })));
         api.Add("walk_track_end", new SettingsApi.Setting("access", "Sojourn Access: seated on something moving, when it says its "
             + "track ends (a train's \"No further track guide detected\" or \"No Guide found\"), an urgent sound and \"Track ends: "
             + "stopping.\", then it's stopped by its controls as Space in walk mode does", "on, off", () => WalkTrackEnd,

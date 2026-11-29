@@ -116,6 +116,7 @@ public sealed class CrossingGuard
         var g = new CrossingGuard(c, log, tell);
         Guards.AddOrUpdate(c, g);
         g.WrapCrossedRegion();
+        g.UnthrottleEventQueues();
         PoolLag.Start();
         if (CapsMap == null) log.LogWarning("region crossing guard: LibreMetaverse's Caps has no _Caps; a crossing that keeps a neighbour's capabilities can't take the region's second grant");
         // a teleport into a neighbour already connected meets the same wait (3); the catch-all handler runs on its own
@@ -128,7 +129,13 @@ public sealed class CrossingGuard
         });
         c.Network.SimConnected += (_, e) => { if (e.Simulator != null) g._up[e.Simulator] = true; };
         c.Self.RegionCrossed += (_, e) => { if (e.NewSimulator == null) g.Failed(); };
-        c.Objects.AvatarUpdate += (_, e) => g.AvatarSent(e.Simulator, e.Avatar.ID);
+        c.Objects.AvatarUpdate += (_, e) =>
+        {
+            g.AvatarSent(e.Simulator, e.Avatar.ID);
+            if (e.Avatar.ID == c.Self.AgentID && e.Simulator != null) g.SeatFrom(e.Simulator, e.Avatar);
+        };
+        c.Objects.ObjectUpdate += (_, e) => g.SeatSeen(e.Simulator, e.Prim);
+        c.Objects.TerseObjectUpdate += (_, e) => g.SeatSeen(e.Simulator, e.Prim);
         c.Network.RegisterCallback(PacketType.ScriptControlChange, (_, e) =>
         {
             if (e.Packet is not ScriptControlChangePacket p) return;
@@ -278,6 +285,59 @@ public sealed class CrossingGuard
         if (kept) _ = SecondGrantAsync(sim, t.CapsThen!, name);
     }
 
+    // ---------- the event queues' polls, and the seat's arrival ----------
+
+    /// <summary>Every region's event queue polls with LibreMetaverse 3.5.0's rate limit for them opened wide (CapsRateLimiter's
+    /// EventQueue bucket: 3 at once, 2 a second more, shared by all of them; now 20 and 20), as the viewer's LLEventPoll isn't limited.
+    /// A crossing's CrossedRegion comes on the old region's poll, and approaching a border that poll returns with the
+    /// next neighbours' events while the new neighbours start theirs, so its next poll could wait its turn and the
+    /// crossing with it: on the blind tester's ride of 2026-11-29 the train was in Immidae 2 s before her CrossedRegion
+    /// reached us, and its script started over there as at a sit (at Perizoma just before, the same second, and no
+    /// restart). Whether that wait was the bucket isn't known; the seat's line in each crossing's timing says how far
+    /// behind its seat she was.</summary>
+    void UnthrottleEventQueues()
+    {
+        try
+        {
+            if (typeof(CapsRateLimiter).GetField("_limiters", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(_c.CapsRateLimiter)
+                is not Dictionary<CapsCategory, System.Threading.RateLimiting.RateLimiter> all || !all.TryGetValue(CapsCategory.EventQueue, out var was))
+            {
+                _log.LogWarning("region crossing guard: LibreMetaverse's caps rate limiter has no EventQueue bucket to open; event queues stay limited");
+                return;
+            }
+            all[CapsCategory.EventQueue] = new System.Threading.RateLimiting.TokenBucketRateLimiter(new System.Threading.RateLimiting.TokenBucketRateLimiterOptions
+            {
+                // (still a bound on a region whose queue answers at once over and over, far above a ride's bursts)
+                TokenLimit = 20, TokensPerPeriod = 20, ReplenishmentPeriod = TimeSpan.FromSeconds(1), QueueLimit = 20,
+                QueueProcessingOrder = System.Threading.RateLimiting.QueueProcessingOrder.OldestFirst, AutoReplenishment = true,
+            });
+            was.Dispose();
+        }
+        catch (Exception e) { _log.LogWarning("region crossing guard: the event queues' rate limit couldn't be opened ({Msg})", e.Message); }
+    }
+
+    UUID _seatRoot;                                                // the seat's root while seated (read racily: a miss is one update)
+    readonly ConcurrentDictionary<ulong, long> _seatSeen = new();  // region -> when it first sent that seat (Stopwatch)
+
+    void SeatFrom(Simulator sim, Avatar av)
+    {
+        if (av.ParentID == 0 || !sim.ObjectsPrimitives.TryGetValue(av.ParentID, out var seat)) return;
+        var root = seat.ParentID != 0 && sim.ObjectsPrimitives.TryGetValue(seat.ParentID, out var r) ? r : seat;
+        lock (_seatSeen)
+        {
+            if (_seatRoot == root.ID) return;
+            _seatRoot = root.ID;
+            _seatSeen.Clear();
+            _seatSeen[sim.Handle] = Stopwatch.GetTimestamp();
+        }
+    }
+
+    void SeatSeen(Simulator? sim, Primitive? p)
+    {
+        if (sim == null || p == null || p.ParentID != 0 || p.ID != _seatRoot || _seatRoot == UUID.Zero) return;
+        _seatSeen.TryAdd(sim.Handle, Stopwatch.GetTimestamp());
+    }
+
     /// <summary>A crossing's moments in milliseconds from its CrossedRegion reaching us, logged a few seconds after it
     /// moved in: CompleteAgentMovement sent, the region's reply, a script letting go of the keys and taking them (any
     /// seat's, from half a second before to 5 s after), and the thread pool's longest wait from a second before to the reply
@@ -295,6 +355,9 @@ public sealed class CrossingGuard
             bool Near(long ts) => ts != 0 && ts > t.HeardTs - f / 2 && ts < t.HeardTs + 5 * f;
             var parts = new List<string> { $"CompleteAgentMovement sent {Ms(t.MovedTs)}",
                 t.ReplyTs != 0 ? $"the region's reply {Ms(t.ReplyTs)}" : "no reply from the region within 4 s" };
+            // (before: the region had her seat that long before it told us to move in with it)
+            if (_seatSeen.TryGetValue(t.Handle, out long seen) && seen > t.HeardTs - 30 * f)
+                parts.Insert(0, $"the seat first sent by the region {Ms(seen)}");
             long rel = Volatile.Read(ref _releaseTs), take = Volatile.Read(ref _takeTs);
             if (Near(rel)) parts.Add($"a script let go of keys {Ms(rel)}");
             if (Near(take)) parts.Add($"took keys {Ms(take)}");

@@ -14033,7 +14033,10 @@ def walk_crossing(run):
     u("keydown focus | 38")
     crossed = walk_said(m, ["Now in Atelier East"], 8)
     u("keyup focus | 38")
-    held = walk_said(m, ["Now in Atelier East, still on Walk Kart"], 6)
+    # (the region's name alone once the seat held: her ask of 2026-11-29; walk_crossing_seat says the seat too, driving
+    # after someone over a border checks that)
+    held = walk_said(m, ["Now in Atelier East."], 6)
+    held = held if held and held.get("text", "").strip() == "Now in Atelier East." else None
     left = walk_said(m, ["left you standing"], 1)
     x, yy, z = walk_pos()
     st = status()
@@ -15009,6 +15012,7 @@ def driving_after_border(run):
         # (a word on the kart's velocity read reversed every 1.3 s, as single words read backward on her scooter on
         # 2026-11-11: none is taken for backing while its moves say forward)
         say_in_app("//glitchconvoy 1.3")
+        setting("walk_crossing_seat", True)   # (the seat said too, as asked for)
         say_in_app(f"//follow {VISITOR[0]} {VISITOR[1]} 6")
         run.expect("//follow in the kart drives after them, across the border", ["Driving Border Kart after"], m, 8)
         crossed = walk_said(m, ["Now in Atelier East"], 40)
@@ -15059,6 +15063,7 @@ def driving_after_border(run):
     finally:
         say_in_app("//glitchconvoy 0")
         say_in_app("//farconvoy 0 0")
+        setting("walk_crossing_seat", False)
         m = mark()
         say_in_app("//stand")
         run.expect("//stand ends driving after them in its own words", ["No longer driving after"], m, 5)

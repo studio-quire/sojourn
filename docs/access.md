@@ -1705,7 +1705,27 @@ train's lines pasted), `tester-20261128T214253-61944c` (a stop where four region
   seated already may well be taken as a new sit: the re-seat and sit greeting her logs show. Now answered only as the
   viewer does and only for a sit asked for; one not answered is logged ("sit: X's sit response for Y ... not answered"),
   so her next ride says whether regions send them as she crosses. Not seen on the local grid either way: OpenSim seats
-  the avatar itself and ignores an AgentSit from someone seated. Told her (#418).
+  the avatar itself and ignores an AgentSit from someone seated. Told her (#418); in 0.1.0.1286, sent that morning
+  (#419), asking for a log after her next ride through Torva, stopping or not.
+- Her ask an hour later (#420), on 1286, working well so far: a seated crossing needn't say she's still on the vehicle;
+  the region's name will do, and something only when it's gone wrong, or a switch. Built: "Now in Torva." when the seat
+  held, the seat named when it didn't, `walk_crossing_seat` (Alt+0, off) for the old line.
+- Her ride on 1286 (`tester-20261129T143621-3af287`, `tester-20261129T143717-53d3d2`, 09:16 to 09:35, read at once):
+  Torva held this time; the start-over came at Immidae (09:34:55), her home stretch, not deliberate ("Darn my first
+  stop"). The new lines rule out both of today's theories for it: no sit response came at any of the 40 crossings,
+  and at Immidae CompleteAgentMovement went 0 ms after CrossedRegion reached us, the region answered in 78 ms, and the
+  train let go of and took her keys 878 ms in, with the thread pool idle. What did stand out: the train's own sound
+  came from Immidae at 09:34:53, 2 s before her CrossedRegion reached us (at Perizoma just before, the same second).
+  So the region had the train 2 s before we were told to move in with it, and the script, finding no driver there
+  yet, most likely starts over (11-28's "Unable to find specified agent to request permissions" fits). The wait was
+  either the region's or our event queue's: LibreMetaverse 3.5.0 limits every region's event-queue polls together (3
+  at once, 2 a second), and near a border the old region's poll returns with the next neighbours' events while new
+  neighbours start theirs, so its next poll can wait in that queue. Opened to 20 and 20 (`CrossingGuard.UnthrottleEventQueues`;
+  the viewer's polls aren't limited), and each crossing's timing now starts with when the region first sent her seat
+  ("the seat first sent by the region -2000 ms" would be that gap). The second grant worked: Sweetbay's added
+  GroupAPIv1, InventoryAPIv3, InventoryThumbnailUpload and LibraryAPIv3.
+- She offered the train's script, through Tessel (#421): what it does on entering a region would say what starts it
+  over.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -1731,7 +1751,8 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   CrossedRegion reaching us` lines show against the clean crossings (a restart with the message sent within tens of
   ms says it's the region's). Her partner's trains don't start over in his own viewer (#417), so it's most likely ours:
   the AgentSit Access sent to every sit response, crossings included, stopped 2026-11-29 (her logs of 11-28 evening, above);
-  her next rides say whether that was it (no restarts, and the `sit: ... not answered` lines at crossings).
+  not that (none came on her ride of 11-29); the 2 s by which her CrossedRegion trailed the train into Immidae is the
+  lead now: the event queues' rate limit opened, and each crossing says how far she trailed her seat.
 - Her partner's steps (her logs of 2026-11-22, His steps in the model but cut off, and Straight on from the corner of
   his steps' foot, above): their foot most likely closed by the steps' side stood at its whole height, now counted only
   as high as it is over each cell, and where the planner still finds no way a narrower body's way is walked. Neither is

@@ -258,7 +258,8 @@ public sealed partial class WalkMode
         {
             _crossed = null;
             judged = true;
-            var line = seated == true ? $"Now in {x.Region}, still on {b.SeatName ?? _seatName ?? "your seat"}."
+            // (the seat said too only on asking: walk_crossing_seat, her ask of 2026-11-29 once crossings held)
+            var line = seated == true ? (_set.WalkCrossingSeat ? $"Now in {x.Region}, still on {b.SeatName ?? _seatName ?? "your seat"}." : $"Now in {x.Region}.")
                 : seated == false ? $"Now in {x.Region}; the crossing left you standing."
                 : $"Now in {x.Region}; it hasn't said yet whether you're still seated.";
             Log($"seated crossing into {x.Region}: {(seated == true ? "seated" : seated == false ? "standing" : "not known")} after {now - x.At} ms");
