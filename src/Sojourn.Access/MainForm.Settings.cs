@@ -107,6 +107,7 @@ public sealed partial class MainForm
         new("Driving and trains", "your speed, what's ahead, rail switches and the track's end", new (string, string?)[]
         {
             ("walk_speed", "Speed while driving, said when it changes (V asks)"),
+            ("walk_crossing_seat", "Crossing a border seated: say you're still on your seat"),
             ("walk_vehicle", "Obstacles ahead while driving"),
             ("walk_vehicle_volume", "Driving sounds' volume"),
             ("walk_switch", "Rail switches ahead while riding (walk mode, W)"),
