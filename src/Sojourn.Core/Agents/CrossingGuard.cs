@@ -105,6 +105,8 @@ public sealed class CrossingGuard
     static readonly FieldInfo? StateLock = typeof(AgentManager).GetField("_stateLock", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly MethodInfo? LmvCrossed = typeof(AgentManager).GetMethod("CrossedRegionEventHandler", BindingFlags.Instance | BindingFlags.NonPublic);
 
+    static int _floorRaised;
+
     CrossingGuard(GridClient c, ILogger log, Action<string>? tell)
     {
         _c = c;
@@ -119,6 +121,8 @@ public sealed class CrossingGuard
         Guards.AddOrUpdate(c, g);
         g.WrapCrossedRegion();
         g.UnthrottleEventQueues();
+        if (Interlocked.Exchange(ref _floorRaised, 1) == 0 && PoolLag.RaiseFloor() is var (before, now) && now != before)
+            log.LogInformation("region crossing guard: the thread pool's floor raised from {Before} threads to {Now}, so a crossing's work doesn't wait for more", before, now);
         PoolLag.Start();
         if (CapsMap == null) log.LogWarning("region crossing guard: LibreMetaverse's Caps has no _Caps; a crossing that keeps a neighbour's capabilities can't take the region's second grant");
         // a teleport into a neighbour already connected meets the same wait (3); the catch-all handler runs on its own
@@ -361,14 +365,18 @@ public sealed class CrossingGuard
             var parts = new List<string> { $"CompleteAgentMovement sent {Ms(t.MovedTs)}",
                 t.ReplyTs != 0 ? $"the region's reply {Ms(t.ReplyTs)}" : "no reply from the region within 4 s" };
             // (before: the region had her seat that long before it told us to move in with it)
-            if (_seatSeen.TryGetValue(t.Handle, out long seen) && seen > t.HeardTs - 30 * f)
+            // (a region passed before keeps its sighting from then: only one within 10 s before counts, and it's
+            // cleared once said, as a ride of 2026-11-29 back into Sweetbay had "-23008 ms")
+            if (_seatSeen.TryRemove(t.Handle, out long seen) && seen > t.HeardTs - 10 * f)
                 parts.Insert(0, $"the seat first sent by the region {Ms(seen)}");
             // every take and release in the window, in order (a start-over is a release as the seat sees its engineer
             // gone, then a take as it finds them again: the first is the moment that matters)
             var keys = _keyChanges.Where(k => Near(k.Ts)).Select(k => $"{(k.Take ? "took" : "let go of")} keys {Ms(k.Ts)}").ToList();
             if (keys.Count > 0) parts.Add("a script " + string.Join(", ", keys));
-            parts.Add(PoolLag.LongestMs(t.HeardTs - f, Math.Max(t.ReplyTs, t.MovedTs)) is { } pool
-                ? $"the thread pool's longest wait from a second before to then {pool} ms" : "the thread pool not sampled");
+            // (with its threads and queue then: too few threads for what blocks, or a backlog of quick work)
+            parts.Add(PoolLag.Longest(t.HeardTs - f, Math.Max(t.ReplyTs, t.MovedTs)) is { } pool
+                ? $"the thread pool's longest wait from a second before to then {pool.Ms} ms" + (pool.Ms >= 100 ? $" ({pool.Threads} threads, {pool.Pending} items waiting)" : "")
+                : "the thread pool not sampled");
             // the last AgentUpdate LibreMetaverse sent (its camera; it stops sending after 10 the same): the viewer sends
             // one every frame, its camera following the vehicle (her partner's trains never start over in his, 2026-11-29)
             if (LastCamera?.GetValue(_c.Self.Movement) is Vector3 lc && DupCount?.GetValue(_c.Self.Movement) is int dup)

@@ -327,6 +327,9 @@ public sealed partial class WalkMode
                 if (_satAt is var (region, pos) && region == b.Region) _offPending = (_seatName ?? "your seat", region, pos, now, moving);
                 else if (moving) _offPending = (_seatName ?? "your seat", b.Region, b.Pos, now, true);
             }
+            if (Logging && b.Sitting && _satAt is var (jr, jp) && jr == b.Region && Vector3.Distance(jp, b.Pos) > 8f)
+                Log($"seated position jumped {Vector3.Distance(jp, b.Pos):0.0} m: {jp} to {b.Pos}; {RawSeat()}");
+            if (Logging && !b.Sitting && _seated && seated == false) Log($"stood: at {b.Pos}, last seen seated at {_satAt?.Pos}; {RawSeat()}");
             _satAt = b.Sitting ? (b.Region, b.Pos) : null;
             _seated = seated.Value;
             if (b.Sitting) _seatName = b.SeatName ?? _seatName;
@@ -353,12 +356,21 @@ public sealed partial class WalkMode
         _offPending = null;
         if (b.Region != o.Region || Vector3.Distance(o.Pos, b.Pos) >= 8f)
         {
-            Log($"off {o.Seat}: not said, {Vector3.Distance(o.Pos, b.Pos):0.0} m from where she was last seen seated, in {b.RegionName}");
+            Log($"off {o.Seat}: not said, {Vector3.Distance(o.Pos, b.Pos):0.0} m from where she was last seen seated, in {b.RegionName} ({o.Pos} to {b.Pos}; {RawSeat()})");
             return;   // moved far: a teleport, which says itself
         }
         Log($"off {o.Seat}{(o.Moving ? " while it was moving" : "")}, not asked by her, in {b.RegionName}");
         Line(o.Moving ? $"You're off {o.Seat}, while it was moving." : $"You're off {o.Seat}.");
     }
+    /// <summary>For the walk log: the avatar as the region and LibreMetaverse have it, and its seat.</summary>
+    string RawSeat()
+    {
+        if (S.Client is not { } c || S.Region is not { } w || w.AvatarById(c.Self.AgentID) is not { } av) return "no avatar";
+        string seat = av.ParentID == 0 ? "" : w.Prims.TryGetValue(av.ParentID, out var p)
+            ? $", seat {p.LocalID} at {p.Position} parent {p.ParentID}, chain {(w.TryRegionPosition(av, out _) ? "whole" : "broken")}" : ", seat not here";
+        return $"avatar parent {av.ParentID} at {av.Position}, SittingOn {c.Self.SittingOn}, SimPosition {c.Self.SimPosition}{seat}";
+    }
+
     (string Region, long At)? _unsure;   // a seated crossing said as not known yet, in that region
     uint _seatLocal;
     UUID _seatRoot;                      // the seat's linkset's root as last seen sat on, for the log

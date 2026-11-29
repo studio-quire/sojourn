@@ -155,6 +155,28 @@ public sealed partial class WalkMode
         _rawAt = now;
     }
 
+    LibreMetaverse.GridClient? _watched;
+
+    /// <summary>For the walk log: every update the current region sends of her own avatar, full or terse, and its sit
+    /// answers, as they come (a sit from one kart straight onto another left Client.Self standing at the seat's offset
+    /// in the scripted test, 2026-11-29).</summary>
+    void WatchSelf()
+    {
+        if (S.Client is not { } c || ReferenceEquals(c, _watched)) return;
+        _watched = c;
+        c.Objects.AvatarUpdate += (_, e) =>
+        {
+            if (e.Avatar.ID == c.Self.AgentID)
+                Log($"self full update from {e.Simulator.Name}: parent {e.Avatar.ParentID} at {e.Avatar.Position}; SittingOn {c.Self.SittingOn}");
+        };
+        c.Objects.TerseObjectUpdate += (_, e) =>
+        {
+            if (e.Update.Avatar && e.Update.LocalID == c.Self.LocalID && ReferenceEquals(e.Simulator, c.Network.CurrentSim))
+                Log($"self terse update from {e.Simulator.Name}: at {e.Update.Position}; SittingOn {c.Self.SittingOn}, RelativePosition {c.Self.RelativePosition}");
+        };
+        c.Self.AvatarSitResponse += (_, e) => Log($"sit response: object {e.ObjectID}, offset {e.SitPosition}");
+    }
+
     static Vector3 V(LVector3 v) => new(v.X, v.Y, v.Z);
     static float YawOf(LQuaternion q)
     {
@@ -282,6 +304,7 @@ public sealed partial class WalkMode
         long now = Environment.TickCount64;
         double dt = _lastTick == 0 ? 0.05 : Math.Clamp((now - _lastTick) / 1000.0, 0, 0.25);
         _lastTick = now;
+        if (Logging) WatchSelf();
         Track();
         if (Me() is not { } b) return;
         Listen(b);

@@ -6,13 +6,30 @@ namespace Sojourn.Core;
 /// of its own (a pool thread's timer would wait in the same queue). LibreMetaverse hands every event-queue message to
 /// the pool (EventDictionary.BeginRaiseEvent's Task.Run), a crossing's CrossedRegion included, so on a busy PC a
 /// crossing's CompleteAgentMovement waits as long as the pool does; CrossingGuard says the longest wait around each
-/// crossing. Started by the first caller; costs a sleeping thread and ten tiny work items a second.
+/// crossing, with the pool's threads and queue then. Started by the first caller; costs a sleeping thread and ten tiny
+/// work items a second.
 /// Claude Opus 5.5, 2026-11-29.</summary>
 public static class PoolLag
 {
     const int PeriodMs = 100, Kept = 64;   // 6.4 s of samples
     static readonly long[] At = new long[Kept], Waited = new long[Kept];   // Stopwatch ticks queued, ms waited
+    static readonly int[] Threads = new int[Kept];                          // the pool's threads as each was queued
+    static readonly long[] Pending = new long[Kept];                        // and the work waiting then
     static int _next, _started;
+
+    /// <summary>The pool's floor of threads made at once on demand (beyond it .NET adds about one every half second
+    /// while work waits): raised to twice the processor's threads, at least 16. On the blind tester's 4-core PC a
+    /// crossing's pool wait was 0.7 to 1 s at four crossings of 2026-11-29, one of them where her train greeted her
+    /// again as if she'd just boarded; the heavy work here runs on threads of its own, so what waits in the pool is
+    /// mostly event handlers and network continuations, which more threads let through.</summary>
+    public static (int Before, int Now) RaiseFloor()
+    {
+        ThreadPool.GetMinThreads(out int workers, out int io);
+        int want = Math.Max(16, 2 * Environment.ProcessorCount);
+        if (workers < want) ThreadPool.SetMinThreads(want, Math.Max(io, want));
+        ThreadPool.GetMinThreads(out int now, out _);
+        return (workers, now);
+    }
 
     public static void Start()
     {
@@ -27,6 +44,8 @@ public static class PoolLag
             long queued = Stopwatch.GetTimestamp();
             int slot = _next++ % Kept;
             Volatile.Write(ref Waited[slot], -1);   // still waiting
+            Threads[slot] = ThreadPool.ThreadCount;
+            Pending[slot] = ThreadPool.PendingWorkItemCount;
             Volatile.Write(ref At[slot], queued);
             ThreadPool.UnsafeQueueUserWorkItem(_ =>
             {
@@ -38,10 +57,11 @@ public static class PoolLag
     }
 
     /// <summary>The longest wait of work queued between <paramref name="from"/> and <paramref name="to"/> (Stopwatch
-    /// timestamps), one still waiting counted as waiting so far; null if nothing was sampled then.</summary>
-    public static long? LongestMs(long from, long to)
+    /// timestamps), one still waiting counted as waiting so far, with the pool's threads and waiting work as it was
+    /// queued; null if nothing was sampled then.</summary>
+    public static (long Ms, int Threads, long Pending)? Longest(long from, long to)
     {
-        long? most = null;
+        (long Ms, int Threads, long Pending)? most = null;
         long now = Stopwatch.GetTimestamp();
         for (int i = 0; i < Kept; i++)
         {
@@ -49,8 +69,10 @@ public static class PoolLag
             if (at == 0 || at < from || at > to) continue;
             long w = Volatile.Read(ref Waited[i]);
             if (w < 0) w = (long)Stopwatch.GetElapsedTime(at, now).TotalMilliseconds;
-            if (most is not { } m || w > m) most = w;
+            if (most is not { } m || w > m.Ms) most = (w, Threads[i], Pending[i]);
         }
         return most;
     }
+
+    public static long? LongestMs(long from, long to) => Longest(from, to)?.Ms;
 }

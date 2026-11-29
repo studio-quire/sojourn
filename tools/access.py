@@ -14882,7 +14882,13 @@ def seat_keys(run):
                 texts = [e.get("text") or "" for e in said_since(m)]
                 run.check("sitting from one seat onto another isn't said as being stood up", not any("You're off" in t for t in texts), " | ".join(texts))
         # stood up by the kart's script while it drives: said, a moment on (the region left her behind, as her train out
-        # of Bhaga did on 2026-11-02), since a sit onto another seat stands her up first too
+        # of Bhaga did on 2026-11-02), since a sit onto another seat stands her up first too. From standing: a sit from
+        # one kart straight onto the other at times only stands her up on OpenSim, its sit response sent and no seat
+        # after (the walk log's self updates, 2026-11-29: 4 of 6 runs failed here so)
+        m = mark()
+        say_in_app("//stand")
+        run.expect("(standing first)", ["Standing"], m, 5)
+        time.sleep(1.5)
         m = mark()
         say_in_app("//sit Keys Kart")
         if walk_said(m, ["Nothing called Keys Kart"], 4):

@@ -1782,7 +1782,37 @@ train's lines pasted), `tester-20261128T214253-61944c` (a stop where four region
   second while seated, 15 m on a train at 15 m/s, where the viewer's follows the vehicle every frame; now every tick
   while seated. LibreMetaverse sends an AgentUpdate every 500 ms (the viewer's every frame), not changed. Each
   crossing's timing now lists every take and release of her keys in order (it kept only the last, so a start-over's
-  first release, the moment the script lost her, went unseen) and the last AgentUpdate's camera.
+  first release, the moment the script lost her, went unseen) and the last AgentUpdate's camera. All in 0.1.0.1300,
+  sent that afternoon (#455) to take instead of 1286 (she hadn't taken 1289).
+- Her ride on 1300 (`tester-20261129T184250-7168b4`, 13:02 to 13:42, her partner aboard from Bhaga at 13:20; her
+  note: no crashes, woo hoo): 118 crossings, no start-over and no take or release of her keys after her first sit.
+  The train had his first, one-line change (#457, #459): with it, on 1286 one start-over in about 130 crossings (the one
+  with a passenger), on 1300 none in 118. A ride on the unchanged train on 1300 offered as optional (#460): whether our
+  changes alone do it, for vehicles that will never get his. No original is left (#461, #462); the change goes into her
+  other trains once it holds on this one, and out as their freebies for everyone (#464), so whether Access alone is enough stays open until a vehicle without it
+  shows. The new lines: the region first sent
+  her seat a median 525 ms after her CrossedRegion reached us (56 measured, the middle half +40 to +631 ms), so we
+  aren't told late; 6 to 10 regions connected throughout, nothing growing (her partner's "the longer the run", not
+  ours here). One measuring slip fixed: a region passed earlier kept its old sighting ("-23008 ms" back into Sweetbay).
+- The same session on (`tester-20261129T190236-082187`, 13:43 to 14:02, her partner aboard; her note at #470: a weird
+  derail, both of them put off the train): 16 more crossings, all held. At Berthould Pass (13:57:43) the train said
+  "Stopped" and "Scan target 'Guide' not within 20m" 3 s after crossing, let go of her keys and stood them both up:
+  the switch tracker had the Smithers Bluff rails curving southwest to their last piece by the border ("no rail goes
+  on"), and the train went about 20 m on into Berthould Pass, the nearest guide 22.5 m off. The train's, not ours;
+  told her (#473), with whether the line ends at that border being her partner's to say. Said of it: "You're off
+  Yule Flyer, while it was moving." (it stopped and stood her up within the second, so fair).
+- Then as a passenger (`tester-20261129T190702-adcb87`, to 14:06; her note: "got re-seated", #474): the train's
+  "Welcome aboard, me!" 2 s after crossing from Benham into Skari (14:04:40), the only re-greeting in that stretch.
+  That crossing's line: "the region's reply +1027 ms; the thread pool's longest wait ... 1010 ms", where the region's
+  reply is otherwise 70 to 160 ms; the pool's worst before today's session was 0.7 to 0.8 s (Perizoma, Euclidia, no
+  start-over, the changed train counting a rider it can't find yet), and Mocis's start-over that morning had a busy
+  pool too, Immidae's none. With the changed train counting every linked avatar, a re-greeting means she wasn't
+  linked at all for a moment, as when she arrives in the region after it: a CrossedRegion held a second in the pool
+  (LibreMetaverse hands it there, and its event-queue poll's continuation too) fits. The heavy work here runs on
+  threads of its own, so what waits in the pool is event handlers and continuations: its floor of threads made at
+  once is raised to twice the processor's threads, at least 16 (`PoolLag.RaiseFloor`, from 8 on her 4-core PC;
+  beyond the floor .NET adds about one every half second), and a crossing's pool line now gives the pool's threads
+  and waiting work at its worst moment, saying whether it was too few threads or a backlog. Told her (#476).
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -1801,17 +1831,16 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
 
 ### Open threads (ours, not hers to answer)
 
-- A seat's script starting over at a border (about 8 of 200 seated crossings, 2026-11-26 to 28; Torva both times):
-  the new region lets go of the train's take and re-seats her, and its sit handling runs again. Our crossing's
-  differences from the viewer's are ruled out (1275's ride, all 82 the viewer's way, 3 restarts). Left: our
-  CompleteAgentMovement held by a busy thread pool, which her next ride's `crossing into X, timed from its
-  CrossedRegion reaching us` lines show against the clean crossings (a restart with the message sent within tens of
-  ms says it's the region's). Her partner's trains don't start over in his own viewer (#417), so it's most likely ours:
-  the AgentSit Access sent to every sit response, crossings included, stopped 2026-11-29 (her logs of 11-28 evening, above);
-  not that (none came on her ride of 11-29). The train's script shows the mechanism (her logs of 11-29, above): a link
-  change while she's not yet in the region the train has reached reads as its engineer leaving. Left for us: how far she
-  trails her seat into a region (the event queues' rate limit opened in 1289, and each crossing says it), against her
-  partner's viewer if he can say.
+- A seat's script starting over at a border (her partner's trains, about one crossing in thirty, 2026-11-26 to 29; her
+  logs of 11-28 evening and 11-29, above): the train's script (VRC's locomotive 2.9) counts its riders at each link
+  change by `llGetAgentSize`, so a link change reaching the train in the new region before her avatar has arrived
+  reads as its engineer leaving. With her partner's one-line change (every linked avatar counted): on 1286 one in
+  about 130 (with a passenger), on 1300 none in 118. Ours changed meanwhile (the sit response answered only as the
+  viewer does, the event queues' limit opened, the seated camera kept with the seat), and on 1300 the region first
+  sent her seat a median 525 ms after her CrossedRegion reached us, so we aren't told late. Left: whether Access alone
+  holds on a vehicle without the change (she has no unchanged copy left); why her partner's own viewer never lost
+  him (not known; one cause seen 2026-11-29: a crossing held a second in our thread pool, its floor raised since);
+  the grace version (`local/ref/yule-flyer/suggested2.lsl`) untried on Second Life.
 - Her partner's steps (her logs of 2026-11-22, His steps in the model but cut off, and Straight on from the corner of
   his steps' foot, above): their foot most likely closed by the steps' side stood at its whole height, now counted only
   as high as it is over each cell, and where the planner still finds no way a narrower body's way is walked. Neither is
@@ -1872,10 +1901,6 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   side raised to 0.1 m, and a prim or sculpt under 0.2 m boxed. The VR client stops counting a floor the region lets
   the avatar through; Access has nothing like it, so a wrong floor there stays.
 
-- A stand-up she didn't ask for goes unsaid when walk mode had her last seated position as her raw offset on the seat
-  (the scripted test's kart, 2026-11-29: "not said, 234.8 m from where she was last seen seated" in the walk log, in
-  3 of 5 runs of a seat letting go of the keys, its check of a stand-up while driving): `Me()` takes
-  `RegionPosition(av)` where the seat's chain isn't all known. Not seen in her logs yet.
 - A follow with neither a planned way nor a trail still steers straight at the one followed, as it always has: in a
   staged run with the visitor flying down, that walked her off a 2 m deck after it, and from a high floor it would be a
   high fall (seen by the agent fixing 66da1c0, 2026-11-19). Not changed: before the floors work it was the only way a

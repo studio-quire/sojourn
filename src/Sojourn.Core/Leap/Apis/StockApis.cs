@@ -277,8 +277,14 @@ public sealed class LLAgent : SessionApi
         if (S.RlvActive && S.RlvRefused(S.Rlv.CanSit(p.ID, S.RlvObject(p.ID)?.Position)) is { } rlv) throw new LeapError(rlv);
         S.SitAsked();
         c.Self.RequestSit(p.ID, Vector3.Zero);   // the region's answer is taken up in AgentSession (AvatarSitResponse -> Sit)
-        for (var i = 0; i < 25 && c.Self.SittingOn == 0; i++) await Task.Delay(200, ct);
-        if (c.Self.SittingOn == 0) throw new LeapError("the region didn't seat me there (too far away, or no room to sit on it)");
+        // seated on it, not merely on something: from one seat onto another, the old seat answered at once, so "Sitting
+        // on Keys Kart." was said while the region stood her up off the other and, at times on OpenSim, left her
+        // standing there (the scripted test, 2026-11-29)
+        var root = S.Objects.RootOf(W, p).ID;
+        bool OnIt() => c.Self.SittingOn != 0 && W is var w && w.Prims.TryGetValue(c.Self.SittingOn, out var seat) && S.Objects.RootOf(w, seat).ID == root;
+        for (var i = 0; i < 25 && !OnIt(); i++) await Task.Delay(200, ct);
+        if (!OnIt())
+            throw new LeapError(c.Self.SittingOn != 0 ? "the region kept me on what I was sitting on" : "the region didn't seat me there (too far away, or no room to sit on it)");
         return new JsonObject { ["sitting_on"] = p.ID.ToString() };
     }
 
