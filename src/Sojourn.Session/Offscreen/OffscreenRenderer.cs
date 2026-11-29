@@ -109,9 +109,12 @@ public sealed partial class OffscreenRenderer : IDisposable
     /// picture asked for), before it's unseen again.</summary>
     public TimeSpan PicturesLinger { get; set; } = TimeSpan.FromMinutes(10);
     /// <summary>The draw distance while unseen, at most the person's (default: theirs). Kept: in the perf grid's forest
-    /// and crowd unseen at 64 m instead of 128 saved only ~50 MB of memory and no video memory, while paths for walks
-    /// (their area plus 12 m, up to 200 m: Sojourn.Access/Walk/PathPlanner.cs) know only what's been drawn.
-    /// SOJOURN_OFFSCREEN_UNSEEN_DISTANCE=M for comparing.</summary>
+    /// and crowd unseen at 64 m instead of 128 saved only ~50 MB of memory and no video memory, and a touch or a face
+    /// list glances at what it's for out to this distance (something found in Objects, which reaches as far as the draw
+    /// distance: up to 512 m in Access since 2026-11-28). Walks don't need it: their paths and rays are Session's
+    /// LocalCollision, which needs no renderer (to 256 m). On the processor only the warm-up and glances draw at all.
+    /// Worth a cap if a log at a long draw distance shows memory trouble. SOJOURN_OFFSCREEN_UNSEEN_DISTANCE=M for
+    /// comparing.</summary>
     public float UnseenDrawDistance { get; set; } = float.TryParse(Environment.GetEnvironmentVariable("SOJOURN_OFFSCREEN_UNSEEN_DISTANCE"),
         System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) && d > 0 ? d : float.PositiveInfinity;
     /// <summary>Nothing can look at its pictures now: only what picks, faces and the collision model need is drawn.</summary>
