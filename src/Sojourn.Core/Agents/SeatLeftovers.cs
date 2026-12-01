@@ -89,9 +89,13 @@ public sealed class SeatLeftovers
         _acc = 0;
         if (_s.Region is not { } w) return;
 
-        // what I sit on, as the current region has my avatar (per region, unlike Self.SittingOn, which a teleport leaves stale)
-        uint seatLocal = w.AvatarById(c.Self.AgentID)?.ParentID ?? 0;
-        bool unresolved = false;
+        // what I sit on, as the current region has my avatar (per region, unlike Self.SittingOn, which a teleport leaves stale).
+        // A region that hasn't sent my avatar yet says nothing about whether I sit: Oculea took 17 s to send hers as her
+        // train crossed into it (the blind tester, 2026-11-30), and judged as standing past CrossingWait, the train's pose
+        // was stopped on her while she rode on and she was told it might have been left on her "now you're off it".
+        var meHere = w.AvatarById(c.Self.AgentID);
+        uint seatLocal = meHere?.ParentID ?? 0;
+        bool unresolved = meHere == null;
         Seat? now = null;
         if (seatLocal != 0)
         {
@@ -128,6 +132,7 @@ public sealed class SeatLeftovers
                 continue;
             }
             if (t < k.At) continue;
+            if (unresolved) continue;   // what animates me comes with my avatar
             if (t - _regionSince < CheckAfter) { k.At = _regionSince + CheckAfter; continue; }   // just come into a region: its list comes with my avatar
             // (in another region than the last stop went to, it's a first look there: that stop never reached this one)
             switch (StillPlaying(c, w, k.Seat, k.Last && w.Handle == k.StoppedIn))

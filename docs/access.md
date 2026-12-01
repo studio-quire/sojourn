@@ -1812,7 +1812,48 @@ train's lines pasted), `tester-20261128T214253-61944c` (a stop where four region
   threads of its own, so what waits in the pool is event handlers and continuations: its floor of threads made at
   once is raised to twice the processor's threads, at least 16 (`PoolLag.RaiseFloor`, from 8 on her 4-core PC;
   beyond the floor .NET adds about one every half second), and a crossing's pool line now gives the pool's threads
-  and waiting work at its worst moment, saying whether it was too few threads or a backlog. Told her (#476).
+  and waiting work at its worst moment, saying whether it was too few threads or a backlog. Told her (#476). In 0.1.0.1304, sent that afternoon
+  (#478), with a sit answered only once she's on what she asked for.
+
+### Her first evening on 1304, and one more start-over on 1300 (the blind tester, 2026-11-29 evening)
+
+Three logs, read the next day (Claude Opus 5.5; nobody was watching that evening):
+- `tester-20261129T210425-443f74` (1300, 15:31 to 16:04; her note: this happened under 1300): one start-over, at
+  Obscure (15:56:09, "Welcome aboard, me!" 2 s after the crossing), its line "the region's reply +1120 ms; the thread
+  pool's longest wait ... 1134 ms", the same holdup as Skari's. She was unpacking 1304 meanwhile ("that really messes
+  with the computer"): from 15:54 the window's holds read 0.5 to 1.4 GB of her 6.3 GB free with the app at 1.9 GB and
+  the processors up to 87% busy, sounds failing to decode ("External component has thrown an exception"), and NVDA's
+  controller refusing speech once (error 1722, UI Automation took over for a minute). The Idia crossing just before
+  (15:54:01) had her avatar's own update 7 s after the crossing, held without a start-over.
+- `tester-20261129T212456-e2fd51` and `tester-20261129T214841-5f2e17` (1304, one session 16:06 to 16:48; her partner
+  driving "a different train" (#480) to 16:24, then her; her note: a successful drive with her in charge): 118
+  crossings, no start-over, no take or release of her keys after sitting, the pool's longest wait 0 ms at 116 of them
+  and 13 ms at most. The stop at Bhaga (16:24:11, his driving) was the train's own "reached the end of the track or
+  derailed", 14 s after the switch tracker had it on the line it said; not looked into further.
+- Told her (#481). Whether the floor holds when her PC is loaded is still unseen.
+
+### A stand and sit at Concinna (0.1.0.1304, the blind tester, 2026-11-30 evening)
+
+`tester-20261201T014756-702a5c` (20:16 to 20:47, her partner aboard; her note: they think it's just SL, but another
+re-seat on the train), read at once (Claude Opus 5.5): 54 crossings, the pool's longest wait 4 ms, no take or
+release of her keys at any. No start-over of the usual kind. What she most likely means: at Concinna (20:39:16, the
+crossing clean) the train said "Idling" 4 s on, she stood ("Standing.", only ever `//stand` or World > Stand up) 4 s
+after that, and sat back on 12 s later, the train's welcome with it ("Sitting on Yule Flyer." said twice at once: two
+presses, each answered once seated, as 1304's sit waits to be on what was asked for). No speed steps before the idle
+(the train calls each one), and nothing touched its menu, so it was Shift+Right (the train's instant idle,
+CONTROL_RIGHT, walk mode's step sideways), her own or sent by something of ours; asked her which (#482): hers, testing
+settings her partner added to the script (#483). Her stand at Aglia (20:28) was plainly hers too: she idled, let her
+partner drive, stood for him to try. Seated key presses are logged since (c6b0fe1, "seated key: Shift+Right on ...").
+- The re-boarding she meant (#485 to #488): Neumoegen into Oculea at 20:46:51, where Oculea sent her avatar only 17 s
+  on (her partner's viewer hung there too, so the hang was Second Life's). Walk mode said so honestly ("Now in Oculea;
+  it hasn't said yet whether you're still seated.", then "Oculea has you on Yule Flyer now."), but `SeatLeftovers`
+  read her avatar's absence from the region as standing, and past its 10 s `CrossingWait` stopped the train's pose on
+  her by id ("after standing from Yule Flyer: stopped 1 of its again here") and said PoseLeft ("may have left its pose
+  on you now you're off it"): that, then Oculea having her, was the re-boarding. Now a region that hasn't sent her
+  avatar leaves the seat unjudged (6f4b05d). Told her (#489, #490). Also during the hang: the train's sounds stayed
+  where Neumoegen last had it ("train sounds now coming from my left"), not changed.
+- Also in it: every "to" in the sent log was "person 1" (someone's username was "to", and the common-word list starts
+  at three letters), fixed in c9c13f3.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -1839,7 +1880,8 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   viewer does, the event queues' limit opened, the seated camera kept with the seat), and on 1300 the region first
   sent her seat a median 525 ms after her CrossedRegion reached us, so we aren't told late. Left: whether Access alone
   holds on a vehicle without the change (she has no unchanged copy left); why her partner's own viewer never lost
-  him (not known; one cause seen 2026-11-29: a crossing held a second in our thread pool, its floor raised since);
+  him (not known; one cause seen twice on 2026-11-29, Skari and Obscure: a crossing held a second in our thread pool,
+  its floor raised in 1304, after which 118 crossings had no pool wait and no start-over, though on a PC not under load);
   the grace version (`local/ref/yule-flyer/suggested2.lsl`) untried on Second Life.
 - Her partner's steps (her logs of 2026-11-22, His steps in the model but cut off, and Straight on from the corner of
   his steps' foot, above): their foot most likely closed by the steps' side stood at its whole height, now counted only
@@ -1921,7 +1963,11 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   at login (Claude Opus 5.5, 2026-11-18): her log of 2026-11-16 had 1.0 GB of her 6.3 GB free with the app at 1.4 GB,
   so 0.3 GB isn't what stands between her and trouble, and minutes before her first description would be. Her log of
   2026-11-18 had 0.4 GB free with the app at 2.1 GB two minutes in, as the view first drew what's around (Walks that
-  found no way, above): weigh it again if a log shows trouble from memory.
+  found no way, above): weigh it again if a log shows trouble from memory. Her 1300 log of 2026-11-29 did, mostly from
+  outside the app: unpacking 1304 left 0.5 to 1.4 GB free with the app at 1.9 GB, and a crossing's pool wait of 1.1 s
+  and a start-over came then (Her first evening on 1304, above). On 1304 the same evening the app was 1.6-1.9 GB
+  private, its heap 0.5-0.76 GB committed, the view's textures (301 MB) let go 3 minutes after the first picture; so
+  about 1.1 GB is native and stays (the view's Vulkan memory on the processor among it, not split in her lines).
 - Branch `fix/own-voice` (arrivals in Access's own voice) is WIP, not wired in.
 - Her PC's log (2026-10-31) named both chips at Vulkan 1.1.125 (driver 2.0.116, by its look a 2019 OEM driver): the view
   now draws on the processor there. Her logs of 2026-11-01 showed a session's first frame taking 1-3 minutes of

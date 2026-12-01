@@ -18,11 +18,11 @@ Our own Second Life client, built for VR first, with a personal AI that operates
   launcher), and RLV/RLVa (2026-11-01, off by default: `docs/rlv.md`). The old phases 1-3 are done; phase 4 (embodiment) has its first pass.
 - **Sojourn Access**: milestones M0-M5 built (2026-10-29), M6's uploads (2026-11-01), a first build editor (2026-11-02)
   and About Land (2026-11-03); test builds (the assistant bundled) published as releases on its front door,
-  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1300 (2026-11-29: a crossing's
-  second capability grant taken as the viewer does, so favourites survive borders; each crossing timed, as her train
-  still starts over at some borders, though less on her partner's train with a script change we suggested; the event
-  queues' rate limit opened and the seated camera kept with the vehicle; no-modify cards and scripts read only; a seated crossing says only the
-  region's name). A blind tester uses them daily, first on Second Life 2026-10-30, and sends logs
+  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1304 (2026-11-29: the thread pool's
+  floor raised, as a crossing held a second there had her arrive behind her train; a sit answered once she's on
+  what she asked for. 1300 before it: favourites survive borders, each crossing timed, the event queues' rate limit
+  opened, the seated camera kept with the vehicle, no-modify cards read only; her train's start-overs at borders all
+  but gone with a script change we suggested to her partner). A blind tester uses them daily, first on Second Life 2026-10-30, and sends logs
   from the app; most work now follows them, lately her train starting over at borders. What each build changed and what
   her logs showed: `docs/access.md` > What a blind tester tells us (newest last) and its Open threads; how a session
   watches for her messages and logs and answers: `docs/access.md` > The builders' line. `docs/access.md` (plan,

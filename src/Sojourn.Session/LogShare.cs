@@ -406,7 +406,7 @@ public static class LogShare
         /// fancy letters and symbols (math alphabets are surrogates) stay names, as more is replaced than needed.</summary>
         static bool Punctuation(string name) => name.All(c => char.IsPunctuation(c) || char.IsWhiteSpace(c) || c < 128 && char.IsSymbol(c));
 
-        static bool IsCommon(string name) => name.Length > 1 && name.All(char.IsLetter) && Common.Contains(name.ToLowerInvariant());
+        static bool IsCommon(string name) => name.All(char.IsLetter) && name.ToLowerInvariant() is var w && (Common.Contains(w) || Tiny.Contains(w));
 
         public string Replace(string text)
         {
@@ -424,6 +424,15 @@ public static class LogShare
             return $"person {p.N}";
         }
     }
+
+    /// <summary>English words under three letters, which common-words.txt leaves out: someone whose username was "to"
+    /// took every "to" in a log with them ("set it person 1 whisper", the blind tester's log of 2026-11-30).</summary>
+    static readonly HashSet<string> Tiny = new(StringComparer.Ordinal)
+    {
+        "a", "i", "o", "ah", "am", "an", "as", "at", "aw", "ax", "be", "by", "do", "eh", "go", "ha", "he", "hi", "hm", "if",
+        "in", "is", "it", "lo", "ma", "me", "mi", "mm", "my", "no", "of", "oh", "ok", "on", "or", "ow", "ox", "pa", "so",
+        "to", "uh", "um", "up", "us", "we", "ya", "ye", "yo",
+    };
 
     /// <summary>Common English words (common-words.txt, SCOWL's commonest, embedded by each project that links this
     /// file); none if it's missing, so every name is then replaced in any case.</summary>

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using LibreMetaverse;
 using LQuaternion = LibreMetaverse.Quaternion;
 using LVector3 = LibreMetaverse.Vector3;
@@ -140,6 +141,10 @@ public sealed partial class WalkMode
             if (key is K.Fwd or K.Back or K.SideL or K.SideR && !HeldMoveBefore(key)) { _moveSince = now; _toldBlocked = false; }
             if (key is K.Fwd or K.Back or K.TurnL or K.TurnR && _convoy is { } convoy) EndConvoy($"The wheel's yours: no longer driving after {convoy.Name}.");
             if (key is K.Fwd or K.Back && Me() is { Sitting: true }) CountThrottle(key);
+            if (Me() is { Sitting: true } on)
+                // which of her keys a seat was sent and when, so a log can say whether a vehicle's change was her press
+                // (her train idling by itself at Concinna, 2026-11-30: its instant idle is Shift+Right)
+                S.Log.LogInformation("seated key: {Key} on {Seat}", (shift ? "Shift+" : "") + code, on.SeatName ?? _seatName ?? "a seat");
             if (key is not (K.Up or K.Down) && Me() is { Sitting: true } seated) { KeysPressed(seated, now); SeatKeyPressed(); }
             if (key == K.Fwd) _fwdSince = now;
             return true;
