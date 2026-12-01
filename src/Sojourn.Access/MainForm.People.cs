@@ -30,6 +30,9 @@ public sealed partial class MainForm
         void GroupItem(string text, Action<MyGroup> act) =>
             _groupMenu.Items.Add(new ToolStripMenuItem(text, null, (_, _) => { if (_groups.FocusedItem?.Tag is MyGroup g) act(g); }));
         GroupItem("Group &chat", g => StartGroupChat(g));
+        // (Leave the voice call while in its: MainForm.Calls.cs)
+        GroupItem("Call the group in &voice", g => { if (InCallOf(g.Id)) LeaveCall(); else CallGroupVoice(g.Id, g.Name); });
+        var callItem = (ToolStripMenuItem)_groupMenu.Items[^1];
         GroupItem("&About the group", g => _ = GroupInfoAsync(g.Id, g.Name));
         GroupItem("&Wear its tag", g => _ = ActivateGroupAsync(g.Id, g.Name));
         // (its own item, not the group's: also the No group tag row's)
@@ -59,6 +62,7 @@ public sealed partial class MainForm
             bool group = _groups.FocusedItem?.Tag is MyGroup, noTag = _groups.FocusedItem?.Tag == NoTagRow;
             foreach (ToolStripItem item in _groupMenu.Items) item.Visible = group || item == newGroup || (noTag && item == noTagItem);
             if (_groups.FocusedItem?.Tag is not MyGroup g || Host?.Session.State.Groups.TryGetValue(g.Id, out var now) != true) return;
+            callItem.Text = InCallOf(g.Id) ? "Leave the &voice call" : "Call the group in &voice";
             noticesItem.Checked = now.AcceptNotices;
             listedItem.Checked = now.ListInProfile;
         };

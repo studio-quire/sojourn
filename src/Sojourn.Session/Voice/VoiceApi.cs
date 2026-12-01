@@ -76,9 +76,12 @@ public sealed class VoiceApi : LeapApi
             };
         });
         if (localGrid)
-            Op("testCall", "{channel, name} -> {}: tests on a local grid: join a non-spatial channel as if a call had been set up", a =>
+            Op("testCall", "{channel, name, kind?: p2p|group|conference, session?} -> {}: tests on a local grid: join a non-spatial "
+                + "channel as if a call the person started had been set up (session: its IM session, a group's id for a group's)", a =>
             {
-                _v.TestCall(a.Str("channel") ?? "test", a.Str("name") ?? "test");
+                var kind = a.Str("kind") ?? "p2p";
+                if (kind is not ("p2p" or "group" or "conference")) throw new LeapError("kind: p2p, group or conference");
+                _v.TestCall(a.Str("channel") ?? "test", a.Str("name") ?? "test", kind, a.Uuid("session"));
                 return new JsonObject();
             });
         if (localGrid)
@@ -87,7 +90,7 @@ public sealed class VoiceApi : LeapApi
                 _v.TestRing(Id(a), a.Str("name") ?? "test");
                 return new JsonObject();
             });
-        Op("status", "{} -> {status, channel, mode, mic_live, muted, moderator_muted, i_moderate, hear_from, call?, ringing?, people:[{id, name, "
+        Op("status", "{} -> {status, channel, mode, mic_live, muted, moderator_muted, i_moderate, hear_from, call?, call_kind?, call_connected?, call_answered?, ringing?, people:[{id, name, "
             + "speaking, power, moderator_muted, volume?, muted_by_me?}]}: who's in voice nearby (or in the call) and who is speaking", _ => Status());
         Op("mute", "{} -> {muted}: mutes the person's mic toward residents (open mic). Unmuting is the person's own button, "
             + "not an op", _ =>
@@ -147,9 +150,18 @@ public sealed class VoiceApi : LeapApi
             _v.CallGroup(id, a.Str("name") ?? id.ToString());
             return new JsonObject { ["calling"] = id.ToString() };
         });
-        Op("hangup", "{} -> {}: leaves the call, back to nearby voice", _ =>
+        Op("callConference", "{session_id, name?} -> {calling}: joins the voice of an ad-hoc conference open by text (starting it if "
+            + "nobody's in it yet; the mic starts muted in open mic)", a =>
         {
-            if (_v.CallWith is null) throw new LeapError("not in a call");
+            Running();
+            var session = a.Uuid("session_id") is { } sid && sid != UUID.Zero ? sid : throw new LeapError("session_id: the conference's IM session");
+            if (!S.State.Ims.TryGetValue(session, out var im) || im.Type != "conference") throw new LeapError("no conference with that session");
+            _v.CallConference(session, a.Str("name") ?? (im.Name is { Length: > 0 } n ? n : "a conference"));
+            return new JsonObject { ["calling"] = session.ToString() };
+        });
+        Op("hangup", "{} -> {}: leaves the call, or stops one being set up; back to nearby voice", _ =>
+        {
+            if (_v.CallNow is null) throw new LeapError("not in a call");
             _v.Hangup();
             return new JsonObject();
         });
@@ -202,7 +214,13 @@ public sealed class VoiceApi : LeapApi
         };
         if (_v.OthersMuted) r["others_muted"] = true;
         if (_mod.WhyNot() is null) r["i_moderate"] = true;
-        if (_v.CallWith is { } with) r["call"] = with;
+        if (_v.CallNow is { } call)
+        {
+            r["call"] = call.With;
+            r["call_kind"] = call.Kind;
+            r["call_connected"] = call.Up;
+            if (call.Kind == "p2p" && call.Outgoing) r["call_answered"] = call.Answered;
+        }
         if (_v.Incoming is { } inc)
         {
             r["ringing"] = new JsonObject { ["from"] = inc.Name, ["id"] = inc.From.ToString(), ["p2p"] = inc.P2P, ["kind"] = inc.Kind };
