@@ -77,6 +77,9 @@ info: sojourn[0] a line whose time stamp went to the record before it
 10:00:48 10:00:48 10:00:48 ~heard {"from":"people","how":"arrival","via":"NVDA","text":"Kestrel Tester: capybara"}
 10:00:49 info: sojourn[0] 10:00:49 ~words {"kind":"nearby","from":"people","id":"{{Kestrel}}","name":"Kestrel Tester","style":"say","text":"pangolin"}
 10:00:50 ~words {"kind":"nearby","from":"people","id":"{{Kestrel}}","name":"Kestrel Tester","style":"say","text":"see 10:00:51 ~dingo {here"}
+10:00:52 ~name {"id":"eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee","legacy":"to Resident","display":"Tolliver"}
+10:00:53 ~words {"kind":"nearby","from":"me","id":"{{Me}}","name":"Juniper Tester","style":"say","text":"set it to whisper to make sure, To"}
+10:00:54 info: agent.pilot[0] the thread pool's longest wait from a second before to then 0 ms
 """;
 
 int failed = 0, passed = 0;
@@ -94,7 +97,7 @@ var lower = text.ToLowerInvariant();
 // nothing of anyone else's words, names, keys, nor the person's own name, account folder, keys or address
 foreach (var w in new[] { "zebra", "marmalade", "walrus", "trombone", "quokka", "velvet", "platypus", "saffron", "narwhal", "gilded", "ferret", "pelican",
              "mongoose", "hippo", "axolotl", "iguana", "kestrel", "wren", "birdie", "oriole", "quill", "unlisted", "stranger",
-             "faraway", "juniper", "someperson", "moonbeam", "tamarisk", "tamsinmoth", "marigold", "wilfleck", "capybara", "pangolin", "dingo", "203.0.113.7", "2001:db8", "sk-ant-abc", "sqr-abc", "22222222-2222", "80751d6f", "db1c5249" })
+             "faraway", "juniper", "someperson", "moonbeam", "tamarisk", "tamsinmoth", "marigold", "wilfleck", "capybara", "pangolin", "dingo", "tolliver", "203.0.113.7", "2001:db8", "sk-ant-abc", "sqr-abc", "22222222-2222", "80751d6f", "db1c5249" })
     Check($"\"{w}\" isn't in it", !lower.Contains(w));
 
 // what stays
@@ -116,6 +119,8 @@ foreach (var w in new[]
              // a name of more words in any case
              ", assistant: They wear a fitted light grey top; person 5 waves and person 5 nods, and person 5 bows.",
              "me, nearby: hi person 6, the amber lamp is lit",
+             // a username of a word under three letters ("to"): the same
+             "me, nearby: set it to whisper to make sure, person 10", "longest wait from a second before to then 0 ms",
          })
     Check($"keeps \"{w}\"", text.Contains(w));
 
@@ -135,7 +140,7 @@ Check("a display name never looked up, written before a known name in brackets, 
 Check("a display name of punctuation is no stand-in: full stops stay", text.Contains("Heading ENE.. or left, would like to:.."));
 Check("one of symbols is still a name", text.Contains("person 8 is here"));
 Check("a display name in decorative letters, as it's said in plain ones, is replaced", text.Contains("person 9 is 3 metres away, ten o'clock."));
-Check("nine people counted", res?.People == 9);
+Check("ten people counted", res?.People == 10);
 // the console logger writes a line in pieces, and a record from another thread landing between them took its time stamp
 Check("a record behind another line's time stamp is still a record", text.Contains("10:00:47 person 1, nearby: (words left out)")
     && text.Contains("10:00:48 read out (arrival, NVDA): (someone else's words, left out)"));
