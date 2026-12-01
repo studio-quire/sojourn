@@ -287,7 +287,11 @@ media on prims and parcel video aren't played.
 
 LibreMetaverse's WebRTC voice: enable, auto-connect, push-to-talk with a chosen key (held
 anywhere except while typing) or open mic, talk/listen devices, mute, levels, participant mute and mute/unmute all,
-reconnect, status. Named controls since 2020. No positional cues about who's speaking beyond voice itself.
+reconnect, status. Named controls since 2020. No positional cues about who's speaking beyond voice itself. It starts
+and joins no calls. Radegast Veles, the newer interface in the same repo, does (read in its source 2026-12-01, not run):
+a group's profile joins its voice, a group's or conference's IM tab has a voice toggle, and one-to-one calls are answered,
+though none is started to a person. Its library, LibreMetaverse.Voice.WebRTC, asks a group's channel with "get voice
+channel info" where the viewer sends "call", and starts a P2P call expecting credentials from "start p2p voice" itself.
 
 ### Appearance and the self
 

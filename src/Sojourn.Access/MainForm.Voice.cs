@@ -15,7 +15,8 @@ namespace Sojourn.Access;
 /// held when the window loses the focus lets go. Shift+talk key switches between push-to-talk and an open mic.
 /// Control+Shift+V says who's in voice and who's speaking; with access_voice_speakers on, someone starting to speak is
 /// said as they start (at most once in ten seconds each). Control with the talk key: who's in voice as a menu, to act on
-/// one or everyone, or to reconnect. A call ringing is said, and `//voice answer` or `//voice decline` answers it. Voice chat on or off and its volume are in Alt+0 (not where it's heard from: Access hears from the
+/// one or everyone, or to reconnect. A call ringing is said, and `//voice answer` or `//voice decline` answers it; starting
+/// calls and what's said in one are MainForm.Calls.cs's. Voice chat on or off and its volume are in Alt+0 (not where it's heard from: Access hears from the
 /// avatar's head, having no camera).
 /// </summary>
 public sealed partial class MainForm
@@ -49,6 +50,7 @@ public sealed partial class MainForm
             if (_set.MuteAll) AppendChat(line);
             else Announce(line);
         });
+        v.CallChanged += news => BeginInvoke(() => CallNews(news));
     }
 
     /// <summary>The talk key went down (ProcessCmdKey): push-to-talk held, or open mic's mute toggled. Only the person's
@@ -146,7 +148,7 @@ public sealed partial class MainForm
         string Name(UUID id) => VoiceName(id) + (v.PeerIsMuted(id) ? " (muted)" : "");
         var speaking = peers.Where(p => p.Speaking).Select(p => Name(p.Id)).ToList();
         var quiet = peers.Where(p => !p.Speaking).Select(p => Name(p.Id)).OrderBy(n => n).ToList();
-        var where = v.CallInfo is { } call ? $"In a call with {call.With}." : v.OffHere ? "Voice is off here." : "Nearby voice.";
+        var where = v.CallNow is { } call ? CallWhere(call) : v.OffHere ? "Voice is off here." : "Nearby voice.";
         var mic = v.ModeratorMuted ? "A moderator muted you." : v.Mode == VoiceMode.OpenMic ? (v.Muted ? "Open mic, muted." : "Open mic, live.")
             : $"Push to talk ({KeyName}).";
         var who = peers.Count == 0 ? "Nobody else in voice." : (speaking.Count > 0 ? $"Speaking: {string.Join(", ", speaking)}. " : "Nobody speaking. ")
@@ -206,6 +208,8 @@ public sealed partial class MainForm
             { Name = "voiceUnmuteAll", ShortcutKeyDisplayString = "//voice unmute all" });
         items.Add(new ToolStripMenuItem("Reconnect voice", null, (_, _) => _ = ReconnectVoiceAsync())
             { Name = "voiceReconnect", ShortcutKeyDisplayString = "//voice reconnect" });
+        // (last, where End finds it)
+        if (v.CallNow != null) items.Add(new ToolStripMenuItem("Leave the call", null, (_, _) => LeaveCall()) { Name = "voiceLeaveCall", ShortcutKeyDisplayString = "//voice hangup" });
     }
 
     /// <summary>Everyone else muted for her, for this session and people who join later too (Radegast's Mute all; not put
@@ -274,13 +278,18 @@ public sealed partial class MainForm
     }
 
     /// <summary>`//voice [answer | decline | who | people | mute all | unmute all | reconnect | mute NAME | unmute NAME |
-    /// volume NAME N]`.</summary>
+    /// volume NAME N | call NAME | call | hangup]`.</summary>
     async Task VoiceWordsAsync(string words)
     {
         var w = string.Join(" ", words.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));
         var v = Voice;
+        if (w == "call" || w.StartsWith("call ", StringComparison.Ordinal)) { await CallWordsAsync(words.Trim()[4..]); return; }
         switch (w)
         {
+            case "hangup" or "hang up" or "leave" or "leave call" or "leave the call" or "end call" or "end the call":
+                if (v == null) Answer(VoiceOff());
+                else LeaveCall();
+                return;
             case "people" or "list":
                 ShowVoicePeople();
                 return;

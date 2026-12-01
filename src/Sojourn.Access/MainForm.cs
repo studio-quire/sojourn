@@ -282,6 +282,7 @@ public sealed partial class MainForm : Form
         AutoRefreshLists();
         WatchWorn();
         WatchSpeakers();
+        WatchCall();
         FriendsBurstSaid();
         WatchConnection();
         KeepStartPlaces();
@@ -778,7 +779,10 @@ public sealed partial class MainForm : Form
         F4 held: talk
         Shift+F4: switch to an open mic
         Control+Shift+V: who's in voice
-        Control+F4: the people in voice as a menu, to act on: one person, everyone else muted, everyone heard again, reconnect
+        Control+F4: the people in voice as a menu, to act on: one person, everyone else muted, everyone heard again, reconnect, leave the call
+        A person's menu: Call in voice; a friend's, Start a voice conference; a group's, and a group's or conference's conversation, Call the group (or conference) in voice
+        //voice call NAME: call someone, or a group of yours; in a conversation, //voice call calls it. //voice hangup: leave the call
+        //voice answer, //voice decline: a call ringing
         //voice mute NAME, //voice unmute NAME, //voice volume NAME and 0 to 2: one person, for you alone
         Control+Shift+O: the sound out of the next device (headphones, speakers), then back to the default; World > Sound output lists them
 

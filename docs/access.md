@@ -1850,7 +1850,8 @@ partner drive, stood for him to try. Seated key presses are logged since (c6b0fe
   read her avatar's absence from the region as standing, and past its 10 s `CrossingWait` stopped the train's pose on
   her by id ("after standing from Yule Flyer: stopped 1 of its again here") and said PoseLeft ("may have left its pose
   on you now you're off it"): that, then Oculea having her, was the re-boarding. Now a region that hasn't sent her
-  avatar leaves the seat unjudged (6f4b05d). Told her (#489, #490). Also during the hang: the train's sounds stayed
+  avatar leaves the seat unjudged (6f4b05d). Told her (#489, #490). In 0.1.0.1312 with the two changes above, sent
+  that night (#492). Also during the hang: the train's sounds stayed
   where Neumoegen last had it ("train sounds now coming from my left"), not changed.
 - Also in it: every "to" in the sent log was "person 1" (someone's username was "to", and the common-word list starts
   at three letters), fixed in c9c13f3.

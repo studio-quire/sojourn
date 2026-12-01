@@ -545,6 +545,13 @@ docstring with its checks in full):
   Ctrl+F4's menu (its people or "Nobody else in voice", then Mute everyone else, Unmute everyone, Reconnect voice),
   Escape, `//voice mute all` and `unmute all` said and in `SojournVoice status`, `//voice reconnect` said with its
   outcome.
+- **voice calls she starts**: without voice, a friend's Call in voice and Start a voice conference there and saying voice
+  isn't running, `//voice call` too; with `ACCESS_VOICE=1`, Call in voice on a friend and Call the group in voice (V) said
+  as they start and then why they didn't go through (OpenSim answers "call" with 400), `//voice call` alone saying how,
+  a test call (`SojournVoice testCall`) with Control+Shift+V saying she's calling and Control+F4 ending with Leave the
+  call; with the mixer up (`tools/grid.py voice up`), Voice Friend as a console session (`tools/probe.py`'s host, port
+  9731) in her calls: its joining said as an answer and its leaving as hanging up, a group's call said with nobody in it
+  yet, its joining and leaving, and the group's Leave the voice call (V); without the mixer, `//voice hangup` instead.
 - **a seat's script starting over at a border**: the visitor's Restart Kart (`kart ... restart 1`: it looks at its
   region every 0.2 s while sat on, OpenSim giving its script nothing usable at a crossing, and on a new one stops, lets
   go of her keys and asks for them again, as her train's re-run sit did on Second Life) driven by a held Up, let go short

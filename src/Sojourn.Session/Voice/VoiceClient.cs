@@ -21,6 +21,16 @@ public sealed record IncomingCall(UUID Session, UUID From, string Name, string K
     public bool P2P => Kind == "p2p";
 }
 
+/// <summary>The call the person is in, or that's being set up: its IM session (zero while an ad-hoc conference's own id
+/// isn't known yet), its kind (p2p, group, conference), who or what it's with (a person; a group's name; a conference's
+/// name or its people), whether this side started it, whether its channel is up, and whether anyone else has been in it
+/// (a one-to-one call answered).</summary>
+public sealed record CallState(UUID Session, string Kind, string With, bool Outgoing, bool Up, bool Answered);
+
+/// <summary>What happened to a call (VoiceClient.CallChanged): "connected" (in its channel), "ended" or "failed" (it never
+/// got a channel), with why for those two.</summary>
+public sealed record CallNews(string What, string Kind, string With, string? Why = null);
+
 /// <summary>Someone in the voice channel, as the server reports them.</summary>
 public sealed record VoicePeer(UUID Id, UUID Region, float Power, bool Speaking, bool ModeratorMuted);
 
@@ -302,18 +312,20 @@ public sealed class VoiceClient : IDisposable
                 kind == "group" && _session.State.Groups.TryGetValue(m.IMSessionID, out var g) ? g.Name : null);
             Post(() => Ring(call));
         });
-        // an ad-hoc conference this client started: its real session id arrives here, then its voice channel is asked for
+        // a session asked for so a call could start: a group's chat (its session is the group's id), or an ad-hoc
+        // conference this client started (its real session id arrives here); then the call's voice channel is asked for
         c.Self.GroupChatJoined += (_, e) => Post(() =>
         {
-            if (!_conferences.TryGetValue(e.TmpSessionID, out var pending)) return;
-            _conferences.Remove(e.TmpSessionID);
-            if (!e.Success || e.SessionID == UUID.Zero)
+            var group = _groupStarts.ContainsKey(e.SessionID) ? e.SessionID : e.TmpSessionID;
+            if (_groupStarts.Remove(group, out var gen))
             {
-                _calling = false;
-                _log($"voice: the conference with {pending.Name} didn't start");
+                if (e.Success) JoinCall(gen, group, byPerson: false);
+                else Fail(gen, "the group's chat wouldn't let you in");
                 return;
             }
-            JoinCall(e.SessionID, pending.Name, p2p: false, pending.ByPerson);
+            if (!_conferences.Remove(e.TmpSessionID, out var pending)) return;
+            if (!e.Success || e.SessionID == UUID.Zero) { Fail(pending.Gen, "the region didn't start it"); return; }
+            JoinCall(pending.Gen, e.SessionID, pending.ByPerson);
         });
         c.Self.TeleportProgress += (_, e) =>
         {
@@ -431,10 +443,13 @@ public sealed class VoiceClient : IDisposable
         public readonly List<VoiceConnection> Connections = new();
         public readonly Dictionary<UUID, VoicePeer> Peers = new();
         public bool ShuttingDown;
-        /// <summary>A call (P2P, group or ad-hoc): its IM session, who with, and whether anyone else has been in it.</summary>
+        /// <summary>A call (P2P, group or ad-hoc): its IM session, who with, its kind, whether this side started it, and
+        /// whether anyone else has been in it.</summary>
         public UUID CallSession;
         public string? CallWith;
-        public bool P2P, SomeoneJoined;
+        public string Kind = "";   // (spatial: none)
+        public bool Outgoing, SomeoneJoined;
+        public bool P2P => Kind == "p2p";
         public DateTime AloneSince = DateTime.MaxValue;
         public Session(string channel, bool estate, UUID region, int? parcel = null, string? credentials = null)
         {
@@ -511,6 +526,7 @@ public sealed class VoiceClient : IDisposable
 
     void LeaveAll(string why)
     {
+        if (_calling || CallWith != null) EndCall(why == "off" ? "voice chat was turned off" : why);
         _current = Retire(_current);
         _next = Retire(_next);
         SetStatus(why);
@@ -557,6 +573,7 @@ public sealed class VoiceClient : IDisposable
             _current = _next;
             _next = null;
             PublishPeers();
+            if (_current.CallWith is { } with) CallChanged?.Invoke(new CallNews("connected", _current.Kind, with));
         }
         if (_current is { ShuttingDown: false } now && now.Connections.Count == 0)
             now.Connections.Add(new VoiceConnection(this, now.Channel, CurrentRegionId, now.Parcel, now.Credentials));
@@ -813,7 +830,7 @@ public sealed class VoiceClient : IDisposable
     /// (the viewer declines those silently: processCallResponse(1)).</summary>
     void Ring(IncomingCall call)
     {
-        if (_current?.CallSession == call.Session || _next?.CallSession == call.Session) return;   // already in it
+        if (_current?.CallSession == call.Session || _next?.CallSession == call.Session || _pending?.Session == call.Session) return;   // already in it
         if (_incoming?.Session == call.Session) return;
         if (Screen?.Invoke(call) is { } why)
         {
@@ -832,19 +849,73 @@ public sealed class VoiceClient : IDisposable
             Http(cap, new OSDMap { ["method"] = inc.P2P ? "decline p2p voice" : "decline invitation", ["session-id"] = inc.Session }, (_, _) => { });
     }
 
-    // an ad-hoc conference being started: its temporary session id -> who it's with
-    readonly Dictionary<UUID, (string Name, bool ByPerson)> _conferences = new();
+    // ---- starting and ending calls ----
+    //
+    // A call is set up in steps, each an answer from the region: a one-to-one call's "start p2p voice", a group's chat
+    // session, an ad-hoc conference's "start conference" (which names its own session), then for every kind "call", whose
+    // credentials are the channel's. Until then it's pending: not yet a Session, but what CallNow and the news speak of.
+
+    /// <summary>A call being set up, before it has a channel.</summary>
+    sealed record Pending(UUID Session, string Kind, string With, bool Outgoing);
+    volatile Pending? _pending;
+    /// <summary>Bumped by every call begun or ended, so an answer for an earlier one is dropped (hung up while the region
+    /// was still setting it up, or another call started meanwhile).</summary>
+    int _callGen;
+    // a group's chat session asked for, so its call can start: the group's id -> the call's generation
+    readonly Dictionary<UUID, int> _groupStarts = new();
+    // an ad-hoc conference being started: its temporary session id -> the call's generation
+    readonly Dictionary<UUID, (int Gen, bool ByPerson)> _conferences = new();
+
+    /// <summary>What happened to a call, raised on the voice thread: "connected" (its channel is up), "ended" (why: "hung
+    /// up", "they hung up", "another call", voice turned off), "failed" (it never got a channel, why in a person's words).</summary>
+    public event Action<CallNews>? CallChanged;
+
+    /// <summary>The call up now, being joined, or being set up; null in nearby voice.</summary>
+    public CallState? CallNow
+    {
+        get
+        {
+            Session? cur = _current, next = _next;
+            var s = cur?.CallWith != null ? cur : next?.CallWith != null ? next : null;
+            if (s != null) return new CallState(s.CallSession, s.Kind, s.CallWith!, s.Outgoing, s == cur, s.SomeoneJoined);
+            return _pending is { } p ? new CallState(p.Session, p.Kind, p.With, p.Outgoing, false, false) : null;
+        }
+    }
+
+    /// <summary>A call begun (voice thread): one already up or being set up ends first, as the viewer's activate deactivates
+    /// the old channel. Returns the new call's generation.</summary>
+    int BeginCall(UUID session, string kind, string with, bool outgoing)
+    {
+        if (_calling || CallWith != null) EndCall("another call");
+        _calling = true;
+        _pending = new Pending(session, kind, with, outgoing);
+        return ++_callGen;
+    }
+
+    /// <summary>The call being set up never got a channel: said why, and nearby voice comes back.</summary>
+    void Fail(int gen, string why)
+    {
+        if (gen != _callGen) return;
+        var p = _pending;
+        _pending = null;
+        _calling = false;
+        _log($"voice: the call {(p == null ? "" : $"with {p.With} ")}didn't start: {why}");
+        if (p != null) CallChanged?.Invoke(new CallNews("failed", p.Kind, p.With, why));
+    }
+
+    const string NoCalls = "this region doesn't take calls";
+    static string Refused(HttpStatusCode s) => (int)s == 0 ? "the region didn't answer" : $"the region refused it (error {(int)s})";
 
     /// <summary>Starts an ad-hoc voice conference with several residents (the viewer's startAdhocCall): ChatSessionRequest's
     /// "start conference" with a temporary session id; once the region answers with the real one, its channel ("call"),
     /// which rings the others. The mic starts muted in open mic, as the viewer's ad-hoc calls do.</summary>
     public void Conference(IReadOnlyList<UUID> ids, string name, bool byPerson) => Post(() =>
     {
+        int gen = BeginCall(UUID.Zero, "conference", name, outgoing: true);
         var cap = Cap(CurrentRegionId, "ChatSessionRequest");
-        if (_session.Client == null || cap == null) { _log("voice: can't start a conference: no ChatSessionRequest here"); return; }
+        if (_session.Client == null || cap == null) { Fail(gen, NoCalls); return; }
         var temp = UUID.Random();
-        _conferences[temp] = (name, byPerson);
-        _calling = true;
+        _conferences[temp] = (gen, byPerson);
         _log($"voice: starting a conference with {name}");
         Http(cap, new OSDMap
         {
@@ -858,14 +929,23 @@ public sealed class VoiceClient : IDisposable
                 // the session's start reply should follow on the event queue; give up on it after a while
                 _ = Task.Delay(20000).ContinueWith(_ => Post(() =>
                 {
-                    if (_conferences.Remove(temp)) { _calling = false; _log($"voice: the conference with {name} never started"); }
+                    if (_conferences.Remove(temp, out var waited)) Fail(waited.Gen, "the region never started it");
                 }));
                 return;
             }
             _conferences.Remove(temp);
-            _calling = false;
-            _log($"voice: the conference with {name} didn't start ({(int)status})");
+            Fail(gen, Refused(status));
         });
+    });
+
+    /// <summary>Joins the voice of an ad-hoc conference already open by text, starting it if nobody's in it yet (the
+    /// viewer's call button on an ad-hoc IM session: LLVoiceChannelGroup, "call" with the session's id). The mic starts
+    /// muted in open mic, as in the viewer's ad-hoc calls.</summary>
+    public void CallConference(UUID session, string name) => Post(() =>
+    {
+        int gen = BeginCall(session, "conference", name, outgoing: true);
+        _log($"voice: calling the conference {name}");
+        JoinCall(gen, session, byPerson: false);
     });
 
     /// <summary>The call up now (or being joined): its IM session, and whether it's one to one.</summary>
@@ -884,16 +964,17 @@ public sealed class VoiceClient : IDisposable
         return new UUID(x, 0);
     }
 
-    /// <summary>Calls someone. Their client rings; you're in the call (and out of nearby voice) once the channel is
-    /// up. byPerson: the person's own doing (open mic then starts unmuted, as the viewer's P2P calls do); the
-    /// assistant's call leaves the mic as it is.</summary>
+    /// <summary>Calls someone (the viewer's P2P call over the ad-hoc infrastructure, as on WebRTC: "start p2p voice",
+    /// then "call"). Their client rings; you're in the call (and out of nearby voice) once the channel is up, and they're
+    /// in it once they answer. byPerson: the person's own doing (open mic then starts unmuted, as the viewer's P2P calls
+    /// do); the assistant's call leaves the mic as it is.</summary>
     public void Call(UUID other, string name, bool byPerson) => Post(() =>
     {
         var c = _session.Client;
+        var session = c == null ? UUID.Zero : P2PSession(c.Self.AgentID, other);
+        int gen = BeginCall(session, "p2p", name, outgoing: true);
         var cap = Cap(CurrentRegionId, "ChatSessionRequest");
-        if (c == null || cap == null) { _log("voice: can't call: no ChatSessionRequest here"); return; }
-        var session = P2PSession(c.Self.AgentID, other);
-        _calling = true;
+        if (c == null || cap == null) { Fail(gen, NoCalls); return; }
         _log($"voice: calling {name}");
         Http(cap, new OSDMap
         {
@@ -901,33 +982,51 @@ public sealed class VoiceClient : IDisposable
             ["alt_params"] = new OSDMap { ["voice_server_type"] = VoiceProtocol.ServerType },
         }, (status, _) =>
         {
-            if ((int)status is < 200 or >= 300) { _calling = false; _log($"voice: the call to {name} didn't start ({(int)status})"); return; }
-            JoinCall(session, name, p2p: true, byPerson);
+            if (gen != _callGen) return;
+            if ((int)status is < 200 or >= 300) { Fail(gen, Refused(status)); return; }
+            JoinCall(gen, session, byPerson);
         });
     });
 
-    /// <summary>Starts (or joins) a group's voice call: the group's chat session, then its channel. The mic starts
-    /// muted in open mic, as the viewer's group calls do.</summary>
+    /// <summary>Starts (or joins) a group's voice call, as the viewer's LLGroupActions::startCall: the group's chat session
+    /// first, and the call once the region says it has started (autoStartCallOnStartup), at once if she's in it already.
+    /// The mic starts muted in open mic, as the viewer's group calls do.</summary>
     public void CallGroup(UUID group, string name) => Post(() =>
     {
-        if (_session.Client is not { } c) return;
-        _calling = true;
-        c.Self.RequestJoinGroupChat(group);
+        int gen = BeginCall(group, "group", name, outgoing: true);
+        if (_session.Client is not { } c) { Fail(gen, "not in world"); return; }
         _log($"voice: calling the group {name}");
-        _ = Task.Delay(1500).ContinueWith(_ => Post(() => JoinCall(group, name, p2p: false, byPerson: false)));
+        if (InGroupChat(c, group)) { JoinCall(gen, group, byPerson: false); return; }
+        _groupStarts[group] = gen;
+        c.Self.RequestJoinGroupChat(group);
+        // no word from the region that its chat started: its call is asked for anyway, and its answer decides
+        _ = Task.Delay(10000).ContinueWith(_ => Post(() =>
+        {
+            if (!_groupStarts.TryGetValue(group, out var waited) || waited != gen) return;
+            _groupStarts.Remove(group);
+            _log($"voice: {name}'s chat didn't say it started; asking for its call anyway");
+            JoinCall(gen, group, byPerson: false);
+        }));
     });
+
+    static bool InGroupChat(GridClient c, UUID group)
+    {
+        if (!c.Self.GroupChatSessions.TryGetValue(group, out var members)) return false;
+        lock (members) return members.Any(m => m.AvatarKey == c.Self.AgentID);
+    }
 
     /// <summary>Answers the call that's ringing: the person's own press only (the panel's key), never the assistant.</summary>
     public void Accept() => Post(() =>
     {
         if (_incoming is not { } inc) return;
         SetIncoming(null);
+        // a group's call is the group's, whoever started it
+        int gen = BeginCall(inc.Session, inc.Kind, inc.Kind == "group" ? inc.SessionName ?? inc.Name : inc.Name, outgoing: false);
         var cap = Cap(CurrentRegionId, "ChatSessionRequest");
-        if (cap == null) return;
-        _calling = true;
+        if (cap == null) { Fail(gen, NoCalls); return; }
         // the viewer accepts the invitation for every voice invite, then asks for the channel ("call")
         Http(cap, new OSDMap { ["method"] = "accept invitation", ["session-id"] = inc.Session }, (_, _) =>
-            JoinCall(inc.Session, inc.Name, inc.P2P, byPerson: true));
+            JoinCall(gen, inc.Session, byPerson: true));
     });
 
     /// <summary>Declines the call that's ringing (the person or the assistant).</summary>
@@ -939,12 +1038,18 @@ public sealed class VoiceClient : IDisposable
         _log($"voice: declined {inc.Name}'s call");
     });
 
-    /// <summary>Leaves the call (anyone may): back to nearby voice.</summary>
+    /// <summary>Leaves the call, or stops one being set up (anyone may): back to nearby voice.</summary>
     public void Hangup() => Post(() => EndCall("hung up"));
 
     void EndCall(string why)
     {
+        _callGen++;
         _calling = false;
+        var pending = _pending;
+        _pending = null;
+        _groupStarts.Clear();
+        _conferences.Clear();
+        bool ended = false;
         foreach (var s in new[] { _current, _next })
             if (s?.CallWith is { } with)
             {
@@ -953,44 +1058,60 @@ public sealed class VoiceClient : IDisposable
                 _closing.Add(s);
                 if (s == _current) _current = null;
                 if (s == _next) _next = null;
+                ended = true;
+                CallChanged?.Invoke(new CallNews("ended", s.Kind, with, why));
             }
+        if (!ended && pending != null)
+        {
+            _log($"voice: call with {pending.With} ended before it had a channel ({why})");
+            CallChanged?.Invoke(new CallNews("ended", pending.Kind, pending.With, why));
+        }
         PublishPeers();
     }
 
-    void JoinCall(UUID session, string name, bool p2p, bool byPerson)
+    /// <summary>Asks for the call's channel ("call" with its IM session), and joins it once the region gives it.</summary>
+    void JoinCall(int gen, UUID session, bool byPerson)
     {
+        if (gen != _callGen || _pending is not { } p) return;
+        if (p.Session != session) _pending = p = p with { Session = session };   // (an ad-hoc conference's own id)
         var cap = Cap(CurrentRegionId, "ChatSessionRequest");
-        if (cap == null) { _calling = false; return; }
+        if (cap == null) { Fail(gen, NoCalls); return; }
         Http(cap, new OSDMap
         {
             ["method"] = "call", ["session-id"] = session,
             ["alt_params"] = new OSDMap { ["preferred_voice_server_type"] = VoiceProtocol.ServerType },
         }, (status, reply) =>
         {
+            if (gen != _callGen) return;
             var creds = (reply as OSDMap)?["voice_credentials"] as OSDMap;
             string? uri = creds?["channel_uri"].AsString(), secret = creds?["channel_credentials"].AsString();
             if ((int)status is < 200 or >= 300 || string.IsNullOrEmpty(uri))
             {
-                _calling = false;
-                _log($"voice: no channel for the call with {name} ({((int)status == 403 ? "not allowed" : $"{(int)status}")})");
+                _log($"voice: no channel for the call with {p.With} ({((int)status == 403 ? "not allowed" : $"{(int)status}")})");
+                Fail(gen, (int)status == 403 ? "the region says you aren't allowed in it"
+                    : (int)status is >= 200 and < 300 ? "the region gave it no voice channel"
+                    : $"the region gave it no voice channel (error {(int)status})");
                 return;
             }
-            StartCallSession(uri, secret ?? "", session, name, p2p, byPerson);
+            StartCallSession(uri, secret ?? "", byPerson);
         });
     }
 
-    void StartCallSession(string uri, string secret, UUID session, string name, bool p2p, bool byPerson)
+    void StartCallSession(string uri, string secret, bool byPerson)
     {
+        if (_pending is not { } p) return;
+        _pending = null;
         _next = Retire(_next);
-        var s = new Session(uri, estate: false, CurrentRegionId, null, secret) { CallSession = session, CallWith = name, P2P = p2p };
+        var s = new Session(uri, estate: false, CurrentRegionId, null, secret)
+            { CallSession = p.Session, CallWith = p.With, Kind = p.Kind, Outgoing = p.Outgoing };
         s.Connections.Add(new VoiceConnection(this, uri, CurrentRegionId, null, secret));
         _next = s;
         _calling = false;
-        _log($"voice: joining the call with {name}");
+        _log($"voice: joining the call with {p.With}");
         // the viewer's P2P calls start with the mic on, group calls with it off; only the person's own call or
         // answer opens it (the assistant never does)
-        if (p2p && byPerson && _mode == VoiceMode.OpenMic) SetMuted(false);
-        if (!p2p && _mode == VoiceMode.OpenMic) SetMuted(true);
+        if (s.P2P && byPerson && _mode == VoiceMode.OpenMic) SetMuted(false);
+        if (!s.P2P && _mode == VoiceMode.OpenMic) SetMuted(true);
     }
 
     /// <summary>Tests on a local grid: join a non-spatial channel directly, as a call would once the grid answers "call"
@@ -1003,7 +1124,12 @@ public sealed class VoiceClient : IDisposable
     public void TestInvite(UUID from, string name, string kind, UUID session) =>
         Post(() => Ring(new IncomingCall(kind == "p2p" ? P2PSession(Self, from) : session, from, name, kind, DateTime.UtcNow)));
 
-    public void TestCall(string channel, string name) => Post(() => StartCallSession(channel, "test", UUID.Random(), name, p2p: true, byPerson: false));
+    /// <summary>Tests on a local grid: a call of a kind she started, put straight into a channel.</summary>
+    public void TestCall(string channel, string name, string kind = "p2p", UUID? session = null) => Post(() =>
+    {
+        BeginCall(session ?? UUID.Random(), kind, name, outgoing: true);
+        StartCallSession(channel, "test", byPerson: false);
+    });
 
     // ---- caps and HTTP for the connections ----
 

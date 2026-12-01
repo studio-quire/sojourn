@@ -67,6 +67,22 @@ Built and tested on the local grid (Testing, below). On Second Life in the heads
   (`conference`, below), as the viewer's startAdhocCall: ChatSessionRequest's "start conference" with a temporary
   session id, then, once the region's ChatterBoxSessionStartReply gives the real one, its channel ("call"), which rings
   the others; open mic starts muted in it, as in the viewer's ad-hoc and group calls.
+- **Starting calls** (`VoiceClient.Call`, `CallGroup`, `Conference`, `CallConference`; Sojourn Access's keys for them in
+  `docs/access-app.md` > Voice chat > Calls, 2026-12-01): each kind as the viewer starts it. A person's: "start p2p
+  voice", then "call" (LLVoiceChannelGroup as P2P over the ad-hoc infrastructure, what the viewer does on WebRTC). A
+  group's (LLGroupActions::startCall): the group's chat session (IM_SESSION_GROUP_START), and "call" once the region's
+  ChatterBoxSessionStartReply says it started (autoStartCallOnStartup), at once if she's in its chat already, and after
+  10 s with no word asked anyway (it was a fixed 1.5 s before). A conference open by text (the viewer's call button on
+  an ad-hoc IM session): "call" with its session. A new ad-hoc one: the API's `conference` above; Access starts the
+  text conference through Core (`TesselIM conference`, which now sends the viewer's startConferenceCoro body with
+  `alt_params.voice_server_type`, as the viewer does for every conference) and then calls its session. Starting a call
+  while in one (or while one is being set up) leaves that one first, as the viewer's activate does. While the region is
+  still answering, the call is pending: `CallNow` (the call up, joining or being set up: its session, kind, who or what
+  it's with, whether this side started it, whether its channel is up, whether anyone else has been in it) already
+  shows it, and a hangup then stops it (answers for an earlier call are dropped by a generation count). `CallChanged`
+  tells a UI "connected", "ended" (with why: hung up, they hung up, another call, voice turned off) or "failed" (with
+  why, in a person's words: "the region refused it (error 400)", "the region gave it no voice channel", "the group's
+  chat wouldn't let you in"). An answered group call is the group's (its name, not the caller's).
 - **Calls turned away before they ring** (`Voice/CallRejects.cs`, LLIMMgr::inviteToSession in both viewers): from
   someone whose voice you muted (a voice mute or a block; one-to-one and conference calls, not a group's); group
   calls (`reject_group_calls`, both viewers), or one group's (below); a non-friend's one-to-one and conference calls while `friends_only_ims`
@@ -109,9 +125,11 @@ Built and tested on the local grid (Testing, below). On Second Life in the heads
   default: on the desktop the camera, in the headset the head), avatar (the avatar's head and its rotation) or mixed
   (the avatar's place, the camera's or head's direction). Kept per machine in `voice-media-settings.json` beside
   vr-settings.json (`LocalPrefs.cs`).
-- **The assistant** sees `SojournVoice` on the agent API: `status` (who's here, who's speaking, the call, a ringing
-  call and its kind, `i_moderate`, `hear_from`), `mute`, `peerMute {id, mute}` (on the block list, above),
-  `peerVolume {id, volume}`, `call {id}`, `callGroup {id}`, `conference {ids, name?}`, `hangup`, `decline`,
+- **The assistant** sees `SojournVoice` on the agent API: `status` (who's here, who's speaking, the call with
+  `call_kind`, `call_connected` and, for one this side started to someone, `call_answered`, a ringing call and its kind,
+  `i_moderate`, `hear_from`), `mute`, `peerMute {id, mute}` (on the block list, above),
+  `peerVolume {id, volume}`, `call {id}`, `callGroup {id}`, `conference {ids, name?}`, `callConference {session_id,
+  name?}` (a conference open by text), `hangup` (a call being set up too), `decline`,
   `moderate {id or name, mute}` and `moderateAll {mute}` (both confirmed), `calls` (the switches and counts),
   `groupCalls {group?, turn_away?}` (one group's calls turned away, above). No
   unmute, no answer. Per-person volumes are kept between sessions (`peerVolumes` in vr-settings.json, as the viewer
@@ -308,6 +326,9 @@ restarts the grid). OpenSim 0.9.3.1's Janus service names the stock AudioBridge 
   Friend's voice muted as a voice-only block list entry and unmuted; hearing from the avatar seen in the poses sent;
   moderation refused before asking, since OpenSim has no SpatialVoiceModerationRequest; what OpenSim makes of "start
   conference" printed).
+- Sojourn Access's step "voice calls she starts" (`tools/access.py`, `ACCESS_VOICE=1`, mixer up) has Voice Friend as a
+  console session (`tools/probe.py`'s host with `--voice`) join her test calls: what she hears as someone answers,
+  hangs up, joins and leaves (`docs/access-app.md` > Voice chat > Calls).
 - They use their own accounts, Voice Pilot and Voice Friend (`tools/grid.py account Voice Pilot|Friend
   sojourn-local`, API ports 9730 / 9731, state in `local/voice/pilot|friend`), so another session's Sojourn Pilot
   isn't kicked. While another session's edits break the main tree's build, test from a worktree:
@@ -317,7 +338,8 @@ restarts the grid). OpenSim 0.9.3.1's Janus service names the stock AudioBridge 
 - Test-only switches: `SOJOURN_VOICE_MIC_FILE=path|loop:path|none` (a WAV as the mic), `SOJOURN_VOICE_OUT_FILE=path`
   (what's heard to a WAV, honoured on a local grid only), `SOJOURN_VOICE_TEST_ECHO=delay_ms,gain` (the device mix fed
   back into the mic), `SOJOURN_VOICE_APM=off`, `SOJOURN_VOICE_LOG=1` (poses, data, which connection sends),
-  `SOJOURN_NEIGHBOUR_LOG=1`; `SojournVoice testCall` / `testRing` on local grids only; `tools/winkey.ps1` presses keys
+  `SOJOURN_NEIGHBOUR_LOG=1`; `SojournVoice testCall {channel, name, kind?, session?}` (a call of that kind she started,
+  put straight into a channel) / `testRing` on local grids only; `tools/winkey.ps1` presses keys
   in the window.
 
 ## Measured (2026-10-25, local grid)

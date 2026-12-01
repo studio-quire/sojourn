@@ -65,6 +65,8 @@ public sealed partial class MainForm
             else if (id != UUID.Zero) menu.Items.Add(new ToolStripMenuItem(SoundItemText(name, cv.Group), null, (_, _) => ChooseImSound(id, name, cv.Group)) { Name = "imSoundItem" });
             // (Radegast's group chat has its participant list beside it)
             if (cv.Group && id != UUID.Zero) menu.Items.Add(new ToolStripMenuItem("Who's in the c&hat...", null, (_, _) => _ = GroupPeopleAsync(new MyGroup(id, name), chat: true)));
+            // a group's or conference's call (a person's is among their actions; MainForm.Calls.cs)
+            if (!person && ConversationCallItem(cv) is { } call) menu.Items.Add(call);
             if (!person) menu.Items.Add(new ToolStripMenuItem("Chat lo&g", null, (_, _) => ChatLogOf(cv.SessionId, name)));
             if (id != UUID.Zero || !person) menu.Items.Add(new ToolStripSeparator());
             if (!box.ReadOnly) Add(person ? "Cut" : "Cu&t", "Control+X", box.Cut);

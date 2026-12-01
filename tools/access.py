@@ -1824,6 +1824,7 @@ def step_list(run, nonce, tester_id, procs):
         ("incognito", lambda: incognito(run, nonce)),
         ("voice keys", lambda: voice_keys(run)),
         ("people in voice, to act on", lambda: voice_people(run)),
+        ("voice calls she starts", lambda: voice_calls(run, nonce, tester_id)),
         ("the window's controls again", lambda: tree_check(run, "nearby chat, after use")),
         ("walking", lambda: walk(run)),
         ("a teleport", lambda: teleport(run)),
@@ -12137,6 +12138,157 @@ def voice_people(run):
     said = wait(lambda: next((e.get("text") for e in said_since(m) if any(w in (e.get("text") or "") for w in words)), None), 30)
     run.check("then whether it came back", said, " / ".join(e.get("text") or "" for e in said_since(m)) or "nothing said")
     print(f"     (voice: {st}; said: {said})")
+
+
+FRIEND_API = 9731   # Voice Friend's agent API, as tools/voice.py has it
+
+
+def voice_friend_start():
+    """Voice Friend (docs/voice.md > Testing's account) as a console session with voice (tools/probe.py's host), someone
+    to be in a call with her: the local grid connects no real call (OpenSim answers "call" with 400), so both are put
+    into one channel by testCall. Its mic silent, what it hears to a file. The process, or None if it won't build."""
+    import probe
+    if probe.build() != 0:
+        return None
+    base = OUT / "voice-friend"
+    base.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, SOJOURN_VOICE_MIC_FILE="none", SOJOURN_VOICE_OUT_FILE=str(base / "heard.wav"))
+    log = open(base / "probe.log", "w", encoding="utf-8")
+    return subprocess.Popen([str(probe.DOTNET), str(probe.DLL), "--first", "Voice", "--last", "Friend", "--password", "sojourn-local",
+                             "--port", str(FRIEND_API), "--base", str(base), "--voice", "--seconds", "300",
+                             "--expect", "a line nobody says"],
+                            stdout=log, stderr=subprocess.STDOUT, cwd=ROOT, env=env, creationflags=CREATE_NO_WINDOW | BELOW_NORMAL)
+
+
+def friend_api(pump, op, **args):
+    body = json.dumps({"pump": pump, "data": {"op": op, **args}, "timeout": 15}).encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{FRIEND_API}/cmd", data=body, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read())
+
+
+def voice_calls(run, nonce, tester_id):
+    """Calls she starts (docs/access-app.md > Voice chat > Calls; gap 25). Without voice running, a friend's menu has Call
+    in voice and Start a voice conference and they say voice isn't running. With ACCESS_VOICE=1: Call in voice on a friend
+    and Call the group in voice on her group said as they start, then why they didn't go through (OpenSim gives a call no
+    channel: "call" answers 400); `//voice call` alone outside a conversation says how. Then in a call (testCall: the
+    channel "call" would give, kind as asked): Control+Shift+V saying she's calling, Control+F4's menu ending with Leave
+    the call. With the local mixer up, Voice Friend (a console session) in the same channel: their joining said as an
+    answer, their leaving as hanging up; a group's call said with nobody in it yet, Voice Friend joining and leaving it
+    said, and the group's menu item then Leave the voice call, which leaves. Without the mixer, //voice hangup leaves."""
+    on = os.environ.get("ACCESS_VOICE") == "1"
+
+    def vstatus():
+        try:
+            return api("SojournVoice", "status")
+        except Exception as e:
+            return {"error": str(e)}
+
+    back_to_chat()
+    # ---- a friend's menu
+    key("alt+2")
+    wait_focus(lambda d: d["id"] == "friends" or d["type"] == "ListItem", 4)
+    if run.check("(a friend online selected)", wait(lambda: "online" in selection("id=friends"), 6), selection("id=friends")):
+        friend = selection("id=friends").split(",")[0]
+        key("apps")
+        if run.check("a friend's actions have Call in voice and Start a voice conference",
+                     menu_open("Call in voice") and menu_open("Start a voice conference..."), str(menu_names())[:300]):
+            m = mark()
+            u("invoke type=MenuItem;name=Call in voice")
+            if not on:
+                run.expect("without voice, Call in voice says it isn't running", ["Voice chat isn't running"], m, 6)
+            else:
+                run.expect("Call in voice: calling them, said", [f"Calling {friend} in voice"], m, 6)
+                said = run.expect("the local grid gives the call no channel, said with why", [f"Couldn't call {friend}"], m, 25)
+                print("     said:", (said or {}).get("text"))
+                run.check("(and no call is left)", wait(lambda: "call" not in vstatus(), 5), json.dumps(vstatus())[:200])
+        else:
+            key("esc")
+    back_to_chat()
+    m = mark()
+    say_in_app("//voice call")
+    if not on:
+        run.expect("//voice call without voice says so", ["Voice chat isn't running"], m, 4)
+        return
+    run.expect("//voice call alone, outside a conversation, says how", ["//voice call NAME"], m, 4)
+
+    # ---- her group's call
+    gid = own_group(run)
+    if gid:
+        m = mark()
+        if run.check("her group's menu has Call the group in voice, on V", group_menu("v"), focus_label()):
+            run.expect("calling the group, said", [f"Calling {GROUP_NAME} in voice"], m, 6)
+            said = run.expect("the local grid gives it no channel either, said", ["Couldn't join", GROUP_NAME, "voice call"], m, 30)
+            print("     said:", (said or {}).get("text"))
+            run.check("(and no call is left)", wait(lambda: "call" not in vstatus(), 5), json.dumps(vstatus())[:200])
+    back_to_chat()
+
+    import grid
+    mixer = grid.janus_up()
+    if not mixer:
+        print("     (the local mixer is down, so nobody else joins a call: python tools/grid.py voice up)")
+    friend_proc = voice_friend_start() if mixer else None
+    try:
+        # ---- calling someone, in the call's channel; they answer, then hang up
+        channel = f"access-call-{nonce}"
+        m = mark()
+        api("SojournVoice", "testCall", channel=channel, name="Voice Friend", kind="p2p")
+        time.sleep(0.5)
+        m2 = mark()
+        key("ctrl+shift+v")
+        run.expect("Control+Shift+V: calling them, not answered", ["Calling Voice Friend", "haven't answered"], m2, 4)
+        key("ctrl+f4")
+        if run.check("Control+F4's menu has Leave the call", menu_open("Leave the call"), str(menu_names())[:300]):
+            run.check("last, where End finds it", menu_names()[-1:] == ["Leave the call"], str(menu_names()))
+            key("esc")
+        back_to_chat()
+        friend_in = friend_proc and wait(lambda: "connected" in str(friend_api("SojournVoice", "status").get("status", "")), 60, 1)
+        if mixer:
+            flog = OUT / "voice-friend" / "probe.log"
+            run.check("(Voice Friend logged in, in voice)", friend_in, "its nearby voice connected" if friend_in
+                      else flog.read_text(encoding="utf-8", errors="replace")[-300:] if flog.exists() else "no log")
+        if friend_in:
+            run.check("(her side of the call connected)", wait(lambda: vstatus().get("call_connected"), 20), json.dumps(vstatus())[:200])
+            friend_api("SojournVoice", "testCall", channel=channel, name="Access Tester", kind="p2p")
+            run.expect("their joining is said as an answer", ["Voice Friend answered"], m, 30)
+            m = mark()
+            friend_api("SojournVoice", "hangup")
+            run.expect("and their leaving as hanging up", ["Voice Friend hung up"], m, 15)
+            run.check("(back in nearby voice)", wait(lambda: "call" not in vstatus(), 5), json.dumps(vstatus())[:200])
+        else:
+            m = mark()
+            say_in_app("//voice hangup")
+            run.expect("//voice hangup leaves it, said", ["Left the call with Voice Friend"], m, 5)
+            run.check("(no call now)", wait(lambda: "call" not in vstatus(), 5), json.dumps(vstatus())[:200])
+        if not (friend_in and gid):
+            return
+        # ---- a group's call: nobody in it yet; Voice Friend joining and leaving; the group's item leaving it
+        channel = f"access-group-{nonce}"
+        m = mark()
+        api("SojournVoice", "testCall", channel=channel, name=GROUP_NAME, kind="group", session=gid)
+        run.expect("in a group's call, said with nobody else in it yet", [f"In {GROUP_NAME}' voice call", "nobody else"], m, 25)
+        m = mark()
+        friend_api("SojournVoice", "testCall", channel=channel, name=GROUP_NAME, kind="group")
+        run.expect("someone joining it, said by name", ["Voice Friend joined the call"], m, 25)
+        m = mark()
+        key("ctrl+shift+v")
+        run.expect("Control+Shift+V: in it, with them", [f"In {GROUP_NAME}' voice call", "Voice Friend"], m, 4)
+        m = mark()
+        friend_api("SojournVoice", "hangup")
+        run.expect("and leaving it", ["Voice Friend left the call"], m, 15)
+        m = mark()
+        if run.check("her group's menu now has Leave the voice call, on V", group_menu("v"), focus_label()):
+            run.expect("which leaves it, said", [f"Left {GROUP_NAME}' voice call"], m, 6)
+            run.check("(no call now)", wait(lambda: "call" not in vstatus(), 5), json.dumps(vstatus())[:200])
+    finally:
+        if friend_proc:
+            friend_proc.kill()
+        if "call" in vstatus():
+            try:
+                api("SojournVoice", "hangup")
+            except Exception:
+                pass
+        back_to_chat()
 
 
 def session_tools(run, procs):

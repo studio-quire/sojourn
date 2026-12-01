@@ -195,7 +195,19 @@ public sealed class TesselIM : SessionApi
         var tmp = UUID.Random();
         var s = S.State.Ims.GetOrAdd(tmp, _ => new ImSession { Id = tmp, Type = "conference", Name = "Conference", Ready = false });
         s.Started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        try { await c.Self.StartIMConferenceAsync(ids, tmp, ct); }
+        try
+        {
+            // the viewer's startConferenceCoro, which names the voice server for every conference it starts, so the
+            // session can have a voice call (LibreMetaverse's StartIMConferenceAsync leaves alt_params out)
+            var cap = c.Network.CurrentSim?.Caps?.CapabilityURI("ChatSessionRequest") ?? throw new Exception("no ChatSessionRequest here");
+            var body = new LibreMetaverse.StructuredData.OSDMap
+            {
+                ["method"] = "start conference", ["session-id"] = tmp,
+                ["params"] = new LibreMetaverse.StructuredData.OSDArray(ids.Select(id => LibreMetaverse.StructuredData.OSD.FromUUID(id)).ToList()),
+                ["alt_params"] = new LibreMetaverse.StructuredData.OSDMap { ["voice_server_type"] = "webrtc" },
+            };
+            await c.HttpCapsClient.PostRequestAsync(cap, LibreMetaverse.StructuredData.OSDFormat.Xml, body, ct);
+        }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             S.State.Ims.TryRemove(tmp, out _);

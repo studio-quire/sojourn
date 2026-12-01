@@ -273,22 +273,29 @@ public sealed partial class MainForm
     }
 
     /// <summary>A conference with friends picked in a list (Space marks, Enter starts), the focused friend marked to begin
-    /// with: the focus goes to its input, as with an IM started.</summary>
-    async Task StartConferenceAsync(Friend first)
+    /// with: the focus goes to its input, as with an IM started. voice: its call too, once it has started, as the
+    /// viewer's startAdhocCall (MainForm.Calls.cs).</summary>
+    async Task StartConferenceAsync(Friend first, bool voice = false)
     {
+        if (voice && !CanCall()) return;
         var all = _ops.Client?.Friends.FriendList.Values
             .Select(f => new Friend(f.UUID, Host!.Session.Names.Complete(f.UUID, string.IsNullOrEmpty(f.Name) ? "a friend" : f.Name), f.IsOnline))
             .Where(f => f.Online || f.Id == first.Id)
             .OrderByDescending(f => f.Id == first.Id).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToList() ?? new();
-        var chosen = Dialogs.PickMany(this, "Start a conference with", "Friends online", all.Select(f => new Dialogs.Someone(f.Id, f.Name, "")).ToList(), first.Id);
+        var chosen = Dialogs.PickMany(this, voice ? "Start a voice conference with" : "Start a conference with", "Friends online", all.Select(f => new Dialogs.Someone(f.Id, f.Name, "")).ToList(), first.Id);
         if (chosen == null) { Reader?.Answer("No conference started.", keep: false); return; }
-        if (chosen.Count < 2) { Reader?.Answer("A conference needs two people or more: Space marks each; for one, Send IM.", keep: false); return; }
+        if (chosen.Count < 2) { Reader?.Answer($"A conference needs two people or more: Space marks each; for one, {(voice ? "Call in voice" : "Send IM")}.", keep: false); return; }
         var r = await _ops.DoAsync("TesselIM", "conference", new JsonObject { ["ids"] = new JsonArray(chosen.Select(c => (JsonNode)c.Id.ToString()).ToArray()) });
         if (PersonOps.Error(r) is { } e || r.Str("session_id") is not { } session) { Answer($"No conference started: {PersonOps.Error(r) ?? "the grid sent nothing back"}"); return; }
-        var cv = Open(session, $"Conference with {Join(chosen.Select(c => c.Name).ToList())}", group: false, UUID.Zero, conference: true);
+        var names = PeopleWords(chosen.Select(c => c.Name).ToList());   // (Join's "6 items" past five)
+        var cv = Open(session, $"Conference with {names}", group: false, UUID.Zero, conference: true);
         _conversations.SelectedTab = cv.Page;
         GoArea(_conversationsPage);
-        Answer($"Conference started with {Join(chosen.Select(c => c.Name).ToList())}. What you type here goes to them all.");
+        if (!voice || Voice is not { } v || !UUID.TryParse(session, out var sid)) { Answer($"Conference started with {names}. What you type here goes to them all."); return; }
+        var leaving = Leaving();
+        _leftByHer = false;
+        v.CallConference(sid, names);
+        Answer($"{leaving}Conference started with {names}; calling them in voice. What you type here goes to them all.");
     }
 
     void CloseConversation()

@@ -46,7 +46,11 @@ public sealed partial class MainForm
         list.Add(new("&Request teleport", () => _ = PersonIdOpAsync("requestTeleport", id, $"Asked {name} for a teleport.")));
         if (!friend) list.Add(new("Offer frie&ndship", () => _ = PersonIdOpAsync("offerFriendship", id, $"Friendship offered to {name}.")));
         if (friend) list.Add(new("Start a co&nference...", () => _ = StartConferenceAsync(new Friend(id, name, true))));
+        // (no letter: its are taken; MainForm.Calls.cs)
+        if (friend) list.Add(new("Start a voice conference...", () => _ = StartConferenceAsync(new Friend(id, name, true), voice: true)));
         if (Host?.Session.State.Groups.IsEmpty == false) list.Add(new("In&vite to a group...", () => _ = InviteAsync(id, name)));
+        // (Call in voice, or Leave the call while in theirs; no letter, its are taken)
+        list.Add(PersonCallItem(id, name));
         bool silent = Voice?.PeerIsMuted(id) == true;
         list.Add(new(silent ? "Unm&ute in voice" : "M&ute in voice", () => _ = VoiceMuteAsync(id, name, !silent)));
         list.Add(new("How loud in voice...", () => _ = VoiceVolumeAsync(id, name)));
