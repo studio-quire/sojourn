@@ -50,7 +50,9 @@ public sealed partial class MainForm
         if (!_remembered.TryGetValue(key, out var lines)) _remembered[key] = lines = new();
         lines.Add($"[{DateTime.Now:HH:mm}] {line}");
         if (lines.Count > RememberedLines) lines.RemoveAt(0);
-        if (_logs == null || _set.ChatLogs == "off" || (key == ChatLogs.NearbyKey && _set.ChatLogs != "all")) return;
+        if (_logs == null || _set.ChatLogs == "off" || (key == ChatLogs.NearbyKey && _set.ChatLogs is not ("all" or "nearby"))) return;
+        // nearby: nearby chat and the assistant's, no IMs or group chats (a tester's friend didn't want IMs kept, 2026-12-04)
+        if (_set.ChatLogs == "nearby" && key is not (ChatLogs.NearbyKey or ChatLogs.AssistantKey)) return;
         _logs.Add(key, title, line);   // (written on the logs' own thread; a failure comes back by Failed, said once)
     }
 

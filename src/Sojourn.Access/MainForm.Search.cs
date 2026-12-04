@@ -314,11 +314,28 @@ public sealed partial class MainForm
         var fee = Json.AsDouble(r["fee"]) is { } f && f > 0 ? $"joining costs L${f:0}" : "joining is free";
         var open = r["open_enrollment"]?.GetValue<bool>() == true ? $"anyone may join, {fee}" : "by invitation";
         var mine = r["member"]?.GetValue<bool>() == true ? " You're a member." : "";
+        // a greeter's "click on the name of the group to join it" (the blind tester, 2026-12-04): a link's details
+        // could only be heard, with no way to join from them, as the viewers' group window has
+        var join = "";
+        if (r["member"]?.GetValue<bool>() != true && r["open_enrollment"]?.GetValue<bool>() == true)
+        {
+            _joinable = (id, r.Str("name") ?? name);
+            join = " //join joins it.";
+        }
         if (r["member"]?.GetValue<bool>() == true && await WornTitleAsync(id) is { } title) mine += $" Your title: {title}.";
         var founder = r.Str("founder") is { Length: > 0 } fd ? $" Founded by {fd}." : "";
         var charter = r.Str("charter") is { Length: > 0 } ch ? $" Charter: {ch.Trim()}" : "";
-        Answer($"{r.Str("name") ?? name}: {(members == 1 ? "1 member" : $"{members} members")}, {open}.{founder}{mine}{charter}",
+        Answer($"{r.Str("name") ?? name}: {(members == 1 ? "1 member" : $"{members} members")}, {open}.{join}{founder}{mine}{charter}",
             charter.Length > 0 ? LineFrom.People : LineFrom.App);
+    }
+
+    /// <summary>The last group whose details were said that she may join and isn't in (GroupInfoAsync), for //join.</summary>
+    (UUID Id, string Name)? _joinable;
+
+    void JoinLastGroup()
+    {
+        if (_joinable is not { } g) { Answer("No group to join yet: open a group's link first (Enter on its line, or Control+Shift+K), or find one in Search, Alt+5, where its Applications key has Join."); return; }
+        _ = JoinGroupAsync(g.Id, g.Name);
     }
 
     async Task JoinGroupAsync(UUID id, string name)

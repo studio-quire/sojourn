@@ -1908,6 +1908,8 @@ testers told why, and of the evening dev session, `docs/dev-session.md`, in #19 
 - Clearing logs and an updated profile picture (#28): both there already; told her the keys (#29): Read-out > Chat
   logs (`//chatlog`, Delete), and My profile's Choose a picture and Upload a picture.
 - Deleting all chat logs at once (#31): wasn't there; added Delete all to the list (ad9a98c), told her (#32).
+- IM logs (#39-#43): Delete all told (#40), each IM's log and Delete told (#42); she'd rather IMs weren't kept at all, so
+  Chat logs kept has nearby (nearby chat and the assistant's, no IMs or group chat; 85a133d).
 - Built (c408c1d, an agent of this session; `docs/access-app.md`, `Commands.Audience.cs`): a stage is a performer's
   floor 0.3-2.4 m above the floors of three or more people within 15 m who can see them, more below than up there;
   her teleport to them, and an accepted offer that lands her up there beside them, put her 4 m out at the audience's
@@ -1945,6 +1947,11 @@ session by Send a log's Session list (#501).
   phantom or volume detect), so the planner stops beside it as beside anything in the way ("too tight, beside something
   in the way"); walk mode next, then a friend's teleport offer. So it's solid portals that teleport on collision, not
   only volume-detect ones: a walk to one should end by stepping into it. Told her (#515). Not built yet.
+- Joining a group from a greeter (#516-#517; log `tester-20261204T144848-a631fe`, 1315, Planet Z): the greeter's menu and IM
+  said to click the group's name to join, with its link; a group's link in Access only read its details, with no way to
+  join (Search's results had Join on the Applications key). Now its details end "//join joins it." when she isn't in it
+  and anyone may join, and `//join` does (9ec3781). The rest of that log: a friend's teleport into the mine ride, its car
+  sat on and its menus answered by key.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 

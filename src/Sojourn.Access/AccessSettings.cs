@@ -483,9 +483,10 @@ public sealed class AccessSettings
         api.Add("access_walk_history", new SettingsApi.Setting("access", "Sojourn Access: what walk mode says (its keys' answers, a vehicle's "
             + "speed and crossings) written in the nearby chat history too, to read back; its warnings as you go (walking or driving) and turns aren't", "on, off", () => WalkHistory,
             SettingsApi.Switch("access_walk_history", on => { WalkHistory = on; Save(); changed(); })));
-        string[] logs = { "all", "conversations", "off" };
+        string[] logs = { "all", "conversations", "nearby", "off" };
         api.Add("access_chat_logs", new SettingsApi.Setting("access", "Sojourn Access: what's kept in chat logs on this PC, never sent anywhere: all chat, "
-            + "conversations (IMs and group chat), or off; nothing from a spell of incognito either way", string.Join(", ", logs), () => ChatLogs,
+            + "conversations (IMs and group chat), nearby (nearby chat and the assistant's, no IMs or group chat), or off; nothing from a spell "
+            + "of incognito either way", string.Join(", ", logs), () => ChatLogs,
             SettingsApi.Choice("access_chat_logs", logs, i => { ChatLogs = logs[i]; Save(); changed(); })));
         string[] peopleRanges = { "20", "50", "96", "200", "362", "512" };
         api.Add("access_people_range", new SettingsApi.Setting("access", "Sojourn Access: how far People nearby lists, metres (what's in view, then the map's "
