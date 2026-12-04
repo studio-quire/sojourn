@@ -217,15 +217,15 @@ public sealed class PersonOps
     }
 
     /// <summary>The nearest person with a name (<see cref="Person.Names"/>) starting with the words, else containing them.</summary>
-    public async Task<Person?> FindPersonAsync(string words) => (await FindPeopleAsync(words)).FirstOrDefault();
+    public async Task<Person?> FindPersonAsync(string words, double within = 512) => (await FindPeopleAsync(words, within)).FirstOrDefault();
 
     /// <summary>Everyone with a name (said, user, or the display name as written or in plain letters) starting with the
     /// words, else everyone whose has them, nearest first. Words pasted in decorative letters are matched in plain ones.</summary>
-    public async Task<List<Person>> FindPeopleAsync(string words)
+    public async Task<List<Person>> FindPeopleAsync(string words, double within = 512)
     {
         var ws = new[] { words.Trim(), PlainName.Of(words) }.Where(x => x.Length > 0).Select(x => x.ToLowerInvariant()).Distinct().ToList();
         if (ws.Count == 0) return new();
-        var all = await PeopleAsync(512);
+        var all = await PeopleAsync(within);
         bool Starts(string n) => ws.Any(w => n.ToLowerInvariant().StartsWith(w) || n.ToLowerInvariant().Split(' ', '.').Any(part => part.StartsWith(w)));
         bool Has(string n) => ws.Any(w => n.Contains(w, StringComparison.OrdinalIgnoreCase));
         var starting = all.Where(p => p.Names.Any(Starts)).ToList();
