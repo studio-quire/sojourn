@@ -27,6 +27,7 @@ public sealed partial class MainForm
             case "emptylostandfound": await EmptyLostAndFoundAsync(); break;
             case "run": AlwaysRunWords(words); break;
             case "walkround": WalkRoundWords(words); break;
+            case "audience": AudienceWords(words); break;
             case "saveoutfit": await SaveOutfitAsync(words); break;
         }
     }
@@ -159,6 +160,26 @@ public sealed partial class MainForm
         _set.SetWalkRoundPeople(on);
         Answer(on ? "Walking round people: //go, Walk to and the assistant's walks go round anyone in the way. //walkround again walks straight."
             : "Walking straight: //go, Walk to and the assistant's walks take no notice of people, and may walk into someone in the way. //walkround again goes round them.");
+    }
+
+    /// <summary>//audience: setting her down among the audience at a show (Commands.Audience.cs) turned the other way;
+    /// //audience on, //audience off: set. Said either way. Kept (walk_audience).</summary>
+    void AudienceWords(string words)
+    {
+        switch (words.ToLowerInvariant())
+        {
+            case "": SetAudience(!_set.WalkAudience); break;
+            case "on": SetAudience(true); break;
+            case "off": SetAudience(false); break;
+            default: Answer("//audience alone turns setting you down among the audience on or off; //audience on and //audience off set it."); break;
+        }
+    }
+
+    void SetAudience(bool on)
+    {
+        _set.SetWalkAudience(on);
+        Answer(on ? "Setting you down among the audience: a teleport to someone up on a stage, or their teleport offer that lands you up there, sets you down among the audience, facing them. //audience again leaves you beside them."
+            : "Landing beside people: a teleport to someone up on a stage lands you beside them on it, and their teleport offer leaves you where it lands you. //audience again sets you down among the audience.");
     }
 
     (bool On, GridClient? Client, Simulator? Sim) _runSent;
