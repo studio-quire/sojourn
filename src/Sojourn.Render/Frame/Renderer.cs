@@ -204,16 +204,58 @@ public sealed unsafe partial class Renderer : IDisposable
     readonly Dictionary<ulong, GraphicsPipelineDesc> _descs = new();
     readonly Dictionary<(ulong, uint), Pipeline> _variants = new();
 
+    // On the processor (lavapipe) a pipeline is made the first time it's bound, not here: the driver keeps each
+    // pipeline's shaders in memory of its own, a copy each, and compiles them only when they're first drawn anyway, so
+    // one made up front for a pass this PC never draws is only held. Measured (Claude Opus 5.5, 2026-12-04, Sojourn
+    // Access on the perf grid): the renderer's pipelines took 464 MB at start, the five avatar alpha ones on the whole
+    // alpha.frag 25-38 MB each; made on first bind, a first use costs the driver's 0.1-0.2 s of reading the shaders
+    // (more on a slow PC), beside the seconds of compiling it costs anyway. A GPU's driver compiles at creation, so
+    // there every pipeline is still made here, ahead of the frames that need it (no hitch in the headset).
+    // SOJOURN_DEFER_PIPELINES=0 makes them up front on the processor too, for comparing.
+    const ulong DeferredTag = 0xD500_0000_0000_0000, DeferredMask = 0xFF00_0000_0000_0000;
+    static readonly bool DeferOff = System.Environment.GetEnvironmentVariable("SOJOURN_DEFER_PIPELINES") == "0";
+    readonly Dictionary<ulong, Pipeline> _made = new();   // a deferred pipeline's stand-in handle -> the pipeline once made
+    ulong _deferred;
+    /// <summary>Pipelines this renderer has made (Make's and their multiview variants), and of the ones deferred (on the
+    /// processor) how many haven't been needed yet.</summary>
+    public (int Made, int Unmade) Pipelines => (_descs.Count - (int)_deferred + _variants.Count, (int)_deferred - _made.Count);
+
     Pipeline Make(GraphicsPipelineDesc d)
     {
+        if (_vk.Software && !DeferOff)
+        {
+            // a stand-in no driver handle can be (lavapipe's are pointers), made real by Real at its first bind
+            var stand = new Pipeline(DeferredTag | ++_deferred);
+            _descs[stand.Handle] = d;
+            return stand;
+        }
         var p = PipelineBuilder.Create(_vk, d);
         _descs[p.Handle] = d;
         return p;
     }
 
+    /// <summary>A deferred pipeline made now if it isn't yet (render thread); any other as it is.</summary>
+    Pipeline Real(Pipeline p)
+    {
+        if ((p.Handle & DeferredMask) != DeferredTag) return p;
+        if (_made.TryGetValue(p.Handle, out var real)) return real;
+        real = PipelineBuilder.Create(_vk, _descs[p.Handle]);
+        _descs[real.Handle] = _descs[p.Handle];
+        _made[p.Handle] = real;
+        return real;
+    }
+
+    /// <summary>Destroys a pipeline of this renderer's, a deferred one only if it was made.</summary>
+    void Destroy(Pipeline p)
+    {
+        if ((p.Handle & DeferredMask) == DeferredTag) p = _made.TryGetValue(p.Handle, out var real) ? real : default;
+        if (p.Handle != 0) _vk.Api.DestroyPipeline(_vk.Device, p, null);
+    }
+
     /// <summary>The pipeline as the current passes need it: itself, or its variant for the multiview pass's mask.</summary>
     Pipeline Variant(Pipeline p)
     {
+        p = Real(p);
         if (_viewMask == 0) return p;
         if (_variants.TryGetValue((p.Handle, _viewMask), out var v)) return v;
         v = PipelineBuilder.Create(_vk, _descs[p.Handle].WithViewMask(_viewMask));
@@ -1809,14 +1851,13 @@ public sealed unsafe partial class Renderer : IDisposable
         _captureShadow?.Dispose();
         foreach (var p in new[] { _gbuffer, _gbufferTwoSided, _sky, _stars, _light, _localLights, _fullbright, _alpha, _glow, _haze, _tonemap, _cas, _glowExtract, _glowBlur, _post, _water, _sunlight, _blurlight, _luminance, _shadow, _spotShadow, _shadowSolid, _spotShadowSolid, _waterHaze, _projectors , _skin,
                      _avatarAlphaNoCull, _avatarAlphaDepth, _avatarAlphaBack, _avatarAlphaFront, _riggedAlpha })
-            _vk.Api.DestroyPipeline(_vk.Device, p, null);
-        foreach (var p in _smaa)
-            if (p.Handle != 0) _vk.Api.DestroyPipeline(_vk.Device, p, null);
-        foreach (var p in _particlePipes.Values) _vk.Api.DestroyPipeline(_vk.Device, p, null);
-        foreach (var p in _variants.Values) _vk.Api.DestroyPipeline(_vk.Device, p, null);
-        for (int i = 1; i <= 4; i++) _vk.Api.DestroyPipeline(_vk.Device, _alphaPaths[i], null);
-        foreach (var p in _alphaPreWater) _vk.Api.DestroyPipeline(_vk.Device, p, null);
-        _vk.Api.DestroyPipeline(_vk.Device, _particleGlow, null);
+            Destroy(p);
+        foreach (var p in _smaa) Destroy(p);
+        foreach (var p in _particlePipes.Values) Destroy(p);
+        foreach (var p in _variants.Values) Destroy(p);
+        for (int i = 1; i <= 4; i++) Destroy(_alphaPaths[i]);
+        foreach (var p in _alphaPreWater) Destroy(p);
+        Destroy(_particleGlow);
         DisposeHud();
         DisposeImpostors();
         DisposeMirror();

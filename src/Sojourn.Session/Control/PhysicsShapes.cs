@@ -55,9 +55,11 @@ public sealed class PhysicsShapes
         return null;
     }
 
-    /// <summary>How a prim counts for the local collision models (RegionScene.CollideRay, CollisionWorld): flexible
-    /// and phantom ones (a linkset's root phantom makes it all so) passable, else its physics shape type as the region
-    /// gave it, or not known yet (asked for now).</summary>
+    /// <summary>How a prim counts for the local collision models (RegionScene.CollideRay, CollisionWorld): flexible,
+    /// phantom and volume detect ones (a linkset's root makes it all so) passable, else its physics shape type as the
+    /// region gave it, or not known yet (asked for now). Volume detect is phantom to avatars ("the object becomes
+    /// phantom", llVolumeDetect); whether Second Life sends the phantom flag beside its own isn't known, so either
+    /// counts (OpenSim sends phantom).</summary>
     public CollideAs Collide(Primitive p)
     {
         if (!Unseen.IsEmpty && (Unseen.ContainsKey(p.ID) || p.ParentID != 0 && _session.Region is { } wu && wu.Prims.TryGetValue(p.ParentID, out var ru) && Unseen.ContainsKey(ru.ID)))
@@ -66,9 +68,13 @@ public sealed class PhysicsShapes
         if (((byte)p.PrimData.PathCurve & 0x80) != 0) return CollideAs.Passable;   // flexible prims are phantom
         var flags = _session.State.PrimFlagsOf(p);
         if (p.ParentID != 0 && _session.Region is { } w && w.Prims.TryGetValue(p.ParentID, out var root)) flags |= _session.State.PrimFlagsOf(root);
-        if ((flags & PrimFlags.Phantom) != 0) return CollideAs.Passable;
+        if ((flags & (PrimFlags.Phantom | VolumeDetect)) != 0) return CollideAs.Passable;
         return Of(p) is { } t ? (CollideAs)(byte)t : CollideAs.Unknown;
     }
+
+    /// <summary>Second Life's volume detect flag (FLAGS_VOLUME_DETECT, 1 &lt;&lt; 14; LibreMetaverse names that bit for a
+    /// joint).</summary>
+    public const PrimFlags VolumeDetect = (PrimFlags)0x4000;
 
     /// <summary>Objects (and their parts) the local models leave out while the region keeps them, a test's
     /// (SojournCollision unseen, with SOJOURN_TEST_UNSEEN=1): what a region has and the model lacks, staged.</summary>

@@ -922,7 +922,8 @@ stretch ("2 of 3: 2 m to the west-northwest."). It
 ends, once the avatar has stopped or is getting no nearer (below), with "Finished walking, under a metre from the
 destination." (or how far, and "something was in the way" when it stalled), the cue such routes wait for. To a thing it stops 1.5 m
 short: the region's autopilot, heading for its middle, is let go once within that (heading for the visitor's middle
-it pushed on into its body for 42 s, never still enough to finish, 2026-11-08). To a person it ends at a spot 1.5 m
+it pushed on into its body for 42 s, never still enough to finish, 2026-11-08); to a portal it goes on into it (Into a
+portal, below). To a person it ends at a spot 1.5 m
 short of them on the way's own line, walked to as a point (`Commands.BesideThem`; Claude Opus 5.5, 2026-12-04): let go
 1.5 m out as for a thing, on Second Life she went on to end 0.5 to 0.8 m from them, every walk to a person in the blind
 tester's logs from 2026-11-21 to 29, up against them and, for someone dancing, in among their moves (a tester's friend
@@ -1151,6 +1152,49 @@ to them is as it was: to a stage with no steps it ends at its foot, as near as t
 beside them. On the local grid (2026-12-04) a 0.9 m stage with three below: the teleport and the offer both set her
 down 4.0 m out, facing them; two below, or none, beside them on the stage. Untried on Second Life
 (`docs/access-testing.md` > At a show on Second Life).
+
+**Into a portal** (Claude Opus 5.5, 2026-12-04; `Commands.Portals.cs`): a walk to a portal (`//go object`, Walk to, the
+assistant's go) goes on into it until it sends her, rather than stopping short. The blind tester reached walk-in portals
+only by walking at them again and again; three walks to a Christmas region's portal (solid, its left click touch) each
+ended 2 m short, "out of reach, so as near as the way goes" (her log of 2026-12-04). What counts (`PortalOf`): a name
+that says so (portal, portail, teleport and words from it, TP, stargate), not one that also says sign, board, HUD,
+vendor, kiosk, menu, map, giver, info, notecard, landmark or poster; or volume detect on any part, what marks a thing
+made to be walked into; and either way no more than 6 m across from its middle (a building or a place named for one is
+walked to as a thing, logged). Whether one sends people on by walking in or by a touch can't be told from outside (a
+script's collision handler shows no flag, and a touch handler can be there either way), so stepping in comes first, as
+it's harmless. She hears "Walking 12 metres into Grandmas Tales Portal." ("Walking into ..." from under 2 m; round
+people or things, with its stretches, as any walk; never "out of reach"); it walks there as any walk, its own end
+unsaid, then steps in: the region's autopilot straight at the middle of its box at her height (1.4 m out at least, as
+`AimFor` sends a near corner), until she's within 0.35 m of the middle or held no nearer for a second, then pressed 2 s
+more, let go, and waited on 3 s more. A teleport heard meanwhile ends it with nothing more said, its arrival said as
+any teleport's ("Arrived in Bay City."); so does a question or a menu from any part of it, read as it comes (Second
+Life's walk-in portals send by an experience, which asks the first time). Nothing: "Walked into Grandmas Tales Portal,
+but it didn't send you anywhere. Touch is worth a try." ("Sitting on it is worth a try." where its left click sits;
+neither where nothing of it takes touches), or, held short of it by something else, "Couldn't get into ...: something's
+in the way. ... is 3 metres, twelve o'clock." and the same. Touching it isn't done for her: a touch is a second action on
+someone's thing, its result varies (a menu, a landmark, a pay window, a group invite), and Touch is a key away in the
+same menu as Walk to. A walk that ends too far from it to step in (up on a stage with no steps: her middle under its
+bottom, or 2.5 m further across than its reach) says its end as any walk; someone standing between her and it (an
+arrival at a hub's portal) isn't pushed through: "Stopped short of ...: Kestrel is in the way, 1 metre, twelve
+o'clock." The session log has "go: into NAME, a portal by its name: its middle ..., 1.0 m across from it, from 21.25
+to 24.25 high; takes touches" and how it ended ("go: into NAME: not sent; held after 1.4 s, at ..., 0.4 m from its
+middle (at it), from 1.1 m", or the teleport or question that ended it). Volume detect counts as phantom in the
+collision model too (`PhysicsShapes.Collide`): avatars pass through it.
+
+Any walk, a portal's or not, ends at a teleport that isn't its own, with nothing said of the walk (`WatchAway`): a
+portal on the way not known for one, an offer taken while walking, the assistant's teleport. Until then the walk went on
+from where she landed. Its own (the no-way teleport) and the app's (`//tp`, landmarks) don't end it: one of the app's
+under way or ended within 1.5 s. OpenSim's autopilot carries on over a teleport within the region, so the walk, ended,
+sends it to where the region's TeleportLocal put her, which stops it with no step (a let-go is a press of forward): it
+walked her back into the portal and through it again, and on 12 m from where an offer landed her.
+
+On the local grid (2026-12-04), the visitor's portal, a solid slab 2 m by 3 sending by llTeleportAgent and asking the
+first time (the scripted test's "walking into portals"): walked into from 12 m by `//go object`, its question came and
+the walk said no more; answered, she was sent; the assistant's go walked in and was sent at once, nothing said between
+"Walking 11 metres into Access Portal." and the arrival; made volume detect (OpenSim sends Second Life's flag for it),
+walked through to its middle and sent; deaf to walking in, "Walked into ..., but it didn't send you anywhere. Touch is
+worth a try." 0.45 m from its middle, against its face; an offer taken mid-walk left her where it landed her. Untried on
+Second Life (`docs/access-testing.md` > Walk-in portals on Second Life).
 
 ### Walk mode
 
@@ -3696,9 +3740,13 @@ it).
   from input by a flood of posted messages (not a sent ping: a wait inside a COM call still answers those; not a
   WinForms timer: its ticks starve under posted messages, and a COM wait can dispatch them). Held 1 s or more is
   logged when it ends ("window: its thread was held 2.3 s (its own processor time 0.1 s of the 2.4 s measured; the
-  PC's processors 97% busy; 1.2 GB of its 8.0 GB memory free, this app 2.1 GB)"), for a tester's log: little processor
-  time of its own means the thread was kept waiting (the disk, a lock), most of it that it was at work (2026-11-13,
-  after her 9 s as her train came into its station, with a stack 2.1 s in and nothing on the rest). Each key handled
+  PC's processors 97% busy; this app 1,234 hard faults (pages read back from disk), the PC's programs 5,678, over 3.1
+  s; 1.2 GB of its 8.0 GB memory free, this app 2.1 GB)"), for a tester's log: little processor time of its own means
+  the thread was kept waiting (the disk, a lock), most of it that it was at work (2026-11-13, after her 9 s as her
+  train came into its station, with a stack 2.1 s in and nothing on the rest); hard faults by the thousand with little
+  processor time, that it waited for memory Windows had paged out (Core's `Paging`, read once a second, so the span is
+  up to a second wider each side; since 2026-12-04, after two start-overs of her train with her PC short of memory:
+  `docs/performance.md` > What the memory is, and paging). Each key handled
   a second or more after it was pressed is logged by name as the thread gets to it ("window: F3 handled 7.9 s after
   it was pressed"; never what's typed into a box; `RealInput.Late`): what she pressed while nothing answered. At 5 s
   it's said ("The window isn't
@@ -3730,6 +3778,18 @@ it).
   one: holds logged from LOG_MS and a stack at STACK_MS, looked at every 50 ms, up to 400 stacks, the lines in hundredths.
   `python tools/windowholds.py LOGS...` groups the holds in session logs (a tester's or the test's) by the frames of
   ours in their stacks.
+- **Memory, a line a minute** (`MemoryWatch`, started by `Program`, logging once a session is up; 2026-12-04): "memory:
+  this app 1.81 GB committed (the managed heap 0.68, the view's drawing memory on the processor 0.40, the rest 0.73,
+  the view's pipelines among it, 21 made, 30 not needed yet), 1.10 GB in RAM (0.95 of it its own); 1,234 hard faults
+  (pages read back from disk) in the last 60 s; the 3 programs it started (the assistant's) 0.45 GB committed, 0.30 GB
+  in RAM, 12 hard faults; the PC 0.90 GB free of 6.30, 5.20 GB committed of 7.00, its programs' hard faults 23,456".
+  Committed is private bytes, paged out or not; in RAM the working set (DLLs' shared pages in it), its own the private
+  part; the view's drawing memory is our allocator's device memory, the process's own on the processor (none on a
+  GPU); the rest is the runtime, the software driver's own (each pipeline's shaders: On the processor > pipelines made
+  as first needed, below), native libraries. The programs it started are the sidecar's tree. Read with Core's `Paging`
+  (Windows' list of processes; the PC's hard faults are each program's since the last read, added up); the crossing
+  timing line ends with this app's and the PC's hard faults from a second before the crossing, and a hold of the
+  window's thread with those over the hold.
 - **Lists and trees emptied without waiting on screen readers** (`UiaRelease`, 2026-11-13): as WinForms removes an item
   it disconnects the item's UI Automation provider (`UiaDisconnectProvider`), which waits on the programs listening to UI
   Automation. With a listener attached as NVDA attaches, that was half a millisecond for each item a reader had touched
@@ -3890,6 +3950,14 @@ it).
       drawn once, settled first, the four ways round from the eyes and the person from their front at a picture's
       size, so a first "describe me" or "where am I" finds it compiled. A new place's new materials still cost a few
       seconds the first time.
+  - **pipelines made as first needed** (Claude Opus 5.5, 2026-12-04; Render's `Renderer.Make`): lavapipe keeps each
+    pipeline's shaders in memory of its own, a copy per pipeline (464 MB for the renderer's 64 on the perf grid, 51 of
+    them its passes', the five avatar alpha ones 25-38 MB each), and compiles them only when it first draws them, so on
+    the processor a pipeline is made at its first bind and one for a pass never drawn costs nothing: on the perf grid,
+    after the warm-up and descriptions of the place and of herself, 21 of the 51 were made, about 0.16 GB less held
+    (0.35 GB less until the first picture), the pictures the same. The memory line says how many are made and how many
+    not needed yet. `SOJOURN_DEFER_PIPELINES=0` makes them all at start; a GPU makes them all at start as before.
+    `docs/performance.md` > What the memory is, and paging.
   - **waiting**: while it's still preparing (`OffscreenRenderer.Preparing`: on the processor, not through its warm-up),
     a description's pictures are waited for up to five minutes, two after (a GPU's: twice the settling and 20 s); the
     assistant's look the same (`LiveSnapshots.Patience`; 8 s on a GPU), its HUD pictures too; the sidecar's picture

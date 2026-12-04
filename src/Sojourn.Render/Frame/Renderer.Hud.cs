@@ -129,6 +129,6 @@ public sealed unsafe partial class Renderer
     void DisposeHud()
     {
         foreach (var p in _hudOpaque.Concat(_hudTwoSided).Concat(_hudAlpha).Append(_hudCompose).Append(_hudComposeSrgb))
-            if (p.Handle != 0) _vk.Api.DestroyPipeline(_vk.Device, p, null);
+            Destroy(p);
     }
 }

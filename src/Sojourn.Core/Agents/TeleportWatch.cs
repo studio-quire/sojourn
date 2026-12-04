@@ -77,7 +77,7 @@ public sealed class TeleportWatch
             Failed(Utils.BytesToString(p.Info.Reason), key);
         }, false);
         c.Network.RegisterCallback(PacketType.TeleportCancel, (_, _) => Cancelled(), false);
-        c.Network.RegisterCallback(PacketType.TeleportLocal, (_, _) => Local(), false);
+        c.Network.RegisterCallback(PacketType.TeleportLocal, (_, e) => Local(((TeleportLocalPacket)e.Packet).Info.Position), false);
         WireReply(c);
         c.Network.RegisterEventCallback(string.Empty, (_, msg, _) =>
         {
@@ -227,10 +227,19 @@ public sealed class TeleportWatch
         _s.Log.LogInformation("teleport: cancelled");
     }
 
-    void Local()
+    void Local(Vector3 at)
     {
-        lock (_lock) _localAt = DateTime.UtcNow;
+        lock (_lock) (_localAt, _localPos) = (DateTime.UtcNow, at);
         _s.Log.LogInformation("teleport: within the region");
+    }
+
+    Vector3 _localPos;
+
+    /// <summary>The last teleport within the region and where it put the agent (the TeleportLocal's own position: the
+    /// avatar's updates as it lands can come carried on from before), UTC; default before any.</summary>
+    public (DateTime At, Vector3 Pos) LastLocal
+    {
+        get { lock (_lock) return (_localAt, _localPos); }
     }
 
     void Finish(GridClient c, ulong handle, IPEndPoint ep)
@@ -284,6 +293,18 @@ public sealed class TeleportWatch
     public (ulong Handle, DateTime At) LastFinish
     {
         get { lock (_lock) return (_finishHandle, _finishAt); }
+    }
+
+    /// <summary>When (UTC) a teleport was last heard of at all: started or going on, within the region, sent elsewhere,
+    /// refused or cancelled, whoever asked for it (a script's, an offer taken, her own). Access's walks end on one that
+    /// isn't theirs (Commands.Portals.cs).</summary>
+    public DateTime LastHeard
+    {
+        get
+        {
+            lock (_lock)
+                return new[] { _startedAt, _localAt, _finishAt, _failedAt, _cancelledAt }.Max();
+        }
     }
 
     /// <summary>The grid sent the agent to another region over <see cref="ArrivalWait"/> ago and it hasn't arrived:

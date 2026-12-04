@@ -1878,6 +1878,7 @@ def step_list(run, nonce, tester_id, procs):
         ("walking round people", lambda: walking_round_people(run)),
         ("walking round dancers and people sitting", lambda: walking_round_dancers(run)),
         ("at a show, among the audience", lambda: at_a_show(run)),
+        ("walking into portals", lambda: walking_into_portals(run)),
         ("recording a route", lambda: route_recording(run)),
         ("recording a route across a border", lambda: route_crossing(run)),
         ("recording a ride", lambda: ride_recording(run)),
@@ -16425,6 +16426,172 @@ def at_a_show(run):
                     pal_tp(i, PAL_START[1] - 0.25 * (i + 1), PAL_START[2], region=PAL_START[0], z=PAL_START[3])
                 except (OSError, ToolError) as e:
                     print(f"     (a friend's teleport back: {e})")
+
+
+PORTAL_COURSE = (236, 62)          # in COURSE_REGION: a portal, between the walk course's corridor and the people course
+PORTAL_TO = (226, 54)              # where it sends whoever walks into it
+
+
+def walking_into_portals(run):
+    """Walking into a portal (Commands.Portals.cs; docs/access-app.md at //go > Into a portal). The blind tester reached
+    walk-in portals only by walking at them again and again: a walk to a thing stops 1.5 m short of it, or beside it
+    where it's solid, so one that sends people on as they walk into it was never touched (her log of 2026-12-04: three
+    walks to a Christmas region's solid portal each ended 2 m short). On flat ground in Atelier East, the visitor's
+    portal, Access Portal: an upright slab 0.3 m thick, 2 m wide and 3 m tall, solid, its face to the west, sending
+    whoever walks into it to a point 10 m off by llTeleportAgent, asking the first time as Second Life's experience
+    portals do. From 12 m west of it:
+    - //go object to it: "Walking 12 metres into Access Portal.", nothing said of being out of reach; she walks into it
+      and its question comes; nothing more is said of the walk; the question answered yes, she's sent there;
+    - the assistant's go to it (SojournGo go): answered with into; walked into it and sent at once, nothing said of the
+      walk's end (no "Finished walking");
+    - made volume detect: walked through to its middle and sent;
+    - solid again and deaf to walking in: "Walked into Access Portal, but it didn't send you anywhere. Touch is worth a
+      try.", against its face;
+    - an ordinary walk with the visitor's teleport offer taken part way: it ends there quietly, nothing said of the walk
+      after the arrival, and she stays where she landed.
+    Needs no renderer."""
+    bx, by = PORTAL_COURSE
+    tx, ty = PORTAL_TO
+    tester_id = api("LLAgent", "getID")["id"]
+    back_to_chat()
+    m = mark()
+    say_in_app(f"//tp {COURSE_REGION}/{bx - 12}/{by}/25")
+    if not run.expect("(to the portal's course)", ["Arrived", COURSE_REGION], m, 40):
+        return
+    time.sleep(1.5)
+    g = api("TesselAgent", "ground", points=[[bx, by]])["heights"][0] or 21.0
+    if n := clear_course(tester_id):
+        print(f"     (cleared {n} object(s) a run before left in {COURSE_REGION})")
+    start = (bx - 12, by)
+    walk_ends = ("Finished walking", "Walked into", "Couldn't get into", "No way", "Not walking", "Something's in the way")
+
+    def question():
+        return next((n for n in api("LLNotifications", "listChannelNotifications", channel="Visible").get("notifications") or []
+                     if (n.get("name") or "").startswith("ScriptQuestion") and "Access Portal" in json.dumps(n)), None)
+
+    def from_portal(x, y):
+        return math.dist((x, y), (bx, by))
+
+    def walk_in(what, say=None, call=None, secs=40):
+        """From the start, a walk into the portal by her words (say) or the assistant's op (call), until she's sent,
+        its question has come, or the walk has said its end: what was said, the op's answer, whether she was sent."""
+        go_tp(run, f"(the tester 12 m west of the portal, {what})", *start, g + 1.5)
+        m = mark()
+        got = call() if call else None
+        if say:
+            say_in_app(say)
+        end = time.time() + secs
+        while time.time() < end:
+            said = [e.get("text") or "" for e in said_since(m)]
+            x, y, *_ = tester_where()
+            if math.dist((x, y), (tx, ty)) < 2 or question() or any(s.startswith(walk_ends) for s in said):
+                break
+            time.sleep(0.2)
+        time.sleep(2.5)   # (anything said after: the arrival, a line about the walk there shouldn't be)
+        x, y, *_ = tester_where()
+        return [e.get("text") or "" for e in said_since(m)], got, math.dist((x, y), (tx, ty)) < 2
+
+    def into_line(said):
+        return next((s for s in said if s.startswith("Walking")), "")
+
+    try:
+        got = visitor_tp(bx + 4, by + 6, g + 1.5)
+        made = v(f"portal Access Portal {bx} {by} {g + 1.5:.1f} to {tx} {ty} {g + 1:.1f}", timeout=60) if got.startswith("arrived") else got
+        portal = re.search(r" id ([0-9a-f-]{36})", made)
+        if not run.check("(the visitor's portal stands there, its script ready)", portal, made):
+            return
+        pid = portal[1]
+        wait(lambda: any(t["id"] == pid for t in api("TesselObjects", "nearby", dist=40).get("objects", [])), 10, 0.5)
+
+        # the first time: its question
+        log_at = len(latest_app_log())
+        n = visitor_n()
+        said, _, sent = walk_in("the first time", say="//go object Access Portal")
+        run.check("//go object to a portal: said as a walk into it, nothing of being out of reach",
+                  re.fullmatch(r"Walking \d+ metres into Access Portal[.,].*", into_line(said)) and not any("out of reach" in s for s in said),
+                  " | ".join(said))
+        run.heard_by_visitor("she walked into it (its collision)", lambda d: d["msg"] == f"Access Portal met {TNAME}", n, 5, "met")
+        q = question()
+        run.check("its question came, and the walk said nothing more of itself",
+                  q and not sent and not any(s.startswith(walk_ends) for s in said), " | ".join(said))
+        note = next((l for l in latest_app_log()[log_at:].splitlines() if "go: into Access Portal, a portal by" in l), "")
+        print(f"     ({note[note.find('go: into'):][:200] or 'no portal line in the log'})")
+        # (answered by her keys, as notice_perm does: the agent API's respond to a question waits for her own press)
+        if q and (time.sleep(1) or open_newest_notice(run, ["Access Portal"])):
+            buttons = [d for d in find("type=Button") if d["id"].startswith("noticeButton")]
+            yes = next((d for d in buttons if re.search(r"\byes\b", d["name"], re.I)), None)
+            number = (re.match(r"\s*(\d)", yes["name"]) or [None, yes["id"].replace("noticeButton", "")])[1] if yes else "1"
+            m = mark()
+            key(number)
+            arrived = run.expect("the question answered yes: she's sent, the arrival said", ["Arrived in", COURSE_REGION], m, 15)
+            back_to_chat()
+            time.sleep(1)
+            x, y, *_ = tester_where()
+            run.check("and she's where it sends people", arrived and math.dist((x, y), (tx, ty)) < 2, f"at {x:.1f}, {y:.1f}")
+
+        # the assistant's go: in and sent at once
+        said, got, sent = walk_in("for the assistant's go", call=lambda: api("SojournGo", "go", to=pid))
+        run.check("the assistant's go to a portal: answered with into, said as a walk into it",
+                  got and got.get("into") is True and re.fullmatch(r"Walking \d+ metres into Access Portal[.,].*", into_line(said)),
+                  f"{got}; " + " | ".join(said))
+        run.check("and walked into it, sent there, the arrival said and nothing of the walk's end",
+                  sent and any(s.startswith("Arrived in") for s in said) and not any(s.startswith(walk_ends) for s in said),
+                  " | ".join(said))
+
+        # volume detect: through to its middle
+        n = visitor_n()
+        v("portaltell Access Portal | vd")
+        run.heard_by_visitor("(the portal made volume detect)", lambda d: d["msg"] == "Access Portal vd", n, 10, "vd")
+        time.sleep(1)
+        log_at = len(latest_app_log())
+        said, _, sent = walk_in("volume detect", say="//go object Access Portal")
+        note = next((l for l in latest_app_log()[log_at:].splitlines() if "go: into Access Portal, a portal by" in l), "")
+        print(f"     (made volume detect, {note[note.find('a portal by'):][:60] or 'no portal line in the log'})")
+        run.check("volume detect: walked into its middle and sent",
+                  sent and into_line(said).startswith("Walking") and not any(s.startswith(walk_ends) for s in said), " | ".join(said))
+
+        # solid and deaf to walking in: said, against its face
+        n = visitor_n()
+        v("portaltell Access Portal | solid")
+        v("portaltell Access Portal | off")
+        run.heard_by_visitor("(the portal solid again and deaf to walking in)", lambda d: d["msg"] == "Access Portal off", n, 10, "off")
+        time.sleep(1)
+        said, _, sent = walk_in("it deaf", say="//go object Access Portal")
+        x, y, *_ = tester_where()
+        run.check("a portal that doesn't send her: said so, and that touching it is worth a try",
+                  "Walked into Access Portal, but it didn't send you anywhere. Touch is worth a try." in said and not sent, " | ".join(said))
+        run.check("and she's against its face (its middle 0.15 m in)", from_portal(x, y) < 1.1 and x < bx, f"{from_portal(x, y):.2f} m from its middle, at {x:.1f}, {y:.1f}")
+
+        # an ordinary walk, the visitor's offer taken part way: it ends there
+        go_tp(run, "(the tester at the foot of a long walk north)", bx - 10, by - 6, g + 1.5)
+        n0 = {nn["id"] for nn in api("LLNotifications", "listChannelNotifications", channel="Visible").get("notifications") or []}
+        m = mark()
+        say_in_app(f"//go xyz {bx - 10},{by + 28}")
+        time.sleep(3)
+        v(f"tplure {tester_id} Come over here")
+        offer = wait(lambda: next((nn for nn in api("LLNotifications", "listChannelNotifications", channel="Visible").get("notifications") or []
+                                   if nn.get("name") == "TeleportOffered" and nn["id"] not in n0), None), 15, 0.3)
+        if run.check("(the visitor's teleport offer came while she walked)", offer, " | ".join(e.get("text") or "" for e in said_since(m))):
+            m2 = mark()
+            api("LLNotifications", "respond", uuid=offer["id"], response="Teleport")
+            run.expect("(taken: she's sent to the visitor)", ["Arrived in"], m2, 15)
+            time.sleep(1)
+            vx, vy, _ = visitor_where()
+            x1, y1, *_ = tester_where()
+            time.sleep(5)
+            x2, y2, *_ = tester_where()
+            after = [e.get("text") or "" for e in said_since(m2)]
+            run.check("a teleport taken mid-walk ends the walk there: nothing more said of it, and she stays where she landed",
+                      math.dist((x1, y1), (vx, vy)) < 4 and math.dist((x1, y1), (x2, y2)) < 0.8
+                      and not any(s.startswith(walk_ends) or "going round" in s or re.match(r"\d+ of \d+: ", s) for s in after),
+                      f"landed {math.dist((x1, y1), (vx, vy)):.1f} m from the visitor, moved {math.dist((x1, y1), (x2, y2)):.1f} m after; " + " | ".join(after))
+    finally:
+        try:
+            v("derez Access Portal")
+        except (OSError, ToolError) as e:
+            print(f"     (the visitor's tidying: {e})")
+        clear_course(tester_id)
+        visitor_tp(*VISITOR_START, region=REGION)
 
 
 def build_route_course(g):

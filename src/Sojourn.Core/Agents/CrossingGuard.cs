@@ -124,6 +124,7 @@ public sealed class CrossingGuard
         if (Interlocked.Exchange(ref _floorRaised, 1) == 0 && PoolLag.RaiseFloor() is var (before, now) && now != before)
             log.LogInformation("region crossing guard: the thread pool's floor raised from {Before} threads to {Now}, so a crossing's work doesn't wait for more", before, now);
         PoolLag.Start();
+        Paging.Start();
         if (CapsMap == null) log.LogWarning("region crossing guard: LibreMetaverse's Caps has no _Caps; a crossing that keeps a neighbour's capabilities can't take the region's second grant");
         // a teleport into a neighbour already connected meets the same wait (3); the catch-all handler runs on its own
         // task beside LibreMetaverse's, which is blocked in Connect meanwhile
@@ -386,6 +387,9 @@ public sealed class CrossingGuard
             try { sims = _c.Network.Simulators.ToList(); }   // (its lock is LibreMetaverse's own; a change meanwhile throws)
             catch (InvalidOperationException) { sims = new(); }
             parts.Add($"{sims.Count} regions connected, {sims.Count(x => x.Caps?.IsEventQueueRunning == true)} event queues running");
+            // (paging: a pool held up with its threads waiting on the disk, as twice at a start-over on the blind tester's
+            // PC short of memory; Paging reads once a second, so the span is a little wider than from a second before)
+            if (Paging.FaultsLine(t.HeardTs - f, Stopwatch.GetTimestamp()) is { } faults) parts.Add("from a second before to now " + faults);
             _log.LogInformation("crossing into {Region}, timed from its CrossedRegion reaching us: {Parts}", t.Name ?? t.Ep.ToString(), string.Join("; ", parts));
         }
         catch (Exception e) { _log.LogDebug(e, "crossing timings"); }

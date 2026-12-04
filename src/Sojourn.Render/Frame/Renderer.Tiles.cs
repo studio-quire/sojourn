@@ -44,5 +44,5 @@ public sealed unsafe partial class Renderer
         Profiler.Mark("light tiles");
     }
 
-    void DisposeTiles() => _vk.Api.DestroyPipeline(_vk.Device, _tileCull, null);
+    void DisposeTiles() => Destroy(_tileCull);
 }

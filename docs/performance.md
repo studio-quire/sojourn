@@ -513,6 +513,60 @@ processor was meanwhile and this app's share. Her log of 2026-11-02 (0.1.0.811):
 20% busy meanwhile, this app 10% of it), the warm-up 47.9 s (29%, 22%), done 99 s after login, as predicted; the
 processor was mostly idle, so it's the compiling going one thread at a time, not other programs.
 
+#### What the memory is, and paging
+
+Twice her train's script started over at a border while her PC was short of memory (2026-11-29, 1.1 s in the thread pool
+as she unpacked a build; 2026-12-03 at Concinna: the pool's longest wait 972 ms with 21 threads busy and 3 items
+waiting, the window's thread held 6.3 s with 0.1 s of processor time, her PC at 0.9 GB free of 6.3, the app 1.8 GB
+private with 1.1 GB in RAM). Read from her logs (Claude Opus 5.5, 2026-12-04):
+- Over that hold nothing points at the app being busy: the PC's processors 4-9% busy, 137 ms of collection pauses in the
+  10 s around it (as in any 10 s of that ride: no collection held it), and the app allocated 46 MB in those 10 s against
+  its usual 110-150, so the whole app was waiting, not one thread. Of the 69 holds of the window's thread after login in
+  her logs from 2026-11-14 to 12-03, 61 came with under 1 GB free, 57 with under a fifth of the hold as its own
+  processor time, and all 15 of 2 s or more with almost none; the stacks read in holds land anywhere (a method's first
+  call, painting, a file write, the clipboard) and some took 5-21 s to read where 0.1-2 s is usual. That's how threads
+  waiting on hard faults look; none of it counts them, so it was likely, not measured. One more way the window's thread
+  waits with no time of its own: UI Automation calls that wait on the screen reader (`UiaRaiseAutomationEvent`,
+  `UiaDisconnectProvider` in her stacks), which waits if NVDA is paging too. She keeps a LibreOffice sheet of the
+  switches open while riding and moves between it and Access (#507).
+- Since 2026-12-04 the logs count it (Core's `Paging`, Windows' list of processes read once a second): Access's memory
+  line a minute (`docs/access-app.md` > How it fits > Memory, a line a minute: committed and in RAM, split into the
+  heap, the view's drawing memory and the rest; hard faults; the assistant's programs; the PC's free memory, commit and
+  every program's hard faults), and the hard faults over each hold of the window and each crossing. Hard faults by the
+  thousand over a start-over would settle it; few would point elsewhere (the region, a lock).
+
+Measured here (the perf grid's forest, 8,500 prims, the view on the processor with `LP_NUM_THREADS=8`, no assistant; a
+VMMap-like read of committed and resident memory by region, VirtualQueryEx and QueryWorkingSetEx):
+- Logged in, before any picture: 0.81 GB private, the managed heap 0.11. The view's start was most of it: lavapipe's
+  device 50 MB, the renderer's shared resources (bindless tables, geometry arenas, LUTs) 140 MB, and its 64 pipelines
+  (51 of them its passes', the rest the overlay's, the probes' and two compute) 464 MB, in the process heap: lavapipe
+  keeps each pipeline's shaders (as NIR) in memory of its own, a copy per pipeline, so the five avatar alpha pipelines
+  on the whole of `alpha.frag` took 25-38 MB each (161 MB), the alpha family about 205 MB, lighting 9.5, the G-buffer's
+  6.
+- After two descriptions: 1.19 GB private: the heap's segments 0.41 GB, our device memory in lavapipe's 64 MB blocks
+  0.32 (committed whole, in RAM as used), the managed heap 0.23; the DLLs' images 0.44 GB mapped, 0.09 of it in RAM.
+- What it touches (its working set emptied, then read): standing, 40 MB of its own in 10 s, 60 in a minute, 73 in three
+  (and 20-45 MB of DLLs and mapped sections); roaming (a teleport or a walk over a border every 30 s, no pictures), 79
+  MB in a minute and 107 in three, three quarters of it the managed heap. The view's memory none of it: 25 of the heap
+  segments' 400 MB, none of the device blocks. A description touches most of it again (376 of 418 MB of the heap
+  segments in RAM just after one).
+
+So her 0.8 GB or so of private memory out of RAM is most likely the view's, committed and cold between pictures, which
+Windows had paged out; what the app keeps touching while she rides is the managed heap and code. Letting the view go
+when unused would take its 0.7-0.8 GB off the commit, not out of RAM, and her next description would wait for the
+device, the pipelines and the compiling again (after login her first frame took 18-25 s and the warm-up 38-48 s more).
+Not built: what it would buy isn't what stalls her. What a description needs it needs either way, as it's drawn.
+
+Changed: on the processor the renderer makes each pipeline the first time it's bound (`Renderer.Make`, `Real`), not at
+start: the driver compiles a pipeline only when it first draws anyway, so one made for a pass this PC never draws was
+only held. On the perf grid, after the warm-up and a description of the place and one of herself, 21 of the passes' 51
+were made: the driver's heap 0.32 GB against 0.48 with all made up front (0.24 GB in RAM against 0.41 just after the
+pictures), the process 1.14 GB private against 1.26; until the first picture 0.46 GB against 0.81. The pictures came out
+the same side by side, every pass drawn; the warm-up took 4.3 s against 3.7 (one run each), making its pipelines as it
+drew rather than at start, and 30 were never made. Her own sessions will differ (Second Life's mesh avatars and places;
+the memory line says how many are made). `SOJOURN_DEFER_PIPELINES=0` makes them up front, for comparing. On a GPU
+nothing changed (its driver compiles at creation, so a pipeline made late would be a hitch in the headset).
+
 ## Threads
 
 Since 2026-10-27 (the user: no good reason for work to be on the render thread). How the frame is laid out:

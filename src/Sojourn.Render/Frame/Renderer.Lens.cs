@@ -140,5 +140,5 @@ public sealed unsafe partial class Renderer
         _lensDraws.Clear();
     }
 
-    void DisposeLens() => _vk.Api.DestroyPipeline(_vk.Device, _lensMask, null);
+    void DisposeLens() => Destroy(_lensMask);
 }

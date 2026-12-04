@@ -139,8 +139,8 @@ public sealed unsafe partial class Renderer
 
     void DisposeLayers()
     {
-        _vk.Api.DestroyPipeline(_vk.Device, _alphaCount, null);
+        Destroy(_alphaCount);
         foreach (var p in _alphaSimple.Concat(_preWaterSimple))
-            if (p.Handle != 0) _vk.Api.DestroyPipeline(_vk.Device, p, null);
+            Destroy(p);
     }
 }

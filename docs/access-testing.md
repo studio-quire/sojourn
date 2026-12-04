@@ -89,7 +89,9 @@ window slow to close) are worth reading the same way first: `cdb -pv -p PID -c "
   painted panel's buttons and describe it (a few tenths of a cent); the describing step's no-assistant checks are
   skipped; the builders' step runs on the relay (below). `ACCESS_STEPS=HUD` runs both HUD steps.
 - `SOJOURN_BUILD_ROOT=DIR` (absolute) builds and runs the app from a tree of its own, and `tools` builds the visitor
-  there too (`DIR/bin/Visitor`), so a second session can test while another run holds the usual binaries open.
+  there too (`DIR/bin/Visitor`), so a second session can test while another run holds the usual binaries open. Keep
+  DIR inside the repo (`local/build-NAME`): built outside it, the app finds no repo above itself, takes itself for a
+  packaged build and leaves its agent API off, and the run fails at "logged in: not connected after 120 s" (2026-12-04).
 - From a git worktree (an agent's branch, say `local/wt/NAME`, which has no `local/` and must never get a junction to
   it): run the worktree's own `tools/access.py` with `SOJOURN_LOCAL` set to the main tree's `local` (absolute), plus
   `SOJOURN_BUILD_ROOT` and `ACCESS_ACCOUNTS=Walk` so it doesn't collide with a run from the main tree. `grid.py` and
@@ -1111,3 +1113,21 @@ log from a live show answers most of this without anyone else there. What to rea
    work; a higher stage with none has no way, and says so.
 4. **The wrong way round**: a friend on their deck, roof or balcony with a few people below, read as a stage? Their
    offer would then move her off it.
+
+## Walk-in portals on Second Life
+
+Not run yet (written 2026-12-04 by Claude Opus 5.5, with the change). `docs/access-app.md` at `//go` > Into a portal
+was checked on OpenSim with a box whose script teleports by llTeleportAgent; Second Life's walk-in portals teleport
+by an experience, and how they answer the region's autopilot pushing her in is only known from a log. Each walk into
+one is a `go: into NAME, a portal by ...` line in the session log and, unless a teleport or a question ended it, a
+`go: into NAME: not sent; ...` line. What to read, or ask:
+1. **Did stepping in send her?** The tester's Planet Z portal (Wild Pack's Christmas Wonderland, Grandmas Tales
+   Portal: solid, left click touch) is the first: a walk to it should be "Walking ... into Grandmas Tales Portal." and
+   then an arrival. "Walked into ..., but it didn't send you anywhere" there means the push didn't count as walking
+   into it (the `not sent` line says whether she was held against it or reached its middle, and how far off).
+2. **An experience she hasn't joined**: its question should end the walk quietly and be read; answering yes should
+   send her.
+3. **What counted**: portals named otherwise (an arch, a "gate", a "door to ..."), missed; things named for portals
+   that aren't (a sign, a sales board, a building), walked into. Whether any `a portal by volume detect` line comes at
+   all says whether Second Life sends that flag.
+4. **Someone stepping out of a hub's portal** in front of her: "Stopped short of ...", not pushed through.

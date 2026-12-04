@@ -49,7 +49,7 @@ public sealed unsafe partial class Renderer
     void DisposeWater()
     {
         foreach (var p in new[] { _waterMaskPlane, _waterMaskFace, _waterUnder, _waterHazeUnder })
-            _vk.Api.DestroyPipeline(_vk.Device, p, null);
+            Destroy(p);
     }
 
     /// <summary>Water: refraction reads a copy of the scene and of its depth (the viewer's mWaterDis). One view. Returns

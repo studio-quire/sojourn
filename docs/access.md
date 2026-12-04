@@ -1909,7 +1909,9 @@ testers told why, and of the evening dev session, `docs/dev-session.md`, in #19 
   logs (`//chatlog`, Delete), and My profile's Choose a picture and Upload a picture.
 - Deleting all chat logs at once (#31): wasn't there; added Delete all to the list (ad9a98c), told her (#32).
 - IM logs (#39-#43): Delete all told (#40), each IM's log and Delete told (#42); she'd rather IMs weren't kept at all, so
-  Chat logs kept has nearby (nearby chat and the assistant's, no IMs or group chat; 85a133d).
+  Chat logs kept has nearby (nearby chat and the assistant's, no IMs or group chat; 85a133d). In 0.1.0.1342 with the
+  dances and //join (package check 55 of 55), sent to her (#44) and the blind tester (#518, with a question: SSD or a
+  spinning disk, as paging costs far more on one).
 - Built (c408c1d, an agent of this session; `docs/access-app.md`, `Commands.Audience.cs`): a stage is a performer's
   floor 0.3-2.4 m above the floors of three or more people within 15 m who can see them, more below than up there;
   her teleport to them, and an accepted offer that lands her up there beside them, put her 4 m out at the audience's
@@ -1946,7 +1948,13 @@ session by Send a log's Session list (#501).
   Portal each ended 2 m short, "out of reach": the portal is solid (upright 1002.11-1005.22, prim, physics prim; not
   phantom or volume detect), so the planner stops beside it as beside anything in the way ("too tight, beside something
   in the way"); walk mode next, then a friend's teleport offer. So it's solid portals that teleport on collision, not
-  only volume-detect ones: a walk to one should end by stepping into it. Told her (#515). Not built yet.
+  only volume-detect ones: a walk to one should end by stepping into it. Told her (#515). Built (e04116c, an agent of
+  this session; `docs/access-app.md` > Into a portal): a portal is a thing named so (portal, teleport, TP, stargate;
+  not a sign, board, HUD, vendor and the like) or with volume detect on any part, at most 6 m across; a walk to one
+  (`//go`, Walk to, the assistant's) goes into it, the region's autopilot pushing 2 s into it and 3 s more waited;
+  sent, the arrival is said; a question from it is read; nothing, "... didn't send you anywhere. Touch is worth a
+  try." Any walk now ends when a teleport not its own lands her, the autopilot stopped where she landed (OpenSim's
+  walked her on). Not known on Second Life: whether the autopilot's push fires Planet Z's portal, and its size.
 - Joining a group from a greeter (#516-#517; log `tester-20261204T144848-a631fe`, 1315, Planet Z): the greeter's menu and IM
   said to click the group's name to join, with its link; a group's link in Access only read its details, with no way to
   join (Search's results had Join on the Applications key). Now its details end "//join joins it." when she isn't in it
@@ -2066,6 +2074,16 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   and a start-over came then (Her first evening on 1304, above). On 1304 the same evening the app was 1.6-1.9 GB
   private, its heap 0.5-0.76 GB committed, the view's textures (301 MB) let go 3 minutes after the first picture; so
   about 1.1 GB is native and stays (the view's Vulkan memory on the processor among it, not split in her lines).
+  Her start-over at Concinna on 2026-12-03 came with 0.9 GB free and the window held 6.3 s (A re-seat to find, above), so
+  an agent of this session measured it (eb2183b; `docs/performance.md` > What the memory is, and paging): of the native,
+  lavapipe's copies of the view's 64 pipelines are 464 MB from the view's start, its device memory 0.25-0.4 GB; between
+  pictures the app touches 60-107 MB, the view's memory none, so most of it pages out (her 1.8 GB committed against
+  1.1 GB in RAM fits). Pipelines on the processor are now made at first use (0.16 GB less once warm, 0.35 GB until the
+  first picture), and her logs say memory each minute (heap, view, the rest, the assistant's processes, the PC's free
+  memory and commit) with hard faults, also on window holds and crossing lines. Paging as the cause is likely, not
+  proven: 61 of her 69 window holds since 11-14 came under 1 GB free, all 15 of 2 s or more with almost no processor
+  time. Held off: letting the view go when idle (frees commit, hardly RAM, and costs her next description about a
+  minute); a higher pool floor, until a crossing line with hard faults. Asked her SSD or spinning disk (#518).
 - Branch `fix/own-voice` (arrivals in Access's own voice) is WIP, not wired in.
 - Her PC's log (2026-10-31) named both chips at Vulkan 1.1.125 (driver 2.0.116, by its look a 2019 OEM driver): the view
   now draws on the processor there. Her logs of 2026-11-01 showed a session's first frame taking 1-3 minutes of

@@ -375,6 +375,14 @@ static class Program
                     return "ok";
                 }
             case "danceball": return await DanceBall(rest);
+            case "portal": return await Portal(rest);
+            case "portaltell":
+                {
+                    int bar = rest.IndexOf(" | ", StringComparison.Ordinal);
+                    if (bar < 0) return "ERR portaltell NAME | vd | solid | off | on";
+                    client.Self.Chat($"portal|{rest[..bar]}|{rest[(bar + 3)..]}", FixtureChannel, ChatType.Normal);
+                    return "ok";
+                }
             case "sit": return await SitOn(rest);
             case "unsit": client.Self.Stand(); return "standing";
             case "cart": return await Cart(rest);
@@ -1466,6 +1474,65 @@ static class Program
         client.Objects.DeselectObject(sim, box.LocalID);
         return await Heard(name + " ready", mark) ? $"danceball {name} local {box.LocalID} id {box.ID}"
             : $"ERR danceball {name} (local {box.LocalID}) rezzed but its script didn't say it was ready";
+    }
+
+    // A walk-in portal (Sojourn Access's walks into portals, 2026-12-04): walking into it sends you to the point in its
+    // description, in this region, by llTeleportAgent with PERMISSION_TELEPORT asked of each person the first time, as
+    // Second Life's experience portals ask once. Solid at first; its owner's word on channel 7, "portal|NAME|vd" makes it
+    // volume detect, "solid" solid again, "off" deaf to walking in, "on" listening again. A touch is said, not acted on.
+    const string PortalScript = """
+        integer on = TRUE;
+        send(key k)
+        {
+            vector to = (vector)llGetObjectDesc();
+            llSay(0, llGetObjectName() + " sending " + llKey2Name(k));
+            llTeleportAgent(k, "", to, to + <1, 0, 0>);
+        }
+        default
+        {
+            state_entry() { llListen(7, "", llGetOwner(), ""); llSay(0, llGetObjectName() + " ready"); }
+            collision_start(integer n)
+            {
+                key k = llDetectedKey(0);
+                if (!on || llGetAgentSize(k) == ZERO_VECTOR) return;
+                llSay(0, llGetObjectName() + " met " + llKey2Name(k));
+                if (llGetPermissionsKey() == k && (llGetPermissions() & PERMISSION_TELEPORT)) send(k);
+                else llRequestPermissions(k, PERMISSION_TELEPORT);
+            }
+            run_time_permissions(integer p) { if (p & PERMISSION_TELEPORT) send(llGetPermissionsKey()); }
+            touch_start(integer n) { llSay(0, llGetObjectName() + " touched by " + llDetectedName(0)); }
+            listen(integer c, string n, key id, string msg)
+            {
+                list w = llParseString2List(msg, ["|"], []);
+                if (llList2String(w, 0) != "portal" || llList2String(w, 1) != llGetObjectName()) return;
+                string cmd = llList2String(w, 2);
+                if (cmd == "vd") llVolumeDetect(TRUE);
+                else if (cmd == "solid") llVolumeDetect(FALSE);
+                else if (cmd == "off") on = FALSE;
+                else if (cmd == "on") on = TRUE;
+                llSay(0, llGetObjectName() + " " + cmd);
+            }
+        }
+        """;
+
+    /// <summary>portal NAME X Y Z to TX TY TZ: an upright slab 0.3 m thick (facing east and west), 2 m wide and 3 m
+    /// tall, its middle at X Y Z, sending whoever walks into it to TX TY TZ (PortalScript).</summary>
+    static async Task<string> Portal(string rest)
+    {
+        int to = rest.IndexOf(" to ", StringComparison.Ordinal);
+        var dest = to < 0 ? Array.Empty<string>() : rest[(to + 4)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (dest.Length != 3 || NameAndPos(rest[..to], "Access Portal") is not var (name, pos)) return "ERR portal [NAME] X Y Z to TX TY TZ";
+        var sim = client.Network.CurrentSim;
+        var slab = await RezBox(pos, new Vector3(0.3f, 2f, 3f));
+        if (slab == null) return "ERR no object came back";
+        Named(slab.LocalID, name);
+        client.Objects.SetDescription(sim, slab.LocalID, $"<{dest[0]}, {dest[1]}, {dest[2]}>");
+        var script = await UploadScript("Access portal", PortalScript);
+        int mark = counter;
+        client.Inventory.CopyScriptToTask(slab.LocalID, script, true);
+        client.Objects.DeselectObject(sim, slab.LocalID);
+        return await Heard(name + " ready", mark) ? $"portal {name} local {slab.LocalID} id {slab.ID}"
+            : $"ERR portal {name} (local {slab.LocalID}) rezzed but its script didn't say it was ready";
     }
 
     /// <summary>sit ID: sat on that object, once the region has her on it (10 s at most).</summary>

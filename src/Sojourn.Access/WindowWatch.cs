@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Microsoft.Diagnostics.Runtime;
+using Sojourn.Core;
 
 namespace Sojourn.Access;
 
@@ -56,6 +57,7 @@ sealed class WindowWatch
             _log($"window: watched finely, holds logged from {LogFrom} ms, a stack at {StackAt} ms");
         }
         _ = _ear.Handle;   // (made now, on the window's thread: what the watch's posts go to; WinForms parks it, hidden)
+        Paging.Start();
         new Thread(Run) { IsBackground = true, Name = "window watch", Priority = ThreadPriority.AboveNormal }.Start();
     }
 
@@ -198,19 +200,23 @@ sealed class WindowWatch
         }
     }
 
-    /// <summary>The window's thread's processor time and the PC's (100 ns units; the kernel's time includes idle time).</summary>
-    readonly record struct Times(long At, long Thread, long Idle, long All);
+    /// <summary>The window's thread's processor time and the PC's (100 ns units; the kernel's time includes idle time),
+    /// and a Stopwatch timestamp for the hard faults meanwhile (Paging).</summary>
+    readonly record struct Times(long At, long Thread, long Idle, long All, long Ts);
 
     Times Read(long at)
     {
         long thread = GetThreadTimes(_thread, out _, out _, out var kernel, out var user) ? kernel + user : -1;
         if (!GetSystemTimes(out var idle, out var sysKernel, out var sysUser)) idle = sysKernel = sysUser = 0;
-        return new(at, thread, idle, sysKernel + sysUser);
+        return new(at, thread, idle, sysKernel + sysUser, Stopwatch.GetTimestamp());
     }
 
     /// <summary>Over a hold, for telling who held it: a thread with little processor time of its own was kept waiting (the
     /// disk, a lock, another program), one at work throughout was busy with something of ours; and how busy the PC was and
-    /// how much memory it had left (a tester's 9 s, 2026-11-11, had a stack 2.1 s in and nothing to say about the rest).</summary>
+    /// how much memory it had left (a tester's 9 s, 2026-11-11, had a stack 2.1 s in and nothing to say about the rest);
+    /// and the hard faults meanwhile, this app's and every program's (Paging, read once a second, so from up to a
+    /// second before to up to a second after): many with little processor time is waiting on the disk for memory paged
+    /// out, as twice when her train started over at a border (2026-11-29, 12-03).</summary>
     string During(Times from, long now)
     {
         var to = Read(now);
@@ -219,6 +225,7 @@ sealed class WindowWatch
             parts.Add($"its own processor time {(to.Thread - from.Thread) / 1e7:0.0} s of the {(to.At - from.At) / 1000.0:0.0} s measured");
         long all = to.All - from.All;
         if (all > 0) parts.Add($"the PC's processors {100 - 100.0 * (to.Idle - from.Idle) / all:0}% busy");
+        if (Paging.FaultsLine(from.Ts, to.Ts) is { } faults) parts.Add(faults);
         var m = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
         if (GlobalMemoryStatusEx(ref m))
         {

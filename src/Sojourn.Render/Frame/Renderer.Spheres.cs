@@ -33,7 +33,7 @@ public sealed unsafe partial class Renderer
 
     void DisposeSpheres()
     {
-        if (_rlvSphere.Handle != 0) _vk.Api.DestroyPipeline(_vk.Device, _rlvSphere, null);
+        if (_rlvSphere.Handle != 0) Destroy(_rlvSphere);
     }
 
     /// <summary>The spheres over the tonemapped image in <paramref name="ldrSlot"/> (Hdr's or HdrCopy's), ping-ponging

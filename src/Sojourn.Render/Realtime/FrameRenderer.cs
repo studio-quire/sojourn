@@ -250,6 +250,12 @@ public sealed partial class FrameRenderer : IDisposable
     public string DeviceName => _gpu.Vk.DeviceName;
     /// <summary>Drawn on the processor (Gpu/SoftwareVulkan.cs).</summary>
     public bool Software => _gpu.Vk.Software;
+    /// <summary>Device memory our allocator has taken from the driver (on the processor, the process's own memory);
+    /// read from any thread for a log line.</summary>
+    public ulong DeviceAllocated => _gpu.Vk.Allocator.TotalAllocated;
+    /// <summary>Pipelines made, and on the processor those deferred and not needed yet (Renderer.Make); read racily from
+    /// any thread for a log line.</summary>
+    public (int Made, int Unmade) Pipelines => _gpu.Renderer.Pipelines;
     /// <summary>Quality settings that apply from the next frame.</summary>
     public RenderQuality Quality { get; }
     ViewOptions View => Math.Abs(_view.LodFactor - Quality.LodFactor) < 1e-4f && _view.MinPixels == Budget.Pixels && _view.MinShadowPixels == Budget.ShadowPixels
