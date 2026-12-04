@@ -78,6 +78,14 @@ public sealed partial class MainForm : Form
         // in walk mode the person isn't in the conversation they came from: its lines say whose IM they are again
         _walkPad.GotFocus += (_, _) => { _inWalk = true; FocusChanged(); };
         _walkPad.LostFocus += (_, _) => { _inWalk = false; FocusChanged(); };
+        _walkPad.Slash += () => BeginInvoke(() =>
+        {
+            _areas.SelectedTab = _chatPage;
+            _chatInput.Focus();
+            _chatInput.Text = "/";
+            _chatInput.SelectionStart = 1;
+            Reader?.Answer("Walk mode off. Say: slash.", keep: false);
+        });
         Activated += (_, _) => { _active = true; FocusChanged(); };
         Deactivate += (_, _) => { _active = false; FocusChanged(); _walk?.ReleaseAll(); VoiceRelease(); TouchKeyUp(Environment.TickCount64); };
         RealInput.EnterUp = TouchKeyUp;

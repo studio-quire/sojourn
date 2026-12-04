@@ -84,6 +84,7 @@ public sealed partial class WalkMode
 
         Leaving
         Escape or F3: leave walk mode
+        Slash: leave walk mode for the Say box, the slash typed there (a channel command, //go)
         """;
 
     /// <summary>The walk pad got the focus.</summary>
