@@ -16,8 +16,10 @@ namespace Sojourn.Session;
 /// </summary>
 public static class LogWords
 {
-    /// <summary>Whose words a feed entry carries: the person's own, an object's, a notice's by its kind, else a person's.</summary>
+    /// <summary>Whose words a feed entry carries: the person's own, someone's passed on by an object in their name (a chat
+    /// relay's line, even one the feed couldn't put to anyone), an object's, a notice's by its kind, else a person's.</summary>
     public static LineFrom FromOf(FeedEntry e) => e.Mine ? LineFrom.Me
+        : e.RelayedBy != UUID.Zero ? LineFrom.People
         : e.Style == FeedStyle.Object ? LineFrom.Objects
         : e.Kind == FeedKind.Notice ? e.NoticeName is { } name ? LineSources.OfNotice(name) : e.From == UUID.Zero ? LineFrom.App : LineFrom.People
         : LineFrom.People;
@@ -59,10 +61,13 @@ public static class LogWords
     {
         var o = new JsonObject
         {
-            ["kind"] = e.Kind switch { FeedKind.Nearby => "nearby", FeedKind.Im => "im", FeedKind.Group => "group", _ => "notice" },
+            // an object's IM shows in nearby chat, and is still told apart here
+            ["kind"] = e.ObjectIm ? "im" : e.Kind switch { FeedKind.Nearby => "nearby", FeedKind.Im => "im", FeedKind.Group => "group", _ => "notice" },
             ["from"] = Word(FromOf(e)),
         };
-        if (e.From != UUID.Zero) o["id"] = e.From.ToString();
+        // a line passed on by an object, its speaker unknown: the object's id isn't a person's
+        if (e.From != UUID.Zero) o[e.RelayedBy != UUID.Zero && e.From == e.RelayedBy ? "object" : "id"] = e.From.ToString();
+        if (e.RelayedBy != UUID.Zero) o["relayed"] = true;
         if (e.Name.Length > 0) o["name"] = e.Name;
         if (e.SessionName is { Length: > 0 } sn) o["session"] = sn;
         if (e.Kind != FeedKind.Notice) o["style"] = e.Style.ToString().ToLowerInvariant();

@@ -511,7 +511,7 @@ public sealed partial class MainForm : Form
             bool first = false;
             if (!e.Mine) lock (_toldSessions) first = _toldSessions.Add(e.Session);
             if (e.Session == _focusedSource) return HistoryLine(e, stamp: false);
-            if (first && e.Kind == FeedKind.Im && e.Style != FeedStyle.Object)
+            if (first && e.Kind == FeedKind.Im)
                 return e.Style == FeedStyle.Emote ? $"New IM: {e.Name} {e.Text}" : $"{e.Name}, new IM: {e.Text}";
             if (first && e.Conference)
                 return e.Style == FeedStyle.Emote ? $"New conference: {e.Name} {e.Text}" : $"{e.Name}, new conference: {e.Text}";
