@@ -316,9 +316,10 @@ public sealed partial class MainForm
 
     // --- what arrives -----------------------------------------------------------------------------------------------
 
-    /// <summary>A line or notice joined the feed (on the UI thread): into its history. Notices still waiting go to the
-    /// notices area by themselves (PollNotices); one-off notices (alerts, friends online, a teleport that failed) are
-    /// status lines in nearby chat, as in Radegast.</summary>
+    /// <summary>A line or notice joined the feed (on the UI thread): into its history. An object's IM is a nearby line
+    /// (the feed has it so, as the viewer and Radegast show one), a chat relay's line the speaker's own. Notices still
+    /// waiting go to the notices area by themselves (PollNotices); one-off notices (alerts, friends online, a teleport
+    /// that failed) are status lines in nearby chat, as in Radegast.</summary>
     /// <param name="spell">Incognito was on as it arrived: on screen, as anything is, and kept nowhere.</param>
     void Joined(FeedEntry e, bool spell)
     {
@@ -328,10 +329,6 @@ public sealed partial class MainForm
             case FeedKind.Nearby:
                 AppendChat(HistoryLine(e, _set.Timestamps));
                 Keep(ChatLogs.NearbyKey, "Nearby chat", HistoryLine(e, stamp: false), spell);
-                break;
-            case FeedKind.Im when e.Style == FeedStyle.Object || e.Session?.StartsWith("object:") == true:
-                AppendChat($"{e.Name} (to you): {e.Text}");
-                Keep(ChatLogs.NearbyKey, "Nearby chat", $"{e.Name} (to you): {e.Text}", spell);
                 break;
             case FeedKind.Im or FeedKind.Group when e.Session != null:
                 var cv = Open(e.Session, e.SessionName ?? e.Name, e.Kind == FeedKind.Group && !e.Conference, e.Kind == FeedKind.Im && !e.Mine ? e.From : UUID.Zero, e.Conference);

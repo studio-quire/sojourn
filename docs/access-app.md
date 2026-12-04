@@ -666,6 +666,21 @@ the window's bottom-left corner and reads its name and its children's, so "Statu
   ("Kestrel, IM: ...", "Kestrel, Builders: ...") unless it's the one you're in, where it's just "Kestrel: ..." (in walk
   mode, or with the window in the background, you're in none, so an IM never sounds like nearby chat); the first line
   of a new IM says "new IM".
+- An object's IM (llInstantMessage) is an object's line in nearby chat, read and written as one ("Tip Jar: Thank you!",
+  an emote as one, with objects' switch and sound, F6 and nearby's Shift+F6), never "IM" with the IM's sound: the
+  official viewer puts it in nearby chat (`llimprocessing.cpp`, IM_FROM_TASK: "lie to Nearby Chat, pretending that
+  this is NOT an IM", its `/me` an emote) and Radegast too (`HandleIMFromObject`, a status line in the chat tab). A
+  chat relay's line is the speaker's own (`SocialFeed.ObjectLine`, the feed's `RelayedBy`): a parcel's relay
+  ("HC.Extended Public Chat v3" at a tester's friend's venue, 2026-12-04, which she heard as IMs) IMs everyone on the
+  parcel each line, renamed for whoever said it, and a gag or a small avatar's speaker talks the same way, by IM or in
+  chat. So an object's line, IM or chat, under the name of exactly one person in the region now (display name as
+  written, username, legacy or complete name; never her own) is theirs, said nearby: "Kestrel: Ah, ok!", "Kestrel
+  claps", with nearby's switch and sound from where they are, in the Nearby chat history and its log as theirs. A copy
+  of a line she heard from them herself in the last 30 s isn't said again (a relay sends to those in range too), nor
+  is a line of someone she has blocked (the relay isn't, so the viewer would show it). Not
+  sure (no one here by that name, or two), it stays the object's line, which reads the same words anyway; an object
+  once seen speaking as someone has its other lines taken for people's words in the session log, read as its own.
+  Nothing is said about the relay itself; the log has "chat relay: KEY passes on people's words" once.
 - Notices in the feed's words ("Access Menu: pick one."; the first with keys in a session adds "Control N to
   answer."). A screen reader stops speaking at any key press or focus move, so a notice cut off that way before it
   could be heard out (within a second to three, by its length) is said again once, when the keys have rested a
@@ -3547,7 +3562,16 @@ the viewer's "Display (username)", is that person's name too, wherever it comes:
 now in chat range" had sent display names whole in every log until 2026-11-03 (the usernames were replaced); those logs
 were scrubbed in `local/relay-logs` and deleted from the relay;
 an object named as a person (a chat relay, a small avatar's speaker) is that person talking, so its words are theirs,
-left out and caught where repeated: they'd gone out until 2026-11-06, those logs scrubbed and deleted the same way; a
+left out and caught where repeated: they'd gone out until 2026-11-06, those logs scrubbed and deleted the same way;
+caught where repeated means any line (a read-out of any kind, the assistant's, a plain one) holding those words with
+the name the object carried just before them, however short (`PassedOn`): a relay's read-out, "Kestrel, IM: Ah, ok!",
+was marked as an object's and under the repeat check's 12 characters, and six such lines, relayed emotes among them,
+went out in a tester's friend's log until 2026-12-04 (scrubbed, the relay's copy deleted); every line of an object
+that ever spoke as someone is left out too, under whatever names (a relay renames itself for each speaker, some the
+log never named), as "object (one passing on people's words)". Since 2026-12-04 the app marks a relay's lines as
+people's itself (Read-out, above: `~words` with `relayed`, sent as "person 2, IM (passed on by an object)", and its
+read-out as someone else's), so the filter's rules are the second guard; a stand-in is still given in the order
+people come up in what's sent, not as the filter first meets a name; a
 name of nothing but punctuation (".") is no name to replace, as it landed in every full stop ("ENE.person 23 or left");
 keys, capability URLs, the Windows account's folder and public IP addresses are masked. The filter runs off the
 window's thread (Send and Review wait for it, the window still answering): on the blind tester's PC it had held the

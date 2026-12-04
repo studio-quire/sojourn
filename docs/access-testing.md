@@ -241,6 +241,11 @@ docstring with its checks in full):
   talking every second or so for 20 s while a thread posts keys every 0.15 s, a line of her own sent halfway): each
   line said at most twice, the cut ones said again in one go after the pause, the newest three after how many there
   were, her own read back once; an IM's tab arriving without taking the focus, Ctrl+Tab and Ctrl+W.
+- **a chat relay's lines**: the fixture passing lines on to her renamed as the visitor (`frelay`), as a parcel's chat
+  relay does: an IM, an emote and an llRegionSayTo read as the visitor speaking nearby and in the Nearby chat history,
+  never as an IM; its copy of a line the visitor said in range not said again; a name of no one here read as the
+  object's own line, not an IM; the session's log as sent (`//log`) holding none of their words, the lines marked
+  passed on.
 - **a long line in parts**: about 2,600 bytes typed in Say and put in an IM's box whole (UI Automation's SetValue: the
   posted characters pass through the ANSI code page, which loses three-byte ones), every sentence with non-ASCII
   characters: the visitor gets every part, in order, all the text, none over 1000 bytes, each ending at a sentence's

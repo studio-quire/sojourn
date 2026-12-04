@@ -106,7 +106,7 @@ public sealed class Earcons
         if (e.Mine) return null;
         var (kind, id) = e.Kind switch
         {
-            FeedKind.Im when e.Style != FeedStyle.Object => ("im", e.From),
+            FeedKind.Im => ("im", e.From),
             FeedKind.Group when !e.Conference && UUID.TryParse(e.Session, out var g) => ("group", g),
             _ => ("", UUID.Zero),
         };

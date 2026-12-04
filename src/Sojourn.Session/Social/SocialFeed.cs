@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using LibreMetaverse;
+using Microsoft.Extensions.Logging;
 using Sojourn.Core.Agents;
 
 namespace Sojourn.Session.Social;
@@ -34,6 +35,18 @@ public sealed record FeedEntry(long Seq, FeedKind Kind, string? Session, string?
 
     /// <summary>The line in the person's language, once a translator has it (Translation.cs); null: none.</summary>
     public string? Translation { get; init; }
+
+    /// <summary>Someone's words passed on by an object in their name: the object's id, empty for everything else. A
+    /// parcel's chat relay IMs each line to everyone on the parcel under the speaker's name (a blind tester's friend
+    /// heard them as IMs, 2026-12-04); a gag or a small avatar's speaker talks the same way. When the name is one
+    /// person's in the region now, From and Name are theirs and it's their line nearby; otherwise it stays the object's
+    /// line, its words still taken for a person's (LogWords).</summary>
+    public UUID RelayedBy { get; init; }
+
+    /// <summary>An object's IM to the person (llInstantMessage, which reaches them anywhere): shown and read in nearby chat
+    /// as the official viewer does (llimprocessing.cpp, IM_FROM_TASK: "lie to Nearby Chat") and Radegast too, never as an
+    /// IM; only the session log says it came as one.</summary>
+    public bool ObjectIm { get; init; }
 }
 
 /// <summary>
@@ -197,11 +210,14 @@ public sealed class SocialFeed
             foreach (var id in d.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList()) { d.Remove(id); changed = true; }
         if (_lines.Count > 32)
             foreach (var id in _lines.Where(kv => kv.Value.Count == 0 || kv.Value[^1].At < now - 120).Select(kv => kv.Key).ToList()) _lines.Remove(id);
+        if (_direct.Count > 32)
+            foreach (var id in _direct.Where(kv => kv.Value.Count == 0 || kv.Value[^1].At < now - RelayCopyWithin).Select(kv => kv.Key).ToList()) _direct.Remove(id);
         if (changed) _version++;
     }
 
     void Add(FeedKind kind, string? session, string? sessionName, UUID from, string name, string text, FeedStyle style, bool mine, double life,
-        Guid notice = default, bool mention = false, string? noticeName = null, bool conference = false)
+        Guid notice = default, bool mention = false, string? noticeName = null, bool conference = false, UUID relayedBy = default,
+        bool objectIm = false)
     {
         if (string.IsNullOrWhiteSpace(text) && notice == Guid.Empty) return;
         text = text.Trim();
@@ -211,7 +227,7 @@ public sealed class SocialFeed
         {
             double now = Now;
             e = new FeedEntry(++_seq, kind, session, sessionName, from, name, text, style, mine, now, alert ? Math.Max(life, 90) : life)
-                { NoticeId = notice, Alert = alert, NoticeName = noticeName, Conference = conference };
+                { NoticeId = notice, Alert = alert, NoticeName = noticeName, Conference = conference, RelayedBy = relayedBy, ObjectIm = objectIm };
             _entries.Add(e);
             if (_entries.Count > 60) _entries.RemoveRange(0, _entries.Count - 60);
             // a line arriving ends their typing
@@ -225,6 +241,12 @@ public sealed class SocialFeed
                     said.Add((now, text, style));
                     if (said.Count > 12) said.RemoveAt(0);
                 }
+                if (from != UUID.Zero && relayedBy == UUID.Zero && style is not FeedStyle.Object)
+                {
+                    if (!_direct.TryGetValue(from, out var direct)) _direct[from] = direct = new List<(double, string)>();
+                    direct.Add((now, text));
+                    if (direct.Count > 12) direct.RemoveAt(0);
+                }
             }
             else _typingIm.Remove(from);
             _version++;
@@ -233,6 +255,8 @@ public sealed class SocialFeed
     }
 
     readonly Dictionary<UUID, List<(double At, string Text, FeedStyle Style)>> _lines = new();
+    // what each person said nearby themselves (not passed on by an object), against a relay's copy of a line already heard
+    readonly Dictionary<UUID, List<(double At, string Text)>> _direct = new();
 
     /// <summary>What someone said nearby in the last <paramref name="within"/> seconds, oldest first (chat bubbles).</summary>
     public List<(double At, string Text, FeedStyle Style)> Said(UUID id, double within)
@@ -351,9 +375,12 @@ public sealed class SocialFeed
             case "TesselEvents" when S(d, "event") == "im": Im(d); break;
             case "TesselEvents" when S(d, "event") == "object_im":
             {
-                var objectName = WornLabel(Id(d, "object_id"), S(d, "from"));
-                Add(FeedKind.Im, "object:" + S(d, "object_id"), objectName, UUID.Zero, objectName, S(d, "message"), FeedStyle.Object, false,
-                    ObjectLife(S(d, "message")));
+                // in nearby chat, as the viewer has it (an emote as one, its own "Look for IRC-style emotes here"), not an IM
+                var obj = Id(d, "object_id");
+                var msg = S(d, "message");
+                var style = FeedStyle.Object;
+                if (msg.StartsWith("/me ") || msg.StartsWith("/me'")) { style = FeedStyle.Emote; msg = msg[3..]; }
+                ObjectLine(obj, WornLabel(obj, S(d, "from")), Shown(msg), style, Mentions(msg), objectIm: true);
                 break;
             }
             case "ClaudeNotify": Notice(d); break;
@@ -382,12 +409,92 @@ public sealed class SocialFeed
         }
         // RLV's @shownames: the stand-in the session gave them, not their name
         var name = source == (int)ChatSourceType.Agent && d["rlv_anonym"] is null ? NameOf(from, S(d, "from")) : S(d, "from");
-        if (source == (int)ChatSourceType.Object) name = WornLabel(from, name);
         bool mention = Mentions(msg);
         msg = Shown(msg);
-        Add(FeedKind.Nearby, null, null, from, name, msg.TrimStart(), style, mine, style == FeedStyle.Object ? ObjectLife(msg) : Life(FeedKind.Nearby, msg),
-            mention: mention);
+        if (source == (int)ChatSourceType.Object && !mine)
+        {
+            ObjectLine(from, WornLabel(from, name), msg, style, mention, objectIm: false);
+            return;
+        }
+        Add(FeedKind.Nearby, null, null, from, name, msg.TrimStart(), style, mine, Life(FeedKind.Nearby, msg), mention: mention);
     }
+
+    // ---- what objects say, and chat relays ---------------------------------------------------------------------------
+
+    /// <summary>A line an object said or IM'd: a relay's line in someone's name is theirs, said nearby (unless it's one
+    /// heard from them already, or they're blocked, which is left out); anything else is the object's, as the viewer
+    /// shows it.</summary>
+    void ObjectLine(UUID obj, string name, string msg, FeedStyle style, bool mention, bool objectIm)
+    {
+        var through = Relayed(obj, name);
+        if (through is { } who && who != UUID.Zero)
+        {
+            if (_s.Mutes.IsMuted(who) || HeardAlready(who, msg.Trim())) return;
+            Add(FeedKind.Nearby, null, null, who, NameOf(who, name), msg.TrimStart(), style == FeedStyle.Emote ? FeedStyle.Emote : FeedStyle.Say, false,
+                Life(FeedKind.Nearby, msg), mention: mention, relayedBy: obj, objectIm: objectIm);
+            return;
+        }
+        Add(FeedKind.Nearby, null, null, obj, name, msg.TrimStart(), style, false, style == FeedStyle.Object ? ObjectLife(msg) : Life(FeedKind.Nearby, msg),
+            mention: mention, relayedBy: through is null ? UUID.Zero : obj, objectIm: objectIm);
+    }
+
+    // the objects seen passing on someone's words in their name this session: their other lines are taken for people's too
+    readonly HashSet<UUID> _relays = new();
+
+    /// <summary>Whose words an object's line passes on: the one person in the region now whose name it's named (their
+    /// display name as written, username, legacy or complete name; never the person's own); UUID.Zero for someone's whose
+    /// it can't say (two people here by that name, or an object that has passed on others' words before, under a name
+    /// not of anyone here); null for the object's own. Its words read the same either way ("Kestrel: Ah, ok!"), so a
+    /// thing merely named as someone costs little: their line nearby rather than an object's.</summary>
+    UUID? Relayed(UUID obj, string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0 || _s.Region is not { } w) return null;
+        var me = _s.AgentId;
+        var here = w.Coarse.Keys.Concat(w.Avatars.Values.Select(a => a.ID)).Where(id => id != me && id != UUID.Zero).Distinct();
+        var named = here.Where(id => NamesOf(id).Contains(name, StringComparer.OrdinalIgnoreCase)).Take(2).ToList();
+        bool known, first;
+        lock (_relays)
+        {
+            first = named.Count > 0 && _relays.Add(obj);
+            known = _relays.Contains(obj);
+        }
+        if (first) _s.Log.LogInformation("chat relay: {Object} passes on people's words in their names; its lines are taken for theirs", obj);
+        return named.Count == 1 ? named[0] : named.Count > 1 || known ? UUID.Zero : null;
+    }
+
+    /// <summary>The names an object passing on someone's words could carry: what llGetDisplayName, llGetUsername,
+    /// llKey2Name and the viewer's complete name give.</summary>
+    IEnumerable<string> NamesOf(UUID id)
+    {
+        if (_s.Names.Legacy(id) is not { Length: > 0 } legacy) yield break;
+        yield return legacy;
+        var user = legacy.EndsWith(" Resident", StringComparison.OrdinalIgnoreCase) ? legacy[..^9] : legacy.Replace(' ', '.');
+        yield return user;
+        yield return Sojourn.Core.World.NameCache.UserName(legacy);
+        if (_s.Names.ChosenDisplay(id) is { Length: > 0 } display)
+        {
+            yield return display;
+            yield return $"{display} ({user})";
+        }
+    }
+
+    /// <summary>A relay's copy of a line the person said nearby in the last half minute (heard from them already; a
+    /// relay passes on to everyone on the parcel, near them or not): each line of theirs matched once.</summary>
+    bool HeardAlready(UUID who, string text)
+    {
+        lock (_lock)
+        {
+            if (!_direct.TryGetValue(who, out var direct)) return false;
+            double now = Now;
+            int i = direct.FindIndex(l => now - l.At < RelayCopyWithin && l.Text == text);
+            if (i < 0) return false;
+            direct.RemoveAt(i);
+            return true;
+        }
+    }
+
+    const double RelayCopyWithin = 30;
 
     /// <summary>An object's name with ", worn" when it's something the person wears named as what they sit on: the blind
     /// tester wore a copy of her train while riding it (2026-11-28), and the worn one's "Driver missing! stopping..." at

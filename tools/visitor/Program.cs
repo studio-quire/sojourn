@@ -33,6 +33,9 @@
 //   fmenu12 UUID                                          a script menu of twelve (One ... Ten, Next, Back)
 //   fmenu5 UUID                                           a script menu of five (Back, Main, More, Tea, Cake: a paged
 //                                                         menu's last page, its top row short)
+//   frelay UUID im|say NAME | TEXT                        the fixture passes TEXT on to that avatar under NAME, as a parcel's
+//                                                         chat relay does: by llInstantMessage or llRegionSayTo, renamed
+//                                                         NAME for it and back after
 //   fmenuchat UUID                                        a script menu ("Access Job: ...", OK) whose words the fixture
 //                                                         also says to that avatar in chat, as a freight HUD does
 //   fdance UUID                                           a dance machine's menu (Waltz, Tango): each pick says
@@ -394,6 +397,13 @@ static class Program
             case "fmenu12": return Tell("menu12", rest);
             case "fmenu5": return Tell("menu5", rest);
             case "fmenuchat": return Tell("menuchat", rest);
+            case "frelay":
+                {
+                    var m = Regex.Match(rest, @"^(\S+) (im|say) (.+?) \| (.*)$");
+                    if (!m.Success || !UUID.TryParse(m.Groups[1].Value, out var to)) return "ERR frelay UUID im|say NAME | TEXT";
+                    client.Self.Chat($"relay|{to}|{m.Groups[2].Value}|{m.Groups[3].Value}|{m.Groups[4].Value}", FixtureChannel, ChatType.Normal);
+                    return "ok";
+                }
             case "fdance": return Tell("dance", rest);
             case "ftext": return Tell("text", rest);
             case "fperm": return Tell("perm", rest);
@@ -987,6 +997,20 @@ static class Program
             on_rez(integer p) { llResetScript(); }
             listen(integer c, string name, key id, string msg)
             {
+                // a parcel's chat relay's way: someone's words passed on to one avatar under their name, by IM or
+                // llRegionSayTo ("relay|KEY|im|say|NAME|TEXT"), then its own name back
+                if (c == 7 && llGetSubString(msg, 0, 5) == "relay|")
+                {
+                    list r = llParseStringKeepNulls(msg, ["|"], []);
+                    key to = (key)llList2String(r, 1);
+                    string text = llDumpList2String(llList2List(r, 4, -1), "|");
+                    string own = llGetObjectName();
+                    llSetObjectName(llList2String(r, 3));
+                    if (llList2String(r, 2) == "im") llInstantMessage(to, text);
+                    else llRegionSayTo(to, 0, text);
+                    llSetObjectName(own);
+                    return;
+                }
                 if (c == chMenu) { llSay(0, "picked " + msg); return; }
                 if (c == chText) { llSay(0, "typed " + msg); return; }
                 // a dance machine's way: each pick answered, and the menu sent again for the next

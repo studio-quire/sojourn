@@ -79,6 +79,21 @@ info: sojourn[0] a line whose time stamp went to the record before it
 10:00:50 ~words {"kind":"nearby","from":"people","id":"{{Kestrel}}","name":"Kestrel Tester","style":"say","text":"see 10:00:51 ~dingo {here"}
 10:00:52 ~name {"id":"eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee","legacy":"to Resident","display":"Tolliver"}
 10:00:53 ~words {"kind":"nearby","from":"me","id":"{{Me}}","name":"Juniper Tester","style":"say","text":"set it to whisper to make sure, To"}
+10:00:55 ~words {"kind":"im","from":"objects","name":"Kestrel Tester","style":"object","text":"Ah, okapi!"}
+10:00:55 ~heard {"from":"objects","how":"arrival","via":"NVDA","text":"Kestrel Tester, IM: Ah, okapi!"}
+10:00:56 ~words {"kind":"im","from":"objects","name":"Wren Visitor","style":"object","text":"/me gavottes"}
+10:00:56 ~heard {"from":"objects","how":"arrival","via":"NVDA","text":"Wren Visitor, IM: /me gavottes"}
+10:00:57 ~heard {"from":"objects","how":"again","via":"NVDA","text":"Kestrel Tester, IM: Ah, okapi!"}
+10:00:57 ~heard {"from":"objects","how":"answer","via":"NVDA","text":"Wren Visitor, IM: /me gavottes"}
+10:00:58 ~heard {"from":"assistant","how":"arrival","via":"NVDA","text":"Kestrel Tester said ah, okapi."}
+10:00:59 ~words {"kind":"nearby","from":"objects","id":"ffffffff-ffff-ffff-ffff-ffffffffffff","name":"Oriole Quill","style":"object","text":"quetzal"}
+10:01:00 ~words {"kind":"nearby","from":"objects","id":"ffffffff-ffff-ffff-ffff-ffffffffffff","name":"Nobody Here","style":"object","text":"wapiti"}
+10:01:00 ~heard {"from":"objects","how":"arrival","via":"NVDA","text":"Nobody Here: wapiti"}
+10:01:01 ~words {"kind":"im","from":"people","id":"{{Kestrel}}","name":"Kestrel Tester","style":"say","relayed":true,"text":"numbat"}
+10:01:01 ~heard {"from":"people","how":"arrival","via":"NVDA","text":"Kestrel Tester: numbat"}
+10:01:02 ~words {"kind":"im","from":"people","object":"ffffffff-ffff-ffff-ffff-ffffffffffff","name":"Distant Unknown","style":"object","relayed":true,"text":"quoll"}
+10:01:03 ~words {"kind":"nearby","from":"objects","id":"12121212-1212-1212-1212-121212121212","name":"Tidewater Harp","style":"object","text":"Ah, ok!"}
+10:01:03 ~heard {"from":"objects","how":"arrival","via":"NVDA","text":"Tidewater Harp: Ah, ok!"}
 10:00:54 info: agent.pilot[0] the thread pool's longest wait from a second before to then 0 ms
 """;
 
@@ -97,7 +112,9 @@ var lower = text.ToLowerInvariant();
 // nothing of anyone else's words, names, keys, nor the person's own name, account folder, keys or address
 foreach (var w in new[] { "zebra", "marmalade", "walrus", "trombone", "quokka", "velvet", "platypus", "saffron", "narwhal", "gilded", "ferret", "pelican",
              "mongoose", "hippo", "axolotl", "iguana", "kestrel", "wren", "birdie", "oriole", "quill", "unlisted", "stranger",
-             "faraway", "juniper", "someperson", "moonbeam", "tamarisk", "tamsinmoth", "marigold", "wilfleck", "capybara", "pangolin", "dingo", "tolliver", "203.0.113.7", "2001:db8", "sk-ant-abc", "sqr-abc", "22222222-2222", "80751d6f", "db1c5249" })
+             "faraway", "juniper", "someperson", "moonbeam", "tamarisk", "tamsinmoth", "marigold", "wilfleck", "capybara", "pangolin", "dingo", "tolliver", "203.0.113.7", "2001:db8", "sk-ant-abc", "sqr-abc", "22222222-2222", "80751d6f", "db1c5249",
+             // what objects passed on in people's names: short lines, emotes, read again, quoted, and the relay's other names
+             "okapi", "gavottes", "quetzal", "wapiti", "nobody here", "numbat", "quoll", "distant unknown" })
     Check($"\"{w}\" isn't in it", !lower.Contains(w));
 
 // what stays
@@ -146,6 +163,19 @@ Check("a record behind another line's time stamp is still a record", text.Contai
     && text.Contains("10:00:48 read out (arrival, NVDA): (someone else's words, left out)"));
 Check("and the line that lost its stamp is kept", text.Contains("a line whose time stamp went to the record before it"));
 Check("a record after another line's level is still a record", text.Contains("10:00:49 person 1, nearby: (words left out)"));
+
+// a parcel's chat relay IMs each line under the speaker's name, and the read-out of a short one went out whole (a blind
+// tester's friend's log, until 2026-12-04): any line with the name and, just after it, the words is theirs
+Check("a relay's IM in someone's name: their words, left out", text.Contains("10:00:55 object person 1, IM: (words left out)"));
+Check("and its read-out, however short", text.Contains("10:00:55 read out (arrival, NVDA): (words left out"));
+Check("an emote it passed on, read out", text.Contains("10:00:56 read out (arrival, NVDA): (words left out"));
+Check("said again and read back, left out too", text.Contains("10:00:57 read out (again, NVDA): (words left out") && text.Contains("10:00:57 read out (answer, NVDA): (words left out"));
+Check("the assistant passing it on, left out", text.Contains("10:00:58 read out (arrival, NVDA): (words left out"));
+Check("an object that spoke as someone: its lines under other names are left out, the names too",
+    text.Contains("10:01:00 object (one passing on people's words), nearby: (words left out)") && text.Contains("10:01:00 read out (arrival, NVDA): (words left out"));
+Check("a line the app marked as passed on: whose, and that it was", text.Contains("10:01:01 person 1, IM (passed on by an object): (words left out)"));
+Check("and one it couldn't put to anyone", text.Contains("10:01:02 someone, IM (passed on by an object): (words left out)"));
+Check("an object's own short line is kept, the same words or not", text.Contains("10:01:03 object Tidewater Harp, nearby: Ah, ok!") && text.Contains("objects: Tidewater Harp: Ah, ok!"));
 
 Check("a log from before the records isn't filtered", LogShare.Filter("10:00:00 info: sojourn[0] hello\n17:04 Someone: words\n") is null);
 Check("nor one whose header names an older format", LogShare.Filter("10:00:00 ~log {\"v\":1}\n10:00:01 info: x\n") is null);

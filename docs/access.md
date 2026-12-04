@@ -1912,6 +1912,18 @@ testers told why, and of the evening dev session, `docs/dev-session.md`, in #19 
   Chat logs kept has nearby (nearby chat and the assistant's, no IMs or group chat; 85a133d). In 0.1.0.1342 with the
   dances and //join (package check 55 of 55), sent to her (#44) and the blind tester (#518, with a question: SSD or a
   spinning disk, as paging costs far more on one).
+- Local chat read as IMs (#47; log `tester-friend-3-20261204T163955-c6ca10`, 1342): a parcel-wide chat relay ("HC.Extended
+  Public Chat v3") passes people's local chat to her as messages from objects named after each speaker, read as "NAME,
+  IM: ...". And the log's filter let their words through on six read-out lines (`read out ..., objects: person N, IM:`)
+  while the matching object lines had them left out: scrubbed from our copy, the relay's deleted. Told her (#49).
+  Fixed (6de6bcc, an agent of this session): the object line went by the object's name (a person's, so their words),
+  the read-out by `from: objects` and two pattern checks that short lines and emotes slipped; now a relayed line is
+  marked as people's words at its source, and the filter (`LogShare.cs`, which also covers older builds' logs sent
+  from a new one) leaves out any line with words an object passed on near its name, and every line of an object that
+  ever spoke as someone. An object's IM or chat whose name is exactly one person's in the region reads as that person
+  in nearby chat ("Kestrel: Ah, ok!", "Kestrel claps"), a copy of what she heard from them in 30 s dropped. Every other
+  object IM is now a nearby object line too, without "IM" or the IM sound, as the official viewer and Radegast show
+  them. Not checked against the real relay.
 - Built (c408c1d, an agent of this session; `docs/access-app.md`, `Commands.Audience.cs`): a stage is a performer's
   floor 0.3-2.4 m above the floors of three or more people within 15 m who can see them, more below than up there;
   her teleport to them, and an accepted offer that lands her up there beside them, put her 4 m out at the audience's
@@ -1954,7 +1966,8 @@ session by Send a log's Session list (#501).
   (`//go`, Walk to, the assistant's) goes into it, the region's autopilot pushing 2 s into it and 3 s more waited;
   sent, the arrival is said; a question from it is read; nothing, "... didn't send you anywhere. Touch is worth a
   try." Any walk now ends when a teleport not its own lands her, the autopilot stopped where she landed (OpenSim's
-  walked her on). Not known on Second Life: whether the autopilot's push fires Planet Z's portal, and its size.
+  walked her on). Not known on Second Life: whether the autopilot's push fires Planet Z's portal, and its size. In
+  0.1.0.1347 with eb2183b's memory (package check 55 of 55), sent to her (#519) and her friend (#46).
 - Joining a group from a greeter (#516-#517; log `tester-20261204T144848-a631fe`, 1315, Planet Z): the greeter's menu and IM
   said to click the group's name to join, with its link; a group's link in Access only read its details, with no way to
   join (Search's results had Join on the Applications key). Now its details end "//join joins it." when she isn't in it

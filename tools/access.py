@@ -1780,6 +1780,7 @@ def step_list(run, nonce, tester_id, procs):
         ("her own lines read back", lambda: own_lines(run, nonce)),
         ("lines cut by typing", lambda: typed_cut(run, nonce)),
         ("an IM", lambda: im(run, nonce, tester_id)),
+        ("a chat relay's lines", lambda: chat_relay(run, nonce, tester_id)),
         ("a long line in parts", lambda: long_lines(run, nonce, tester_id)),
         ("the builders' tab", lambda: builders(run, nonce)),
         ("people and objects", lambda: lists(run)),
@@ -2098,6 +2099,80 @@ def chat_in(run, nonce):
     run.check("and in the Nearby chat history", got, line if got else value_of("id=chatHistory")[-200:])
     f = focused()
     run.check("the focus stays in the Say box", f and f["id"] == "chatInput", label(f) if f else "nothing")
+
+
+def chat_relay(run, nonce, tester_id):
+    """A parcel's chat relay (a blind tester's friend's venue, 2026-12-04: it IMs everyone on the parcel each line under
+    the speaker's name, and she heard local chat as IMs): the fixture passes lines on to her as Access Visitor, who is
+    here. Each reads as the visitor speaking nearby and goes in the Nearby chat history, never as an IM; an emote as one;
+    llRegionSayTo's the same; a copy of a line heard from the visitor already isn't said again; a name of no one here is
+    the object's own line, still not an IM (as the official viewer and Radegast show an object's IM). The session's log
+    as Send a log would send it holds none of the words passed on."""
+    back_to_chat()
+    tag = f"rl{nonce}"   # in every line passed on, to look for in the log
+
+    def not_im(name, words, m):
+        said = [e.get("text") or "" for e in said_since(m) if words in (e.get("text") or "")]
+        run.check(name, said and not any(", IM" in s or "(IM)" in s or "new IM" in s for s in said), " | ".join(said) or "nothing")
+
+    def in_history(name, line):
+        run.check(name, wait(lambda: line in value_of("id=chatHistory"), 5), value_of("id=chatHistory")[-200:])
+
+    m = mark()
+    line = f"Ah, ok {tag}a"
+    v(f"frelay {tester_id} im {VNAME} | {line}")
+    run.expect("a relay's IM in someone's name: read as them speaking nearby", [f"{VNAME}: {line}"], m, 10)
+    not_im("never as an IM", line, m)
+    in_history("in the Nearby chat history as theirs", f"{VNAME}: {line}")
+
+    m = mark()
+    v(f"frelay {tester_id} im {VNAME} | /me claps {tag}b")
+    run.expect("an emote it passes on, as one", [f"{VNAME} claps {tag}b"], m, 10)
+    not_im("(not as an IM)", f"claps {tag}b", m)
+    in_history("(in the history as theirs)", f"{VNAME} claps {tag}b")
+
+    m = mark()
+    line = f"passed on by llRegionSayTo {tag}c"
+    v(f"frelay {tester_id} say {VNAME} | {line}")
+    run.expect("llRegionSayTo in their name: the same", [f"{VNAME}: {line}"], m, 10)
+
+    # the relay passes on to everyone on the parcel, so to those who heard the line already too
+    time.sleep(2.5)   # (llInstantMessage holds the fixture's script 2 s after each)
+    m = mark()
+    line = f"heard here already {tag}d"
+    v(f"say {line}")
+    run.expect("(the visitor's own line heard)", [f"{VNAME}: {line}"], m, 10)
+    v(f"frelay {tester_id} im {VNAME} | {line}")
+    time.sleep(5)
+    said = [e.get("text") for e in said_since(m) if line in (e.get("text") or "")]
+    run.check("a relay's copy of a line heard from them already isn't said again", len(said) == 1, " | ".join(said))
+    hist = value_of("id=chatHistory")
+    run.check("(nor in the history twice)", hist.count(line) == 1, hist[-300:])
+
+    time.sleep(2.5)
+    m = mark()
+    line = f"from far off {tag}e"
+    v(f"frelay {tester_id} im Faraway Stranger | {line}")
+    run.expect("a name of no one here: the object's own line", [f"Faraway Stranger: {line}"], m, 12)
+    not_im("(still not an IM)", line, m)
+    in_history("(in the Nearby chat history)", f"Faraway Stranger: {line}")
+    time.sleep(2.5)   # (the fixture's own name back, for the steps after)
+
+    # what Send a log would send: //log reads it so
+    say_in_app("//log")
+    d = wait_focus(lambda e: e["id"] in ("sessionLogsList", "editorText"), 8)
+    if d and d["id"] == "sessionLogsList":
+        key("enter")
+        d = wait_focus(lambda e: e["id"] == "editorText", 10)
+    if run.check("(the session's log as sent, opened)", d and d["id"] == "editorText", focus_label()):
+        text = value_of("id=editorText") or ""
+        leaked = [l for l in text.splitlines() if tag in l]
+        marked = [l for l in text.splitlines() if "(passed on by an object)" in l]
+        run.check("none of the words passed on in the log as sent, their lines marked passed on", not leaked and len(marked) >= 4,
+                  " | ".join(leaked[:4]) or f"none of the words; {len(marked)} lines marked: {' | '.join(marked[:2])}")
+        key("esc")
+        wait_focus(lambda e: e["id"] == "chatInput", 6)
+    back_to_chat()
 
 
 def confirm_left_waiting(run, nonce):

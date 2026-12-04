@@ -21,7 +21,9 @@ namespace Sojourn.Session;
 /// - Plain lines (the app's log, the assistant's, errors): kept.
 /// Then, in everything kept: every name and key of a person the log knows replaced; an object's line that relays
 /// someone ("person 2: ...") and any line repeating a run of someone's left-out words (five words in a row, or a whole
-/// short line) left out; keys, tokens, capability URLs, the Windows account's folder and public IP addresses masked.
+/// short line) left out, and any holding words an object passed on in someone's name with that name before them, however
+/// short (<see cref="PassedOn"/>); every line of an object that ever spoke as someone left out; keys, tokens, capability
+/// URLs, the Windows account's folder and public IP addresses masked.
 /// A log from before these records (no <c>~log</c> line of format 2) can't be filtered, so it isn't offered.
 /// Depends only on .NET itself (tools/logcheck links this file). Written by Claude Opus 5.5, 2026-10-31.
 /// </summary>
@@ -173,11 +175,30 @@ public static class LogShare
                     who.Names.Add(shown);
         }
         var names = new Names(people);
-        // what's said through an object named as a person is theirs too, wherever it's repeated
+        // what's said through an object named as a person is theirs too, wherever it's repeated; and every line of an
+        // object that ever spoke as someone (a chat relay renames itself for each speaker, some the log never named)
+        var relayObjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var objectLines = new List<(string? Id, string Name, string Text)>();
+        var passedOn = new PassedOn();
         foreach (var e in entries)
-            if (Parse(e[0]) is { Tag: "words" } r && Str(r.Body, "from") == "objects" && Str(r.Body, "text") is { } through
-                && StandIn.IsMatch(Mask(names.Replace(Str(r.Body, "name") ?? ""))))
-                theirWords.Add(through);
+        {
+            if (Parse(e[0]) is not { Tag: "words" } r || Str(r.Body, "text") is not { } text) continue;
+            var from = Str(r.Body, "from");
+            var name = Str(r.Body, "name") ?? "";
+            // (a line the app knew an object passed on for someone: its read-out is marked theirs already, and this
+            // catches any other line holding it, however it's marked)
+            if (from == "people" && r.Body["relayed"]?.GetValueKind() == JsonValueKind.True) passedOn.Add(name, text);
+            if (from != "objects") continue;
+            var id = Str(r.Body, "id");
+            objectLines.Add((id, name, text));
+            if (id is { Length: > 0 } && names.IsSomeone(name)) relayObjects.Add(id);
+        }
+        foreach (var (id, name, text) in objectLines)
+            if (id is { Length: > 0 } && relayObjects.Contains(id) || names.IsSomeone(name))
+            {
+                theirWords.Add(text);
+                passedOn.Add(name, text);
+            }
         var echo = new Echo(theirWords, objectNames);
 
         var outText = new StringBuilder();
@@ -202,7 +223,7 @@ public static class LogShare
             // a plain line of the app's log, and its continuation
             if (e.Skip(1).Any(OldChat.IsMatch)) { Drop($"{e[0][..8]} (lines of an older kind, left out)"); continue; }
             var clean = Mask(names.Replace(string.Join("\n", e)));
-            if (echo.Repeats(clean)) Drop($"{e[0][..8]} (a line repeating someone's words, left out)");
+            if (echo.Repeats(clean) || passedOn.In(string.Join("\n", e))) Drop($"{e[0][..8]} (a line repeating someone's words, left out)");
             else Put(clean);
         }
 
@@ -210,7 +231,7 @@ public static class LogShare
         {
             if (OldChat.IsMatch(l)) { Drop("         (a line of an older kind, left out)"); return; }
             var c = Mask(names.Replace(l));
-            if (echo.Repeats(c)) Drop("         (a line repeating someone's words, left out)");
+            if (echo.Repeats(c) || passedOn.In(l)) Drop("         (a line repeating someone's words, left out)");
             else Put(c);
         }
 
@@ -246,7 +267,8 @@ public static class LogShare
                         "notice" => $"notice{(Str(o, "notice") is { Length: > 0 } nn ? $" ({nn})" : "")}",
                         _ => "nearby",
                     };
-                    var how = style is "whisper" or "shout" or "emote" ? $" ({style})" : "";
+                    var how = (style is "whisper" or "shout" or "emote" ? $" ({style})" : "")
+                        + (o["relayed"]?.GetValueKind() == JsonValueKind.True ? " (passed on by an object)" : "");
                     var words = Str(o, "text") ?? "";
                     switch (from)
                     {
@@ -256,11 +278,15 @@ public static class LogShare
                         case "objects":
                         {
                             var said = Mask(names.Replace(words));
-                            var label = kind == "notice" ? $"{where} from {who}" : $"object {who}, {where}{how}";
                             // an object named as a person is that person talking through it (a chat relay, a small
-                            // avatar's speaker): their words, whatever the object's kind (her logs of 2026-11-04 to -06)
-                            if (StandIn.IsMatch(who)) Drop($"{t} {label}{alert}: {LeftOut}");
-                            else if (Relays.IsMatch(said) || echo.Repeats(said)) Drop($"{t} {label}{alert}: (words left out: they repeat someone's)");
+                            // avatar's speaker): their words, whatever the object's kind (her logs of 2026-11-04 to -06),
+                            // and so are all the lines of an object that ever spoke as someone (a relay renamed for each),
+                            // under names the log may not know as anyone's
+                            bool relay = Str(o, "id") is { Length: > 0 } oid && relayObjects.Contains(oid);
+                            if (relay && !StandIn.IsMatch(who)) who = "(one passing on people's words)";
+                            var label = kind == "notice" ? $"{where} from {who}" : $"object {who}, {where}{how}";
+                            if (relay || StandIn.IsMatch(who)) Drop($"{t} {label}{alert}: {LeftOut}");
+                            else if (Relays.IsMatch(said) || echo.Repeats(said) || passedOn.In(words)) Drop($"{t} {label}{alert}: (words left out: they repeat someone's)");
                             else Put($"{t} {label}{alert}: {said}");
                             return;
                         }
@@ -269,7 +295,7 @@ public static class LogShare
                             // the notice's name is a person's (a friend online, a payer) or none (the grid's own)
                             var named = Str(o, "name") is { Length: > 0 } ? (Str(o, "id") is { Length: > 0 } nid && people.ContainsKey(nid) ? names.Replace(nid) : Someone(Str(o, "name"))) : "";
                             var said = Mask(names.Replace(Join(named, words)));
-                            if (echo.Repeats(said)) Drop($"{t} {where}: (words left out: they repeat someone's)");
+                            if (echo.Repeats(said) || passedOn.In(words)) Drop($"{t} {where}: (words left out: they repeat someone's)");
                             else Put($"{t} {where}: {said}");
                             return;
                         }
@@ -282,10 +308,14 @@ public static class LogShare
                 {
                     var from = Str(o, "from") ?? "";
                     var label = $"{t} read out ({Str(o, "how") ?? "?"}{(Str(o, "via") is { Length: > 0 } via ? ", " + via : "")})";
-                    var said = Mask(names.Replace(Str(o, "text") ?? ""));
+                    var raw = Str(o, "text") ?? "";
+                    var said = Mask(names.Replace(raw));
                     if (from is "app" or "me" or "assistant" or "objects")
                     {
-                        if (from != "me" && (echo.Repeats(said) || from == "objects" && Relays.IsMatch(said)))
+                        // the read-out of an object's line holds its name and its words ("Kestrel, IM: Ah, ok!"): one
+                        // passing on someone's is theirs however short, though marked as an object's (a relay's IMs
+                        // were, and six went out in a sent log, until 2026-12-04)
+                        if (from != "me" && (echo.Repeats(said) || from == "objects" && Relays.IsMatch(said) || passedOn.In(raw)))
                             Drop($"{label}: (words left out: they repeat someone's)");
                         else Put($"{label}{(from is "me" or "app" ? "" : $", {from}")}: {said}");
                     }
@@ -416,6 +446,15 @@ public static class LogShare
             return text;
         }
 
+        /// <summary>The whole of it is someone else's name, as <see cref="Replace"/> would take it (a common word only
+        /// capitalised), without giving them a stand-in yet: those go in the order people come up in what's sent.</summary>
+        public bool IsSomeone(string name)
+        {
+            name = name.Trim();
+            if (name.Length == 0 || Punctuation(name) || !_by.TryGetValue(name, out var p) || p.Me) return false;
+            return !IsCommon(name) || char.IsUpper(name[0]);
+        }
+
         string StandInFor(Match m)
         {
             if (!_by.TryGetValue(m.Value, out var p)) return m.Value;
@@ -487,7 +526,7 @@ public static class LogShare
 
         /// <summary>Its runs of letters and digits, lower-cased: by hand rather than a regex's replace and a split, as this
         /// runs for every line of a log (on the blind tester's PC the filter took over 2 s, 2026-11-11).</summary>
-        static string[] Words(string s)
+        internal static string[] Words(string s)
         {
             var words = new List<string>();
             var sb = new StringBuilder();
@@ -498,6 +537,54 @@ public static class LogShare
             }
             if (sb.Length > 0) words.Add(sb.ToString());
             return words.ToArray();
+        }
+    }
+
+    /// <summary>Someone's words an object passed on in their name (a chat relay renames itself for each speaker), with
+    /// the name it carried: a line holding the name and, at most three words on, the words is that line again, however
+    /// short. Echo needs five words or 12 characters, and the relay's read-outs ("Kestrel, IM: Ah, ok!", "Kestrel, IM:
+    /// /me claps") went out whole in a sent log (a blind tester's friend's, 2026-12-04).</summary>
+    sealed class PassedOn
+    {
+        readonly Dictionary<string, List<(string[] Name, string[] Text)>> _byFirst = new();
+        readonly List<(string Name, string[] Text)> _unspelled = new();   // a name with no letters or digits ("★★★")
+
+        public void Add(string name, string text)
+        {
+            var t = Echo.Words(text);
+            if (t.Length == 0) return;   // nothing that could be read back
+            var n = Echo.Words(name);
+            if (n.Length == 0)
+            {
+                if (name.Trim().Length > 0) _unspelled.Add((name.Trim(), t));
+                return;
+            }
+            if (!_byFirst.TryGetValue(n[0], out var list)) _byFirst[n[0]] = list = new();
+            list.Add((n, t));
+        }
+
+        public bool In(string line)
+        {
+            if (_byFirst.Count == 0 && _unspelled.Count == 0) return false;
+            var w = Echo.Words(line);
+            for (int i = 0; i < w.Length; i++)
+                if (_byFirst.TryGetValue(w[i], out var list))
+                    foreach (var (n, t) in list)
+                        if (At(w, i, n))
+                            for (int j = i + n.Length; j <= Math.Min(i + n.Length + 3, w.Length - t.Length); j++)
+                                if (At(w, j, t)) return true;
+            foreach (var (n, t) in _unspelled)
+                if (line.Contains(n, StringComparison.OrdinalIgnoreCase))
+                    for (int j = 0; j + t.Length <= w.Length; j++)
+                        if (At(w, j, t)) return true;
+            return false;
+        }
+
+        static bool At(string[] w, int at, string[] seq)
+        {
+            if (at + seq.Length > w.Length) return false;
+            for (int k = 0; k < seq.Length; k++) if (w[at + k] != seq[k]) return false;
+            return true;
         }
     }
 
