@@ -193,7 +193,8 @@ environment is every `set` as it was, to tell (the server's `fastset` says which
 answers no, so the test paces as it did).
 
 A bot (`tools/visitor`, Access Visitor) talks, IMs, and owns scripted fixtures: a box sending menus, llTextBox,
-permission requests and offers; `facebox` (says each touch's face and surface coordinates); `treasure` (a chest whose
+permission requests and offers; `dancer` (a dance machine, or worn as a HUD with `hud`, asking an avatar and dancing them
+with its own looping dances, LoopA and LoopB, on `dancetell`) and `danceball` (sitting on it dances you); `facebox` (says each touch's face and surface coordinates); `treasure` (a chest whose
 unnamed lid alone has a script); `sofa` (renames itself while sat on or on a touch); `kart` (a physical LSL car; with `throttle`, a throttle train that says its track ends past `endx`, and with `hover 1` shows its throttle and speed as floating text; `lose N`, `start P` and `quiet 1` for the stop's trials) and `cart` (its script takes the sitter's keys);
 `switch` (a rail switch as the SLRR standard has one: a "Switch Stand" whose description says Main or Branch, a touch
 part, two guide rails that swap their names and phantom; a touch or Main and Branch on its channel set it); `rails`
@@ -366,6 +367,13 @@ docstring with its checks in full):
   and `animate dance1`; What they wear on its menu going to Objects named "What Walk Visitor wears", the pet's line with
   where and touchable and no distance, Show saying whose, Touch heard by its script; Their animations naming dance1; Alt+7
   back to things nearby.
+- **her own animations and what dances her** (`ACCESS_STEPS=her own animations`; about 2 minutes, no renderer needed): the
+  visitor's `dancer` (a dance machine) and one worn as a HUD, and its `danceball`, each dancing her with the visitor's own
+  looping dances (OpenSim's copies of Second Life's dances don't loop, so a viewer stops them after 3 s); Control+Shift+N
+  standing and dancing; "Dancing, from ..." once, nothing for the playlist's next dance straight after or a second after the
+  last, the HUD taking over in one line naming it and its owner (from its question: the grid keeps the HUD out of view),
+  Stop all animations naming it and nothing said after, the HUD's try after it refused; `//animations off` and `on`; the
+  dance ball sat on and stood up from; `//animations NAME`.
 - **groups: a title, its notices** (`ACCESS_STEPS=groups:` runs both groups steps; under a minute, no renderer needed): a
   group of hers ("Access Titles", or the account set's first name: groups' names are the grid's), made once and kept on the
   grid; two titles listed by Choose your title, the worn one said so, another worn by Enter and the session's `titles`

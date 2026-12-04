@@ -808,7 +808,8 @@ the trigger as its shutter is the usual VR way; no chord, no trigger word.
 teleport home, and the assistant could neither see nor stop it.
 - `animations`: what plays on the person's avatar as the region last listed it, each with its name where known (the
   viewer's built-in ones, what the agent API played) and what started it (the object, its name, whether it's worn,
-  and whether they sit on it; "the region" for standing, walking, sitting); `moved_by_things` says whether tracking in
+  and whether they sit on it; "the region" for standing, walking, sitting; for something not in view, such as someone
+  else's HUD, the name and owner its permission question gave, where one asked); `moved_by_things` says whether tracking in
   the headset gives way to them now (`docs/vr.md` > Your own body).
 - `stopAnimating`: with an id, that one; without, the viewer's "Stop animating me" (LLAgent::stopCurrentAnimations):
   all stopped but do-not-disturb and the ground sit, the region's animation state reset, animation permissions of the

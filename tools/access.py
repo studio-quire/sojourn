@@ -1850,6 +1850,7 @@ def step_list(run, nonce, tester_id, procs):
         ("what a friend points at", lambda: pointing(run, nonce, tester_id)),
         ("pointing at something herself", lambda: own_pointing(run, nonce, tester_id)),
         ("one person's worn things and animations", lambda: their_things(run, nonce)),
+        ("her own animations and what dances her", lambda: own_animations(run, nonce, tester_id)),
         ("groups: a title, its notices", lambda: groups_menu(run, nonce, tester_id)),
         ("groups: running one", lambda: groups_running(run, nonce, tester_id)),
         ("groups: settings and roles", lambda: groups_settings(run, nonce, tester_id)),
@@ -4365,6 +4366,10 @@ def notice_perm(run, tester_id):
     m = mark()
     v(f"fperm {tester_id}")
     run.expect("a permission question announced", ["Access Fixture"], m, NOTICE_SECS)
+    # (it's read out as it comes, and reaches the notices list on the app's next quarter-second tick, moving the selection
+    # there by itself; a key within 0.7 s of that is taken as meant for what was there before and asked again: RealInput's
+    # Settle. Pressed at once, Control+N and 1 sometimes fell inside it, 2026-12-04, and the question went unanswered)
+    time.sleep(1)
     if not open_newest_notice(run, ["Access Fixture"]):
         return
     buttons = [d for d in find("type=Button") if d["id"].startswith("noticeButton")]
@@ -7665,6 +7670,176 @@ def their_things(run, nonce):
         v("animate stop dance1")
         v(f"unpet {pet}", timeout=20)
         back_to_chat()
+
+
+def own_animations(run, nonce, tester_id):
+    """Her own animations and what animates her (MainForm.MyAnimations.cs; a tester's friend dancing at clubs on couples' and
+    group dance systems couldn't tell whether a dance played on her, 2026-12-04):
+    - Control+Shift+N standing: "You're playing ...: stand", no Dancing;
+    - the visitor's dance machine asking, allowed in Notices, dancing her: "Dancing, from Access Visitor's Access Dance
+      Machine N." once, and Control+Shift+N then "Dancing. You're playing ...", naming it;
+    - its next dance straight after the last, and one after a second's gap: nothing said;
+    - a dance HUD the visitor wears (a partner's couples' dance) taking over as the machine stops: one line, "Now dancing,
+      from ...", the HUD named with its owner (from its permission question where the grid keeps the HUD out of view), and
+      Control+Shift+N naming it; which way the grid sent it is printed;
+    - //stopanimations: "Stopped ... Not dancing now: ... can't start one again without asking.", and no line after it;
+      the HUD trying again refused (the region took back its permission) and nothing said, or, where the grid let it, said;
+    - //animations off: the machine dancing her again says nothing; //animations on says it, its stop said;
+    - a dance ball sat on (//sit): "Dancing, from ..., which you're sitting on."; //stand: "Not dancing now: ...";
+    - //animations NAME: the visitor's, as Their animations."""
+    near_visitor()
+    x, y, z, _ = tester_where()
+    machine, hud, ball = f"Access Dance Machine {nonce}", f"Access Couples Dance HUD {nonce}", f"Access Dance Ball {nonce}"
+    lines = ("Dancing", "Now dancing", "Now animated", "Not dancing", "Animated by", "Not animated")
+
+    def changes(since):
+        return [e["text"] for e in said_since(since) if (e.get("text") or "").startswith(lines)]
+
+    def quiet(name, since, secs=5):
+        time.sleep(secs)
+        got = changes(since)
+        run.check(name, not got, " | ".join(got) or "nothing said")
+
+    def allow(words):
+        """Her Yes to the newest permission question, by its number in Notices (a moment after it came: Control+N as the
+        newest notice changes is taken for a press meant for the one before, and asked again)."""
+        time.sleep(1.5)
+        if not open_newest_notice(run, words):
+            return False
+        buttons = [d for d in find("type=Button") if d["id"].startswith("noticeButton")]
+        yes = next((d for d in buttons if re.search(r"\byes\b", d["name"], re.I)), None)
+        if not run.check("(the question has Yes)", yes, "; ".join(d["name"] for d in buttons) or "no notice buttons"):
+            return False
+        number = re.match(r"\s*(\d)", yes["name"])
+        key(number[1] if number else yes["id"].replace("noticeButton", ""))
+        back_to_chat()
+        return True
+
+    def tell(name, words, reply, secs=10):
+        n = visitor_n()
+        v(f"dancetell {name} | {words}")
+        return run.heard_by_visitor(f"({name}: {words})", lambda d: d["msg"].startswith(f"{name} {reply}"), n, secs, reply)
+
+    api("SojournSettings", "set", access_animated_by="on")
+    try:
+        made = v(f"dancer {machine} {x + 1.5:.1f} {y + 1.5:.1f} {z:.1f}", timeout=40)
+        if not run.check("(the visitor's dance machine is out)", " id " in made, made):
+            return
+        m = mark()
+        key("ctrl+shift+n")
+        got = run.expect("Control+Shift+N standing: what plays on her", ["You're playing", "stand"], m, 8)
+        run.check("standing, it doesn't say Dancing", got and not got["text"].startswith("Dancing"), got["text"] if got else "")
+
+        m = mark()
+        v(f"dancetell {machine} | ask {tester_id} LoopA")
+        run.expect("(the machine's question)", [machine], m, NOTICE_SECS)
+        n = visitor_n()
+        if not allow([machine]):
+            return
+        if not run.heard_by_visitor("(allowed, it dances her)", lambda d: d["msg"] == f"{machine} playing LoopA", n, 10, "playing LoopA"):
+            return
+        got = run.expect("a dance machine dancing her is said, with whose it is", ["Dancing, from", VNAME, machine], m, 10)
+        time.sleep(3)
+        run.check("once", len([t for t in changes(m) if machine in t]) == 1, " | ".join(changes(m)))
+        m = mark()
+        key("ctrl+shift+n")
+        run.expect("Control+Shift+N: Dancing, and what started it", ["Dancing.", "You're playing", f"from {VNAME}'s {machine}"], m, 8)
+
+        # a playlist: the next dance straight after the last, and one after a gap of a second
+        m = mark()
+        tell(machine, "play LoopB", "playing LoopB")
+        quiet("its next dance, straight after the last: nothing said", m)
+        m = mark()
+        tell(machine, "stop", "stopped")
+        time.sleep(1)
+        tell(machine, "play LoopA", "playing LoopA")
+        quiet("its next dance a second after the last stopped: nothing said", m)
+
+        # a partner's couples' dance HUD taking over from the machine: one change
+        made = v(f"dancer {hud} {x + 1.5:.1f} {y - 1.5:.1f} {z:.1f} hud", timeout=40)
+        if not run.check("(the visitor wears a dance HUD)", " id " in made, made):
+            return
+        m = mark()
+        v(f"dancetell {hud} | ask {tester_id}")
+        run.expect("(the HUD's question)", [hud], m, NOTICE_SECS)
+        n = visitor_n()
+        if not allow([hud]) or not run.heard_by_visitor("(allowed)", lambda d: d["msg"] == f"{hud} allowed", n, 10, "allowed"):
+            return
+        m = mark()
+        v(f"dancetell {hud} | play LoopB")
+        # (half a second apart: two scripts acting in the same instant can have OpenSim send her lists out of order, the
+        # last one still holding the machine's dance it had stopped; Second Life sends an avatar's list once a frame)
+        time.sleep(0.5)
+        v(f"dancetell {machine} | stop")
+        got = run.expect("the HUD taking over from the machine: said as a change, the HUD and its owner named", ["Now dancing, from", VNAME, hud], m, 12)
+        run.check("the machine not in it", got and machine not in got["text"], got["text"] if got else "")
+        time.sleep(3)
+        run.check("one line for the change, no stop and start", len(changes(m)) == 1, " | ".join(changes(m)))
+        m = mark()
+        key("ctrl+shift+n")
+        got = run.expect("Control+Shift+N names the HUD", ["Dancing.", hud, VNAME], m, 8)
+        if got:
+            print(f"     (the grid {'sent her the HUD: named as worn' if 'wears' in got['text'] else 'kept the HUD out of view: named from its question'}: {got['text']})")
+
+        # Stop all animations: what was dancing her named, and the stop not said again after
+        m = mark()
+        say_in_app("//stopanimations")
+        run.expect("//stopanimations names what was dancing her", ["Stopped", "Not dancing now", hud, "can't start one again"], m, 8)
+        quiet("and the stop isn't said again after it", m)
+        m = mark()
+        n = visitor_n()
+        v(f"dancetell {hud} | play LoopA")
+        got = wait(lambda: next((json.loads(l)["msg"] for l in (v(f"heard 20 since {n}") or "").splitlines()
+                                 if l.startswith("{") and json.loads(l)["msg"].startswith(hud)), None), 10)
+        if got == f"{hud} not allowed":
+            run.check("the HUD trying again is refused (its permission taken back)", True, got)
+            quiet("and nothing is said", m)
+        else:
+            print(f"NOTE the grid let the HUD start again after Stop all animations' revoke ({got}): Second Life takes it back")
+            run.expect("its dance starting again is said", ["Dancing, from", hud], m, 10)
+            tell(hud, "stop", "stopped")
+            run.expect("(and stopping)", ["Not dancing now", hud], m, 10)
+
+        # turned off: nothing said; on again: what dances her said
+        m = mark()
+        say_in_app("//animations off")
+        run.expect("//animations off says so", ["Not saying what animates you"], m, 6)
+        m = mark()
+        v(f"dancetell {machine} | ask {tester_id} LoopB")
+        run.expect("(the machine's question again)", [machine], m, NOTICE_SECS)
+        n = visitor_n()
+        danced = allow([machine]) and run.heard_by_visitor("(it dances her)", lambda d: d["msg"] == f"{machine} playing LoopB", n, 10, "playing LoopB")
+        if danced:
+            quiet("off: the machine dancing her says nothing", m)
+        m = mark()
+        say_in_app("//animations on")
+        run.expect("//animations on says so", ["Saying what animates you"], m, 6)
+        if danced:
+            run.expect("on again, what dances her then is said", ["Dancing, from", machine], m, 10)
+            m = mark()
+            tell(machine, "stop", "stopped")
+            run.expect("its stop said", ["Not dancing now", machine, "stopped"], m, 10)
+
+        # a dance ball: sitting on it dances her
+        made = v(f"danceball {ball} {x - 1.5:.1f} {y + 1.5:.1f} {z:.1f}", timeout=40)
+        if run.check("(the visitor's dance ball is out)", " id " in made, made):
+            m = mark()
+            say_in_app(f"//sit {ball}")
+            run.expect("sat on a dance ball that dances her: said", ["Dancing, from", ball, "which you're sitting on"], m, 15)
+            m = mark()
+            say_in_app("//stand")
+            run.expect("standing up: its stop said", ["Not dancing now", ball], m, 12)
+
+        m = mark()
+        say_in_app(f"//animations {VNAME}")
+        run.expect("//animations NAME: someone nearby's", [f"{VNAME} is playing"], m, 8)
+    finally:
+        back_to_chat()
+        say_in_app("//stand")
+        api("SojournSettings", "set", access_animated_by="on")
+        v(f"unpet {hud}", timeout=20)
+        v(f"derez {machine}", timeout=20)
+        v(f"derez {ball}", timeout=20)
 
 
 def objects_rights(run, nonce, tester_id):

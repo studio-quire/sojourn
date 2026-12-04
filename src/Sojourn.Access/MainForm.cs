@@ -293,6 +293,7 @@ public sealed partial class MainForm : Form
         KeepStartPlaces();
         KeepAlwaysRun();
         WatchMusicTitle();
+        WatchAnimatedBy();
     }
 
     string? _songInHistory;
@@ -457,9 +458,9 @@ public sealed partial class MainForm : Form
     }
 
     /// <summary>Something that happened by itself (an arrival): in turn, like what arrives.</summary>
-    void Announce(string text)
+    void Announce(string text, LineFrom from = LineFrom.App)
     {
-        Reader?.Say(AnnounceKind.Notices, text, from: LineFrom.App);
+        Reader?.Say(AnnounceKind.Notices, text, from: from);
         AppendChat(text);
     }
 
@@ -703,6 +704,7 @@ public sealed partial class MainForm : Form
         Control+Shift+D: you and what you're wearing
         The same key again: more
         Control+Shift+W: what you're wearing
+        Control+Shift+N: your animations, what started each, and whether you're dancing; //animations NAME: someone's
         //saveoutfit and a name: save what you're wearing as an outfit, a folder of links in My Outfits
 
         Going places
@@ -796,6 +798,7 @@ public sealed partial class MainForm : Form
         Control+Shift+I: incognito on and off
         //rebake: when you're told you look grey or blurred
         //stopanimations: when you're told you're stuck in a pose
+        //animations off: not told when a dance machine, someone's dance HUD or a dance ball starts or stops animating you; //animations on: told again
         //hover, //displayname, //maturity: say each; with a value, change it
         //run: always run (walking, //go and following), or walk again
         //walkround: //go, Walk to and the assistant's walks go round people in the way, or straight again
@@ -907,6 +910,7 @@ public sealed partial class MainForm : Form
             case Keys.Control | Keys.D: DescribeKey(me: false); return true;
             case Keys.Control | Keys.Shift | Keys.D: DescribeKey(me: true); return true;
             case Keys.Control | Keys.Shift | Keys.W: _ = OutfitListAsync(); return true;
+            case Keys.Control | Keys.Shift | Keys.N: _ = MyAnimationsAsync(); return true;   // what's playing on her (MainForm.MyAnimations.cs)
             case Keys.Control | Keys.Shift | Keys.I: ToggleIncognito(); return true;
             case Keys.Control | Keys.Shift | Keys.V: SayVoice(); return true;
             case Keys.Control | Keys.Shift | Keys.B: GoBuilders(); return true;

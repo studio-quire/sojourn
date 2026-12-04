@@ -1898,8 +1898,13 @@ testers told why, and of the evening dev session, `docs/dev-session.md`, in #19 
   assistant's description had her standing while she thought a dance played, during a friend's DJ set). Told her (#27):
   what they wear that others see is in their What they wear, touched by Enter; a HUD only its wearer can touch, its
   invite reaching her in Notices; a description is one moment's picture; and that the app will say what's playing on
-  her (Their animations for herself) and when someone's dance starts or stops on her. Not built yet. A log after a
-  dance asked for.
+  her (Their animations for herself) and when someone's dance starts or stops on her. A log after a dance asked for.
+  Built (ab1557b, an agent of this session; `docs/access-app.md` > Your animations): Control+Shift+N, `//animations` or
+  World > Your animations says what plays on her and what started it ("Dancing." first when it's a dance), another's
+  HUD named from the permission question it asked; lines as something else starts, takes over or stops dancing her,
+  said once a change has held 2.5 s, so a playlist's next dance says nothing; her own AO, gestures and seat poses
+  quiet; `//animations off`. Not known on Second Life: real couples' and group sync systems, dances through an
+  experience she's joined (no question, so the HUD can't be named).
 - Clearing logs and an updated profile picture (#28): both there already; told her the keys (#29): Read-out > Chat
   logs (`//chatlog`, Delete), and My profile's Choose a picture and Upload a picture.
 - Deleting all chat logs at once (#31): wasn't there; added Delete all to the list (ad9a98c), told her (#32).
@@ -1909,7 +1914,37 @@ testers told why, and of the evening dev session, `docs/dev-session.md`, in #19 
   level, facing them (`walk_audience`, on; `//audience`); where an in-region teleport would go to a landing point, it
   walks her down. Each reading is an `audience:` line in her log. Not known on Second Life: whether real venues read as
   stages (mesh stages, seated audiences, glass), the walk-down at landing-point clubs, a friend's deck with three
-  people below misread. Walks to a performer unchanged.
+  people below misread. Walks to a performer unchanged. In 0.1.0.1328 with Delete all (package check 55 of 55), sent to
+  her (#34) and the blind tester (#500).
+- How to send a log (#35, told #36); her first, `tester-friend-3-20261204T140256-ebe0b2` (1320, "just testing"): she
+  deleted things from Recent one by one, each said and the list redrawn in 0.2-0.4 s; nothing wrong in it.
+
+### A re-seat to find, and a clean ride (0.1.0.1315, the blind tester, 2026-12-03 evening; read 2026-12-04)
+
+`tester-20261204T140838-5642bf` (20:32 to 21:31, sent the next morning), her note: one re-seat on the train, maybe not
+in this session (a gap between 16:50 and it). Read (Claude Opus 5.5): on Yule Flyer 20:33 to 20:53, 61 crossings, sat
+once and stood once, no seat judged left, no pose stopped, no re-boarding; the slowest region sent the seat 1.2 s on
+(Taeniatum). Then a sleigh tour and ice skaters, the describer's ride accounts 51-76 s. Asked her for the earlier
+session by Send a log's Session list (#501).
+- The earlier session, `tester-20261204T141148-3a0e1d` (16:50 to 20:32, no note; she thought it perhaps from when her
+  partner helped position her, #505): 3.5 hours on a pose ball, then Yule Flyer from 20:18. At the Concinna crossing
+  (20:30:55) the region's reply took 1.0 s, the thread pool's longest wait was 972 ms (21 threads, 3 items waiting),
+  the train's script let go of her keys and took them again 2.0-2.2 s on, and the train said "Stopped": a start-over.
+  At the same moment the window's thread was held 6.3 s with 0.1 s of processor time, her PC at 0.9 GB free of 6.3 and
+  the app at 1.9 GB (its stack not read: no room for a copy). She reconnected at 20:32 and sat on the train again at
+  20:33: most likely the re-seat she meant. The second start-over that came with her PC short of memory (Open threads,
+  her small PC). Told her (#506), with closing what she doesn't need while riding.
+- While riding she keeps a LibreOffice spreadsheet of the branches open and switches between it and Access (#507):
+  told her to keep it, the app should cope (#508); passed to the agent on memory.
+- Walk-in portals (#509): she reaches them only by walking at them again and again. Walks to a thing stop 1.5 m short,
+  so one that teleports on contact is never touched. Told her (#510) a walk to one that marks itself so (volume
+  detect, which the collision model reads) will go on into it; asked for a region with one: Wild Pack's Christmas
+  Wonderland, Planet Z (#511), whose portal goes back to a portals hub (2025's, she thinks) with more to other places
+  (#512, #514). Her log `tester-20261204T144259-77540e` (1315, Planet Z, 09:26-09:31): three walks to Grandmas Tales
+  Portal each ended 2 m short, "out of reach": the portal is solid (upright 1002.11-1005.22, prim, physics prim; not
+  phantom or volume detect), so the planner stops beside it as beside anything in the way ("too tight, beside something
+  in the way"); walk mode next, then a friend's teleport offer. So it's solid portals that teleport on collision, not
+  only volume-detect ones: a walk to one should end by stepping into it. Told her (#515). Not built yet.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 

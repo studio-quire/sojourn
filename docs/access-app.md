@@ -213,7 +213,7 @@ list; a blind tester, offered groups or a box narrowing the list as you type, ch
 as Radegast's menus are. World (teleport home, to the SLurl on the clipboard, set home here, landmark here, sit on the
 ground or stand up, fly or stop flying, always run (a check, `//run`), walk round people (a check, `//walkround`), Auto-sit (On, a check, Control+Shift+S; sit back on what you're sitting on; sit on this region's seat now; forget each seat), walk mode, Recording a route (its keys and Discard), Gestures: the active ones to play, Away and Do not disturb as checked
 items, incognito, region info, About Land (Control+L), the region's covenant and the estate (its tabs), parcels in this region, status, what you're wearing, save your outfit, describe where you are, describe
-me, rebake, stop all animations, hover height, my profile, display name, highest rating of region (`MainForm.Self.cs`; each also a `//` command: `//rebake`, `//stopanimations`, `//hover`, `//displayname`, `//maturity`), log out, back to the login window (`//logout`: asked first, Enter goes and Escape stays; the app starts afresh there, the form filled in and the password typed again), another account, in a new window (`//newwindow`; The session itself, below), who's in voice, the people in voice to act on (Control+F4), open mic or push to talk, the sound out of the next device), View (the areas by their Alt+numbers,
+me, rebake, your animations (Control+Shift+N, `//animations`; Your animations, below), stop all animations, hover height, my profile, display name, highest rating of region (`MainForm.Self.cs`; each also a `//` command: `//rebake`, `//stopanimations`, `//hover`, `//displayname`, `//maturity`), log out, back to the login window (`//logout`: asked first, Enter goes and Escape stays; the app starts afresh there, the form filled in and the password typed again), another account, in a new window (`//newwindow`; The session itself, below), who's in voice, the people in voice to act on (Control+F4), open mic or push to talk, the sound out of the next device), View (the areas by their Alt+numbers,
 Friends among them, the second inventory pane, the inventory's favorites, the newest notice, Conversations, the conversation ring, closing one),
 Read-out (mute all, mute this conversation, times, arrivals, Recent messages: the last nine as items with their
 Control+numbers, then back, forward, oldest, newest, mark, copy, copy the assistant's last answer, links seen, chat logs, blocked), Build (the
@@ -537,6 +537,8 @@ key lost the rest.) Walk mode's F1 does the same with its own keys.
 - Ctrl+Shift+A: arrivals and departures within chat range read out, or none (Read-out, below).
 - Alt+F4 (or the close button) while in world asks "Log out and quit?": Enter quits, Escape stays (Alt+F4 is next to
   Alt+4, and a slip closed the app at once in the guided test).
+- Ctrl+Shift+N: your animations, what started each, and "Dancing." first where there's a sign of one (Your animations,
+  below). `//animations` the same; `//animations NAME` someone nearby's.
 - Ctrl+Shift+W: what you're wearing, by name from the worn list (no model): "Wearing 6 things. Clothing: Red Blouse,
   shirt; ... Attached: Hair on Skull; ... HUDs: 7Seas HUD, top right. Body: ...". Sorted, so a "**Wearing: ..." item
   (a blind tester's outfit label) comes first. `//outfit` the same. The outfit's attachments not on the avatar yet (their links
@@ -842,6 +844,7 @@ Radegast's syntax, so blind residents' notecard routes run as they are; typed in
 | `//walkround` / `//walkround on` / `//walkround off` | whether `//go`, Walk to and the assistant's walks go round people in the way (People on the way, below; also World's menu and Alt+0's Walking): `//walkround` alone turns it the other way, said ("Walking round people: ...", "Walking straight: ..."). Kept (`walk_round_people`, on) |
 | `//audience` / `//audience on` / `//audience off` | whether a teleport to someone up on a stage before an audience, or their teleport offer that lands her up beside them, sets her down among the audience (At a show, below; also Alt+0's Walking): `//audience` alone turns it the other way, said ("Setting you down among the audience: ...", "Landing beside people: ..."). Kept (`walk_audience`, on) |
 | `//outfit` | what you're wearing, by name (Ctrl+Shift+W) |
+| `//animations` / `NAME` / `on` / `off` | what's playing on you and what started each (Ctrl+Shift+N); someone nearby's, as Their animations; on or off: being told as something not yours starts, changes or stops animating you (Your animations, below; also Alt+0's My avatar). Kept (`access_animated_by`, on) |
 | `//saveoutfit NAME` | what you're wearing saved as an outfit: a folder NAME in My Outfits with a link to each thing (with no name, it asks; also World > Save your outfit...) |
 | `//upload` / `//upload PATH` | upload a file: the Open window, or the file at PATH (Ctrl+U; Uploading, below) |
 | `//export` / `//export NAME` / `... as dae` (or `xml`, `oxp`) | save something she made to a file: what's edited, or the nearest of hers with that name; the Save window, its kind chosen there or by the words (Export and import, below) |
@@ -2458,7 +2461,47 @@ thing, and her avatar's arm points at it in everyone's viewer, with a beam from 
   viewers name them; another is named when one of hers has its asset (only items she may copy, modify and transfer show it),
   else counted under what started it: themselves (their viewer: a gesture, a viewer's own AO), a thing here, something worn
   (theirs or someone else's), or something not in view (others never see a HUD's prims). Radegast's tab also plays and saves
-  someone else's animations; not here.
+  someone else's animations; not here. `//animations NAME` says it for someone nearby by name.
+
+### Your animations
+
+`MainForm.MyAnimations.cs` (Claude Opus 5.5, 2026-12-04). A tester's friend dances at clubs on couples' and group dance
+systems, and couldn't tell whether a dance was playing on her: a description, a picture of one moment, said she stood.
+- **What's playing on you**: Control+Shift+N, `//animations`, World > Your animations. Worded as Their animations, with
+  "Dancing." first where there's a sign of a dance: "Dancing. You're playing 2 animations: stand; one, from Sharkrista's
+  Couples Dance HUD." What started each: you (the region's moves, your gestures, the AO, what you played), something you
+  wear ("from Vista AO, which you wear"), what you're sitting on ("from Dance Ball, which you're sitting on"), a thing
+  here with its owner ("from Kestrel's Dance Machine"), something someone else wears ("from Couples Dancer, which Kestrel
+  wears"), or someone else's HUD, which never comes into view: named by its permission question, the one place its name
+  and its owner's come ("from Sharkrista's Couples Dance HUD"; Core's `SelfAnimations.Asked`, which the agent API's list
+  gives too), else "something not in view, most likely someone else's HUD". The signs of a dance: one of Second Life's
+  own dances, or a name saying so (the thing's; for Control+Shift+N the animation's too, where she has it), by the words walks use to tell
+  dancers (`Commands.DanceWords`: danc, dans, tanz, ballroom, waltz, tango, salsa, foxtrot...). A dance machine named
+  for nothing in particular is said as animating her, not as a dance.
+- **Said as it changes** (`access_animated_by`, on; Alt+0's My avatar and Reading out, `//animations on` and `off`): when
+  something not hers starts animating her, "Dancing, from Kestrel's Dance Machine." (or "Animated by Kestrel's Hug HUD."
+  where nothing says it's a dance); another thing taking over, "Now dancing, from Sharkrista's Couples Dance HUD."; the
+  last one stopping, "Not dancing now: Sharkrista's Couples Dance HUD stopped." In the nearby chat history too, as
+  arrivals are. Said by what started the animations, never which they are, and once a change has held 2.5 s: a dance
+  system going through its playlist (a new dance from the same thing every minute or so, straight after the last or a
+  moment later) says nothing, and a stop and a start inside that time is one change. Her own (the region's moves, her
+  gestures, the AO, what she played) are never said, nor what she wears or sits on that isn't named for dancing (an AO
+  HUD's stands, a chair's poses: sitting is said already); what is named so is ("Dancing, from Dance Ball, which you're
+  sitting on.", "Dancing, from Sync Dance HUD, which you wear.", for a group's dance system driving a HUD of hers). What
+  the seat she sat on last leaves playing a moment after she stands is still the seat's, not something new.
+  Turned off, nothing's said; turned on again, what animates her then is.
+- **Stop all animations** says what was dancing her in the same words, and the line as it changes isn't said after it:
+  "Stopped 3 animations. Not dancing now: Sharkrista's Couples Dance HUD can't start one again without asking." (its
+  permission taken back, as before; with nothing of anyone else's playing, as before: "Stopped 2 animations, and what
+  started them can't start them again without asking.").
+- Checked on the local grid (the test's "her own animations and what dances her"): a dance machine of the visitor's, a
+  dance HUD it wears (OpenSim keeps a HUD out of others' view as Second Life does, so it was named by its question), a
+  dance ball, the playlist both ways, the HUD taking over in one line, Stop all animations (the HUD's try after it
+  refused: OpenSim takes the permission back too). OpenSim's copies of Second Life's own dances don't loop (dance1's
+  says 3 s, loop off), so the viewer stops them once played through, as any viewer would; the visitor's dances are its
+  own looping ones. Not reached there: a real couples' or group dance system on Second Life (one HUD animating two or
+  more people, a group's sync), an experience's dance once she's in the experience (no question then, so a HUD's name can't come), and how often a busy
+  club's machine changes what animates her.
 
 ### Your profile and notes
 

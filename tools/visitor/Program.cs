@@ -99,6 +99,17 @@
 //                                                         as SOURCE: both claiming another avatar sent them
 //   beam UUID                                             a building beam at it (as texturing a selection sends)
 //   animate NAME | animate stop NAME                      play or stop one of Second Life's own animations (dance1...)
+//   dancer [NAME] X Y Z [hud]                             a dance machine (default "Access Dance Machine"): asks an avatar
+//                                                         to animate them and plays its dances on them (LoopA, LoopB) on
+//                                                         the visitor's word (dancetell); hud: worn on a HUD point, as a
+//                                                         partner's couples' dance HUD, which nobody else sees
+//   dancetell NAME | ask UUID [ANIM] | play ANIM | stop   that dancer: ask UUID and play ANIM once allowed ("NAME
+//                                                         allowed" without one); the next dance (the one before stopped
+//                                                         first, as a playlist goes on); stop. Each says "NAME playing
+//                                                         ANIM", "NAME stopped ANIM", or "NAME not allowed" when it may
+//                                                         not animate them
+//   danceball [NAME] X Y Z                                a dance ball (default "Access Dance Ball") that dances whoever
+//                                                         sits on it (LoopA in place of the sit), as clubs' do
 //   pos | whereis | quit                                  "REGION <x, y, z> heading DEG" (as the region has it)
 using System.Collections.Concurrent;
 using System.Net;
@@ -355,6 +366,15 @@ static class Program
             case "facebox": return await Facebox(rest);
             case "sofa": return await Sofa(rest);
             case "ball": return await Ball(rest);
+            case "dancer": return await Dancer(rest);
+            case "dancetell":
+                {
+                    int bar = rest.IndexOf(" | ", StringComparison.Ordinal);
+                    if (bar < 0) return "ERR dancetell NAME | ask UUID ANIM | play ANIM | stop";
+                    client.Self.Chat($"dancer|{rest[..bar]}|{rest[(bar + 3)..]}", FixtureChannel, ChatType.Normal);
+                    return "ok";
+                }
+            case "danceball": return await DanceBall(rest);
             case "sit": return await SitOn(rest);
             case "unsit": client.Self.Stand(); return "standing";
             case "cart": return await Cart(rest);
@@ -1315,6 +1335,137 @@ static class Program
                     return $"ball {name} local {box.LocalID} id {box.ID}";
         }
         return $"ERR ball {name} (local {box.LocalID}) rezzed but its script didn't say it was ready";
+    }
+
+    // A dance machine's way (Sojourn Access's own animations and what animates her): its owner's word on channel 7,
+    // "dancer|NAME|ask KEY ANIM", "dancer|NAME|play ANIM", "dancer|NAME|stop", for this one by name.
+    const string DancerScript = """
+        string playing;
+        default
+        {
+            state_entry() { llListen(7, "", llGetOwner(), ""); llSay(0, llGetObjectName() + " ready"); }
+            listen(integer c, string n, key id, string msg)
+            {
+                list w = llParseString2List(msg, ["|"], []);
+                if (llList2String(w, 0) != "dancer" || llList2String(w, 1) != llGetObjectName()) return;
+                list a = llParseString2List(llList2String(w, 2), [" "], []);
+                string cmd = llList2String(a, 0);
+                if (cmd == "ask") { playing = llList2String(a, 2); llRequestPermissions((key)llList2String(a, 1), PERMISSION_TRIGGER_ANIMATION); return; }
+                if (!(llGetPermissions() & PERMISSION_TRIGGER_ANIMATION)) { llSay(0, llGetObjectName() + " not allowed"); return; }
+                if (cmd == "play")
+                {
+                    if (playing != "") llStopAnimation(playing);
+                    playing = llList2String(a, 1);
+                    llStartAnimation(playing);
+                    llSay(0, llGetObjectName() + " playing " + playing);
+                }
+                else if (cmd == "stop") { if (playing != "") llStopAnimation(playing); llSay(0, llGetObjectName() + " stopped " + playing); playing = ""; }
+            }
+            run_time_permissions(integer p)
+            {
+                if (!(p & PERMISSION_TRIGGER_ANIMATION)) llSay(0, llGetObjectName() + " not allowed");
+                else if (playing == "") llSay(0, llGetObjectName() + " allowed");
+                else { llStartAnimation(playing); llSay(0, llGetObjectName() + " playing " + playing); }
+            }
+        }
+        """;
+
+    static async Task<string> Dancer(string rest)
+    {
+        bool hud = rest.EndsWith(" hud", StringComparison.Ordinal);
+        if (hud) rest = rest[..^4];
+        if (NameAndPos(rest, "Access Dance Machine") is not var (name, pos)) return "ERR dancer [NAME] X Y Z [hud]";
+        var sim = client.Network.CurrentSim;
+        var box = await RezBox(pos, new Vector3(0.3f));
+        if (box == null) return "ERR no object came back";
+        Named(box.LocalID, name);
+        foreach (var dance in await LoopDances()) client.Inventory.UpdateTaskInventory(box.LocalID, dance, sim, false);
+        await Task.Delay(1000);
+        var script = await UploadScript("Access dancer", DancerScript);
+        int mark = counter;
+        client.Inventory.CopyScriptToTask(box.LocalID, script, true);
+        client.Objects.DeselectObject(sim, box.LocalID);
+        if (!await Heard(name + " ready", mark)) return $"ERR dancer {name} (local {box.LocalID}) rezzed but its script didn't say it was ready";
+        if (hud)
+        {
+            client.Objects.AttachObject(sim, box.LocalID, AttachmentPoint.HUDCenter2, Quaternion.Identity);
+            await Task.Delay(1500);
+        }
+        return $"dancer {name} local {box.LocalID} id {box.ID}{(hud ? " worn on HUD Center 2" : "")}";
+    }
+
+    static List<InventoryItem> loopDances;
+
+    /// <summary>Two looping dances of the visitor's own, LoopA and LoopB (a chest swaying, two seconds, priority 3, in the
+    /// viewer's .anim format), uploaded once: dance machines' dances loop, and this grid's copies of Second Life's own
+    /// dances don't (dance1's says loop 0, 3 s), so a viewer stops them once they've played through, as it should.</summary>
+    static async Task<List<InventoryItem>> LoopDances()
+    {
+        if (loopDances != null) return loopDances;
+        var folder = client.Inventory.FindFolderForType(FolderType.Animation);
+        var made = new List<InventoryItem>();
+        foreach (var (name, sway) in new[] { ("LoopA", 0.2f), ("LoopB", -0.2f) })
+        {
+            var r = await client.Inventory.CreateItemFromAssetAsync(LoopDance(sway), name, "Sojourn Access test dance", AssetType.Animation,
+                InventoryType.Animation, folder, new Permissions((uint)PermissionMask.All, (uint)PermissionMask.None, (uint)PermissionMask.None,
+                    (uint)PermissionMask.All, (uint)PermissionMask.All), CancellationToken.None);
+            if (!r.Success) throw new Exception($"the dance {name} didn't upload: {r.Status} {r.Error}");
+            made.Add(new InventoryItem(r.ItemID)
+            {
+                Name = name, AssetUUID = r.AssetID, AssetType = AssetType.Animation, InventoryType = InventoryType.Animation,
+                ParentUUID = folder, OwnerID = client.Self.AgentID, CreatorID = client.Self.AgentID,
+                Permissions = new Permissions((uint)PermissionMask.All, 0, 0, (uint)PermissionMask.All, (uint)PermissionMask.All),
+            });
+        }
+        return loopDances = made;
+    }
+
+    static byte[] LoopDance(float sway)
+    {
+        static ushort U16(float v, float lo, float hi) => (ushort)Math.Round((v - lo) / (hi - lo) * 65535);
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write((ushort)1); w.Write((ushort)0); w.Write(3); w.Write(2f);   // version, priority, duration
+        w.Write((byte)0);                                                 // no emote
+        w.Write(0f); w.Write(2f); w.Write(1); w.Write(0.3f); w.Write(0.3f);  // loop in, out, looping, ease in, out
+        w.Write(1u);                                                      // hand pose
+        w.Write(1);                                                       // one joint
+        w.Write(Encoding.ASCII.GetBytes("mChest")); w.Write((byte)0);
+        w.Write(3);                                                       // its priority
+        var keys = new[] { (0f, 0f), (1f, sway), (2f, 0f) };
+        w.Write(keys.Length);
+        foreach (var (t, z) in keys) { w.Write(U16(t, 0, 2)); w.Write(U16(0, -1, 1)); w.Write(U16(0, -1, 1)); w.Write(U16(z, -1, 1)); }
+        w.Write(0);                                                       // no position keys
+        w.Write(0);                                                       // no constraints
+        return ms.ToArray();
+    }
+
+    /// <summary>A dance ball as clubs have them: whoever sits on it is danced (LoopA in place of the sit), the animation
+    /// permission given by sitting, and the dance stopped as they stand.</summary>
+    static async Task<string> DanceBall(string rest)
+    {
+        if (NameAndPos(rest, "Access Dance Ball") is not var (name, pos)) return "ERR danceball [NAME] X Y Z";
+        var sim = client.Network.CurrentSim;
+        var box = await RezBox(pos, new Vector3(0.3f));
+        if (box == null) return "ERR no object came back";
+        Named(box.LocalID, name);
+        client.Objects.SetFlags(sim, box.LocalID, false, false, true, false);
+        foreach (var dance in await LoopDances()) client.Inventory.UpdateTaskInventory(box.LocalID, dance, sim, false);
+        await Task.Delay(1000);
+        var script = await UploadScript("Access dance ball",
+            "key sitter = NULL_KEY; "
+            + "default { state_entry() { llSitTarget(<0, 0, 0.6>, ZERO_ROTATION); llSay(0, llGetObjectName() + \" ready\"); } "
+            + "changed(integer c) { if (!(c & CHANGED_LINK)) return; key av = llAvatarOnSitTarget(); "
+            + "if (av != NULL_KEY && sitter == NULL_KEY) { sitter = av; llRequestPermissions(av, PERMISSION_TRIGGER_ANIMATION); } "
+            + "else if (av == NULL_KEY && sitter != NULL_KEY) { if (llGetPermissions() & PERMISSION_TRIGGER_ANIMATION) llStopAnimation(\"LoopA\"); "
+            + "llSay(0, llGetObjectName() + \" let go\"); sitter = NULL_KEY; } } "
+            + "run_time_permissions(integer p) { if (p & PERMISSION_TRIGGER_ANIMATION) { llStopAnimation(\"sit\"); llStartAnimation(\"LoopA\"); "
+            + "llSay(0, llGetObjectName() + \" dancing\"); } } }");
+        int mark = counter;
+        client.Inventory.CopyScriptToTask(box.LocalID, script, true);
+        client.Objects.DeselectObject(sim, box.LocalID);
+        return await Heard(name + " ready", mark) ? $"danceball {name} local {box.LocalID} id {box.ID}"
+            : $"ERR danceball {name} (local {box.LocalID}) rezzed but its script didn't say it was ready";
     }
 
     /// <summary>sit ID: sat on that object, once the region has her on it (10 s at most).</summary>

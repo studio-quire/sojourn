@@ -122,6 +122,28 @@ public sealed class SelfAnimations
     /// <summary>The agent API started it (the name it was asked for: an item's, or a built-in's).</summary>
     public void Started(UUID id, string? name) => _mine[id] = name ?? "";
 
+    /// <summary>An animation's name where it's known here: Second Life's own, the agent API's, the AO's.</summary>
+    public string? NameOf(UUID id) =>
+        GestureOps.BuiltInName(id) ?? (_mine.TryGetValue(id, out var m) && m.Length > 0 ? m : null) ?? _s.Ao.NameOf(id);
+
+    // --- who asked to animate me ---------------------------------------------------------------------------------------
+    // The object that animates me is named in the region's list only by its id, and someone else's HUD (a partner's
+    // couples' dance HUD, a group's sync dance) never comes into view: its permission question is the one place its name
+    // and its owner's come (Claude Opus 5.5, 2026-12-04, for a tester's friend dancing on couples' and group dance systems).
+
+    readonly ConcurrentDictionary<UUID, (string Object, string Owner, DateTime At)> _askers = new();
+
+    /// <summary>A script in that object (the region's task id, as its animations name it) asked to animate me.</summary>
+    public void Asked(UUID task, string objectName, string ownerName)
+    {
+        _askers[task] = (objectName, ownerName, DateTime.UtcNow);
+        if (_askers.Count > 200)
+            foreach (var old in _askers.OrderBy(kv => kv.Value.At).Take(50).Select(kv => kv.Key).ToList()) _askers.TryRemove(old, out _);
+    }
+
+    /// <summary>The object's name and its owner's legacy name, as its permission question gave them, or null.</summary>
+    public (string Object, string Owner)? Asker(UUID task) => _askers.TryGetValue(task, out var a) ? (a.Object, a.Owner) : null;
+
     /// <summary>Whether my arms are being animated by something other than my own defaults: an animation started by an
     /// object I'm not wearing (a dance machine, a pose ball, a seat's own sit; old dance balls play the built-in dances),
     /// or one the agent API started for me (a dance from my inventory). Not the region's own standing, walking and
@@ -190,7 +212,11 @@ public sealed class SelfAnimations
                     src["worn"] = WornByMe(w, prim, c.Self.AgentID);
                     if (c.Self.SittingOn != 0 && (c.Self.SittingOn == prim.LocalID || c.Self.SittingOn == root.LocalID)) src["sitting_on"] = true;
                 }
-                else src["note"] = "not in this region (an object elsewhere, or gone)";
+                else
+                {
+                    src["note"] = "not in view (someone else's HUD, an object elsewhere, or gone)";
+                    if (Asker(p.Source) is { } asked) { src["name"] = asked.Object; src["owner_name"] = asked.Owner; }
+                }
                 o["started_by"] = src;
             }
             else o["started_by"] = _mine.ContainsKey(p.Id) ? "the agent API" : _s.Ao.Plays(p.Id) ? "my AO (SojournAo)"

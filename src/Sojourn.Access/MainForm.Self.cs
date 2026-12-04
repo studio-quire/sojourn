@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using LibreMetaverse;
 using Sojourn.Core;
+using Sojourn.Core.Access;
 using Sojourn.Core.Agents;
 
 namespace Sojourn.Access;
@@ -20,6 +21,7 @@ public sealed partial class MainForm
         {
             case "rebake": await RebakeAsync(); break;
             case "stopanimations": await StopAnimationsAsync(); break;
+            case "animations": await AnimationsWordsAsync(words); break;
             case "hover": await HoverAsync(words); break;
             case "displayname": await DisplayNameAsync(words); break;
             case "maturity": await MaturityAsync(words); break;
@@ -38,13 +40,19 @@ public sealed partial class MainForm
         Answer(PersonOps.Error(r) is { } e ? $"Didn't rebake: {e}" : "Rebaking: your look goes to the grid again. People near you see it within a minute or so.");
     }
 
+    /// <summary>What was dancing her is named in the answer ("Not dancing now: ..."), in the words the line as it changes
+    /// would have used, and that line isn't said after it (MainForm.MyAnimations.cs).</summary>
     async Task StopAnimationsAsync()
     {
+        var animatedBy = StoppingAnimatedBy();
         var r = await _ops.DoAsync("LLAgent", "stopAnimating");
         if (PersonOps.Error(r) is { } e) { Answer($"Didn't stop: {e}"); return; }
+        AnimatedByStopped();
         int n = (r["stopped"] as JsonArray)?.Count ?? 0;
         var stood = r["stood_up"]?.GetValue<bool>() == true ? " You stood up too." : "";
-        Answer(n == 0 ? $"Nothing was animating you.{stood}" : $"Stopped {(n == 1 ? "1 animation" : $"{n} animations")}, and what started them can't start them again without asking.{stood}");
+        Answer(n == 0 ? $"Nothing was animating you.{stood}"
+            : animatedBy != null ? $"Stopped {AnimationCount(n)}. {animatedBy} can't start one again without asking.{stood}"
+            : $"Stopped {AnimationCount(n)}, and what started them can't start them again without asking.{stood}", animatedBy != null ? LineFrom.People : LineFrom.App);
     }
 
     /// <summary>//hover: says it; //hover N: sets it, -2 to 2 metres. Kept with the account.</summary>

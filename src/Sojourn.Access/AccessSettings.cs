@@ -109,6 +109,14 @@ public sealed class AccessSettings
     public string? TalkKey { get; set; }
     /// <summary>Someone starting to speak in voice said as they start.</summary>
     public bool VoiceSpeakers { get; set; }
+    /// <summary>Something not hers starting, changing or stopping animating her said (MainForm.MyAnimations.cs): a dance
+    /// machine, a partner's or a group's dance HUD, a dance ball. On unless turned off (a tester's friend's ask, 2026-12-04).</summary>
+    public bool AnimatedBy { get; set; } = true;
+    public void SetAnimatedBy(bool on)
+    {
+        AnimatedBy = on;
+        Save();
+    }
 
     /// <summary>Frames a second the view out of sight draws between pictures (Session's OffscreenRenderer); 0: only when
     /// a picture, a touch or a collision ray needs one.</summary>
@@ -467,6 +475,11 @@ public sealed class AccessSettings
         api.Add("access_read_mine", new SettingsApi.Setting("access", "Sojourn Access: the person's own lines (said, whispered, shouted, "
             + "emotes, IMs) read back in the same words as others', nearby once the region has echoed them", "on, off", () => ReadMine,
             SettingsApi.Switch("access_read_mine", on => { ReadMine = on; Save(); changed(); })));
+        api.Add("access_animated_by", new SettingsApi.Setting("access", "Sojourn Access: when something not the person's starts "
+            + "animating them (a dance machine, a partner's or a group's dance HUD, a dance ball they sit on), changes to another, or "
+            + "stops, it's said once (\"Dancing, from Kestrel's Dance HUD.\"), not at each new dance of a playlist; their own AO, "
+            + "and what they wear or sit on that isn't named for dancing, aren't said (Control+Shift+N or //animations says what plays on them)",
+            "on, off", () => AnimatedBy, SettingsApi.Switch("access_animated_by", on => { SetAnimatedBy(on); changed(); })));
         api.Add("access_walk_history", new SettingsApi.Setting("access", "Sojourn Access: what walk mode says (its keys' answers, a vehicle's "
             + "speed and crossings) written in the nearby chat history too, to read back; its warnings as you go (walking or driving) and turns aren't", "on, off", () => WalkHistory,
             SettingsApi.Switch("access_walk_history", on => { WalkHistory = on; Save(); changed(); })));

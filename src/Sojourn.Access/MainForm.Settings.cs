@@ -46,6 +46,7 @@ public sealed partial class MainForm
             ("radar_draw_distance", null),
             ("radar_region", null),
             ("access_voice_speakers", null),
+            ("access_animated_by", null),
             ("screen_reader", "Screen reader read-out"),
         }),
         new("Sounds", "volumes, the parcel's music, where sound comes out, and the sound for each kind of thing", new (string, string?)[]
@@ -198,6 +199,8 @@ public sealed partial class MainForm
             ("ao", "Animation overrider"),
             ("ao_stands", "Animation overrider's stands"),
             ("typing_animation", "Typing animation on your avatar"),
+            // (a tester's friend's ask, 2026-12-04, dancing at clubs: MainForm.MyAnimations.cs)
+            ("access_animated_by", "Dances and animations on you from things not yours, said as they start and stop"),
             ("auto_grant_animation", null),
             ("rlv", "RLV, scripts controlling what you wear and do"),
         }),

@@ -742,6 +742,8 @@ public sealed partial class AgentSession
             experience = testExperience;
         if (Mutes.IsMuted(taskId, objectName)) return;
         if (Safety.Spam(Safety.Queue.Dialog, taskId, objectName)) return;   // antispam (the question names no owner id)
+        // what will animate me named, for when it does (someone else's HUD never comes into view)
+        if ((asked & ScriptPermission.TriggerAnimation) != 0) Anims.Asked(taskId, objectName, ownerName);
         // RLV: attach and teleport taken out while locked; everything granted at once under @acceptpermission
         var (rlvLeft, rlvGranted) = RlvQuestion(c, sim, itemId, taskId, asked, objectName);
         if (rlvGranted) return;

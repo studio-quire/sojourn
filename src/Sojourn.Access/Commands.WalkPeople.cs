@@ -115,14 +115,14 @@ public sealed partial class Commands
     IEnumerable<Near> OnFoot(UUID except) => Others(except).Where(p => !p.Seated);
 
     /// <summary>Second Life's own dances (the old dance balls play these).</summary>
-    static readonly HashSet<UUID> BuiltInDances = new[]
+    internal static readonly HashSet<UUID> BuiltInDances = new[]
     {
         Animations.DANCE1, Animations.DANCE2, Animations.DANCE3, Animations.DANCE4,
         Animations.DANCE5, Animations.DANCE6, Animations.DANCE7, Animations.DANCE8,
     }.ToHashSet();
 
     /// <summary>A seat named for dancing: a couples' dance ball, a ballroom's dancers.</summary>
-    static readonly System.Text.RegularExpressions.Regex DanceWords = new(@"danc|dans[ea]|tanz|ballroom|waltz|tango|salsa|foxtrot|\bbaile\b|\bballo\b",
+    internal static readonly System.Text.RegularExpressions.Regex DanceWords = new(@"danc|dans[ea]|tanz|ballroom|waltz|tango|salsa|foxtrot|\bbaile\b|\bballo\b",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>Whether someone looks to be dancing, so a way keeps further off them (PathPlanner.DancerR): playing one of
