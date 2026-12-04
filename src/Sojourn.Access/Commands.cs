@@ -56,6 +56,7 @@ public sealed partial class Commands
                 case "help": Help(string.Join(" ", rest)); return true;
                 case "links": Links?.Invoke(); return true;
                 case "chatlog" or "chatlogs": ChatLog?.Invoke(string.Join(" ", rest)); return true;
+                case "join": JoinGroup?.Invoke(); return true;
                 case "block": if (Block != null) await Block(string.Join(" ", rest)); return true;
                 case "rebake" or "stopanimations" or "animations" or "hover" or "displayname" or "maturity" or "emptytrash" or "emptylostandfound" or "saveoutfit" or "run" or "walkround" or "audience":
                     if (Self != null) await Self(verb, string.Join(" ", rest));
@@ -245,6 +246,7 @@ public sealed partial class Commands
         ("blocks", "//blocks", "your block list, as Control+Shift+Y: Enter or Delete unblocks one"),
         ("links", "//links", "the links seen in chat, IMs and notices, as Control+Shift+K: Enter opens one"),
         ("chatlog", "//chatlog | //chatlog NAME", "what's been said, kept on this PC: the logs, or the one with that name"),
+        ("join", "//join", "join the group whose link you last opened, as its details said"),
         ("logout", "//logout", "log out and go back to the login window, after you say so"),
         ("about", "//about", "which version of Sojourn Access this is, and where your settings and logs are"),
         ("sendlog", "//sendlog", "send a session's log to Studio Quire, with a note on what happened; other people's words are left out"),
@@ -2333,6 +2335,8 @@ public sealed partial class Commands
     public Func<string, Task>? Profile { get; set; }
     public Func<string, Task>? Notes { get; set; }
     public Action<string>? ChatLog { get; set; }
+    /// <summary>//join: the group whose link she last opened (MainForm.JoinLastGroup).</summary>
+    public Action? JoinGroup { get; set; }
     public Action? LogOut { get; set; }
     public Func<string, string, Task>? Self { get; set; }
     public Func<string, Task>? Friend { get; set; }

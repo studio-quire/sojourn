@@ -158,6 +158,7 @@ public sealed partial class MainForm : Form
         _cmd.Quote = text => Answer(text, LineFrom.People);
         _cmd.SendLog = () => BeginInvoke(() => RealInput.Ours(SendLog));
         _cmd.ChatLog = words => BeginInvoke(() => RealInput.Ours(() => ShowChatLogs(words)));
+        _cmd.JoinGroup = () => BeginInvoke(JoinLastGroup);
         _cmd.LogOut = () => BeginInvoke(() => RealInput.Ours(AskLogOut));
         _cmd.Touch = words => (Task)Invoke(() => TouchWordsAsync(words));
         _cmd.Block = words => (Task)Invoke(() => BlockWordsAsync(words));
