@@ -19,6 +19,7 @@ grid unless the script says so).
 - `publish.py`, `publish/`: the public snapshot (docs/publishing.md).
 - Languages: `lang.py` (the catalogs: `check` every entry in every language, `scan` for strings no catalog has, `missing`/`merge` for a translator's batch; docs/languages.md).
 - `relay.py`, `relay/`: Studio Quire's relay for the assistant (deploy, tokens, spending, the logs testers send, their messages to us and our replies; `relay/README.md`). `logcheck/`: the filter for those logs on a synthetic log (`dotnet run`).
+- `dev_time.py`: when the evening's Access dev session starts (`docs/dev-session.md`), from when testers were active on the line; written to `local/dev-session.json` for Scry.
 
 ## Headset and performance
 - `vrlog.py`: a headset session's logs, summarised. `jitter.py`: how steady the view is, from a vr.csv.

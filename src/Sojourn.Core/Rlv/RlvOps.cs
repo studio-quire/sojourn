@@ -49,6 +49,8 @@ public static class RlvOps
                 return a.Uuid("obj_uuid") is { } t ? s.RlvTouch(t) : r.Check("interact", "touching");
             case ("LLAgent", "startAutoPilot"):
                 return a.Bool("allow_flying", false) ? r.CanFly() : r.CanStand();
+            case ("SojournGo", "go"):   // (Sojourn Access's walks for the assistant; its teleports are checked lower down)
+                return a.Str("how") == "teleport" ? null : r.CanStand();
             case ("LLAgent", "getNearbyAvatarsList"):
             case ("TesselAgent", "people"):
             case ("SojournAvatars", "list"):
