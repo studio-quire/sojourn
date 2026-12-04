@@ -221,6 +221,9 @@ public sealed class AccessSettings
     public double WalkTurnRate => Walk.TryGetValue("turn_rate", out var v) ? double.Parse(v, System.Globalization.CultureInfo.InvariantCulture) : 90;
     /// <summary>A walk with no way around what's in the way ends in a teleport there (where the region allows it).</summary>
     public bool WalkSpeed => !Walk.TryGetValue("speed", out var v) || v == "on";
+    /// <summary>How a warning while driving says where the thing is: side ("on the right", the default) or clock ("one
+    /// o'clock"); the blind tester asked for the side and suggested the choice, 2026-12-04.</summary>
+    public bool WalkDriveClock => Walk.TryGetValue("drive_where", out var v) && v == "clock";
     public bool WalkTeleportFallback => !Walk.TryGetValue("teleport_fallback", out var v) || v == "on";
     /// <summary>A seated crossing that held says the seat too ("Now in Torva, still on Yule Flyer."); off, the region's
     /// name alone, the seat said only when the crossing went wrong (the blind tester's ask, 2026-11-29, #420).</summary>
@@ -415,6 +418,11 @@ public sealed class AccessSettings
         api.Add("walk_speed", new SettingsApi.Setting("access", "Sojourn Access: while seated on a moving vehicle, its speed said "
             + "when it settles at a new one (V says it any time)", "on, off", () => WalkSpeed,
             SettingsApi.Switch("walk_speed", on => { Walk["speed"] = on ? "on" : "off"; Save(); changed(); })));
+        string[] driveWhere = { "side", "clock" };
+        api.Add("walk_drive_where", new SettingsApi.Setting("access", "Sojourn Access: a warning while driving says where the thing "
+            + "is as a side (\"on the right\", \"ahead\") or as a clock position (\"one o'clock\")", string.Join(", ", driveWhere),
+            () => WalkDriveClock ? "clock" : "side",
+            SettingsApi.Choice("walk_drive_where", driveWhere, i => { Walk["drive_where"] = driveWhere[i]; Save(); changed(); })));
         api.Add("walk_crossing_seat", new SettingsApi.Setting("access", "Sojourn Access: crossing a border seated, also say you're "
             + "still on your seat (\"Now in Torva, still on Yule Flyer.\"); off, only the region's name, and the seat only when the "
             + "crossing left you standing or unsure", "on, off", () => WalkCrossingSeat,

@@ -188,7 +188,27 @@ public sealed partial class WalkMode
         if (hit.Distance > look || secs < 0.4f || closed < Math.Max(0.5f, speed * secs * 0.5f) || now - a.Warned < 4000) return;
         _ahead[key] = a with { Seen = now, Warned = now };
         var name = Obstacle(hit);
-        Cue(cue, IsDoor(name) ? CueSounds.Cue.Door : CueSounds.Cue.Wall, $"{name}, {Bearings.Metres(hit.Distance)}.", b, moveYaw);
+        var (side, sideSign) = SideOf(hit, moveYaw, _set.WalkDriveClock);
+        Cue(cue, IsDoor(name) ? CueSounds.Cue.Door : CueSounds.Cue.Wall, $"{name}, {Bearings.Metres(hit.Distance)}{side}.", b, moveYaw + sideSign * MathF.PI / 4);
+    }
+
+    /// <summary>Which side of her heading a thing met straight ahead is on, from the way its surface faces: one facing her
+    /// left is on her right, and the reverse; one facing her squarely, ahead. The blind tester's sled between cliffs
+    /// (2026-12-04) heard "Tall Cliff, 4 metres." with nothing to say which way to steer, and asked for the side.</summary>
+    /// As a clock (her suggestion, a setting): twelve for ahead, one or eleven for a face met at an angle, two or ten for one
+    /// nearly along the way, as the thing then lies more to that side.
+    static (string Words, int Sign) SideOf(CollideHit hit, float moveYaw, bool clock)
+    {
+        var n = new System.Numerics.Vector2(hit.Normal.X, hit.Normal.Y);
+        if (n.Length() < 0.2f) return (clock ? ", twelve o'clock" : ", ahead", 0);   // (a floor's or roof's face, or an avatar's, which has none)
+        n = System.Numerics.Vector2.Normalize(n);
+        var fwd = new System.Numerics.Vector2(MathF.Cos(moveYaw), MathF.Sin(moveYaw));
+        if (System.Numerics.Vector2.Dot(n, fwd) > 0) n = -n;   // (the face met from behind)
+        float facingLeft = System.Numerics.Vector2.Dot(n, new System.Numerics.Vector2(-fwd.Y, fwd.X));
+        if (clock)
+            return facingLeft > 0.75f ? (", two o'clock", -1) : facingLeft > 0.35f ? (", one o'clock", -1)
+                : facingLeft < -0.75f ? (", ten o'clock", 1) : facingLeft < -0.35f ? (", eleven o'clock", 1) : (", twelve o'clock", 0);
+        return facingLeft > 0.35f ? (", on the right", -1) : facingLeft < -0.35f ? (", on the left", 1) : (", ahead", 0);
     }
 
     readonly Queue<(long T, Vector3 P)> _track = new();

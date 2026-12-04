@@ -267,6 +267,17 @@ public sealed partial class Commands
     // --- go -------------------------------------------------------------------------------------------------------
 
 
+    /// <summary>What a walk or follow to someone not within 512 m says: where they are when they're further off (the blind
+    /// tester, sent by a landing point to a sky platform 959 m above her partner, 2026-12-04, heard only "Nobody called NAME
+    /// nearby." when she asked to walk to him), else that nobody by that name is near.</summary>
+    async Task<string> NobodyNearAsync(string name)
+    {
+        if (await _ops.FindPersonAsync(name, 8192) is not { } far) return $"Nobody called {name} nearby.";
+        float up = far.Pos.Z - (_ops.Me()?.Pos.Z ?? far.Pos.Z);
+        var height = Math.Abs(up) >= 10 ? $", {Bearings.Metres(Math.Abs(up))} {(up > 0 ? "above you" : "below you")}" : "";
+        return $"{far.Name} is {Bearings.Metres(far.Dist)} away{height}, too far to walk to. Request teleport, in their actions, asks them for one.";
+    }
+
     async Task<bool> GoAsync(List<string> a, ulong frame = 0)
     {
         bool tp = a.Count > 0 && a[0].Equals("tp", StringComparison.OrdinalIgnoreCase);
@@ -308,7 +319,7 @@ public sealed partial class Commands
         else if (kind == "person")
         {
             var name = string.Join(" ", a.Skip(1));
-            if (await _ops.FindPersonAsync(name) is not { } p) { _say($"Nobody called {name} nearby."); return false; }
+            if (await _ops.FindPersonAsync(name) is not { } p) { _say(await NobodyNearAsync(name)); return false; }
             target = p.Pos;
             what = p.Name;
             toPerson = p.Id;
@@ -1836,7 +1847,7 @@ public sealed partial class Commands
             p = await _ops.FindPersonAsync(string.Join(" ", a.SkipLast(1)));
         }
         // (the name without the gap: on 2026-11-08 she heard "Nobody called NAME 3 nearby.")
-        if (p == null) { _say($"Nobody called {(gap != null ? string.Join(" ", a.SkipLast(1)) : name)} nearby."); return; }
+        if (p == null) { _say(await NobodyNearAsync(gap != null ? string.Join(" ", a.SkipLast(1)) : name)); return; }
         // following walks; seated, a vehicle steered by its keys is driven after them, else a beacon (DriveAfter says which)
         if (_ops.Client is { Self.SittingOn: not 0 } && WalkMode is { } walk)
         {

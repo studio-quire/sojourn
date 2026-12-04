@@ -1923,7 +1923,8 @@ testers told why, and of the evening dev session, `docs/dev-session.md`, in #19 
   ever spoke as someone. An object's IM or chat whose name is exactly one person's in the region reads as that person
   in nearby chat ("Kestrel: Ah, ok!", "Kestrel claps"), a copy of what she heard from them in 30 s dropped. Every other
   object IM is now a nearby object line too, without "IM" or the IM sound, as the official viewer and Radegast show
-  them. Not checked against the real relay.
+  them. Not checked against the real relay. In 0.1.0.1352 (package check 55 of 55), sent to her (#51) and the blind
+  tester (#520).
 - Built (c408c1d, an agent of this session; `docs/access-app.md`, `Commands.Audience.cs`): a stage is a performer's
   floor 0.3-2.4 m above the floors of three or more people within 15 m who can see them, more below than up there;
   her teleport to them, and an accepted offer that lands her up there beside them, put her 4 m out at the audience's
@@ -1968,6 +1969,30 @@ session by Send a log's Session list (#501).
   try." Any walk now ends when a teleport not its own lands her, the autopilot stopped where she landed (OpenSim's
   walked her on). Not known on Second Life: whether the autopilot's push fires Planet Z's portal, and its size. In
   0.1.0.1347 with eb2183b's memory (package check 55 of 55), sent to her (#519) and her friend (#46).
+  First on Second Life (log `tester-20261204T182542-c91613`, 1352, 13:24): "Walking 8 metres into Grandmas Tales Portal."
+  (a portal by its name, 1.5 m across), the walk's stand-in reached 0.3 m off, then the push, and the portal's
+  teleport within the region 4 s after setting out; the walk ended on it and the autopilot was stopped where she
+  landed. Her note: it worked; two more portals there after it (#522).
+- A sled on her own (log `tester-20261204T183658-9532d0`, 1352, 13:29-13:36): through the sledding portal, a sled from
+  its rezzer, 91 seated keys (71 Up) down a run between cliffs, stopped against them twice and on again. Warnings while
+  driving say what and how far ("HPMD* Tall Cliff winter - D/straight, 4 metres.") but not which side, which steering
+  wants: asked her whether a side or a clock position would help (#523). The new memory lines' first reading: the app
+  2.1 GB committed (heap 0.58, the view's drawing memory 0.86, the rest 0.69; 30 pipelines made, 22 not yet), 1.86 GB
+  in RAM, 0-3 hard faults a minute; the assistant's 4 processes 0.64 GB; her PC 1.0 GB free of 6.35 and 11.2 GB
+  committed of a 12.9 GB limit, without the spreadsheet as far as the log says. Commit that near its limit was the
+  sign to weigh letting the view go when idle again (Open threads, her small PC): watch a ride's log with LibreOffice
+  open.
+  She asked for the side (#524) and suggested a choice of side or clock (#525): built (f9f1ab2, the side from the way the
+  face met straight ahead meets the heading, its sound panned; `walk_drive_where` for the clock). Told her (#526).
+- Can't walk to her partner (log `tester-20261204T184051-875b6c`, 1352, 13:36): a teleport to him went to the parcel's
+  landing point, a sky platform 959 m above him (said so), and Walk to him then said "Nobody called NAME nearby." as he
+  was beyond the 512 m it looks; he sent her a teleport. Now it says how far, how far below, too far to walk, and
+  suggests Request teleport (645ea8c). Told her (#526).
+- Her friend's dance (log `tester-friend-3-20261204T184116-80cb08`, 1352, 08:39-08:40): a club's dance HUD asked
+  whether to dance with her friend, permission given by itself, "animating her: ... (a dance, not hers, named)" and the
+  line said (left out of the log as it names people), the assistant confirming she was dancing. Her note called it an
+  example of what she means; asked what she'd hoped for (#53).
+
 - Joining a group from a greeter (#516-#517; log `tester-20261204T144848-a631fe`, 1315, Planet Z): the greeter's menu and IM
   said to click the group's name to join, with its link; a group's link in Access only read its details, with no way to
   join (Search's results had Join on the Applications key). Now its details end "//join joins it." when she isn't in it
