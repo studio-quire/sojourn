@@ -96,6 +96,9 @@ public sealed class SessionHost : IAsyncDisposable
         });
         LibreMetaverse.Logger.SetLoggerFactory(Logs, "LibreMetaverse");
         Log = Logs.CreateLogger("sojourn");
+        // what the view's loading and the collision model run on their own threads throws, logged (Core's WorkerSet)
+        var wlog = Logs.CreateLogger("threads");
+        Sojourn.Core.WorkerSet.Failed = (set, e) => wlog.LogWarning(e, "work on the {Set} threads failed", set);
 
         // the session: Multitude's core with one agent, its world model and the LEAP/bridge API
         Config = new HostConfig

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using CoreJ2K;
 using CoreJ2K.Configuration;
 using LibreMetaverse;
+using Sojourn.Core;
 using Sojourn.Render.Gpu;
 using Silk.NET.Vulkan;
 
@@ -81,9 +82,9 @@ public sealed class SceneTexture
 }
 
 /// <summary>
-/// Global texture cache shared by every region and view: fetch through an asset source, decode J2C on worker threads
-/// (bounded), upload with a GPU-generated mip chain on the render thread, register in the bindless table, and let go
-/// of textures longest unseen: over the VRAM budget, when the bindless table runs low, and after minutes neither drawn
+/// Global texture cache shared by every region and view: fetch through an asset source, decode J2C on the view's threads
+/// (bounded; Core's WorkerSet, the renderer's own, not .NET's shared pool), upload with a GPU-generated mip chain on the
+/// render thread, register in the bindless table, and let go of textures longest unseen: over the VRAM budget, when the bindless table runs low, and after minutes neither drawn
 /// nor near a view (<see cref="Reclaim"/>; docs/performance.md > Texture slots).
 ///
 /// Textures from a ranged source (<see cref="IRangedAssetSource"/>: the grid's) stream the viewer's way: each one is
@@ -168,10 +169,15 @@ public sealed class TextureStore : IDisposable
     /// <summary>Textures views wanted lately that aren't yet at the level they want.</summary>
     public int Waiting { get; private set; }
 
-    public TextureStore(int decodeThreads = 4)
+    readonly WorkerSet _work;
+
+    /// <param name="work">the view's threads: the scheduler, reads and writes of the disk cache and decodes run there
+    /// (a fetch's wait on the network doesn't hold one)</param>
+    public TextureStore(WorkerSet work, int decodeThreads = 4)
     {
+        _work = work;
         _decodeGate = new SemaphoreSlim(decodeThreads);
-        _ = Task.Run(Schedule);
+        _work.Post(Schedule);
     }
 
     /// <summary>
@@ -317,13 +323,14 @@ public sealed class TextureStore : IDisposable
     {
         Interlocked.Increment(ref _inflight);
         Volatile.Write(ref tex.WholeLoad, 1);
-        _ = Task.Run(async () =>
+        _work.Post(async () =>
         {
             try
             {
                 var data = await tex.Source!.GetTextureAsync(tex.BumpCode != 0 ? tex.SourceId : tex.Id, _cts.Token).ConfigureAwait(false);
                 if (data == null) { tex.State = TexState.Missing; Volatile.Write(ref tex.WholeLoad, 2); return; }
                 await EnterDecode().ConfigureAwait(false);
+                await _work.Yield();
                 try { Decode(tex, data, 0, -1); }
                 finally { ExitDecode(); }
                 (tex.KeepAux ? _readyBakes : _ready).Enqueue(tex);
@@ -440,7 +447,8 @@ public sealed class TextureStore : IDisposable
             if (Interlocked.Increment(ref _decodingNow) <= Math.Max(1, MaxDecodes)) return;
             Interlocked.Decrement(ref _decodingNow);
             _decodeGate.Release();
-            await Task.Delay(10, _cts.Token).ConfigureAwait(false);
+            await _work.Delay(10);
+            _cts.Token.ThrowIfCancellationRequested();
         }
     }
 
@@ -456,8 +464,8 @@ public sealed class TextureStore : IDisposable
         var picks = new List<(SceneTexture T, float Score)>();
         while (!_cts.IsCancellationRequested)
         {
-            try { await Task.Delay(20, _cts.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return; }
+            await _work.Delay(20);
+            if (_cts.IsCancellationRequested) return;
             try
             {
                 long now = System.Environment.TickCount64;
@@ -493,7 +501,7 @@ public sealed class TextureStore : IDisposable
                     if (Interlocked.CompareExchange(ref t.Busy, 1, 0) != 0) continue;
                     free--;
                     Interlocked.Increment(ref _fetching);
-                    _ = Task.Run(() => Stream(t));
+                    _work.Post(() => Stream(t));
                 }
             }
             catch (Exception e) { Log?.Invoke($"texture scheduler: {e.Message}"); }
@@ -524,6 +532,7 @@ public sealed class TextureStore : IDisposable
                 {
                     int ask = need == int.MaxValue ? -1 : need - data.Length;
                     var r = await src.TextureRangeAsync(file, data.Length, ask, _cts.Token).ConfigureAwait(false);
+                    await _work.Yield();   // (the network's answer came on the pool: the rest, the disk write among it, here)
                     switch (r.Status)
                     {
                         case FetchStatus.NotFound:
@@ -575,6 +584,7 @@ public sealed class TextureStore : IDisposable
             try
             {
                 await EnterDecode().ConfigureAwait(false);
+                await _work.Yield();
                 try { Decode(t, data, level, t.Levels); }
                 finally { ExitDecode(); }
             }

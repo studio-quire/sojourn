@@ -95,7 +95,9 @@ public sealed class Recorder
         };
         r.Encoder = encoder[0];
         _rec = r;
-        _ = Task.Run(() => Write(r, encoder));
+        // a thread of its own: the writer waits on each frame and on ffmpeg's pipe for the whole recording, which on the
+        // shared pool held one of the threads the session's crossings and networking use
+        _ = Task.Factory.StartNew(() => Write(r, encoder), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         // ended by time even if no frames are rendered (minimised, or between regions)
         _ = Task.Delay(TimeSpan.FromSeconds(r.Seconds + 3)).ContinueWith(_ => End(r));
         _log($"recording {r.Seconds:0.#} s at {r.Fps} fps to {path} ({r.Encoder})");

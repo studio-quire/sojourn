@@ -149,7 +149,7 @@ sealed partial class HubAssetSource
             Interlocked.Increment(ref MeshDownloads);
             Interlocked.Add(ref MeshDownloadedBytes, body.Length);
             Interlocked.Add(ref MeshDownloadMs, (long)System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
-            StoreWhole(id, body);
+            await StoreWholeAsync(id, body).ConfigureAwait(false);
             return new RangeFetch(FetchStatus.Ok, body, body.Length, true);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -260,15 +260,17 @@ sealed partial class HubAssetSource
     {
         if (dir == null) return;
         lock (Pruning) if (!Pruning.Add(dir)) return;
-        _ = Task.Run(async () =>
+        // a thread of its own, below normal: listing a folder of thousands of files held a pool thread for as long as the
+        // disk took, which on a PC paging is long
+        new Thread(() =>
         {
             while (true)
             {
                 try { PrunePartial(Path.Combine(dir, "partial"), PartialMaxBytes); }
                 catch (Exception) { }
-                await Task.Delay(TimeSpan.FromMinutes(10)).ConfigureAwait(false);
+                Thread.Sleep(TimeSpan.FromMinutes(10));
             }
-        });
+        }) { IsBackground = true, Name = "cache pruning", Priority = ThreadPriority.BelowNormal }.Start();
     }
 
     /// <summary>The oldest written prefixes out until the folder is under three quarters of its cap.</summary>
@@ -285,14 +287,15 @@ sealed partial class HubAssetSource
         }
     }
 
-    void StoreWhole(UUID id, byte[] data)
+    // (written without holding a thread: this is the network's continuation, on the shared pool)
+    async Task StoreWholeAsync(UUID id, byte[] data)
     {
         if (Dir is not { } dir) return;
         try
         {
             var path = Path.Combine(dir, id.ToString());
-            var tmp = path + "." + System.Environment.CurrentManagedThreadId + ".tmp";
-            File.WriteAllBytes(tmp, data);
+            var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            await File.WriteAllBytesAsync(tmp, data).ConfigureAwait(false);
             File.Move(tmp, path, overwrite: true);
         }
         catch (IOException) { }

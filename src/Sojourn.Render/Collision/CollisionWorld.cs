@@ -44,10 +44,17 @@ public sealed class CollisionWorld : IDisposable
     readonly Dictionary<ulong, Region> _regions = new();
     readonly object _gate = new();
 
+    /// <summary>The model's own threads (Core's WorkerSet), not .NET's shared pool: its downloads' queue, decodes and
+    /// builds, and its owner's loop keeping shapes ready around the person (Session's LocalCollision): one more than the
+    /// decodes, for that loop. Normal priority: the walks wait on it, the pictures don't.</summary>
+    public Sojourn.Core.WorkerSet Work { get; }
+
+    /// <param name="threads">decodes and builds at once</param>
     public CollisionWorld(WorldHub hub, Action<string> log, int threads = 2)
     {
         _hub = hub;
-        _shapes = new CollisionShapes(log, threads);
+        Work = Sojourn.Core.WorkerSet.Named("collision", "the collision model", threads + 1, ThreadPriority.Normal);
+        _shapes = new CollisionShapes(log, Work, threads);
         hub.RegionChanged += OnRegion;
         foreach (var r in hub.Regions) OnRegion(r, true);
     }

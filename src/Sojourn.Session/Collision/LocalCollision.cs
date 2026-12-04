@@ -40,7 +40,7 @@ public sealed class LocalCollision : IDisposable
         Physics = new PhysicsShapes(session) { Say = log };
         // a quarter of the cores for building and decoding shapes, one or two (a 4-core PC keeps three for the rest)
         _world = new CollisionWorld(session.World, log, threads: Math.Clamp(Environment.ProcessorCount / 4, 1, 2));
-        _ = Task.Run(Loop);
+        _world.Work.Post(Loop);   // (its threads, not the shared pool: a pass builds every prim's shape that's new around her)
         log("the collision model is up (no GPU needed): rays, paths and placing answer from the world's prims and their physics shapes");
     }
 
@@ -124,7 +124,7 @@ public sealed class LocalCollision : IDisposable
         {
             try
             {
-                await Task.Delay(500).ConfigureAwait(false);
+                await _world.Work.Delay(500);
                 if (_s.Client is not { Network: { Connected: true, CurrentSim: { } sim } } c) continue;
                 var me = c.Self.SimPosition;
                 var at = new Vector3(me.X, me.Y, me.Z);
@@ -146,7 +146,7 @@ public sealed class LocalCollision : IDisposable
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 _log($"collision: {e.GetType().Name}: {e.Message}");
-                await Task.Delay(2000).ConfigureAwait(false);
+                await _world.Work.Delay(2000);
             }
         }
     }

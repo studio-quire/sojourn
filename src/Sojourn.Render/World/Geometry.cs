@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Numerics;
 using LibreMetaverse;
 using LibreMetaverse.Rendering;
+using Sojourn.Core;
 using Sojourn.Render.Gpu;
 using LVector3 = LibreMetaverse.Vector3;
 
@@ -73,7 +74,8 @@ public enum ShapeKind : byte { Prim, Sculpt, Mesh, Tree, Grass, RiggedMesh, Flex
 public readonly record struct GeometryKey(ShapeKind Kind, UUID Asset, int ShapeHash, int Lod, Vector3 PlanarScale, Vector3 Position = default);
 
 /// <summary>
-/// Builds shape geometry on worker threads and uploads it into the shared geometry arenas on the render thread.
+/// Builds shape geometry on the view's threads (Core's WorkerSet, the renderer's own, not .NET's shared pool) and uploads
+/// it into the shared geometry arenas on the render thread.
 /// Prims and sculpts use the viewer's volume code (Geometry/ port) when present, LibreMetaverse's MeshFoundry
 /// otherwise; meshes decode through MeshFoundry (LibreMetaverse's port of the viewer's mesh asset decoder).
 /// </summary>
@@ -88,10 +90,27 @@ public sealed class GeometryCache
     public int Building => _building;
     int _building;
 
-    public GeometryCache(int threads = 4)
+    readonly WorkerSet _work;
+    volatile bool _stopped;
+
+    /// <param name="work">the view's threads: builds, decodes and the mesh queue run there</param>
+    /// <param name="threads">builds and decodes at once</param>
+    public GeometryCache(WorkerSet work, int threads = 4)
     {
+        _work = work;
         _gate = new SemaphoreSlim(threads);
-        _ = Task.Run(PumpMeshes);
+        _work.Post(PumpMeshes);
+    }
+
+    /// <summary>The renderer is gone (a lost GPU, or the end): the mesh queue stops. What's under way finishes and is
+    /// dropped.</summary>
+    public void Stop() => _stopped = true;
+
+    /// <summary>A build slot (of the threads given), then on the view's threads.</summary>
+    async Task EnterBuild()
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        await _work.Yield();
     }
 
     // --- mesh fetches: prioritised, bounded -----------------------------------------------------------------------
@@ -228,9 +247,9 @@ public sealed class GeometryCache
     async Task PumpMeshes()
     {
         var picks = new List<(UUID Id, MeshWant W)>();
-        while (true)
+        while (!_stopped)
         {
-            await Task.Delay(20).ConfigureAwait(false);
+            await _work.Delay(20);
             try
             {
                 long now = System.Environment.TickCount64;
@@ -275,6 +294,7 @@ public sealed class GeometryCache
         }
         catch (Exception e) { Log?.Invoke($"mesh {id}: {e.Message}"); }
         finally { Interlocked.Decrement(ref _meshFetching); }
+        await _work.Yield();   // (the network's answer came on the pool: reading its header and physics, and the builds, here)
         if (status != FetchStatus.Ok || data is not { Length: > 0 })
         {
             lock (w)
@@ -398,7 +418,7 @@ public sealed class GeometryCache
         if (shape.Faces.Length == 0 && !shape.Failed && Interlocked.CompareExchange(ref shape.RefCount, 1, 0) == 0)
         {
             Interlocked.Increment(ref _building);
-            _ = Task.Run(() =>
+            _work.Post(() =>
             {
                 try
                 {
@@ -449,7 +469,7 @@ public sealed class GeometryCache
     void Start(ShapeGeometry shape, Primitive prim, IAssetSource assets, TextureStore textures, byte[]? meshData = null)
     {
         Interlocked.Increment(ref _building);
-        _ = Task.Run(async () =>
+        _work.Post(async () =>
         {
             try
             {
@@ -459,7 +479,7 @@ public sealed class GeometryCache
                 {
                     case ShapeKind.Prim:
                     {
-                        await _gate.WaitAsync().ConfigureAwait(false);
+                        await EnterBuild();
                         try { FromVolume(shape, Sojourn.Render.Geometry.VolumeBuilder.BuildPrim(prim.PrimData, Sojourn.Render.Geometry.VolumeBuilder.DetailForLod(shape.Key.Lod)), prim); }
                         finally { _gate.Release(); }
                         Built(shape);
@@ -467,7 +487,7 @@ public sealed class GeometryCache
                     }
                     case ShapeKind.Flexi:
                     {
-                        await _gate.WaitAsync().ConfigureAwait(false);
+                        await EnterBuild();
                         try
                         {
                             var vp = Sojourn.Render.Geometry.VolumeParams.FromConstructionData(prim.PrimData);
@@ -487,10 +507,10 @@ public sealed class GeometryCache
                             for (int i = 1; tex.State == TexState.Loading || (tex.State == TexState.Ready && tex.Rgba == null); i++)
                             {
                                 if (shape.Evicted) return;
-                                await Task.Delay(50).ConfigureAwait(false);
+                                await _work.Delay(50);
                                 if (i % 20 == 0) tex = textures.Request(shape.Key.Asset, assets, keepCpu: true);
                             }
-                            await _gate.WaitAsync().ConfigureAwait(false);
+                            await EnterBuild();
                             Sojourn.Render.Geometry.VolumeFace[]? faces;
                             try
                             {
@@ -500,7 +520,7 @@ public sealed class GeometryCache
                             finally { _gate.Release(); }
                             if (faces != null) { Built(shape); return; }
                             if (shape.Evicted) return;
-                            await Task.Delay(50).ConfigureAwait(false);
+                            await _work.Delay(50);
                         }
                     }
                     case ShapeKind.Mesh:
@@ -512,7 +532,7 @@ public sealed class GeometryCache
                             Want(shape, prim, assets, textures);
                             return;
                         }
-                        await _gate.WaitAsync().ConfigureAwait(false);
+                        await EnterBuild();
                         if (shape.Evicted) { _gate.Release(); return; }   // let go of while it waited for a thread
                         try { fm = MeshParts.Decode(_mesher, prim, data, lod); }   // (only the parts that LOD needs inflated: MeshParts)
                         finally { _gate.Release(); }
