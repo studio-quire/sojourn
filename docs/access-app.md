@@ -1216,7 +1216,8 @@ Second Life (`docs/access-testing.md` > Walk-in portals on Second Life).
 F3; M3, after a blind tester's request for arrow keys with a sound per step and cues for openings and doors, as in the
 audio game Shades of Doom. F3 puts the focus on the walk pad, a plain pane at the foot of the window ("Walk mode", out
 of the Tab order: not an edit or a list, so the screen reader passes the arrows and letters through); F3 or Escape goes
-back where the focus was ("Walk mode off."), and any other way of leaving it (Alt+number, another window) lets go of
+back where the focus was ("Walk mode off."), and a slash goes to the Say box with the slash typed there ("Walk mode off.
+Say: slash."; the blind tester typed "/3 stop" for her train into walk mode, and asked for it, 2026-12-04), and any other way of leaving it (Alt+number, another window) lets go of
 every key. The arrows move the avatar through the region's own movement (the agent's control flags, as Radegast's 3D
 window and every viewer send them); the local collision model only tells you what's around.
 
@@ -1757,6 +1758,11 @@ teleport away and walk to where she could rez it again). Her train says so in ne
   each tap by effect that slowed it, 10 s from when those began; 25 s in all): then it lets go and says "Stopped.",
   "Couldn't stop it: it's still moving at 4 metres a second." or "Couldn't stop it: its throttle is at 0, but it's still
   moving at 2 metres a second." Standing up or being thrown off ends it ("You're no longer seated.").
+- **Over a border** (2026-12-04, Claude Opus 5.5): in a seated crossing's first moments, before the new region has sent
+  her seat, a stop under way waits for it rather than ending ("You're no longer seated." was said a second into Vine
+  while she rode on, the stop let go); past its time with the region still silent, "Let go: Vine hasn't said yet
+  whether you're still on Yule Flyer.". Space or `//stop` in those moments waits for the seat too, 5 s at most, then
+  says the region hasn't said (read as standing, it had stopped only walks and said "Stopped." with the train going on).
 - **Why** (2026-11-02): a full test run's ride step left the visitor's train at 10%, creeping on at 0.9 m/s ("Couldn't
   stop it"): it was at 40% while walk mode had counted three Up taps, and the stop tapped only the count. A tap lost on a busy region does the same, and an Up tap lost leaves the count over, which taps into
   reverse. The step's trials (`docs/access-testing.md`) take trains losing every third press, said by text, by lines or

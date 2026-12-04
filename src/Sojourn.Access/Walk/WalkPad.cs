@@ -49,6 +49,16 @@ public sealed class WalkPad : Control
         base.OnKeyDown(e);
     }
 
+    /// <summary>A slash typed here, which walk mode has no use for: the window takes her to the Say box with it (the blind
+    /// tester typed "/3 stop" into walk mode for her train's channel, 2026-12-04, and asked for this).</summary>
+    public event Action? Slash;
+
+    protected override void OnKeyPress(KeyPressEventArgs e)
+    {
+        if (e.KeyChar == '/' && Slash != null) { e.Handled = true; Slash(); return; }
+        base.OnKeyPress(e);
+    }
+
     protected override void OnKeyUp(KeyEventArgs e)
     {
         _walk?.KeyUp(e.KeyCode);

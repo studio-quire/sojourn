@@ -1991,13 +1991,50 @@ session by Send a log's Session list (#501).
 - Her friend's dance (log `tester-friend-3-20261204T184116-80cb08`, 1352, 08:39-08:40): a club's dance HUD asked
   whether to dance with her friend, permission given by itself, "animating her: ... (a dance, not hers, named)" and the
   line said (left out of the log as it names people), the assistant confirming she was dancing. Her note called it an
-  example of what she means; asked what she'd hoped for (#53).
+  example of what she means; asked what she'd hoped for (#53): it worked fine, she said (#54).
+- 0.1.0.1360 (the side or clock in driving warnings, the walk too far; package check 55 of 55), sent to the blind
+  tester (#527).
 
 - Joining a group from a greeter (#516-#517; log `tester-20261204T144848-a631fe`, 1315, Planet Z): the greeter's menu and IM
   said to click the group's name to join, with its link; a group's link in Access only read its details, with no way to
   join (Search's results had Join on the Applications key). Now its details end "//join joins it." when she isn't in it
   and anyone may join, and `//join` does (9ec3781). The rest of that log: a friend's teleport into the mine ride, its car
   sat on and its menus answered by key.
+
+### Her train's errors, an alt and a hitchhiker, and a seat from the assistant (0.1.0.1360, the blind tester, 2026-12-04 afternoon)
+
+`tester-20261204T211358-d3d9f2` (15:36 to 16:13), her note: all kinds of errors on her train, so she stopped riding; for
+the first time she asked the assistant to find her a seat, and it worked. In nearby chat: testing with an alt she had
+errors, then alone she got a hitchhiker. Read (an agent of the dev session, Claude Opus 5.5): Yule Flyer from
+Tuliptree, 33 crossings, eight "Stopped". She drives by the train's channel 3 commands, which no log shows (no seated
+keys, no menu until 15:58; her "3/ flip" mistyped into nearby chat).
+- 15:45:58 her sit. 15:49:49 and 15:51:35 the train's own: "Lost track of 'Guide'" a second after Sweetbay into Calleta,
+  then near Calleta's north edge; each rerail left it facing back the way it came (heading 142 to 322) or off its line
+  (no rail under it in Oculea and Lebeau, the nearest 8 and 14 m off), the corner of 11-29's derail. In the VRC 2.9
+  script we have, the rerail takes the guide's own rotation and ignores which way the train was going (the running code
+  flips a heading over 90 degrees from the train's; the rerail doesn't): one for her partner. 15:50:44 and 15:53:03
+  hers, to flip after them ("Can't flip while moving" before the first).
+- 15:55:36 hers: walk mode on for W, she typed "/3 stop" and Enter into it: Space began our stop ("Stopping."), the
+  letters sonar, touch, marks and "Not recording a route", Enter "Nothing here takes clicks"; a second on, the crossing
+  into Vine read her as standing (the seat came 399 ms later) and our stop ended with "You're no longer seated." while
+  she rode on. Then "/3 stop" from Say, most likely ("Stopped" from 10 m/s, no steps between).
+- 15:58:04 most likely hers (no crossing, keys or train line; 2 s before, the stand where Sinica's passing track rejoins
+  set itself to Branch).
+- 16:00:03 a start-over at Deltote, the known kind, the hitchhiker aboard since 15:55:46: the train in Deltote 5.2 s
+  before her crossing reached us (the seat came after it at the other 32, +35 to +1186 ms), release and take at +1526
+  ms, said. Ours slow there: the pool's longest wait 1636 ms (21 threads, 136 waiting; 0 ms at the other 32), the
+  region's reply 821 ms (otherwise 72-123), 419 hard faults in the crossing's 4.7 s, the PC 0.71 GB free, as her
+  description of the hitchhiker (15:59:52) woke the view: terrain for nine regions, a picture on the processor 15:59:59
+  to 16:00:10 with 136 things still loading, the processor 17% busy. She stood at 16:00:52.
+- At 16:06 in Tussock she sat a second before the train's "All Aboard!", so it never took her as engineer (no keys,
+  greeting or status lines); her channel commands still drove it as owner.
+- The alt: a friend of hers aboard as a passenger 15:47:09 to about 15:52, no start-over in its 10 crossings; where its
+  viewer ran the log can't say (her PC's commit didn't move as it logged in or out).
+- The seat (Vabel 30K, 16:09): the quick model looked round, walked her 12 m to a rattan seat around something in the
+  way, unsure it was free; asked again, it sat her. 15 s and 6 s. A request like that could end with the sit.
+- Built (e568aed, Claude Opus 5.5; `docs/access-app.md` > Stopping a vehicle > Over a border): a stop under way waits
+  out a crossing's first moments for the seat; Space or `//stop` then waits for it too, 5 s at most.
+- Told her (#530), with the question whether a slash in walk mode should go to the Say box; yes (#531): built.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -2122,6 +2159,10 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   proven: 61 of her 69 window holds since 11-14 came under 1 GB free, all 15 of 2 s or more with almost no processor
   time. Held off: letting the view go when idle (frees commit, hardly RAM, and costs her next description about a
   minute); a higher pool floor, until a crossing line with hard faults. Asked her SSD or spinning disk (#518).
+  Her 1360 ride of 12-04 brought that crossing line: Deltote's start-over with the pool 1.6 s behind (21 threads, 136
+  waiting, 419 hard faults, the processor 17% busy) as a description's picture loaded; the other 32 crossings 0 ms.
+  Next: the view's loading (texture streams, terrain builds, meshes, all `Task.Run` on the shared pool) on threads of
+  its own.
 - Branch `fix/own-voice` (arrivals in Access's own voice) is WIP, not wired in.
 - Her PC's log (2026-10-31) named both chips at Vulkan 1.1.125 (driver 2.0.116, by its look a 2019 OEM driver): the view
   now draws on the processor there. Her logs of 2026-11-01 showed a session's first frame taking 1-3 minutes of

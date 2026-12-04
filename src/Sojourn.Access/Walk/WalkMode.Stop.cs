@@ -88,6 +88,7 @@ public sealed partial class WalkMode
     VehicleStop? _vstop;
     readonly object _controlsLock = new();
     volatile string? _stopAsked;
+    long _stopWaitingSince;   // a stop asked in a crossing's first moments, waiting for the region to send her seat (0: none)
     int _throttleTaps;
     bool _wasSitting;
     long _trackEndAt;
@@ -107,6 +108,18 @@ public sealed partial class WalkMode
     void StopKey(Body? b)
     {
         if (_convoy is { } convoy) EndConvoy($"The wheel's yours: no longer driving after {convoy.Name}.");
+        // in a seated crossing's first moments the new region hasn't sent her seat yet: asked again each tick until it has,
+        // 5 s at most (read as standing, Space would only stop walks and say "Stopped." with the vehicle going on)
+        if (b is { } crossing && SeatInDoubt(crossing))
+        {
+            long now = Environment.TickCount64;
+            if (_stopWaitingSince == 0) { _stopWaitingSince = now; ReleaseAll(); }
+            if (now - _stopWaitingSince < 5000) { _stopAsked = "after the crossing"; return; }
+            _stopWaitingSince = 0;
+            Line(Doubted(crossing));
+            return;
+        }
+        _stopWaitingSince = 0;
         if (b is { Sitting: true } seated && Moving(seated))
         {
             SeatKeyPressed();
@@ -220,6 +233,15 @@ public sealed partial class WalkMode
 
     void StopStep(Body b, VehicleStop s, long now)
     {
+        // a crossing's first moments, before the new region has sent her seat: the stop waits for it (it ended there with
+        // "You're no longer seated." while she rode on, her Space a second before Vine on 2026-12-04)
+        if (!b.Sitting && SeatInDoubt(b))
+        {
+            if (now <= s.Deadline) return;
+            if (s.Down) lock (_controlsLock) s.Down = false;
+            EndStop(s, $"Let go: {b.RegionName} hasn't said yet whether you're still on {_seatName ?? "your seat"}.");
+            return;
+        }
         if (!b.Sitting) { EndStop(s, "You're no longer seated."); return; }
         float reported = Speed(b), shortSpeed = SeatSpeed(700) ?? reported;
         float along = Along(b, s);
@@ -630,6 +652,8 @@ public sealed partial class WalkMode
     /// <summary>An arrow pressed during a stop: the controls are the person's again.</summary>
     void CancelStop()
     {
+        _stopAsked = null;   // (one waiting out a crossing too)
+        _stopWaitingSince = 0;
         if (_vstop is not { } s) return;
         _vstop = null;
         _throttleTaps = Math.Max(0, _throttleTaps - s.Edges);
