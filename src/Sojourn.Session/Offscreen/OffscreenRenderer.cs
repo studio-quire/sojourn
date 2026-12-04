@@ -85,6 +85,11 @@ public sealed partial class OffscreenRenderer : IDisposable
     const double WarmFirstAfter = 2, WarmAfter = 20;   // seconds after it's up: at once, then the session's arrival settled
     /// <summary>Drawing on the processor: a software Vulkan driver, since this PC's graphics couldn't run it.</summary>
     public bool Software => _r?.Software ?? _softwareManifest != null;
+    /// <summary>Device memory taken from the driver by the renderer up now (0 if none): on the processor, part of this
+    /// process's own memory (Access's memory line).</summary>
+    public ulong DeviceAllocated => _r?.DeviceAllocated ?? 0;
+    /// <summary>The renderer's pipelines made, and those deferred on the processor and not needed yet.</summary>
+    public (int Made, int Unmade)? Pipelines => _r?.Pipelines;
     /// <summary>On the processor and not yet through its warm-up (or not yet up): a picture now pays for compiling the
     /// driver's shaders, a minute or more on a small PC, so callers wait longer and say why.</summary>
     public bool Preparing => Software && (_r == null || _warmStage < 2);

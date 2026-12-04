@@ -70,6 +70,8 @@ sealed class AccessApp : ApplicationContext
         _watch.Tick += (_, _) => Watch();
         _held = new WindowWatch(SayWhileHeld, LogWhileHeld, RestartWhileHeld);
         RealInput.Late = LogWhileHeld;   // (the keys pressed meanwhile, as the window's thread gets to them)
+        // the app's memory and the PC's, a line a minute once a session's log is there
+        _ = new MemoryWatch(line => _main?.Host?.Log.LogInformation("{Line}", line), () => _main?.Host);
         _login.Show();
     }
 

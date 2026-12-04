@@ -129,7 +129,7 @@ public sealed unsafe partial class Renderer
         foreach (var b in _exposureReadback.Values) b.Dispose();
         _exposureReadback.Clear();
         if (_exposureA == null) return;
-        _vk.Api.DestroyPipeline(_vk.Device, _exposure, null);
+        Destroy(_exposure);
         _bindless.FreeTexture(_exposureSlotA);
         _bindless.FreeTexture(_exposureSlotB);
         _exposureA.Dispose();

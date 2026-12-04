@@ -34,7 +34,8 @@ public sealed partial class Commands
     public Commands(PersonOps ops, Action<string> say)
     {
         _ops = ops;
-        _say = say;
+        // (a line the flow it's said in holds back is kept from her: a portal's approach's own end, IntoAsync)
+        _say = line => { if (_hold.Value?.Invoke(line) != true) say(line); };
         _s = ops.Session;
     }
 
@@ -397,7 +398,9 @@ public sealed partial class Commands
             return new JsonObject { ["teleported"] = ok, ["said"] = line, ["distance"] = distance };
         }
         _ = WalkAsync(target, what, stop, hint, toPerson, thing);
-        return new JsonObject { ["walking"] = what, ["distance"] = distance };
+        var going = new JsonObject { ["walking"] = what, ["distance"] = distance };
+        if (thing != UUID.Zero && PortalOf(thing, what) != null) going["into"] = true;   // (a portal: it ends by stepping in)
+        return going;
     }
 
     /// <summary>Where the last walk to a point ended, the point, and whether it was given with its height: for a route,
@@ -566,7 +569,9 @@ public sealed partial class Commands
     /// near as the way goes). People on their feet are gone round like things, those there as it sets out and those
     /// who step into the way after (Commands.WalkPeople.cs); <paramref name="toPerson"/>, the one it's to, excepted.
     /// Where the only way is through someone it ends short of them, saying who, and never by the teleport.
-    /// <paramref name="thing"/>: the object it's to, whose floor is the one at its foot (FootOf).</summary>
+    /// <paramref name="thing"/>: the object it's to, whose floor is the one at its foot (FootOf). A portal (its name, or
+    /// volume detect: PortalOf) is walked into, not stopped beside (IntoAsync). A teleport that isn't the walk's own
+    /// (a portal on the way, an offer taken meanwhile) ends any walk there, quietly (WatchAway).</summary>
     public Task<bool> WalkAsync(Vector3 target, string what, double stop = 1, string? tpHint = null, UUID toPerson = default, UUID thing = default)
     {
         if (_ops.Me() is null || _ops.Client is null) return Task.FromResult(false);
@@ -576,13 +581,20 @@ public sealed partial class Commands
         var heading = _heading = new Walk.WalkMode.Target(what, () => new System.Numerics.Vector3(target.X, target.Y, target.Z), false);
         tpHint ??= string.Create(CultureInfo.InvariantCulture, $"//go tp xyz {target.X:0},{target.Y:0}");
         var foot = thing != UUID.Zero ? FootOf(thing, target) : ((float Z, float Reach)?)null;
+        var portal = thing != UUID.Zero ? PortalOf(thing, what, note: true) : null;
         return Task.Run(async () =>
         {
             var flying = WatchFlying(what);
             Interlocked.Exchange(ref _levelSaid, 0);
-            try { return await RouteAsync(target, what, stop, tpHint, walk.Token, toPerson, foot); }
+            var away = WatchAway(walk, portal);
+            try
+            {
+                return portal != null ? await IntoAsync(portal, target, what, stop, tpHint, walk.Token, foot, away)
+                    : await RouteAsync(target, what, stop, tpHint, walk.Token, toPerson, foot);
+            }
             finally
             {
+                away.Over = true;
                 flying?.Invoke();
                 if (_walk == walk || _walk == null) _aim = null;   // (nothing for KeepLevel to send again)
                 if (_heading == heading) _heading = null;
@@ -611,7 +623,10 @@ public sealed partial class Commands
     /// <summary>Walk mode, for //beacon.</summary>
     public Walk.WalkMode? WalkMode { get; set; }
 
-    async Task<bool> RouteAsync(Vector3 target, string what, double stop, string tpHint, CancellationToken ct, UUID toPerson = default, (float Z, float Reach)? foot = null)
+    /// <param name="into">a portal's approach (IntoAsync): said as a walk into it, the step in to follow, so never "out of
+    /// reach" for the stand-in it's walked to.</param>
+    async Task<bool> RouteAsync(Vector3 target, string what, double stop, string tpHint, CancellationToken ct, UUID toPerson = default, (float Z, float Reach)? foot = null,
+        bool into = false)
     {
         if (!await StandFirstAsync(ct)) return false;
         if (_ops.Me() is not { } me || _ops.Client is not { } c || c.Network.CurrentSim is not { } sim) return false;
@@ -674,19 +689,21 @@ public sealed partial class Commands
         // a goal out of reach (up on a stage, inside a bar): its stand-in, the nearest spot the way goes to; a way cut
         // short of someone standing in it: where it was cut; a walk to someone: the spot beside them
         Vector3 End() => r.Moved || r.InWay != null || r.Beside ? new Vector3(legs[^1].X, legs[^1].Y, target.Z) : target;
-        string Short() => r.Moved ? $"; {what} is out of reach, so as near as the way goes, {Bearings.Metres(Flat(End(), target))} short" : "";
+        string Short() => r.Moved && !into ? $"; {what} is out of reach, so as near as the way goes, {Bearings.Metres(Flat(End(), target))} short" : "";
+        // "Walking 12 metres to X." or, into a portal, "Walking 12 metres into X." ("Walking into X." from under 2 m)
+        string Walking(float m, string to = "to") => into ? (m < 2 ? $"Walking into {what}" : $"Walking {Bearings.Metres(m)} into {what}") : $"Walking {Bearings.Metres(m)} {to} {what}";
         // a step aside for someone (Aside): the same walk to her, so the plain line, and its stretches walked unsaid
         // (their trail: its points unsaid, as a person following them says none)
         bool quiet = r.Trail || SameWalk(r, Length(me.Pos, legs) - flat);
-        if (r.Straight) _say(string.Create(CultureInfo.InvariantCulture, $"Walking {Bearings.Metres(r.Beside ? Length(me.Pos, legs) : flat)} to {what}."));
+        if (r.Straight) _say($"{Walking(r.Beside ? Length(me.Pos, legs) : flat)}.");
         else if (r.Trail) _say($"Walking {Bearings.Metres(Length(me.Pos, legs))} to {what} the way they went{(Math.Abs(r.Rise) >= 1 ? $", {(r.Rise > 0 ? "up" : "down")} {Bearings.Metres(Math.Abs(r.Rise))}" : "")}.");
-        else if (quiet) _say($"Walking {Bearings.Metres(Length(me.Pos, legs))} to {what}.");
+        else if (quiet) _say($"{Walking(Length(me.Pos, legs))}.");
         else
         {
-            var line = legs.Count == 1 ? $"Walking {Bearings.Metres(Length(me.Pos, legs))} toward {what}{Short()}."
-                : r.Around is { Count: > 0 } round ? $"Walking {Bearings.Metres(Length(me.Pos, legs))} to {what}, around {await NamesAsync(round)}: {legs.Count} stretches{Short()}."
-                : Math.Abs(r.Rise) >= 1.5f ? $"Walking {Bearings.Metres(Length(me.Pos, legs))} to {what}, {(r.Rise > 0 ? "up" : "down")} {Bearings.Metres(Math.Abs(r.Rise))}: {legs.Count} stretches{Short()}."
-                : $"Walking {Bearings.Metres(Length(me.Pos, legs))} to {what}, around something in the way: {legs.Count} stretches{Short()}.";
+            var line = legs.Count == 1 ? $"{Walking(Length(me.Pos, legs), "toward")}{Short()}."
+                : r.Around is { Count: > 0 } round ? $"{Walking(Length(me.Pos, legs))}, around {await NamesAsync(round)}: {legs.Count} stretches{Short()}."
+                : Math.Abs(r.Rise) >= 1.5f ? $"{Walking(Length(me.Pos, legs))}, {(r.Rise > 0 ? "up" : "down")} {Bearings.Metres(Math.Abs(r.Rise))}: {legs.Count} stretches{Short()}."
+                : $"{Walking(Length(me.Pos, legs))}, around something in the way: {legs.Count} stretches{Short()}.";
             _say(r.InWay is { } cutAt ? $"{line} {await OnlyAsFarAsync(cutAt, target)}" : line);
         }
         int replans = 0, dodges = 0;

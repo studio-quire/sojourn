@@ -107,7 +107,7 @@ public sealed unsafe partial class Renderer
 
     void DisposeImpostors()
     {
-        if (_impostor.Handle != 0) _vk.Api.DestroyPipeline(_vk.Device, _impostor, null);
+        if (_impostor.Handle != 0) Destroy(_impostor);
         _atlas?.Dispose();
     }
 }

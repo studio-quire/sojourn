@@ -84,6 +84,6 @@ public sealed unsafe partial class Renderer
     void DisposeHalfLight()
     {
         foreach (var p in new[] { _sunlightHalf, _blurlightHalf, _lightUp })
-            if (p.Handle != 0) _vk.Api.DestroyPipeline(_vk.Device, p, null);
+            Destroy(p);
     }
 }

@@ -43,7 +43,7 @@ public sealed unsafe partial class Renderer
 
     void DisposeBeacons()
     {
-        foreach (var p in new[] { _beaconOver, _beaconTested, _highlight }) _vk.Api.DestroyPipeline(_vk.Device, p, null);
+        foreach (var p in new[] { _beaconOver, _beaconTested, _highlight }) Destroy(p);
     }
 
     static ulong BeaconArenaBytes(DrawList dl) =>

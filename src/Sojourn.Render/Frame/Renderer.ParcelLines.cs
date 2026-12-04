@@ -31,8 +31,8 @@ public sealed unsafe partial class Renderer
 
     void DisposeParcelLines()
     {
-        _vk.Api.DestroyPipeline(_vk.Device, _parcelLines, null);
-        _vk.Api.DestroyPipeline(_vk.Device, _banWalls, null);
+        Destroy(_parcelLines);
+        Destroy(_banWalls);
     }
 
     /// <summary>The main list's lines into the frame arena, for each eye's present step.</summary>
