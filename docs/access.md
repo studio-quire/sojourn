@@ -1851,10 +1851,41 @@ partner drive, stood for him to try. Seated key presses are logged since (c6b0fe
   her by id ("after standing from Yule Flyer: stopped 1 of its again here") and said PoseLeft ("may have left its pose
   on you now you're off it"): that, then Oculea having her, was the re-boarding. Now a region that hasn't sent her
   avatar leaves the seat unjudged (6f4b05d). Told her (#489, #490). In 0.1.0.1312 with the two changes above, sent
-  that night (#492). Also during the hang: the train's sounds stayed
+  that night (#492).
+
+### Starting voice calls (0.1.0.1315, 2026-12-01)
+
+Her friend (`tester-friend-3`) asked through Tessel (11-29) whether Access starts group voice calls and conferences
+as Radegast does; answered there (text conferences yes, calls answered but not started), and starting calls built the
+same day by an agent of this session (bee7d8c; `docs/access-app.md` > Voice chat > Calls). In 0.1.0.1315 (package
+check 55 of 55 on a rerun: the first run's over-the-cap check got an answer through, the cap's change most likely not
+yet everywhere on Cloudflare), sent to her friend directly with how (#14) and to her (#494). Not checked on Second
+Life: a real call ringing, connecting, and what a decline sounds like. Worth asking once she's used it: is Call in
+voice, with no letter in a person's menu, easy to find, and are join and leave lines in a busy group's call welcome. Also during the hang: the train's sounds stayed
   where Neumoegen last had it ("train sounds now coming from my left"), not changed.
 - Also in it: every "to" in the sent log was "person 1" (someone's username was "to", and the common-word list starts
   at three letters), fixed in c9c13f3.
+
+### A group's stream, and walking through dancers (her friend, 2026-12-01 and 02; answered 2026-12-04)
+
+Her friend (`tester-friend-3`) on the line; the messages waited two days, as no session was running (#16 to #18; both
+testers told why, and of the evening dev session, `docs/dev-session.md`, in #19 and #498).
+- Whether a group member can change a parcel's stream: told yes on land deeded to the group with the role's power to
+  change music and media, by About Land (Control+L) `music url ADDRESS` or the Sound tab's Music URL row; on one
+  person's land only the owner. Not tried on a group's land on Second Life.
+- At clubs and ballrooms, walking to someone took her visibly through people dancing, and she was once left standing
+  among them, so the owners asked her to move; she used the assistant to walk back and to people. Likely causes, read
+  from the code (no log): the assistant's `go` walks by the region's autopilot straight at the person, not round
+  anyone; Access's own walks don't count seated people (couples' dances often seat them); 0.75 m from a dancer's middle
+  may be too little for a dance. Told her it's being looked into.
+- Fixed by an agent of this session (620b38c, `docs/access-app.md` at "People on the way"): the assistant's `go` in
+  Access walks and teleports the app's way (`SojournGo go`); walks count people sitting (through their seat) and give
+  someone dancing 1.05 m from their middle, 1.3 m with room (a built-in dance, an animation from something they
+  neither wear nor sit on, a seat named for dancing); a walk to a person ends at a spot 1.5 m short of them, walked to
+  as a point, rather than letting go 1.5 m out (in the blind tester's logs of 11-21 to 29 that left her 0.5 to 0.8 m
+  from them); a teleport beside someone lands clear of others. Not known on Second Life: dances from a personal HUD
+  look like an animation overrider, so those dancers get only the ordinary room; whether the room looks clear to
+  others; seats arriving in time to be counted.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 

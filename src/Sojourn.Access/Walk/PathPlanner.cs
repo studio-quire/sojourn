@@ -20,8 +20,9 @@ namespace Sojourn.Access.Walk;
 /// round it was looked at for where the floors meet, so those were no way): for a thing the bit of its foot nearest
 /// her, for a person or a point the spot nearest them where that's worth the walk (Worth). Written by Claude Opus 5.5,
 /// 2026-10-29.
-/// People on their feet, when the caller gives them (a `//go`, walk to), are gone round too (Claude Fable 5.2,
-/// 2026-11-09): each a disc the path keeps off as it does a wall. Unlike a wall, a person never makes for no way:
+/// People, when the caller gives them (a `//go`, walk to), are gone round too (Claude Fable 5.2,
+/// 2026-11-09): each a disc the path keeps off as it does a wall, wider for someone dancing, and those sitting counted
+/// too (Claude Opus 5.5, 2026-12-04: Someone). Unlike a wall, a person never makes for no way:
 /// where the only way is through someone (a doorway they stand in, a ring of people round the goal), or the way round
 /// is much longer (ThroughPerson), the path stops short of them and says who (Plan.InWay).
 /// Floors over one another (Claude Opus 5.5, 2026-11-11): the walk is planned over nodes, a floor over a cell, so a
@@ -168,7 +169,7 @@ public sealed class PathPlanner
     /// the floor it's on where floors lie over one another: the floor under it within a body's height, else the highest
     /// at or under it, else the lowest (none: the floor nearest the start's); and tells a goal in a closed room of its own
     /// (no way) from one up on a stage beside this floor (the nearest spot below it). <paramref name="people"/>: where
-    /// people stand (their middles), for the way to go round them. <paramref name="thing"/>: the goal is a thing's,
+    /// people are (their middles, standing or sitting) and how wide, for the way to go round them. <paramref name="thing"/>: the goal is a thing's,
     /// reaching this many metres across from the point given (its linked set's boxes), whose inside, closed all round as
     /// a room with no door is, is never a space of its own: the bit of its foot nearest her. <paramref name="why"/>: the
     /// reasons when there's no way or the goal is out of reach (the walk log has them either way).
@@ -179,7 +180,7 @@ public sealed class PathPlanner
     /// again for a narrower body (NarrowBody), whose way is taken where it gets her onto the goal's floor (Plan.Narrow);
     /// the reasons said are the first plan's.</summary>
     public async Task<Plan?> PlanAsync(Vector2 from, float feet, Vector2 to, IReadOnlySet<uint>? passable = null, CancellationToken ct = default,
-        float? toZ = null, IReadOnlyList<Vector3>? people = null, float? thing = null, Action<Diagnosis>? why = null, bool wayOn = false,
+        float? toZ = null, IReadOnlyList<Someone>? people = null, float? thing = null, Action<Diagnosis>? why = null, bool wayOn = false,
         bool narrower = false)
     {
         if (!_rays.Ready) return null;
@@ -228,12 +229,15 @@ public sealed class PathPlanner
     /// <summary>A plan in a line, for a walk's log: from where (her feet) to where (the goal's height), and what came of
     /// it: no way, straight, or its stretches' corners, a goal out of reach and how far short the way ends, where it was
     /// cut short of someone (where they stand), and the floors at its two ends.</summary>
-    public static string Line(Vector2 from, float feet, Vector2 to, float? toZ, Plan? plan, bool canAsk, IReadOnlyList<Vector3>? people = null)
+    public static string Line(Vector2 from, float feet, Vector2 to, float? toZ, Plan? plan, bool canAsk, IReadOnlyList<Someone>? people = null,
+        int seated = 0)
     {
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         static string P(Vector2 p) => FormattableString.Invariant($"{p.X:0.00},{p.Y:0.00}");
+        int dancing = people?.Count(p => p.R > PersonR) ?? 0;
+        var who = new[] { seated > 0 ? $"{seated} seated" : null, dancing > 0 ? $"{dancing} dancing" : null }.OfType<string>().ToList();
         var line = string.Create(inv, $"plan from {P(from)} (feet {feet:0.00}) to {P(to)}{(toZ is { } z ? string.Create(inv, $" (height {z:0.00})") : "")}")
-                   + (people is { Count: > 0 } ? $", {people.Count} standing" : "") + ": ";
+                   + (people is { Count: > 0 } ? $", {people.Count} people{(who.Count > 0 ? $" ({string.Join(", ", who)})" : "")}" : "") + ": ";
         if (plan == null) return line + (canAsk ? "no way" : "not asked (not in a region)");
         var floors = string.Create(inv, $"her floor {plan.StartFloor:0.00}, the end's {plan.GoalFloor:0.00}")
                      + (plan.FloorKnown ? "" : " (nothing under her in the model: carried on level)");
@@ -244,8 +248,8 @@ public sealed class PathPlanner
                     + (plan.Meets is { } mt ? string.Create(inv, $" (the floors meet {mt:0.0} m from it{(plan.AtMeeting ? ": it ends there" : "")})") : "")
                     + (plan.OnGoalFloor ? "" : " on another floor");
         if (plan.InWay is { } w && people != null && w < people.Count)
-            line += string.Create(inv, $"; cut short of someone standing at {people[w].X:0.0},{people[w].Y:0.0},{people[w].Z:0.0}");
-        if (plan.Around.Count > 0) line += $"; round {plan.Around.Count} standing";
+            line += string.Create(inv, $"; cut short of someone at {people[w].At.X:0.0},{people[w].At.Y:0.0},{people[w].At.Z:0.0}{(people[w].R > PersonR ? " (dancing)" : "")}");
+        if (plan.Around.Count > 0) line += $"; round {plan.Around.Count} of them";
         if (plan.Beneath) line += "; beneath the goal: no way";
         if (plan.Narrow) line += "; planned for a narrower body, the planner's own having no way onto the goal's floor (its why line says why)";
         return line + $"; {floors}{SpotsSaid(plan.Spots)}";
@@ -305,6 +309,13 @@ public sealed class PathPlanner
     /// <summary>A person as the path sees them: a disc this wide round their middle, so with the body's own half width
     /// the path's line stays 0.75 m from it (two avatars touch at about 0.6 to 0.75), and a metre where there's room.</summary>
     public const float PersonR = 0.45f;
+    /// <summary>Someone dancing (Commands.WalkPeople.cs tells): a dance carries the hips and arms well off the spot the
+    /// region has them at, so a way 0.75 m from their middle went visibly through them (a blind tester's friend at clubs
+    /// and ballrooms, 2026-12-01). This disc keeps the line 1.05 m off, 1.3 m where there's room.</summary>
+    public const float DancerR = 0.75f;
+
+    /// <summary>Someone a way goes round: their middle and the disc they take up (PersonR, DancerR).</summary>
+    public readonly record struct Someone(Vector3 At, float R = PersonR);
     /// <summary>How far short of someone in the way a path cut at them ends (as a walk to a person stops).</summary>
     public const float StandOff = 1.5f;
     /// <summary>What going through someone costs the search, in cells: paid once, on stepping from clear of people to
@@ -323,7 +334,7 @@ public sealed class PathPlanner
     static bool StandsOn(float z, float floor) => z >= floor - 0.3f && z <= floor + 2.6f;
 
     Plan? Solve(Solids solids, Vector2 from, float feet, Vector2 to, float? toZ, Vector2 lo, Vector2 hi, Func<float, float, float?>? ground,
-        IReadOnlyList<Vector3>? people, float? thing, Action<Diagnosis> why, bool wayOn = false, float body = Body)
+        IReadOnlyList<Someone>? people, float? thing, Action<Diagnosis> why, bool wayOn = false, float body = Body)
     {
         var tris = solids.Triangles;
         int nx = (int)MathF.Ceiling((hi.X - lo.X) / Cell), ny = (int)MathF.Ceiling((hi.Y - lo.Y) / Cell);
@@ -526,27 +537,27 @@ public sealed class PathPlanner
             }
         }
 
-        // people standing on a floor (their middle within a body's height of it): that floor's nodes under each
+        // people on a floor (their middle within a body's height of it, standing or sitting): that floor's nodes under
+        // each one's disc
         bool[]? stood = null;
         if (people != null)
-            for (int p = 0; p < people.Count; p++)
+            foreach (var (stands, r) in people)
             {
-                var stands = people[p];
-                int ci = (int)MathF.Floor((stands.X - lo.X) / Cell), cj = (int)MathF.Floor((stands.Y - lo.Y) / Cell), cr = (int)MathF.Ceiling(PersonR / Cell);
+                int ci = (int)MathF.Floor((stands.X - lo.X) / Cell), cj = (int)MathF.Floor((stands.Y - lo.Y) / Cell), cr = (int)MathF.Ceiling(r / Cell);
                 for (int j = cj - cr; j <= cj + cr; j++)
                     for (int i = ci - cr; i <= ci + cr; i++)
                     {
-                        if (i < 0 || j < 0 || i >= nx || j >= ny || Vector2.Distance(Centre(i, j), new Vector2(stands.X, stands.Y)) > PersonR) continue;
+                        if (i < 0 || j < 0 || i >= nx || j >= ny || Vector2.Distance(Centre(i, j), new Vector2(stands.X, stands.Y)) > r) continue;
                         for (int m = fl.First[j * nx + i]; m < fl.First[j * nx + i + 1]; m++)
                             if (!solid[m] && StandsOn(stands.Z, floor[m])) (stood ??= new bool[nodes])[m] = true;
                     }
             }
-        bool StoodAt(Vector3 at)
+        bool StoodAt(Someone p)
         {
             if (stood == null) return false;
-            var (i, j) = CellOf(new Vector2(at.X, at.Y));
+            var (i, j) = CellOf(new Vector2(p.At.X, p.At.Y));
             for (int m = fl.First[j * nx + i]; m < fl.First[j * nx + i + 1]; m++)
-                if (stood[m] && StandsOn(at.Z, floor[m])) return true;
+                if (stood[m] && StandsOn(p.At.Z, floor[m])) return true;
             return false;
         }
 
@@ -572,9 +583,9 @@ public sealed class PathPlanner
         {
             foreach (var p in people!)
             {
-                var them = new Vector2(p.X, p.Y);
+                var them = new Vector2(p.At.X, p.At.Y);
                 float gap = Vector2.Distance(cell, them);
-                if (gap < PersonR + Body + Cell && gap < Vector2.Distance(from, them) - 0.01f && StoodAt(p)) return true;
+                if (gap < p.R + Body + Cell && gap < Vector2.Distance(from, them) - 0.01f && StoodAt(p)) return true;
             }
             return false;
         }
@@ -1029,13 +1040,14 @@ public sealed class PathPlanner
         if (first > 0 && people != null)
         {
             var hit = At(path[first]);
-            // (whose cells these are: the nearest person, one standing on this floor before one over or under it)
-            float Far(int p) => Vector2.DistanceSquared(new(people[p].X, people[p].Y), hit) + (StoodAt(people[p]) ? 0 : 100);
+            // (whose cells these are: the person whose disc is nearest, one on this floor before one over or under it)
+            float Far(int p) => Vector2.Distance(new(people[p].At.X, people[p].At.Y), hit) - people[p].R + (StoodAt(people[p]) ? 0 : 10);
             int who = 0;
             for (int p = 1; p < people.Count; p++) if (Far(p) < Far(who)) who = p;
-            var them = new Vector2(people[who].X, people[who].Y);
+            var them = new Vector2(people[who].At.X, people[who].At.Y);
             int end = first - 1;
-            while (end > 0 && Vector2.Distance(At(path[end]), them) < StandOff) end--;
+            // (as far again past a dancer's wider disc)
+            while (end > 0 && Vector2.Distance(At(path[end]), them) < StandOff + people[who].R - PersonR) end--;
             inWay = who;
             goalMoved = false;   // (not the goal's stand-in any more: where the way was cut)
             goal = path[end];
@@ -1052,9 +1064,9 @@ public sealed class PathPlanner
             var list = new List<int>();
             for (int p = 0; p < people.Count; p++)
             {
-                var rel = new Vector2(people[p].X, people[p].Y) - from;
+                var rel = new Vector2(people[p].At.X, people[p].At.Y) - from;
                 float t = Math.Clamp(Vector2.Dot(rel, line) / MathF.Max(line.LengthSquared(), 1e-6f), 0, 1);
-                if (Vector2.Distance(rel, line * t) < PersonR + Room + Cell && StoodAt(people[p])) list.Add(p);
+                if (Vector2.Distance(rel, line * t) < people[p].R + Room + Cell && StoodAt(people[p])) list.Add(p);
             }
             around = list;
         }

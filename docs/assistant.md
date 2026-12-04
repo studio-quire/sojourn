@@ -457,7 +457,10 @@ only), point (asks the person to point, above), api_help (only without the op li
 (jobs.py): forget, start_job, jobs, tell_job, stop_job, resume_job, and in a job progress; and Claude Code's (Read,
 Write, Edit, Glob, Grep, Bash, PowerShell, WebSearch, WebFetch, Agent and the rest).
 - wear/take_off/give/go take words as well as ids and hand back candidates when the words fit several things, so a
-  clear request is one call. `go` teleports in the headset (no smooth glide) and walks under 40 m on the desktop.
+  clear request is one call. `go` teleports in the headset (no smooth glide) and walks under 40 m on the desktop; in
+  Sojourn Access both go the app's own way (`SojournGo go`, 2026-12-04: round things and people, ending beside a
+  person, landing beside them clear of others, each line said to the person as their own walks are;
+  `docs/access-app.md` > The assistant's walking).
   `ask_choice` puts up to six keys on the panel and waits for a press or for what's said next.
 - `capture` takes stills' size and camera, 360s, Save to Inventory and postcards (SojournCapture is hidden from the op
   list, as SojournMedia is, so only the tools have them).

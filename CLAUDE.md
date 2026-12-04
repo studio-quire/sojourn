@@ -18,14 +18,15 @@ Our own Second Life client, built for VR first, with a personal AI that operates
   launcher), and RLV/RLVa (2026-11-01, off by default: `docs/rlv.md`). The old phases 1-3 are done; phase 4 (embodiment) has its first pass.
 - **Sojourn Access**: milestones M0-M5 built (2026-10-29), M6's uploads (2026-11-01), a first build editor (2026-11-02)
   and About Land (2026-11-03); test builds (the assistant bundled) published as releases on its front door,
-  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1312 (2026-11-30: a region slow to send her
+  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1315 (2026-12-01: starting voice calls, a person's, a group's or a conference's, a tester's friend's ask. 1312 (2026-11-30): a region slow to send her
   avatar after a seated crossing no longer reads as her standing up; seated key presses logged; a name like "to" no
   longer takes the word out of sent logs. 1304 before it: the thread pool's floor raised, as a crossing held a second
   there had her arrive behind her train, after which 172 crossings had no start-over; her train's start-overs at
   borders all but gone with a script change we suggested to her partner). A blind tester uses them daily, first on Second Life 2026-10-30, and sends logs
   from the app; most work now follows them, lately her train starting over at borders. What each build changed and what
   her logs showed: `docs/access.md` > What a blind tester tells us (newest last) and its Open threads; how a session
-  watches for her messages and logs and answers: `docs/access.md` > The builders' line. `docs/access.md` (plan,
+  watches for her messages and logs and answers: `docs/access.md` > The builders' line. A dev session starts every
+  evening (the user's ask, 2026-12-04): `docs/dev-session.md`. `docs/access.md` (plan,
   milestones, what testers said), `docs/access-app.md` (as built, packaging).
 - **Public source** since 2026-10-29 (`docs/publishing.md`). **First release, 0.1.0.867, published 2026-11-02**: a
   pre-release on studio-quire/sojourn (Velopack: install, updates at the person's press, uninstall; `tools/package.py`,

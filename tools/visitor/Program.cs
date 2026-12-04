@@ -354,6 +354,9 @@ static class Program
             case "fixture": return await Fixture(rest);
             case "facebox": return await Facebox(rest);
             case "sofa": return await Sofa(rest);
+            case "ball": return await Ball(rest);
+            case "sit": return await SitOn(rest);
+            case "unsit": client.Self.Stand(); return "standing";
             case "cart": return await Cart(rest);
             case "kart": return await Kart(rest);
             case "switch": return await Switch(rest);
@@ -1287,6 +1290,41 @@ static class Program
                     return $"sofa {name} local {box.LocalID} id {box.ID}";
         }
         return $"ERR sofa {name} (local {box.LocalID}) rezzed but its script didn't say it was ready";
+    }
+
+    /// <summary>A dance ball as clubs and ballrooms have them: a small phantom box with a sit target, so a person on it
+    /// sits where nothing solid is (the walks' people sitting, 2026-12-04).</summary>
+    static async Task<string> Ball(string rest)
+    {
+        if (NameAndPos(rest, "Access Dance Ball") is not var (name, pos)) return "ERR ball [NAME] X Y Z";
+        var sim = client.Network.CurrentSim;
+        var box = await RezBox(pos, new Vector3(0.3f));
+        if (box == null) return "ERR no object came back";
+        Named(box.LocalID, name);
+        client.Objects.SetFlags(sim, box.LocalID, false, false, true, false);
+        var script = await UploadScript("Access ball",
+            "default { state_entry() { llSitTarget(<0, 0, 0.6>, ZERO_ROTATION); llSay(0, llGetObjectName() + \" ready\"); } }");
+        int mark = counter;
+        client.Inventory.CopyScriptToTask(box.LocalID, script, true);
+        client.Objects.DeselectObject(sim, box.LocalID);
+        for (int i = 0; i < 40; i++)
+        {
+            await Task.Delay(250);
+            lock (heard)
+                if (heard.Any(l => l.Contains(name + " ready") && int.Parse(Regex.Match(l, "\"n\":(\\d+)").Groups[1].Value) > mark))
+                    return $"ball {name} local {box.LocalID} id {box.ID}";
+        }
+        return $"ERR ball {name} (local {box.LocalID}) rezzed but its script didn't say it was ready";
+    }
+
+    /// <summary>sit ID: sat on that object, once the region has her on it (10 s at most).</summary>
+    static async Task<string> SitOn(string rest)
+    {
+        if (!UUID.TryParse(rest.Trim(), out var id)) return "ERR sit ID";
+        client.Self.RequestSit(id, Vector3.Zero);
+        client.Self.Sit();
+        for (int i = 0; i < 40 && client.Self.SittingOn == 0; i++) await Task.Delay(250);
+        return client.Self.SittingOn != 0 ? $"sitting on {id}" : "ERR not seated after 10 s";
     }
 
     static async Task<string> Facebox(string rest)

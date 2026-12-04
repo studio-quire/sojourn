@@ -125,7 +125,7 @@ WALK_TO = (66, 36)
 WALK_COMMAND = "//go xyz 66,36"
 TP_TO = (80, 40, 24)
 TP_COMMAND = "//tp Atelier/80/40/24"
-PILOT_TO = (71, 40)                # the assistant's walk (LLAgent startAutoPilot, as its go tool), from TP_TO
+PILOT_TO = (71, 40)                # the session's autopilot's walk (LLAgent startAutoPilot), from TP_TO
 PILOT_STOP = 1.5
 PLACE_TO = (88, 48, 24)            # Places' Go to region (over 5 m from TP_TO: the history keeps places within 5 m once)
 ROUTE = ((84, 46), (82, 44))       # a route notecard's two //go xyz points
@@ -1875,6 +1875,7 @@ def step_list(run, nonce, tester_id, procs):
         ("a worn copy of what she sits on", lambda: worn_twin(run)),
         ("links", lambda: links(run)),
         ("walking round people", lambda: walking_round_people(run)),
+        ("walking round dancers and people sitting", lambda: walking_round_dancers(run)),
         ("recording a route", lambda: route_recording(run)),
         ("recording a route across a border", lambda: route_crossing(run)),
         ("recording a ride", lambda: ride_recording(run)),
@@ -10348,6 +10349,11 @@ def going_and_blocking(run, nonce):
         tp_beside(run, f"//go tp person {vfirst}", "//go tp person NAME")
         tp_onto_stage(run, vfirst, nonce)
         walked(f"//go {VNAME}", "//go NAME alone: a person, by their whole name", ["Walking", VNAME])
+        # (back where a walk to it is a walk: from beside it, within 2 m, it's "Already beside" since 2026-12-04)
+        m = mark()
+        say_in_app(f"//tp {REGION}/{tp_back[0]}/{tp_back[1]}/{tp_back[2]}")
+        run.expect("(back at the start again)", ["Arrived"], m, 30)
+        time.sleep(2)
         walked(f"//go {vfirst}", "//go NAME alone: a person, by the first of it", ["Walking", VNAME])
         walked(f"//go {post}", "//go NAME alone: an object, when no one's called that", ["Walking", post])
         m = mark()
@@ -12780,7 +12786,8 @@ def worn_keys_teleport(run):
 
 
 def pilot_walk(run):
-    """The assistant's go tool walks by the session's own autopilot (LLAgent startAutoPilot, stop_distance 1.5): with no
+    """The session's own autopilot (LLAgent startAutoPilot, stop_distance 1.5, as the VR client's assistant walks and as
+    Access's did until 2026-12-04, when it took the app's own //go: SojournGo, walking round dancers' step): with no
     frame loop it steered by the position last heard and ran on past its stop distance (Motion.DeadReckon; with
     SOJOURN_DEAD_RECKON=0, 9 m ended 0.4 m from the target instead of ~1.5)."""
     x, y, z, _ = tester_where()
@@ -13297,7 +13304,7 @@ def walk_paths(run, bx, by, g):
     run.check("round through the opening: within a metre and a half of the spot", done and off < 1.5,
               f"at {x:.1f}, {y:.1f}: {off:.1f} m from it ({(done or {}).get('text', 'not finished')})")
 
-    # the assistant's walk (LLAgent startAutoPilot, as its go tool) back into the corridor
+    # the session's autopilot (LLAgent startAutoPilot: the assistant's walks went by it until 2026-12-04) back into the corridor
     inside = (bx, by + 3)
     gx, gy = (lambda r: (r["global"][0] - r["region"][0], r["global"][1] - r["region"][1]))(api("LLAgent", "getPosition"))
     api("LLAgent", "startAutoPilot", target_global=[gx + inside[0], gy + inside[1], z], stop_distance=1.5)
@@ -15684,19 +15691,20 @@ def walking_round_people(run):
         ok, where = unmoved(stood)
         run.check("going round them: never touching them, and they stand where they stood", nearest > 0.7 and ok, f"nearest {nearest:.1f} m; {where}")
 
-        # to the person themselves: a plain walk to them, nobody said to be in the way. How near it ends is said, not
-        # checked: letting go of the region's autopilot is a press of forward, a step whichever way she faced before
-        # the walk, so it ended 2.0 to 2.7 m from the visitor in five runs (a check for under 2.6 failed one) and
-        # 0.4 m from it in a sixth, after other steps had left her facing the other way (docs/access-app.md at //go)
+        # to the person themselves: a plain walk to them, nobody said to be in the way, ending beside them: walked to a
+        # spot 1.5 m short of them on the way's line since 2026-12-04 (until then the region's autopilot was let go 1.5 m
+        # out, a step whichever way she last faced: 2.0 to 2.7 m from the visitor here, 0.4 once, and on Second Life
+        # 0.5 to 0.8 m from the person every time)
         said, nearest = go(f"//go person {VISITOR[0]}")
         start, done = first(said, "Walking"), first(said, "Finished walking")
-        run.check("//go to the visitor themselves walks to them, nobody in the way",
-                  re.fullmatch(rf"Walking \d+ metres to {VNAME}\.", start) and re.fullmatch(r"Finished walking, [\w.]+( a)? metres? from the destination\.", done),
+        run.check("//go to the visitor themselves walks to them, nobody in the way, ending with where they are",
+                  re.fullmatch(rf"Walking \d+ metres to {VNAME}\.", start) and re.fullmatch(rf"Finished walking: {VNAME} is .*o'clock\.", done),
                   " | ".join(said))
         time.sleep(1)
         d = off(visitor_where()[:2])
         ok, where = unmoved(stood)
-        run.check("and they stand where they stood", done and ok, f"she ends {d:.1f} m from them, nearest {nearest:.1f}; {where}")
+        run.check("and beside them, 1 to 2.2 m off, and they stand where they stood", done and 1.0 <= d <= 2.2 and ok,
+                  f"she ends {d:.1f} m from them, nearest {nearest:.1f}; {where}")
 
         # a way round that's a walk of its own: the visitor in the middle of the passage between the pen and the block,
         # no room to pass them there, the way round the block a couple of metres longer (the planner asked directly:
@@ -15878,6 +15886,176 @@ def walking_round_people(run):
                     tcp(PAL_PORTS[i], "tp %s %.2f %d %d" % (PAL_START[0], PAL_START[1] + (i - 0.5) * 0.5, *PAL_START[2:]), 40)
                 except (OSError, ToolError) as e:
                     print(f"     (a friend's teleport back: {e})")
+
+
+def walking_round_dancers(run):
+    """People sitting and dancing where she walks, and walks to someone ending beside them (Commands.WalkPeople.cs;
+    docs/access-app.md at //go > People on the way). A tester's friend, walking to people at clubs and ballrooms, went
+    visibly through dancers and was once left standing among them (2026-12-01): until 2026-12-04 people sitting weren't
+    counted, a dancer had the room of someone standing still, a walk to someone was let go 1.5 m out and went on into
+    them, and the assistant's walks went round nobody. On flat ground in Atelier East's south lane:
+    - the visitor dancing (one of Second Life's own dances) 0.9 m off the line of a 16 m //go: the way keeps more than
+      1.15 m from them (someone standing gets a metre), the plan's line counting them as dancing, and arrives;
+    - the visitor sitting on a phantom dance ball on the line: gone round, never nearer than 0.7 m, the plan's line
+      counting them as seated, and arrives;
+    - //go person to the visitor sitting there: ends beside them, 1 to 2.2 m off, "Finished walking: NAME is ...";
+    - the assistant's go (SojournGo go) to a point past the visitor standing on the line: walked the app's way, said as
+      her own walks are, round them; and to the visitor: ends beside them the same way;
+    - the assistant's teleport to the visitor (SojournGo go, how teleport) with a friend standing where it would land
+      (2 m off on her side): lands clear of the friend, beside the visitor.
+    Needs no renderer."""
+    bx, by = PEOPLE_COURSE
+    tester_id, vid = api("LLAgent", "getID")["id"], visitor_id()
+    back_to_chat()
+    m = mark()
+    say_in_app(f"//tp {COURSE_REGION}/{bx - 12}/{by - 8}/25")
+    if not run.expect("(to the course for dancers and people sitting)", ["Arrived", COURSE_REGION], m, 40):
+        return
+    time.sleep(1.5)
+    g = api("TesselAgent", "ground", points=[[bx, by]])["heights"][0] or 21.0
+    if n := clear_course(tester_id):
+        print(f"     (cleared {n} object(s) a run before left in {COURSE_REGION})")
+    lane = by - 8
+    start, to = (bx - 12, lane), (bx + 4, lane)
+
+    def seen_at():
+        """Where the app has the visitor (standing or sitting: through its seat), or None."""
+        p = next((p for p in api("TesselAgent", "people", dist=96).get("people", []) if p.get("id") == vid), None)
+        return tuple(p["pos"]) if p else None
+
+    def go(say=None, call=None, secs=40):
+        """A walk by her own words (say) or the assistant's op (call): what was said, the nearest she came to where the
+        app has the visitor, and the op's answer."""
+        vat = seen_at() or visitor_where()
+        m = mark()
+        got = None
+        if say:
+            say_in_app(say)
+        else:
+            got = call()
+        nearest, t0 = math.inf, time.time()
+        while time.time() - t0 < secs:
+            said = [e.get("text") or "" for e in said_since(m)]
+            x, y, *_ = tester_where()
+            nearest = min(nearest, math.dist((x, y), vat[:2]))
+            if any(s.startswith(("Finished walking", "Not walking", "No way", "Already beside")) for s in said):
+                break
+            time.sleep(0.15)
+        time.sleep(1.5)
+        return [e.get("text") or "" for e in said_since(m)], nearest, got
+
+    def first(said, begins):
+        return next((s for s in said if s.startswith(begins)), "")
+
+    def off(at):
+        x, y, *_ = tester_where()
+        return math.dist((x, y), at[:2])
+
+    def plan_line(log_at):
+        """This walk's first plan in the session log."""
+        return next((l for l in latest_app_log()[log_at:].splitlines() if "go: plan from" in l), "")
+
+    def settle(x, y, what):
+        got = visitor_tp(x, y, g + 1.5)
+        at = visitor_settled(6)
+        ok = got.startswith("arrived") and math.dist(at[:2], (x, y)) < 1 and wait(lambda: (s := seen_at()) and math.dist(s[:2], at[:2]) < 0.3, 10, 0.3)
+        run.check(f"(the visitor {what}, the app knowing where)", ok, f"{got}; at {at[0]:.1f}, {at[1]:.1f}")
+        return at
+
+    ball = None
+    moved_pal = False
+    try:
+        # dancing beside the line: kept further off than someone standing still
+        settle(bx - 6, lane + 0.9, "standing 0.9 m north of the line")
+        danced = v("animate DANCE1")
+        time.sleep(2)   # (the region's word of it to the app)
+        go_tp(run, "(the tester at the lane's west end)", *start, g + 1.5)
+        log_at = len(latest_app_log())
+        said, nearest, _ = go(f"//go xyz {to[0]},{to[1]}")
+        plan = plan_line(log_at)
+        run.check("someone dancing beside the line: the plan counts them as dancing", "1 dancing" in plan, f"{danced}; {plan[:300] or 'no plan line'}")
+        run.check("and the way keeps more than 1.15 m from them (a metre for someone standing still), arriving",
+                  nearest > 1.15 and first(said, "Finished walking") and off(to) < 1,
+                  f"nearest {nearest:.2f} m; {off(to):.1f} m from the point; " + " | ".join(said))
+        v("animate stop DANCE1")
+
+        # sitting on a dance ball on the line: gone round (until now walked through)
+        got = v(f"ball {bx - 6} {lane} {g + 0.4:.1f}", timeout=60)
+        ball = re.search(r" id ([0-9a-f-]{36})", got)
+        sat = v(f"sit {ball[1]}", timeout=20) if ball else got
+        sitting = wait(lambda: (s := seen_at()) and math.dist(s[:2], (bx - 6, lane)) < 0.8 and s[2] > g + 0.5, 10, 0.3)
+        if run.check("(the visitor sitting on a phantom dance ball on the line, the app knowing where)", ball and sat.startswith("sitting") and sitting,
+                     f"{got}; {sat}; the app has it at {seen_at()}"):
+            go_tp(run, "(the tester at the lane's west end again)", *start, g + 1.5)
+            log_at = len(latest_app_log())
+            said, nearest, _ = go(f"//go xyz {to[0]},{to[1]}")
+            plan = plan_line(log_at)
+            run.check("someone sitting on the line: the plan counts them as seated", "1 seated" in plan, plan[:300] or "no plan line")
+            run.check("and the way goes round them, never nearer than 0.7 m, arriving",
+                      nearest > 0.7 and first(said, "Finished walking") and off(to) < 1,
+                      f"nearest {nearest:.2f} m; {off(to):.1f} m from the point; " + " | ".join(said))
+
+            # to them: beside them, not into them
+            go_tp(run, "(the tester at the lane's west end for a walk to them)", *start, g + 1.5)
+            said, nearest, _ = go(f"//go person {VISITOR[0]}")
+            done = first(said, "Finished walking")
+            d = off(seen_at() or (bx - 6, lane))
+            run.check("//go person to someone sitting: ends beside them, 1 to 2.2 m off, said with where they are",
+                      re.fullmatch(rf"Finished walking: {VNAME} is .*o'clock\.", done) and 1.0 <= d <= 2.2,
+                      f"she ends {d:.1f} m from them, nearest {nearest:.2f}; " + " | ".join(said))
+        v("unsit")
+        time.sleep(1)
+        print(f"     ({v('derez Access Dance Ball')})")
+        ball = None
+
+        # the assistant's walks: the app's own way, round people, ending beside someone
+        settle(bx - 6, lane, "standing on the line")
+        go_tp(run, "(the tester at the lane's west end for the assistant's walks)", *start, g + 1.5)
+        said, nearest, got = go(call=lambda: api("SojournGo", "go", to=[to[0], to[1]]))
+        run.check("the assistant's walk to a point (SojournGo go): answered at once, said to her as her own walks are",
+                  got and got.get("walking") and re.fullmatch(r"Walking \d+ metres to \d+, \d+\.", first(said, "Walking")),
+                  f"{got}; " + " | ".join(said))
+        run.check("and round the visitor on its line, never nearer than 0.7 m, arriving",
+                  nearest > 0.7 and first(said, "Finished walking") and off(to) < 1,
+                  f"nearest {nearest:.2f} m; {off(to):.1f} m from the point")
+        go_tp(run, "(the tester back at the lane's west end)", *start, g + 1.5)
+        said, nearest, got = go(call=lambda: api("SojournGo", "go", to=vid))
+        d = off(visitor_where())
+        run.check("the assistant's walk to the visitor: said as hers are, ending beside them, 1 to 2.2 m off",
+                  got and got.get("walking") == VNAME and re.fullmatch(rf"Finished walking: {VNAME} is .*o'clock\.", first(said, "Finished walking"))
+                  and 1.0 <= d <= 2.2, f"{got}; she ends {d:.1f} m from them, nearest {nearest:.2f}; " + " | ".join(said))
+
+        # the assistant's teleport beside them, with a friend standing where it would land (2 m off on her side)
+        vx, vy, _ = settle(bx, by + 8, "standing in the north lane")
+        go_tp(run, "(the tester 10 m west of the visitor)", bx - 10, by + 8, g + 1.5)
+        if run.check("(a friend is up)", pal_up(0), ""):
+            moved_pal = True
+            pal = tcp(PAL_PORTS[0], f"tp {COURSE_REGION} {vx - 2:.2f} {vy:.2f} {g + 1.0:.1f}", 40)
+            time.sleep(2)
+            pm = re.search(r"<([-\d.]+), ([-\d.]+),", tcp(PAL_PORTS[0], "pos", 5))
+            px, py = float(pm[1]), float(pm[2])
+            m = mark()
+            got = api("SojournGo", "go", 45, to=vid, how="teleport")
+            time.sleep(1)
+            x, y, *_ = tester_where()
+            run.check("the assistant's teleport to the visitor: beside them, clear of the friend standing where it would land",
+                      got.get("teleported") and 1.4 <= math.dist((x, y), (vx, vy)) <= 3.6 and math.dist((x, y), (px, py)) >= 1.0,
+                      f"{got}; she's {math.dist((x, y), (vx, vy)):.1f} m from the visitor and {math.dist((x, y), (px, py)):.1f} m from the friend ({pal})")
+    finally:
+        try:
+            v("animate stop DANCE1")
+            v("unsit")
+            if ball:
+                v("derez Access Dance Ball")
+        except (OSError, ToolError) as e:
+            print(f"     (the visitor's tidying: {e})")
+        clear_course(tester_id)
+        visitor_tp(*VISITOR_START, region=REGION)
+        if moved_pal:
+            try:
+                tcp(PAL_PORTS[0], "tp %s %.2f %d %d" % (PAL_START[0], PAL_START[1] - 0.25, *PAL_START[2:]), 40)
+            except (OSError, ToolError) as e:
+                print(f"     (the friend's teleport back: {e})")
 
 
 def build_route_course(g):

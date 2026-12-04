@@ -301,6 +301,7 @@ class JobRunner:
         from brain import MODELS, Session
         kit = JobKit(self.brain.api, self.brain.log, job)
         kit.vr = self.brain.kit.vr
+        kit.app = getattr(self.brain.kit, "app", None)   # (Sojourn Access's own walks and its describing tool)
         s = Session(f"job:{job.id}", MODELS[job.model], job.effort, kit, False, self.brain.log, self.brain.extras,
                     turns=None)
         s.system = self.brain.job_system(job.helpers)

@@ -157,8 +157,8 @@ public sealed partial class MainForm
     void SetWalkRound(bool on)
     {
         _set.SetWalkRoundPeople(on);
-        Answer(on ? "Walking round people: //go and Walk to go round anyone standing in the way. //walkround again walks straight."
-            : "Walking straight: //go and Walk to take no notice of people, and may walk into someone standing in the way. //walkround again goes round them.");
+        Answer(on ? "Walking round people: //go, Walk to and the assistant's walks go round anyone in the way. //walkround again walks straight."
+            : "Walking straight: //go, Walk to and the assistant's walks take no notice of people, and may walk into someone in the way. //walkround again goes round them.");
     }
 
     (bool On, GridClient? Client, Simulator? Sim) _runSent;

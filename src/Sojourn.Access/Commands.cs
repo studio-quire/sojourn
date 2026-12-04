@@ -234,7 +234,7 @@ public sealed partial class Commands
         ("emptytrash", "//emptytrash", "delete everything in the Trash for good, after you confirm"),
         ("emptylostandfound", "//emptylostandfound", "delete everything in Lost and Found for good (what's returned from the world lands there), after you confirm"),
         ("run", "//run | //run on | //run off", "always run, or walk again: walking, //go and following all run while it's on"),
-        ("walkround", "//walkround | //walkround on | //walkround off", "walks by //go and Walk to go round people standing in the way, or straight again"),
+        ("walkround", "//walkround | //walkround on | //walkround off", "walks by //go, Walk to and the assistant go round people in the way, or straight again"),
         ("profile", "//profile | //profile NAME", "your own profile, to read and change; or anyone's, by name"),
         ("notes", "//notes NAME", "your own notes on someone, by name, in their profile: only you see them"),
         ("friend", "//friend NAME", "offer anyone friendship, by name"),
@@ -353,6 +353,46 @@ public sealed partial class Commands
         bool walked = await WalkAsync(target, what, stop, hint, toPerson, thing);
         if (kind == "xyz") _pointEnd = (MeIn(origin), target, level);
         return walked;
+    }
+
+    /// <summary>The assistant's go (Walk/GoApi.cs, SojournGo go): to a person or a thing in view by its id, or to a point
+    /// in her region (<paramref name="point"/>, its height NaN where not given), as `//go person`, `//go object` and
+    /// `//go xyz` go, or teleported there as `//go tp` is. A walk answers as it sets out and goes on, said to her as
+    /// her own are; a teleport answers once it's landed, with the line said.</summary>
+    public async Task<JsonObject> GoForAssistantAsync(UUID id, Vector3? point, bool teleport)
+    {
+        if (_ops.Me() is not { } me) throw new Sojourn.Core.Leap.LeapError("not in a region yet");
+        Vector3 target;
+        string what, hint;
+        UUID toPerson = default, thing = default;
+        double stop = 1.5;
+        if (point is { } p)
+        {
+            target = new Vector3(p.X, p.Y, float.IsNaN(p.Z) ? me.Pos.Z : p.Z);
+            what = string.Create(CultureInfo.InvariantCulture, $"{p.X:0.#}, {p.Y:0.#}");
+            hint = string.Create(CultureInfo.InvariantCulture, $"//go tp xyz {p.X:0},{p.Y:0}");
+            stop = 0.6;
+        }
+        else if ((await _ops.PeopleAsync(512)).FirstOrDefault(x => x.Id == id) is { } person)
+        {
+            (target, what, toPerson) = (person.Pos, person.Name, person.Id);
+            hint = $"//go tp person {person.Name}";
+        }
+        else if (await _ops.ThingAsync(id) is { } t)
+        {
+            (target, what, thing) = (t.Pos, t.Name, t.Id);
+            hint = $"//go tp object {t.Name}";
+        }
+        else throw new Sojourn.Core.Leap.LeapError("to: no one and nothing with that id is in view");
+        double distance = Math.Round(Flat(me.Pos, target), 1);
+        if (teleport)
+        {
+            var (ok, line) = await TeleportNearAsync(target, what);
+            _say(line);
+            return new JsonObject { ["teleported"] = ok, ["said"] = line, ["distance"] = distance };
+        }
+        _ = WalkAsync(target, what, stop, hint, toPerson, thing);
+        return new JsonObject { ["walking"] = what, ["distance"] = distance };
     }
 
     /// <summary>Where the last walk to a point ended, the point, and whether it was given with its height: for a route,
@@ -573,7 +613,15 @@ public sealed partial class Commands
         ulong origin = sim.Handle;   // the target's frame: a route's point past a border runs beyond 256 or below 0
         double near = Math.Max(stop, 1.2);
         var flat = new Vector2(target.X - me.Pos.X, target.Y - me.Pos.Y).Length();
-        var people = new Bystanders(toPerson);
+        // to someone she's beside already: said, no walk (a walk would be a step into them)
+        if (toPerson != UUID.Zero && AlreadyBeside(me.Pos, target, stop))
+        {
+            CancelAutoPilot();   // (a walk this one took over from may still have the region's autopilot going)
+            _say($"Already beside {what}: {_ops.Where(Person(toPerson)?.Pos ?? target) ?? Bearings.MetresTenths(flat)}.");
+            return true;
+        }
+        var people = new Bystanders(toPerson) { Through = SeatOf(toPerson) };
+        await NameSeatsAsync(me.Pos, target);
         var route = await PlanAsync(me.Pos, target, ct, people, foot);
         if (ct.IsCancellationRequested) return false;
         // no step to take for the people she's standing among: planned again without those against her (Bystanders.Beside)
@@ -615,15 +663,17 @@ public sealed partial class Commands
         }
         // (no way planned: one straight line by the region's autopilot, watched to its end)
         var r = route ?? new Route(new List<System.Numerics.Vector2> { new(target.X, target.Y) }, false) { Straight = true };
+        // to a person: ending short of them, on the way's own line (BesideThem)
+        if (toPerson != UUID.Zero) r = BesideThem(r, me.Pos, target, stop);
         var legs = r.Legs;
         // a goal out of reach (up on a stage, inside a bar): its stand-in, the nearest spot the way goes to; a way cut
-        // short of someone standing in it: where it was cut
-        Vector3 End() => r.Moved || r.InWay != null ? new Vector3(legs[^1].X, legs[^1].Y, target.Z) : target;
+        // short of someone standing in it: where it was cut; a walk to someone: the spot beside them
+        Vector3 End() => r.Moved || r.InWay != null || r.Beside ? new Vector3(legs[^1].X, legs[^1].Y, target.Z) : target;
         string Short() => r.Moved ? $"; {what} is out of reach, so as near as the way goes, {Bearings.Metres(Flat(End(), target))} short" : "";
         // a step aside for someone (Aside): the same walk to her, so the plain line, and its stretches walked unsaid
         // (their trail: its points unsaid, as a person following them says none)
         bool quiet = r.Trail || SameWalk(r, Length(me.Pos, legs) - flat);
-        if (r.Straight) _say(string.Create(CultureInfo.InvariantCulture, $"Walking {Bearings.Metres(flat)} to {what}."));
+        if (r.Straight) _say(string.Create(CultureInfo.InvariantCulture, $"Walking {Bearings.Metres(r.Beside ? Length(me.Pos, legs) : flat)} to {what}."));
         else if (r.Trail) _say($"Walking {Bearings.Metres(Length(me.Pos, legs))} to {what} the way they went{(Math.Abs(r.Rise) >= 1 ? $", {(r.Rise > 0 ? "up" : "down")} {Bearings.Metres(Math.Abs(r.Rise))}" : "")}.");
         else if (quiet) _say($"Walking {Bearings.Metres(Length(me.Pos, legs))} to {what}.");
         else
@@ -652,7 +702,7 @@ public sealed partial class Commands
             // a stand-in short of a goal on another floor that starts under AimShort from her counts as reached, and
             // the walk goes on from there as from the stand-in: a stretch that near from a standstill held her 2 s on
             // Second Life, her route's step 3 on 1212, before straight on worked)
-            double reach = r.Straight ? near : !last ? 0.5 : r.InWay != null ? 1.3 : !r.Moved ? near
+            double reach = r.Straight ? near : !last ? 0.5 : r.InWay != null ? 1.3 : r.Beside ? 0.6 : !r.Moved ? near
                 : r.Beyond && MeIn(origin) is { } fromHere && Flat(fromHere, leg) < AimShort ? AimShort : 0.6;
             var sentTo = last ? leg : AimFor(leg, origin, reach);
             var g = GlobalIn(sentTo, origin);
@@ -663,7 +713,8 @@ public sealed partial class Commands
             Leg got;
             if (r.Straight)
             {
-                bool there = await WatchWalkAsync(target, near, ct, origin, null, people, dodging);
+                bool there = r.Beside ? await WatchWalkAsync(End(), BesideReach, ct, origin, null, people, dodging, (toPerson, what))
+                    : await WatchWalkAsync(target, near, ct, origin, null, people, dodging);
                 if (people.Met == null) return there;
                 got = Leg.Met;
             }
@@ -704,7 +755,8 @@ public sealed partial class Commands
                     if (await OnFromAsync(leg, target, what, near, ct, origin, people) is { } ended) return ended;
                     onItsFloor = true;
                 }
-                else return r.Moved ? await WatchWalkAsync(leg, 0.8, ct, origin, (target, what), people) : await WatchWalkAsync(target, near, ct, origin, null, people);
+                else return r.Beside ? await WatchWalkAsync(leg, BesideReach, ct, origin, null, people, beside: (toPerson, what))
+                    : r.Moved ? await WatchWalkAsync(leg, 0.8, ct, origin, (target, what), people) : await WatchWalkAsync(target, near, ct, origin, null, people);
             }
             else if (got == Leg.Met)
             {
@@ -742,7 +794,8 @@ public sealed partial class Commands
                         case Trust.There when toGoal: return await WatchWalkAsync(aim, near, ct, origin, null, people);
                         case Trust.There when !last: continue;
                         case Trust.There:
-                            return r.Moved ? await WatchWalkAsync(leg, 0.8, ct, origin, (target, what), people) : await WatchWalkAsync(target, near, ct, origin, null, people);
+                            return r.Beside ? await WatchWalkAsync(leg, BesideReach, ct, origin, null, people, beside: (toPerson, what))
+                                : r.Moved ? await WatchWalkAsync(leg, 0.8, ct, origin, (target, what), people) : await WatchWalkAsync(target, near, ct, origin, null, people);
                         case Trust.Close:
                             if (!toGoal && r.Moved) _say($"Finished walking, as near to {what} as the way goes: {what} is {_ops.Where(target) ?? Bearings.Metres(Flat(trust.At, target))}.");
                             else _say($"Finished walking, {OffWords(Flat(trust.At, aim))} from the destination.");
@@ -791,6 +844,15 @@ public sealed partial class Commands
                 }
                 return await NoWay();
             }
+            // to a person: beside them now, or as near them as there's room with someone else beside them
+            if (toPerson != UUID.Zero && !r.Moved && !r.Trail
+                && (AlreadyBeside(from.Pos, target, stop) || again is { InWay: not null } && Flat(from.Pos, target) < BesideWithin && !OtherFloor(from.Pos, target)))
+            {
+                if (got == Leg.Met) CancelAutoPilot();   // (let go already otherwise: a second let-go is a step more)
+                await Task.Delay(700, CancellationToken.None);   // (coming to a stop: where they are is said from where she stands)
+                _say(FinishedBeside(toPerson, what));
+                return true;
+            }
             // still there, or no step further to take toward them
             // (let go already unless it was walking on when someone stepped in: letting go is a press of forward, a step more each time)
             bool walkingOn = got == Leg.Met;
@@ -798,7 +860,7 @@ public sealed partial class Commands
             // within 2 m of the point no way is planned (PlanAsync), and the straight line left is through them: it ends
             // here, unless the one the way was cut at has moved on
             if (again == null && who is { } close && Flat(from.Pos, target) < 2
-                && (!cutEnd || cutStood is { } was && OnFoot(people.To).Any(p => p.Id == close && Flat(p.Pos, was) < 0.4f)))
+                && (!cutEnd || cutStood is { } was && Others(people.To).Any(p => p.Id == close && Flat(p.Pos, was) < 0.4f)))
                 return await EndInWayAsync(close, target, walkingOn);
             // stuck within 2 m of the walk's end on its floor, where no way is planned (PlanAsync): it ends here, as a walk
             // ending that near does, rather than going straight on into what held her, twice, to the third stick's "no
@@ -816,6 +878,7 @@ public sealed partial class Commands
             // round people alone, it's the same walk still (who stepped in is said, the stretches aren't)
             float left = Length(from.Pos, legs.GetRange(i, legs.Count - i));
             r = again ?? new Route(new List<System.Numerics.Vector2> { new(target.X, target.Y) }, false);
+            if (toPerson != UUID.Zero) r = BesideThem(r, from.Pos, target, stop);
             legs = r.Legs;
             float now = Length(from.Pos, legs), more = now - left;
             // (up or down on its floor by the region's way: the rest walked unsaid, its end said as any walk's)
@@ -961,7 +1024,7 @@ public sealed partial class Commands
             return await AsBefore();
         }
         // (nor through someone standing on the straight way: the region's autopilot goes round nobody)
-        if (HeedPeople && OnFoot(people.To).Any(p => ToLine(at, target, p.Pos) < 0.8f && p.Pos.Z > Math.Min(at.Z, target.Z) - 1
+        if (HeedPeople && Others(people.To).Any(p => ToLine(at, target, p.Pos) < 0.8f + p.Wider && p.Pos.Z > Math.Min(at.Z, target.Z) - 1
                 && p.Pos.Z < Math.Max(at.Z, target.Z) + 1))
         {
             WalkNote($"go: as near as the way goes, and not on to the goal by the region: someone standing on the straight way");
@@ -1018,7 +1081,7 @@ public sealed partial class Commands
             WalkNote($"go: the stuck spot left no way, and not on by the region: {drop}");
             return null;
         }
-        if (HeedPeople && OnFoot(people.To).Any(p => ToLine(at, end, p.Pos) < 0.8f && p.Pos.Z > Math.Min(at.Z, end.Z) - 1 && p.Pos.Z < Math.Max(at.Z, end.Z) + 1))
+        if (HeedPeople && Others(people.To).Any(p => ToLine(at, end, p.Pos) < 0.8f + p.Wider && p.Pos.Z > Math.Min(at.Z, end.Z) - 1 && p.Pos.Z < Math.Max(at.Z, end.Z) + 1))
         {
             WalkNote("go: the stuck spot left no way, and not on by the region: someone standing on the straight way");
             return null;
@@ -1149,6 +1212,8 @@ public sealed partial class Commands
         /// <summary>Planned for a narrower body than the planner's (PathPlanner.Plan.Narrow): each stretch watched for her
         /// coming off the way (more than FellBy under the lowest floor the model has on it), which ends the walk.</summary>
         public bool Narrow { get; init; }
+        /// <summary>To a person, ending at a spot beside them on its own line, walked to as a point (BesideThem).</summary>
+        public bool Beside { get; init; }
     }
 
     static float Length(Vector3 from, List<System.Numerics.Vector2> legs)
@@ -1181,9 +1246,9 @@ public sealed partial class Commands
             // region from there: OnFromAsync)
             // (with no way onto the goal's floor for the planner's body, planned again for a narrower one: PathPlanner's
             // narrower, the stretches then watched for her coming off the way)
-            var plan = await planner.PlanAsync(a, feet, b, null, ct, toZ, standing, thing: foot?.Reach,
+            var plan = await planner.PlanAsync(a, feet, b, people?.Through, ct, toZ, standing, thing: foot?.Reach,
                 why: WalkMode is { } wm ? d => wm.NoteWhy("go: why: ", d) : null, wayOn: foot == null, narrower: true);
-            var line = $"go: {Walk.PathPlanner.Line(a, feet, b, toZ, plan, planner.CanAsk, standing)}";
+            var line = $"go: {Walk.PathPlanner.Line(a, feet, b, toZ, plan, planner.CanAsk, standing, people?.Seated ?? 0)}";
             if (WalkMode is { } walk) walk.Note(line);
             else Walk.WalkMode.Log(line);
             // (a storey or more under it, where its floor meets hers only far off, as in the room under someone upstairs
@@ -1328,7 +1393,7 @@ public sealed partial class Commands
     {
         if (_ops.Me() is not { } me) return (false, "Not in a region yet.");
         var person = await PersonAtAsync(target);
-        var at = person != null ? await BesideAsync(person.Pos, me.Pos) : new Vector3(target.X, target.Y, Math.Max(target.Z, me.Pos.Z));
+        var at = person != null ? await BesideAsync(person.Pos, me.Pos, person.Id) : new Vector3(target.X, target.Y, Math.Max(target.Z, me.Pos.Z));
         OwnTeleport = true;
         JsonObject r;
         try
@@ -1374,36 +1439,53 @@ public sealed partial class Commands
     /// stand (PathPlanner): the nearest spot to that which their floor reaches in a near-straight line (back from a
     /// stage's edge, this side of a wall), at its height; another side when that one is off what they stand on or
     /// behind something; that first side if none is better. Without it, or where the model hasn't what they stand on,
-    /// that side at their height, a little over it, so a person on a stage lands her on the stage, not the ground.</summary>
-    async Task<Vector3> BesideAsync(Vector3 them, Vector3 from)
+    /// that side at their height, a little over it, so a person on a stage lands her on the stage, not the ground.
+    /// Not among other people (2026-12-04, a tester's friend left standing among dancers): a side with someone else
+    /// within their disc and her own half width and a little of the spot (PathPlanner.Someone: further for someone
+    /// dancing) is taken only where every side is, and a metre further out is tried before that.</summary>
+    async Task<Vector3> BesideAsync(Vector3 them, Vector3 from, UUID who = default)
     {
         var away = new System.Numerics.Vector2(from.X - them.X, from.Y - them.Y);
         double toward = away.LengthSquared() > 0.01f ? Math.Atan2(away.Y, away.X) : 0;
         var centre = new System.Numerics.Vector2(them.X, them.Y);
-        System.Numerics.Vector2 Side(int k) => centre + Beside * new System.Numerics.Vector2((float)Math.Cos(toward + k * Math.PI / 4), (float)Math.Sin(toward + k * Math.PI / 4));
-        var straight = new Vector3(Side(0).X, Side(0).Y, them.Z + 0.3f);
+        System.Numerics.Vector2 Side(int k, float apart) => centre + apart * new System.Numerics.Vector2((float)Math.Cos(toward + k * Math.PI / 4), (float)Math.Sin(toward + k * Math.PI / 4));
+        var sides = new[] { 0, 1, -1, 2, -2, 3, -3, 4 };
+        var rings = new[] { Beside, Beside + 1 };
+        // (others on their floor, standing or sitting, as their discs: a spot this near one is among them)
+        var others = HeedPeople && who != UUID.Zero ? Others(who).Where(p => Math.Abs(p.Pos.Z - them.Z) < 2).ToList() : new List<Near>();
+        bool Clear(System.Numerics.Vector2 at) => !others.Any(p => System.Numerics.Vector2.Distance(new(p.Pos.X, p.Pos.Y), at) < p.R + AmongBy);
+        var straight = new Vector3(Side(0, Beside).X, Side(0, Beside).Y, them.Z + 0.3f);
+        // (no model to ask: the first side clear of others, nearest first, else her side)
+        var clearSide = rings.SelectMany(a => sides.Select(k => Side(k, a))).Where(Clear).Select(at => (System.Numerics.Vector2?)at).FirstOrDefault();
+        if (clearSide is { } cs) straight = new Vector3(cs.X, cs.Y, them.Z + 0.3f);
         if (Planner is not { CanAsk: true } planner || Beyond(them)) return straight;
         // her own middle over her feet: what's added to a floor to stand her on it
         float half = FeetZ?.Invoke() is { } feet && _ops.Me() is { } me ? Math.Clamp(me.Pos.Z - feet, 0.5f, 1.5f) : 0.95f;
-        Vector3? first = null;
-        foreach (int k in new[] { 0, 1, -1, 2, -2, 3, -3, 4 })
-        {
-            var side = Side(k);
-            Walk.PathPlanner.Plan? plan;
-            try { plan = await planner.PlanAsync(centre, them.Z - 0.95f, side, null, default, them.Z); }
-            catch (Exception x) { Walk.WalkMode.Log($"beside: {x.Message}"); return first ?? straight; }
-            if (plan is { FloorKnown: false }) return straight;
-            if (plan is not { Waypoints.Count: > 0 }) continue;
-            var end = plan.Waypoints[^1];
-            float apart = System.Numerics.Vector2.Distance(end, centre);
-            var spot = new Vector3(end.X, end.Y, plan.GoalFloor + half + 0.3f);
-            bool open = apart >= 1 && plan.Length < apart + 1, level = Math.Abs(plan.GoalFloor - plan.StartFloor) < 0.5f;
-            Walk.WalkMode.Log($"beside {them}: side {k} at {end}, {apart:0.0} m off, {plan.Length:0.0} m round, floor {plan.GoalFloor:0.00} (theirs {plan.StartFloor:0.00})");
-            if (open && level) return spot;
-            if (open) first ??= spot;
-        }
-        return first ?? straight;
+        Vector3? first = null, crowded = null;
+        foreach (var apartFrom in rings)
+            foreach (int k in sides)
+            {
+                var side = Side(k, apartFrom);
+                Walk.PathPlanner.Plan? plan;
+                try { plan = await planner.PlanAsync(centre, them.Z - 0.95f, side, null, default, them.Z); }
+                catch (Exception x) { Walk.WalkMode.Log($"beside: {x.Message}"); return first ?? crowded ?? straight; }
+                if (plan is { FloorKnown: false }) return straight;
+                if (plan is not { Waypoints.Count: > 0 }) continue;
+                var end = plan.Waypoints[^1];
+                float apart = System.Numerics.Vector2.Distance(end, centre);
+                var spot = new Vector3(end.X, end.Y, plan.GoalFloor + half + 0.3f);
+                bool open = apart >= 1 && plan.Length < apart + 1, level = Math.Abs(plan.GoalFloor - plan.StartFloor) < 0.5f, clear = Clear(end);
+                Walk.WalkMode.Log($"beside {them}: side {k} at {end}, {apart:0.0} m off, {plan.Length:0.0} m round, floor {plan.GoalFloor:0.00} (theirs {plan.StartFloor:0.00}){(clear ? "" : ", among people")}");
+                if (open && level && clear) return spot;
+                if (open && clear) first ??= spot;
+                else if (open && apartFrom == Beside) crowded ??= spot;
+            }
+        return first ?? crowded ?? straight;
     }
+
+    /// <summary>How much further than someone's disc a spot she's set down at keeps from them (BesideAsync): her own half
+    /// width and a little.</summary>
+    const float AmongBy = 0.6f;
 
     /// <summary>Waits for the walk to end, then says Radegast's line; walking to a stand-in for a goal out of reach
     /// (<paramref name="outOfReach"/>), how near that is to it. It has ended when she has stopped near the target, stood
@@ -1421,7 +1503,7 @@ public sealed partial class Commands
     /// 2 m from its end (people.Met who: the caller plans afresh). A walk that ends short up against someone says who
     /// in place of "something was in the way".</summary>
     async Task<bool> WatchWalkAsync(Vector3 target, double near, CancellationToken ct, ulong origin, (Vector3 At, string What)? outOfReach = null,
-        Bystanders? people = null, bool dodge = false)
+        Bystanders? people = null, bool dodge = false, (UUID Id, string What)? beside = null)
     {
         long start = Environment.TickCount64, stillSince = start, nearerAt = start, noNearer = 0;
         bool moved = false, again = false, pushed = false, letGo = false, nearer = false, travelling = false;
@@ -1429,7 +1511,7 @@ public sealed partial class Commands
         double nearest = Flat(last, target);
         var heard = _ops.Client is { } c0 ? SelfUpdateGuard.LastArrival(c0) : null;   // (an update from before the walk)
         // (someone standing on the very spot, a walk too short to have been planned: let go within reach, as of a person walked to)
-        bool taken = HeedPeople && people != null && OnFoot(people.To).Any(p => Flat(p.Pos, target) < 0.9f && Math.Abs(p.Pos.Z - target.Z) < 2);
+        bool taken = HeedPeople && people != null && Others(people.To).Any(p => Flat(p.Pos, target) < 0.9f && Math.Abs(p.Pos.Z - target.Z) < 2);
         while (!ct.IsCancellationRequested)
         {
             await Task.Delay(250, CancellationToken.None);
@@ -1502,6 +1584,11 @@ public sealed partial class Commands
             if (!arrived && !crossing && off >= 2.5 && !(people != null && Against(people, me.Pos, target) != null))
                 NoteStuck("go: ended short", InFrame(me.Pos, origin, me.Region), target, target, origin);
             if (!arrived) CancelAutoPilot();
+            if (beside is { } b && off < 2.5 && !crossing)
+            {
+                _say(FinishedBeside(b.Id, b.What));
+                return true;
+            }
             if (outOfReach is { } o && off < 2.5)
             {
                 _say($"Finished walking, as near to {o.What} as the way goes: {o.What} is {_ops.Where(o.At) ?? Bearings.Metres(Flat(me.Pos, o.At))}.");

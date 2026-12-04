@@ -198,6 +198,7 @@ public sealed partial class MainForm : Form
         if (host.Audio is { } audio) audio.ConversationSound = false;
         host.Social.AppAlertSound = true;
         host.Session.Api.Register(new Sojourn.Access.Walk.WalkApi(host.Session, _walk, f => (Task)Invoke(f)));
+        host.Session.Api.Register(new Sojourn.Access.Walk.GoApi(host.Session, _cmd));   // (the assistant's walks and hops, the app's own way)
         _set.Register(host.SettingsApi, () => BeginInvoke(() => { RefreshHistories(); _walk?.ApplyFootsteps(); }), view, host.Audio?.Sounds,
             (() => host.Session.Camera.FarClip, f => { host.Settings.DrawDistance = f; host.SaveSettings(); host.Session.Camera.SetFarClip(f); }));
         StartNames();
@@ -793,7 +794,7 @@ public sealed partial class MainForm : Form
         //stopanimations: when you're told you're stuck in a pose
         //hover, //displayname, //maturity: say each; with a value, change it
         //run: always run (walking, //go and following), or walk again
-        //walkround: //go and Walk to go round people standing in the way, or straight again
+        //walkround: //go, Walk to and the assistant's walks go round people in the way, or straight again
         //profile: your own profile, to read and change, and your picture; //profile NAME: anyone's
         //notes NAME: your own notes on someone
         //about: which version this is

@@ -568,7 +568,9 @@ docstring with its checks in full):
   as she leaves and the new one never send it, though it holds it, so any viewer's counts read none there (seen
   2026-11-28); Second Life sends neither.
 - **walking**, **a teleport**, **the assistant's walk**: a `//go`, Ctrl+Shift+H and a `//tp` checked against the
-  region's positions; the session's autopilot stopping about its stop distance short. Walking also has a `//go` onto a
+  region's positions; the session's autopilot stopping about its stop distance short (the step's name is older: since
+  2026-12-04 the assistant here walks as `//go` does, checked in walking round dancers and people sitting, and the
+  session's autopilot is the VR client's assistant's, keep in place's and an agent driving the app's). Walking also has a `//go` onto a
   plinth with no steps and a wall put across the way once she's walking, and checks the session log's lines for it
   (`docs/access-app.md` > Walk mode > Why a walk went as it did, in her log): the plan, the planner's reasons, the stuck
   line (the wall named from her shin up, the floor ahead, what's either side, the parcel by name and id), the line at
@@ -770,7 +772,7 @@ docstring with its checks in full):
   The visitor standing on the line of a 16 m `//go`: gone round, arriving on the point, never nearer it than 0.7 m,
   the visitor where it stood, and said as the plain walk it is to her (under a metre longer: no "around", no
   stretches); `//go person` to the visitor is a plain walk to it, nobody said to
-  be in the way, ending beside it (how near isn't checked closely: letting go is a step whichever way she last faced);
+  be in the way, ending beside it, 1 to 2.2 m off, "Finished walking: Access Visitor is ...";
   the visitor in the middle of a passage 2.25 m wide between the pen and a block south of it, too narrow to pass it
   in: the way round the block, a couple of metres longer, said with its name and stretches, each stretch said; a wall
   across the south lane with a doorway, the visitor landing in the doorway once she has set out: round the wall's
@@ -789,6 +791,16 @@ docstring with its checks in full):
   length (the 10 to 12 m it'll go, the under a metre it doesn't say) was asked of it directly, not on the grid:
   `PathPlanner.Solve` called by reflection with slabs for walls, from a scratch program; the figures are in
   `docs/access-app.md` at `//go` > People on the way.
+- **walking round dancers and people sitting** (about a minute and a half, no renderer needed; Claude Opus 5.5, 2026-12-04,
+  after a tester's friend went visibly through dancers at clubs and ballrooms): in Atelier East's south lane. The
+  visitor dancing (`animate DANCE1`) 0.9 m off the line of a 16 m `//go`: the plan's log line counts one dancing and
+  the way keeps more than 1.15 m from it (someone standing still gets a metre), arriving; the visitor sitting on a
+  phantom dance ball on the line (the visitor's `ball` and `sit`): counted as seated and gone round, never nearer than
+  0.7 m; `//go person` to it sitting there: ends 1 to 2.2 m off, said with where it is; the assistant's walk
+  (`SojournGo go`) to a point past the visitor standing on the line: answered at once, said as her own walks are,
+  round it; and to the visitor: ends beside it the same way; the assistant's teleport to the visitor (`how:
+  teleport`) with a friend standing 2 m off on her side, where it would have landed: lands beside the visitor and
+  clear of the friend.
 - **recording a route** (about 2 minutes, no renderer needed): in Atelier East, north of the walk course, a wall with a
   doorway; in walk mode R starts recording, held Up walks through the doorway, taps of Right turn east, held Up walks on,
   then waits: P and P again on the spot a wait as long, said, Backspace taking it back, again and kept, R counting it,
@@ -1009,20 +1021,25 @@ other avatar is before and after comes from the agent API (`TesselAgent people`,
    one of them is moved or she gets no nearer, how far apart are their positions? On OpenSim that's 0.6 to 0.75 m,
    and the 0.75 m a way keeps (`PathPlanner.PersonR` plus the body's 0.3) is set from it.
 2. **Round someone standing** (`//walkround on`, so walks heed people again): the same walk. Wanted: the plain
-   "Walking 20 metres to ..." (a step aside for one person isn't said; the walk log's `(round 1)` shows it was
+   "Walking 20 metres to ..." (a step aside for one person isn't said; the walk log's `round 1 of them` shows it was
    planned), an arrival under a metre from the point, the other avatar where they stood to within
    0.1 m, no bump notice for them. From positions sampled a few times a second, the nearest she came to them: the
-   way's line keeps 0.75 m, a metre where there's room. If Second Life's avatars touch further out than that,
+   way's line keeps 0.75 m, a metre where there's room (1.05 and 1.3 m from someone dancing). If Second Life's avatars touch further out than that,
    `PathPlanner.PersonR` grows; if nearer, it can come down, which is what narrow places want (8).
-3. **Does it count the right people?** The walk log's "N standing" against who is really on their feet nearby,
-   somewhere with a dozen people: are people behind the camera or far off missing (Second Life sends avatars by its
-   own rules), and do people sitting on things get left out as meant? A person sitting on the ground: counted?
+3. **Does it count the right people?** The walk log's "N people (S seated, D dancing)" against who is really
+   nearby, somewhere with a dozen people: are people behind the camera or far off missing (Second Life sends avatars
+   by its own rules), are people sitting counted where they sit (their seat in view), and is someone on a club's dance
+   machine, or on a couples' dance ball named for dancing, counted as dancing? Someone dancing from a HUD of their own
+   isn't (it can't be told from an AO): how many at a club are that?
    And someone who has just left: the other avatar teleporting away from the line, then the same walk at once and
    again ten seconds on. Is "around NAME" still said for someone who isn't there (a copy an avatar leaves behind is
    dropped some seconds after the region's list stops naming them), and for how long?
-4. **Sitting people**: someone seated on a pose ball or a chair on her line. We don't go round them, on the reading
-   that a seated avatar has no body to walk into: is that true on Second Life (no bump, nobody moved)? If not, they
-   count too.
+4. **Sitting and dancing people**: someone seated on a pose ball or dance ball on her line is gone round since
+   2026-12-04 (a tester's friend went visibly through dancers; a seated avatar has no body to bump, but walking
+   through one is still seen). Seen from the other person's viewer, does the way keep clear of them, and of someone
+   dancing (1.05 m from their middle, 1.3 m where there's room)? Does a walk to someone end beside them, 1 to 2 m
+   off ("Finished walking: NAME is ..."), and not up against them as it did (0.5 to 0.8 m in her logs)? Does the
+   assistant's walk to someone do the same?
 5. **A doorway**: the other avatar standing in one, the walk's point inside. Wanted: "... is in the way and there's no
    short way round, so only as far as them.", then "Finished walking, N metres from the destination: NAME is in the
    way, ...", her standing about 1.5 m from them, no teleport. Then the same walk from 15 m off, the other stepping

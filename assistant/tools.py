@@ -427,15 +427,16 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
         region, glob = await kit.here()
         gx, gy = glob[0] - region[0], glob[1] - region[1]  # this region's corner, global metres
         target = None
+        target_id = None  # the person or thing in view it's to (Sojourn Access walks to them its own way)
         if re.fullmatch(r"[0-9a-f-]{36}", to):
             r = await kit.call("TesselObjects", "get", ids=[to], timeout=1.5)
             if r.get("objects"):
                 p = r["objects"][0]["pos"]
-                target = (p[0], p[1], p[2])
+                target, target_id = (p[0], p[1], p[2]), to
             else:
                 ps = {p["id"]: p for p in await kit.people()}
                 if to in ps and ps[to].get("pos"):
-                    target = tuple(ps[to]["pos"])
+                    target, target_id = tuple(ps[to]["pos"]), to
                 else:
                     try:  # a landmark
                         kit.did("teleporting by landmark")
@@ -448,13 +449,13 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
             if m:
                 target = (float(m[1]), float(m[2]), float(m[3]) if m[3] else region[2])
             elif (found := await by_name(to)) is not None:
-                if isinstance(found, dict):
+                if isinstance(found, dict) and "ambiguous" in found:
                     return text(found)
                 if isinstance(found, str):
                     kit.did("teleporting by landmark")
                     await kit.call("TesselAgent", "teleportLandmark", item_id=found, wait=30)
                     return text("teleport started (by landmark)")
-                target = found
+                target, target_id = found["pos"], found.get("id")
             else:
                 m = re.fullmatch(r"(.+?)\s+(-?[\d.]+)\s*[, ]\s*(-?[\d.]+)\s*(?:[, ]\s*(-?[\d.]+))?", to)
                 name, xyz = (m[1], (float(m[2]), float(m[3]), float(m[4] or 30))) if m else (to, (128, 128, 30))
@@ -466,7 +467,18 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
                     return error(str(e))
                 return text(r if r.get("teleported") else {**r, "note": f"teleport to {name} started, not arrived yet"})
         dist = math.dist(region[:2], target[:2])
-        if how == "walk" or (how == "auto" and not kit.vr and dist < 40):
+        walk = how == "walk" or (how == "auto" and not kit.vr and dist < 40)
+        if getattr(kit, "app", None) == "access":
+            # Sojourn Access walks the way its person's own //go does (round things and people, ending beside a person,
+            # each line said to them) and lands a teleport beside a person clear of others; the session's autopilot
+            # below walks straight through people (a tester's friend went visibly through dancers, 2026-12)
+            kit.did(f"{'walking' if walk else 'teleporting'} {dist:.0f} m")
+            try:
+                r = await kit.call("SojournGo", "go", 40, to=target_id or list(target), how="walk" if walk else "teleport")
+            except ApiError as e:
+                return error(str(e))
+            return text({**r, "note": "the app tells the person how it goes and where they end up; no need to repeat that"})
+        if walk:
             kit.did(f"walking {dist:.0f} m")
             await kit.call("LLAgent", "startAutoPilot", target_global=[gx + target[0], gy + target[1], target[2]], stop_distance=1.5)
             return text({"walking": True, "distance": round(dist, 1)})
@@ -492,7 +504,7 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
         return text({**r, "distance": round(dist, 1)})
 
     async def by_name(words):
-        """A place for words: a position (one thing in view fits), a landmark id, candidates (a dict), or None."""
+        """A place for words: {pos, id} (one thing or person in view fits), a landmark id, candidates ({ambiguous, ...}), or None."""
         words = re.sub(r"^(the|a|an|my)\s+", "", words.strip(), flags=re.I)
         r = await kit.call("TesselObjects", "nearby", 10, dist=96.0, limit=120, timeout=3)
         objs = sorted(((like(o.get("name", ""), words), o) for o in r.get("objects", [])), key=lambda x: -x[0])
@@ -503,7 +515,7 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
                 objs.append((s, {"name": p.get("display_name"), "pos": p["pos"], "dist": p.get("dist"), "id": p.get("id")}))
         objs.sort(key=lambda x: -x[0])
         if len(objs) == 1 or (objs and objs[0][0] >= 0.9 and (len(objs) == 1 or objs[1][0] < 0.9)):
-            return tuple(objs[0][1]["pos"])
+            return {"pos": tuple(objs[0][1]["pos"]), "id": objs[0][1].get("id")}
         if objs:
             return {"ambiguous": words, "candidates": [{"id": o.get("id"), "name": o.get("name"), "dist": o.get("dist")} for _, o in objs[:6]],
                     "hint": "go to one by id, or ask_choice"}

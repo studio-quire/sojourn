@@ -839,7 +839,7 @@ Radegast's syntax, so blind residents' notecard routes run as they are; typed in
 | `//ride` / `stop` / `describe` / `more` | record a ride: start (or, recording, how it's going), stop, have it told, tell more (walk mode's C and Shift+C; Walk mode > Recording a ride) |
 | `//text` / `//text NAME` | floating text: what you're sitting on shows (walk mode's Shift+V), or the nearest thing within 30 m with that name in its name ("Ride Train shows: Throttle 30%, Speed 11 km/h.") |
 | `//run` / `//run on` / `//run off` | Always run (Radegast's World > Always Run; also World's menu and Alt+0's Walking): on, walk mode's arrows, `//go` and following run rather than walk; `//run` alone turns it the other way, said ("Always running: ...", "Walking again: ..."). Kept (`walk_always_run`) |
-| `//walkround` / `//walkround on` / `//walkround off` | whether `//go` and Walk to go round people standing in the way (People on the way, below; also World's menu and Alt+0's Walking): `//walkround` alone turns it the other way, said ("Walking round people: ...", "Walking straight: ..."). Kept (`walk_round_people`, on) |
+| `//walkround` / `//walkround on` / `//walkround off` | whether `//go`, Walk to and the assistant's walks go round people in the way (People on the way, below; also World's menu and Alt+0's Walking): `//walkround` alone turns it the other way, said ("Walking round people: ...", "Walking straight: ..."). Kept (`walk_round_people`, on) |
 | `//outfit` | what you're wearing, by name (Ctrl+Shift+W) |
 | `//saveoutfit NAME` | what you're wearing saved as an outfit: a folder NAME in My Outfits with a link to each thing (with no name, it asks; also World > Save your outfit...) |
 | `//upload` / `//upload PATH` | upload a file: the Open window, or the file at PATH (Ctrl+U; Uploading, below) |
@@ -915,9 +915,23 @@ as Up (a train opened a step by the first tap after a `//go`).
 232, 43, around something in the way: 3 stretches." (to another floor, "..., up 3 metres: 5 stretches."), then each new
 stretch ("2 of 3: 2 m to the west-northwest."). It
 ends, once the avatar has stopped or is getting no nearer (below), with "Finished walking, under a metre from the
-destination." (or how far, and "something was in the way" when it stalled), the cue such routes wait for. To a person or a thing it stops 1.5 m
-short: the region's autopilot, heading for their middle, is let go once within that (it pushed on into the visitor's
-body for 42 s, never still enough to finish, 2026-11-08). On Second Life each stretch is sent at her own height, not
+destination." (or how far, and "something was in the way" when it stalled), the cue such routes wait for. To a thing it stops 1.5 m
+short: the region's autopilot, heading for its middle, is let go once within that (heading for the visitor's middle
+it pushed on into its body for 42 s, never still enough to finish, 2026-11-08). To a person it ends at a spot 1.5 m
+short of them on the way's own line, walked to as a point (`Commands.BesideThem`; Claude Opus 5.5, 2026-12-04): let go
+1.5 m out as for a thing, on Second Life she went on to end 0.5 to 0.8 m from them, every walk to a person in the blind
+tester's logs from 2026-11-21 to 29, up against them and, for someone dancing, in among their moves (a tester's friend
+at clubs and ballrooms, 2026-12-01). The spot is where the way first comes within 1.5 m of them, so it keeps the room
+the way keeps from everyone else. It ends "Finished walking: Kestrel is 1 metre, twelve o'clock." (where they are
+now, from her); within 2 m of them already, there's no walk: "Already beside Kestrel: 2 metres, one o'clock." A way cut
+short of someone else within 3 m of them (someone beside them, a dance partner) ends at the cut the same way, as near
+them as there's room, not as a walk cut short of someone in the way. To someone on another floor only the last
+stretch is shortened, and only one long enough to keep the spot on their floor (not back down the stairs that lead up
+to them); a shorter one is walked to them and let go as before, and so is a walk along their trail or to a stand-in
+short of someone out of reach. Someone sitting on something small (a dance ball, a pose ball, a stool or a chair, 1.3 m
+across at most) is planned to through their seat (`Commands.SeatOf`): the seat had been taken for their floor, out of
+reach of hers, and the walk went by their trail to where they last stood and on into them (the scripted test's dance
+ball, 2026-12-04); on a sofa or a bench they're a goal out of reach on it, walked as near as the way goes, as before. On Second Life each stretch is sent at her own height, not
 the point's (Paths, below: given a point above her, its autopilot leaves her east of it). A corner under 1.2 m from her
 is sent 1.4 m out along its stretch (`Commands.AimFor`, 2026-11-24): from a standstill Second Life's autopilot left her
 standing, without a word, for stretches of 0.8 to 1.05 m and walked her on 1.14 and 1.22 (`docs/access.md` > Open
@@ -936,16 +950,24 @@ being bumped is noticed in Second Life (viewers have bump notices), so the cost 
 case rather than mending it after. How it goes:
 - **Hers to turn off** (2026-11-09, the evening): the setting `walk_round_people`, on unless she turns it off, by
   `//walkround` (alone the other way, or `on` / `off`), World > Walk round people (a check) or Alt+0's Walking, and
-  on the agent API. Said either way: "Walking round people: //go and Walk to go round anyone standing in the way.
-  //walkround again walks straight." and "Walking straight: //go and Walk to take no notice of people, and may walk
-  into someone standing in the way. //walkround again goes round them." Off, walks are planned and walked as they
+  on the agent API. Said either way: "Walking round people: //go, Walk to and the assistant's walks go round anyone in
+  the way. //walkround again walks straight." and "Walking straight: //go, Walk to and the assistant's walks take no
+  notice of people, and may walk into someone in the way. //walkround again goes round them." Off, walks are planned and walked as they
   were before that day (below, what walking into someone does). It's new and untried on Second Life, and she may
   simply prefer straight walks. A walk under way goes by it from its next look. `SOJOURN_WALK_PEOPLE=0` in the
   environment is off whatever the setting, for tests.
-- **Who counts**: everyone on their feet in her region who is standing still, and anyone walking within 6 m of her
-  (they'll be about there still as she passes). Not the person the walk is to, and not people sitting (on OpenSim a
-  seated avatar has no body to walk into; Second Life untried). The way's line keeps 0.75 m from each one's middle,
-  a metre where there's room.
+- **Who counts**: everyone in her region who is still, standing or sitting (a seated one where their seat puts them),
+  and anyone moving within 6 m of her (they'll be about there still as she passes). Not the person the walk is to.
+  The way's line keeps 0.75 m from each one's middle, a metre where there's room; from someone dancing, 1.05 m and
+  1.3 m (`PathPlanner.DancerR`). Sitting people count since 2026-12-04 (Claude Opus 5.5): a seated avatar has no body
+  to bump, but walking through one is walking through someone to everyone watching, and couples' dances and
+  ballrooms seat their dancers (a tester's friend went visibly through dancers at clubs and ballrooms and was once
+  left standing among them, 2026-12-01). Dancing is what the region says of their animations (`Commands.Dancing`):
+  one of Second Life's own dances, or an animation that something in view started and they neither wear nor sit on
+  (a club's dance machine or dance ball, a partner's couples' dance worn on the body), or a seat named for dancing
+  ("Couples Dance Ball", a ballroom's; its name asked for once, a second at most, before the walk plans). A dance
+  from a HUD of their own can't be told from an AO's stand, which comes the same way (others never see a HUD), nor a
+  seat's own dance from a chair's sit but by its name; those people get the room of someone standing or sitting.
 - **What she hears**: a way round people that's under a metre longer than the straight line is the same walk to her,
   so the plain line, "Walking 16 metres to 240, 72.", and its stretches are walked unsaid (`Aside`; until the evening
   of 2026-11-09 it was "..., around Kestrel: 2 stretches." and "2 of 2: 10 metres to the east.", for a first stretch
@@ -955,7 +977,7 @@ case rather than mending it after. How it goes:
   of its own, with only people in the way (someone in a passage too narrow to pass them in, several across the line
   close by): "Walking 13 metres to 249, 77, around Kestrel: 3 stretches." ("Kestrel and Mira", "3 people"), each
   stretch said. With things in the way too, the line as it was.
-- **Someone stepping in** after the way was planned: as she walks it looks ahead along its line (0.7 m either side),
+- **Someone stepping in** after the way was planned: as she walks it looks ahead along its line (0.7 m either side, and a dancer's extra room),
   two seconds of her own going and 4 m at least, for anyone not allowed for, there for a quarter of a second (someone
   beside or behind her isn't in it, nor someone ahead walking the same way as fast as she is: the person she's going
   somewhere with), and plans afresh from where she is. What's said goes by how much longer the new way is than what
@@ -1024,9 +1046,10 @@ case rather than mending it after. How it goes:
   way round had been 20 m longer.) Bodies on OpenSim meet at about 0.5 m (above), so 1.6 to 1.8 m
   of corridor is what passing someone without touching takes: the rest is the room it keeps and the grid. Whether
   that suits Second Life's shops and clubs is for the checklist there.
-- **Not covered**: a walk of under 2 m or across a border (neither is planned), walk mode's own keys, following and
-  the assistant's walks (the session's autopilot), which go as they did. And nothing here is tried on Second Life yet
-  (`docs/access-testing.md` > Walking round people on Second Life).
+- **Not covered**: a walk of under 2 m or across a border (neither is planned), walk mode's own keys, following, and
+  the session's autopilot (keep in place's walk back, an agent driving the app by `LLAgent startAutoPilot`), which go
+  as they did. The assistant's walks go this way since 2026-12-04 (The assistant's walking, below). And nothing here
+  is tried on Second Life yet (`docs/access-testing.md` > Walking round people on Second Life).
 - On the local grid (2026-11-09) the walk that slid, 22 m with the visitor 4 m along it, ends on the point in 11 s,
   four of four, never nearer the visitor than 1.4 m, the visitor not moved (said then as "Walking 23 metres to 84,
   46, around Walk Visitor: 2 stretches.", now as the plain line); the doorway, the stepping in and the rest are the
@@ -1077,8 +1100,12 @@ spot is planned out from where they stand (`Commands.BesideAsync`, the walk's `P
 side their floor reaches in a near-straight line, at that floor's height; if it's off what they stand on (beyond a
 stage's edge) or behind something, the next side round, up to all eight; none better, that first side. Without the
 model, or where it hasn't what they stand on, that side at their height, a little over it, so someone up on a stage
-still has her land on the stage, not on the ground under them. The assistant's own go tool teleports 2 m short of a
-person or thing on the side she comes from, at its height, and faces it on the desktop, but doesn't plan the spot.
+still has her land on the stage, not on the ground under them. Not among other people (2026-12-04, after a tester's
+friend was left standing among dancers): a side with someone else, standing or sitting, within their disc (People on
+the way, above: wider for someone dancing) and 0.6 m more of its spot is taken only where every side is, and a ring a
+metre further out is tried before that. The assistant's teleports in this app land the same way (The assistant's
+walking, below); the VR client's go tool teleports 2 m short of a person or thing on the side she comes from, at its
+height, and faces it on the desktop, but doesn't plan the spot.
 
 ### Walk mode
 
@@ -1660,7 +1687,7 @@ so the two answer alike: the test compares them). Prims count at once; sculpts a
 disk cache, shared with the renderer), nearest first within the draw distance (64-256 m). The ground is the region's
 heightmap. How it's built: How it fits, below.
 
-**Paths** (`Walk/PathPlanner.cs`) for `//go`, walk to, follow and the assistant's walks (`LLAgent startAutoPilot`): the
+**Paths** (`Walk/PathPlanner.cs`) for `//go`, walk to, the assistant's walks, follow and the session's autopilot (`LLAgent startAutoPilot`): the
 collision model's solid triangles over the walk's area plus 12 m, on a grid of 0.25 m cells, what stands between knee
 and head height (0.45-1.8 m over the floor) as obstacles; nearer than 0.3 m to them is blocked (a 0.8 m doorway still
 passes), and A* pays more within 0.75 m, so the path keeps to the middle of gaps; then pulled straight where a line
@@ -2054,8 +2081,8 @@ again from there counting the spot it left; "walking and following up steps the 
 and trusting the region's.
 
 People, where the caller gives them
-(`//go` and Walk to: People on the way, above; follow and the assistant's walks give none), are discs of 0.45 m on the
-floor they stand on, kept off like walls but never walls: stepping in among the cells within 0.3 m of one costs the
+(`//go`, Walk to and the assistant's walks: People on the way, above; follow and the session's autopilot give none),
+are discs of 0.45 m (0.75 m for someone dancing) on the floor they're on, standing or sitting, kept off like walls but never walls: stepping in among the cells within 0.3 m of one costs the
 search 38 cells, once, instead of their being closed (so a way round is taken up to 10 to 12 m longer, no further;
 landing off a stage's edge among people standing at its foot too), and what can be reached at all is reckoned without
 them. So a way that has to cross someone
@@ -3674,11 +3701,21 @@ it).
   on SojournSettings (section "access", so the assistant can change them when asked), kept in access-settings.json
   (`Walk`, only what differs from the defaults); the reader's own (`screen_reader`, `announce_*`) are A1's. Nothing
   touches the VR client's menu.
-- **The assistant's walking** (`LLAgent startAutoPilot`, the session's client-side autopilot) goes round what's in the
-  way (Paths, above, through `Motion.Router`), and steers here by the avatar dead-reckoned between the region's updates
-  (`Motion.DeadReckon`, set by this app only; the VR client's walks are as they were): steering by the position last
-  heard, it ran up to 2.3 m past the target; dead-reckoned it ends 1.1-1.2 m short with its 1.5 m stop distance.
-  `SOJOURN_DEAD_RECKON=0` turns it off, for comparing. `PersonOps.Me()` (bearings, `//status`) reads the same position.
+- **The assistant's walking** goes this app's own way (Claude Opus 5.5, 2026-12-04): its go tool, told by the
+  sidecar's hello that it's in Sojourn Access (`kit.app`, jobs' too), calls `SojournGo go` (`Walk/GoApi.cs`,
+  `Commands.GoForAssistantAsync`) with the person's or thing's id or the point, and the walk is `//go person`,
+  `//go object` or `//go xyz`'s, round things and people, ending beside a person, each line said to her as her own
+  walks' are; it answers at once with `{walking, distance}`. Its in-region teleports (in the headset, or 40 m and over)
+  are `//go tp`'s, landing beside a person clear of others, answered with the line said. RLV holds it as it holds
+  `startAutoPilot` (`RlvOps`: standing up), the teleports lower down; incognito refuses it, as it does the autopilot.
+  Until then the assistant walked by the session's client-side autopilot (`LLAgent startAutoPilot`), straight through
+  people, and a tester's friend walking to people through the assistant went visibly through dancers. That autopilot
+  stays for other callers (keep in place's walk back, an agent driving the app through the API, the VR client): it
+  goes round what's in the way here (Paths, above, through `Motion.Router`) but not round people, and steers by the
+  avatar dead-reckoned between the region's updates (`Motion.DeadReckon`, set by this app only; the VR client's walks
+  are as they were): steering by the position last heard, it ran up to 2.3 m past the target; dead-reckoned it ends
+  1.1-1.2 m short with its 1.5 m stop distance. `SOJOURN_DEAD_RECKON=0` turns it off, for comparing.
+  `PersonOps.Me()` (bearings, `//status`) reads the same position.
 - **Numbers into ops are doubles** (or ints): `Json.AsDouble` reads a `float` JsonValue as nothing, so a position
   built from `Vector3` floats became 0, 0, 0 (a rez landed in the region's corner, and `//go tp` went there too).
   `MainForm.Xyz` makes positions.
