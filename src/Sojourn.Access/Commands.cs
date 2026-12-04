@@ -57,7 +57,7 @@ public sealed partial class Commands
                 case "links": Links?.Invoke(); return true;
                 case "chatlog" or "chatlogs": ChatLog?.Invoke(string.Join(" ", rest)); return true;
                 case "block": if (Block != null) await Block(string.Join(" ", rest)); return true;
-                case "rebake" or "stopanimations" or "hover" or "displayname" or "maturity" or "emptytrash" or "emptylostandfound" or "saveoutfit" or "run" or "walkround" or "audience":
+                case "rebake" or "stopanimations" or "animations" or "hover" or "displayname" or "maturity" or "emptytrash" or "emptylostandfound" or "saveoutfit" or "run" or "walkround" or "audience":
                     if (Self != null) await Self(verb, string.Join(" ", rest));
                     return true;
                 case "profile": if (Profile != null) await Profile(string.Join(" ", rest)); return true;
@@ -228,6 +228,8 @@ public sealed partial class Commands
         ("block", "//block NAME", "block anyone by name, or something nearby: what they say, send or ask stops reaching you"),
         ("rebake", "//rebake", "send your look to the grid again: when you're told you look grey or blurred"),
         ("stopanimations", "//stopanimations", "stop every animation on you, stand up if seated, and take back what scripts were allowed to animate you: when you're told you're stuck in a pose"),
+        ("animations", "//animations | //animations NAME | //animations on | //animations off",
+            "what's playing on you and what started each, Dancing said first when something says it's a dance (Control+Shift+N); someone nearby's; on or off: being told when a dance machine, someone's dance HUD or a dance ball starts, changes or stops animating you"),
         ("hover", "//hover | //hover N", "your hover height, or change it, from -2 to 2 metres, so your feet meet the floor"),
         ("displayname", "//displayname | //displayname NAME", "your display name and when it can change; or change it, after you confirm"),
         ("maturity", "//maturity | //maturity general, moderate or adult", "the highest rating of region you go into, and how high your account may go; or change it"),

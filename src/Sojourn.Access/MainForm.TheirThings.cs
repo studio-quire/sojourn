@@ -66,11 +66,20 @@ public sealed partial class MainForm
             try { await s.Objects.FetchAsync(found.W, unnamed, TimeSpan.FromSeconds(2), CancellationToken.None); } catch (Exception) { }
         // what started each: themselves (their viewer: Second Life's own moves, a gesture, a viewer's AO), a thing here,
         // or something not in view (others never see a HUD's prims)
+        var each = list.Select(a => (GestureOps.BuiltInName(a.AnimationID) is { } b ? b.Replace('_', ' ') : mine.GetValueOrDefault(a.AnimationID),
+            SourceWords(s, found.W, av, a.AnimationSourceObjectID))).ToList();
+        Answer($"{name} is playing {AnimationCount(list.Count)}: {AnimationGroups(each)}.", LineFrom.People);
+    }
+
+    static string AnimationCount(int n) => n == 1 ? "1 animation" : $"{n} animations";
+
+    /// <summary>"stand; one, from Dance Ball, which they're sitting on": the animations under what started them (From: ""
+    /// for their own, else "from ..."), their own first, each named where it's known and the rest counted.</summary>
+    static string AnimationGroups(IEnumerable<(string? Named, string From)> each)
+    {
         var groups = new List<(string From, List<string> Named, int Unnamed)>();
-        foreach (var a in list)
+        foreach (var (named, from) in each)
         {
-            var named = GestureOps.BuiltInName(a.AnimationID) is { } b ? b.Replace('_', ' ') : mine.GetValueOrDefault(a.AnimationID);
-            var from = SourceWords(s, found.W, av, a.AnimationSourceObjectID);
             int at = groups.FindIndex(g => g.From == from);
             if (at < 0) { groups.Add((from, new(), 0)); at = groups.Count - 1; }
             var g = groups[at];
@@ -83,7 +92,7 @@ public sealed partial class MainForm
             if (g.Unnamed > 0) what.Add(g.Unnamed == 1 ? (what.Count == 0 ? "one" : "one more") : $"{g.Unnamed}{(what.Count == 0 ? "" : " more")}");
             return g.From.Length == 0 ? AndList(what) : $"{AndList(what)}, {g.From}";
         });
-        Answer($"{name} is playing {(list.Count == 1 ? "1 animation" : $"{list.Count} animations")}: {string.Join("; ", parts)}.", LineFrom.People);
+        return string.Join("; ", parts);
     }
 
     /// <summary>"" for their own (Second Life's moves, their gestures), "from Dance Ball", "from Vista AO, which they wear",

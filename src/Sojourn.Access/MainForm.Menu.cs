@@ -53,6 +53,7 @@ public sealed partial class MainForm
             Item("Describe &me", "Control+Shift+D", () => DescribeKey(me: true)),
             new ToolStripSeparator(),
             Item("Rebake &your look", "//rebake", () => _ = RebakeAsync()),
+            Item("Your animations", "Control+Shift+N", () => _ = MyAnimationsAsync()),   // (no mnemonic: its key, beside it, is the quick way)
             Item("Stop all a&nimations", "//stopanimations", () => _ = StopAnimationsAsync()),
             Later("Hover height...", "//hover", AskHover),
             Later("My profile", "//profile", () => _ = MyProfileAsync()),
