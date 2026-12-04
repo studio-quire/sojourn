@@ -144,7 +144,10 @@ public sealed partial class MainForm
         var close = new Button { Name = "chatLogsClose", Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel };
         var folder = new Button { Name = "chatLogsFolder", Text = "Open the &folder", AutoSize = true };
         var delete = new Button { Name = "chatLogsDelete", Text = "&Delete...", AutoSize = true };
+        var deleteAll = new Button { Name = "chatLogsDeleteAll", Text = "Delete &all...", AutoSize = true };
         ChatLogs.Log? toDelete = null;
+        var allToDelete = false;
+        deleteAll.Click += (_, _) => { allToDelete = true; form.DialogResult = DialogResult.Abort; };
         void AskDelete()
         {
             if (list.SelectedIndex < 0) return;
@@ -164,12 +167,13 @@ public sealed partial class MainForm
         form.CancelButton = close;
         var row = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Bottom };
         // (Delete last, past Close: it asks in Notices all the same)
-        row.Controls.AddRange(new Control[] { open, close, folder, delete });
+        row.Controls.AddRange(new Control[] { open, close, folder, delete, deleteAll });
         form.Controls.Add(list);
         form.Controls.Add(row);
         form.ActiveControl = list;
         var said = form.ShowDialog(this);
         if (said == DialogResult.OK && list.SelectedIndex >= 0) OpenChatLog(all[list.SelectedIndex]);
+        else if (said == DialogResult.Abort && allToDelete) _ = DeleteAllChatLogsAsync(all.Count);
         else if (said == DialogResult.Abort && toDelete is { } gone) _ = DeleteChatLogAsync(gone);
     }
 
@@ -216,5 +220,13 @@ public sealed partial class MainForm
         var args = new JsonObject { ["file"] = Path.GetFileName(log.Path), ["title"] = log.Title };
         if (await ConfirmedAsync("SojournChatLogs", "delete", args) is not { } r) return;
         Answer(PersonOps.Error(r) is { } e ? $"Still there: {e}" : $"Deleted the chat log of {log.Title}.");
+    }
+
+    /// <summary>Delete all... (her friend's ask, 2026-12-04): every log at once, through her confirmation as one is.</summary>
+    async Task DeleteAllChatLogsAsync(int count)
+    {
+        if (await ConfirmedAsync("SojournChatLogs", "deleteAll", new JsonObject { ["count"] = count }) is not { } r) return;
+        var n = r["deleted"]?.GetValue<int>() ?? 0;
+        Answer(PersonOps.Error(r) is { } e ? $"Not deleted: {e}" : n == 1 ? "Deleted 1 chat log." : $"Deleted {n} chat logs.");
     }
 }

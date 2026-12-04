@@ -232,6 +232,15 @@ public sealed class AccessSettings
         Walk["round_people"] = on ? "on" : "off";
         Save();
     }
+    /// <summary>At a show, set down among the audience (Commands.Audience.cs): a teleport to someone up on a stage before
+    /// an audience, or their teleport offer landing her up there beside them. On unless turned off (a tester's friend's
+    /// ask, 2026-12-04).</summary>
+    public bool WalkAudience => !Walk.TryGetValue("audience", out var v) || v == "on";
+    public void SetWalkAudience(bool on)
+    {
+        Walk["audience"] = on ? "on" : "off";
+        Save();
+    }
     /// <summary>Seated and moving, a line from the vehicle saying its track ends stops it (Walk/WalkMode.Stop.cs): on unless
     /// turned off (the blind tester's ask, 2026-11-01).</summary>
     public bool WalkTrackEnd => !Walk.TryGetValue("track_end", out var v) || v == "on";
@@ -427,6 +436,12 @@ public sealed class AccessSettings
             + "round people in its way, standing or sitting (further round someone dancing), and stops short of someone it can't get "
             + "round (off: walks take no notice of people and may walk into them; following never goes round people)", "on, off", () => WalkRoundPeople,
             SettingsApi.Switch("walk_round_people", on => { SetWalkRoundPeople(on); changed(); })));
+        api.Add("walk_audience", new SettingsApi.Setting("access", "Sojourn Access: at a show, set down among the audience: a "
+            + "teleport to someone up on a stage (or a booth, anything raised) with an audience below around them, or taking their "
+            + "teleport offer that lands you up there beside them, sets you down among the audience about 4 m from them, at the "
+            + "audience's level, facing them, clear of people, and says where they are (off: a teleport to them lands beside them "
+            + "on the stage, and an offer leaves you where it lands you)", "on, off", () => WalkAudience,
+            SettingsApi.Switch("walk_audience", on => { SetWalkAudience(on); changed(); })));
         // a safeguard against programs on this PC, the assistant's among them: any caller may set it back to refuse, and
         // only the person lowers it to hello, in Alt+0 by their own key or Windows Hello (MainForm.AnswersRow)
         api.Add("access_answers_without_key", new SettingsApi.Setting("access", "Sojourn Access: for people who answer without a "

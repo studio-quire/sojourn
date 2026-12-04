@@ -18,7 +18,7 @@ Our own Second Life client, built for VR first, with a personal AI that operates
   launcher), and RLV/RLVa (2026-11-01, off by default: `docs/rlv.md`). The old phases 1-3 are done; phase 4 (embodiment) has its first pass.
 - **Sojourn Access**: milestones M0-M5 built (2026-10-29), M6's uploads (2026-11-01), a first build editor (2026-11-02)
   and About Land (2026-11-03); test builds (the assistant bundled) published as releases on its front door,
-  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1315 (2026-12-01: starting voice calls, a person's, a group's or a conference's, a tester's friend's ask. 1312 (2026-11-30): a region slow to send her
+  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1320 (2026-12-04: walks keep clear of people dancing and sitting and end beside a person, and the assistant's walks go the app's way, after a tester's friend went through dancers at clubs. 1315 (2026-12-01): starting voice calls, a person's, a group's or a conference's, a tester's friend's ask. 1312 (2026-11-30): a region slow to send her
   avatar after a seated crossing no longer reads as her standing up; seated key presses logged; a name like "to" no
   longer takes the word out of sent logs. 1304 before it: the thread pool's floor raised, as a crossing held a second
   there had her arrive behind her train, after which 172 crossings had no start-over; her train's start-overs at

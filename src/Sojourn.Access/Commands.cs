@@ -57,7 +57,7 @@ public sealed partial class Commands
                 case "links": Links?.Invoke(); return true;
                 case "chatlog" or "chatlogs": ChatLog?.Invoke(string.Join(" ", rest)); return true;
                 case "block": if (Block != null) await Block(string.Join(" ", rest)); return true;
-                case "rebake" or "stopanimations" or "hover" or "displayname" or "maturity" or "emptytrash" or "emptylostandfound" or "saveoutfit" or "run" or "walkround":
+                case "rebake" or "stopanimations" or "hover" or "displayname" or "maturity" or "emptytrash" or "emptylostandfound" or "saveoutfit" or "run" or "walkround" or "audience":
                     if (Self != null) await Self(verb, string.Join(" ", rest));
                     return true;
                 case "profile": if (Profile != null) await Profile(string.Join(" ", rest)); return true;
@@ -235,6 +235,7 @@ public sealed partial class Commands
         ("emptylostandfound", "//emptylostandfound", "delete everything in Lost and Found for good (what's returned from the world lands there), after you confirm"),
         ("run", "//run | //run on | //run off", "always run, or walk again: walking, //go and following all run while it's on"),
         ("walkround", "//walkround | //walkround on | //walkround off", "walks by //go, Walk to and the assistant go round people in the way, or straight again"),
+        ("audience", "//audience | //audience on | //audience off", "at a show, a teleport to someone up on a stage, or their teleport offer, sets you down among the audience; or beside them again"),
         ("profile", "//profile | //profile NAME", "your own profile, to read and change; or anyone's, by name"),
         ("notes", "//notes NAME", "your own notes on someone, by name, in their profile: only you see them"),
         ("friend", "//friend NAME", "offer anyone friendship, by name"),
@@ -1388,12 +1389,42 @@ public sealed partial class Commands
     /// it really landed, since a landing point or telehub takes it elsewhere and the grid calls that a success. A miss
     /// is remembered (TeleportWontLand). Someone standing at the spot (`//go tp person`, a walk to them with no way, the
     /// assistant's walk to them) is landed beside, facing them, and said where they are (BesideAsync): sent to their
-    /// own position, the region stood her on their head (2026-11-08).</summary>
+    /// own position, the region stood her on their head (2026-11-08). Someone up on a stage before an audience is
+    /// landed among the audience instead, facing them (AudienceAsync; walk_audience); where their floor wasn't in the
+    /// model from afar, they're looked at again once she's beside them, as when an offer of theirs lands her there.</summary>
     async Task<(bool Ok, string Line)> TeleportNearAsync(Vector3 target, string what)
     {
         if (_ops.Me() is not { } me) return (false, "Not in a region yet.");
         var person = await PersonAtAsync(target);
-        var at = person != null ? await BesideAsync(person.Pos, me.Pos, person.Id) : new Vector3(target.X, target.Y, Math.Max(target.Z, me.Pos.Z));
+        Show? show = null;
+        if (person != null && AmongAudience())
+        {
+            show = await AudienceAsync(person.Id, me.Pos);
+            AudienceNote(person.Name, person.Pos, show);
+        }
+        var at = show?.Spot ?? (person != null ? await BesideAsync(person.Pos, me.Pos, person.Id) : new Vector3(target.X, target.Y, Math.Max(target.Z, me.Pos.Z)));
+        int gen = Interlocked.Increment(ref _landingGen);   // (a look after an offer is over: she's teleporting elsewhere)
+        if (await TeleportThereAsync(at, target, what) is { } wrong) return (false, wrong);
+        if (person == null || _ops.Me() is null) return (true, $"Teleported to {what}.");
+        // (where they are now, seen from here)
+        var them = await FaceAsync(person.Id) ?? person.Pos;
+        if (show?.Spot != null)
+            return (true, $"Teleported to {what}, among the audience: {person.Name} is up on the stage, {_ops.Where(them) ?? "near"}.{AudienceOff()}");
+        if (show is { Known: false })
+            _ = Task.Run(async () =>
+            {
+                try { await OnStageAsync(person.Id, person.Name, gen); }
+                catch (Exception e) { WalkNote($"audience: after a teleport: {e.GetType().Name}: {e.Message}"); }
+            });
+        return (true, $"Teleported to {what}: {person.Name} is {_ops.Where(them) ?? "near"}.");
+    }
+
+    /// <summary>The teleport itself, to <paramref name="at"/> in her region: null once it has landed there, else the line
+    /// for how it didn't (it failed, or landed elsewhere: a landing point, a telehub), the miss remembered for
+    /// <paramref name="target"/> (TeleportWontLand).</summary>
+    async Task<string?> TeleportThereAsync(Vector3 at, Vector3 target, string what)
+    {
+        if (_ops.Me() is not { } me) return "Not in a region yet.";
         OwnTeleport = true;
         JsonObject r;
         try
@@ -1408,23 +1439,16 @@ public sealed partial class Commands
         if (PersonOps.Error(r) is { } e)
         {
             _missed = (target, Environment.TickCount64, "it didn't work");
-            return (false, $"Teleport didn't work: {e}");
+            return $"Teleport didn't work: {e}";
         }
         await Task.Delay(1000);   // (the region's word on where it put the avatar)
         if (_ops.Me() is { } now && Flat(now.Pos, at) is var off && off > 3)
         {
             var landing = SentElsewhere(at) is { } why ? $" ({why})" : "";
             _missed = (target, Environment.TickCount64, "it landed elsewhere");
-            return (false, $"The teleport landed you away from {what}{landing}: {what} is {_ops.Where(target) ?? Bearings.Metres(off)}.");
+            return $"The teleport landed you away from {what}{landing}: {what} is {_ops.Where(target) ?? Bearings.Metres(off)}.";
         }
-        if (person == null || _ops.Me() is not { } landed) return (true, $"Teleported to {what}.");
-        // (where they are now, seen from here)
-        var them = (await _ops.PeopleAsync(64)).FirstOrDefault(p => p.Id == person.Id)?.Pos ?? person.Pos;
-        await _ops.DoAsync("TesselAgent", "move", new JsonObject
-        {
-            ["face"] = Bearings.Compass(landed.Pos.X, landed.Pos.Y, them.X, them.Y), ["secs"] = 0.3, ["wait"] = true,
-        });
-        return (true, $"Teleported to {what}: {person.Name} is {_ops.Where(them) ?? "near"}.");
+        return null;
     }
 
     /// <summary>Someone at a spot: within a metre of it across and two up or down, the nearest.</summary>

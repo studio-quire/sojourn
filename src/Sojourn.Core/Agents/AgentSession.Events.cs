@@ -584,9 +584,14 @@ public sealed partial class AgentSession
                 // a restriction that came after the offer still holds when it's answered (RLV's @tplure)
                 if (button == "Teleport" && RlvActive && RlvRefused(Rlv.CanAcceptTeleportOffer(im.FromAgentID)) != null) return Task.CompletedTask;
                 c.Self.TeleportLureRespond(im.FromAgentID, im.IMSessionID, button == "Teleport");
+                if (button == "Teleport") LureTaken?.Invoke(im.FromAgentID, im.FromAgentName);
                 return Task.CompletedTask;
             });
     }
+
+    /// <summary>A teleport offer taken by its Teleport key (the person's, or the assistant's for them): who offered it and
+    /// their name. Sojourn Access looks at where it lands her (Commands.Audience.cs). Not one RLV's @accepttp takes.</summary>
+    public event Action<UUID, string>? LureTaken;
 
     void TeleportRequest(GridClient c, InstantMessage im)
     {

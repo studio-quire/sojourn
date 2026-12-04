@@ -840,6 +840,7 @@ Radegast's syntax, so blind residents' notecard routes run as they are; typed in
 | `//text` / `//text NAME` | floating text: what you're sitting on shows (walk mode's Shift+V), or the nearest thing within 30 m with that name in its name ("Ride Train shows: Throttle 30%, Speed 11 km/h.") |
 | `//run` / `//run on` / `//run off` | Always run (Radegast's World > Always Run; also World's menu and Alt+0's Walking): on, walk mode's arrows, `//go` and following run rather than walk; `//run` alone turns it the other way, said ("Always running: ...", "Walking again: ..."). Kept (`walk_always_run`) |
 | `//walkround` / `//walkround on` / `//walkround off` | whether `//go`, Walk to and the assistant's walks go round people in the way (People on the way, below; also World's menu and Alt+0's Walking): `//walkround` alone turns it the other way, said ("Walking round people: ...", "Walking straight: ..."). Kept (`walk_round_people`, on) |
+| `//audience` / `//audience on` / `//audience off` | whether a teleport to someone up on a stage before an audience, or their teleport offer that lands her up beside them, sets her down among the audience (At a show, below; also Alt+0's Walking): `//audience` alone turns it the other way, said ("Setting you down among the audience: ...", "Landing beside people: ..."). Kept (`walk_audience`, on) |
 | `//outfit` | what you're wearing, by name (Ctrl+Shift+W) |
 | `//saveoutfit NAME` | what you're wearing saved as an outfit: a folder NAME in My Outfits with a link to each thing (with no name, it asks; also World > Save your outfit...) |
 | `//upload` / `//upload PATH` | upload a file: the Open window, or the file at PATH (Ctrl+U; Uploading, below) |
@@ -1099,13 +1100,53 @@ and says where they are: "Teleported to Kestrel: Kestrel is 2 metres, twelve o'c
 spot is planned out from where they stand (`Commands.BesideAsync`, the walk's `PathPlanner`): the nearest spot to that
 side their floor reaches in a near-straight line, at that floor's height; if it's off what they stand on (beyond a
 stage's edge) or behind something, the next side round, up to all eight; none better, that first side. Without the
-model, or where it hasn't what they stand on, that side at their height, a little over it, so someone up on a stage
-still has her land on the stage, not on the ground under them. Not among other people (2026-12-04, after a tester's
+model, or where it hasn't what they stand on, that side at their height, a little over it, so a friend up on a deck or
+a platform still has her land up there beside them, not on the ground under them (someone up on a stage before an
+audience is another matter: At a show, below). Not among other people (2026-12-04, after a tester's
 friend was left standing among dancers): a side with someone else, standing or sitting, within their disc (People on
 the way, above: wider for someone dancing) and 0.6 m more of its spot is taken only where every side is, and a ring a
 metre further out is tried before that. The assistant's teleports in this app land the same way (The assistant's
 walking, below); the VR client's go tool teleports 2 m short of a person or thing on the side she comes from, at its
 height, and faces it on the desktop, but doesn't plan the spot.
+
+**At a show** (Claude Opus 5.5, 2026-12-04; `Commands.Audience.cs`): someone up on a stage before an audience isn't
+landed beside. A tester's friend took performers' teleport offers at live shows and landed up on the stage beside
+them, in front of everyone, and had the assistant move her back a few metres; she asked that a blind person be set
+down about 4 m away. So a teleport to such a person (`//go tp person`, the assistant's, a walk's fallback) lands among
+the audience, about 4 m from them on the audience's side, on the audience's floor, facing them, clear of people:
+"Teleported to Kestrel, among the audience: Kestrel is up on the stage, 4 metres, twelve o'clock." And their teleport
+offer, taken (its Teleport key, hers or the assistant's; not one RLV's `@accepttp` takes), that lands her up there
+beside them moves her down the same way once the region's people and things have come in (looked at each second for
+20 s from a second and a half after landing; left be if she moves, sits, walks or teleports first): "You landed up on
+the stage beside Kestrel, so you're moved down among the audience: Kestrel is 4 metres, twelve o'clock." From another
+region whose "Arrived in Bay City." hasn't come yet (the move's own teleport would hold it back as one of the app's):
+"You landed in Bay City, up on the stage beside Kestrel, ...". The move is a
+teleport within the region, but walked where one would land elsewhere (`SentElsewhere`: the parcel's landing point,
+the region's telehub, as at most clubs; an offer's own landing isn't held to a landing point, a teleport of hers is):
+"..., so walking you down among the audience.", the walk's own lines, then where they are. The first of these in a
+session ends " //audience off lands you beside them." Off (`walk_audience`; `//audience`, Alt+0's Walking, the agent
+API), a teleport to them lands beside them on the stage, and their offer leaves her where it lands her.
+
+How a stage is told from a friend's deck (`AudienceAsync`), by the collision model and the people in view, erring
+toward landing beside them: the floor under each person is a ray down from their middle (a small seat, 1.3 m across at
+most, passed through; someone on anything bigger, a bench or a stage with its stools in it, isn't told, and nor is the
+one gone to); their floor is 0.3 to 2.4 m over the floors of at least three people within 15 m who can see them
+(nothing solid between those people's eyes and their head; someone in front doesn't hide them), more than are up on
+their floor within 6 m of them, two or more of those below on one floor (to 0.3 m), the audience's. The spot: out from
+them toward the audience (the mean of the ways to them; all round them, her side), 4 m, then 5, 6, 7, 8, 10 and 12,
+each up to 80 degrees either side, nearest first; its floor the audience's (a ray down from 1.8 m over it: a table or
+the stage's own floor isn't), them in sight from it, clear of everyone (their disc and 0.6 m), and reached from the
+nearest of the audience by the walk's planner (not inside something tall or behind a wall), four tried that far. Short
+of any of that she lands beside them as before: a friend alone up on a deck, two people below, a party up on a raised
+floor, someone upstairs over a room of people (over 2.4 m up, or the floor between hiding them), a booth at the dance
+floor's own level or behind glass. Where their floor wasn't in the model from afar (the stage's shapes not in yet), her
+teleport lands beside them and they're looked at again from there, as after an offer. Each look is a line in the
+session log ("audience: Kestrel at ...: up 0.9 m over 5 of them on the audience's floor (21.00); 5 below who can see
+them, 1 up there with them: a stage; set down 4.0 m out at ..."), so her logs say how real venues were read. A walk
+to them is as it was: to a stage with no steps it ends at its foot, as near as the way goes; up steps, on the stage
+beside them. On the local grid (2026-12-04) a 0.9 m stage with three below: the teleport and the offer both set her
+down 4.0 m out, facing them; two below, or none, beside them on the stage. Untried on Second Life
+(`docs/access-testing.md` > At a show on Second Life).
 
 ### Walk mode
 
@@ -1216,7 +1257,8 @@ in your left ear.
 | marks (`walk_marks`, both) | O | each thing in turn round from ahead to the right, as the sonar: a door knocks (as the warning's door), a seat sinks (two low notes falling), a touchable thing taps (a small high bell) | "Bench, a seat, 4 metres, twelve o'clock. Garden Gate, a door, 4 metres, three o'clock. Bell, touchable, 4 metres, nine o'clock." |
 
 Other settings: `walk_turn_step` (smooth, 10, 15, 22.5, 30, 45, 90 degrees), `walk_turn_rate` (45-180 degrees a
-second), `walk_teleport_fallback` (on), `walk_round_people` (on: `//go` > People on the way, above).
+second), `walk_teleport_fallback` (on), `walk_round_people` (on: `//go` > People on the way, above), `walk_audience` (on: `//go` > At a show,
+above).
 
 **The beacon** (M4): while the app walks somewhere (a `//go`, walk to, a follow: on the person as they move, the
 assistant's walk: the session's autopilot's last point), a pip comes from where it's heading, placed a metre from the
@@ -3082,7 +3124,7 @@ them. Laid out as the build editor is, with the official viewer's About Land tab
 `MainForm.ChatLogs.cs`, `ChatLogs.cs`; Alt+0's Chat group, Chat logs kept on this PC: all (the default, as in Radegast and the official viewer), conversations (IMs and group chat, no nearby chat), or off. Said once on arriving after the first build that has them.
 - **The assistant's log** (2026-11-11, the blind tester kept forgetting her descriptions): what she asks the assistant (a description as "You: Describe Kestrel") and every reply, in `Assistant.txt` beside the conversations, under the same switch (kept with all or conversations) and incognito's rules; Alt+9's history starts each session with its last 60 lines, under which "(Those are earlier lines. New ones follow.)", as a conversation opened again does (`FillAssistantEarlier`). Read-out > Chat logs lists it with the rest.
 - **The files**: plain text, one a conversation, in the data folder's `chat-logs/GRID/ACCOUNT` ("Nearby chat.txt", "Kestrel - 1a2b3c4d.txt", the end of its session id, as display names change): each run of lines under a line with the date, each line with its time. Written by a thread of their own (a write once held the window 9 s on the blind tester's PC, as her train came into its station, 2026-11-11); every read is queued on that thread too (2026-11-13), after the lines before it, so the window never waits on the disk: a tab's earlier lines (a tab opened by an arriving IM) are put before what the tab has by then, the caret kept if she's in it, or this session's if the log hasn't answered in 2 s; the list of logs and a log opened say "Reading ..." if they take over half a second. Deleting (an op, off the window's thread) waits for what's queued, at most 3 s. Anything thrown on that thread is logged and said once, never the end of the app. They're other people's words, so they stay on this PC: Send a log only takes `logs/`, and the assistant's file tools and shell are refused them (`assistant/harness.py`; its `tools/assistant_guard.py` tries).
-- **Reading one**: Read-out > Chat logs (`//chatlog`), the logs with when each last changed, the most recent first, Enter reading one; `//chatlog NAME` the one with that in its name; Chat log on a person's Applications key, on a group's, and in a group's or conference's message box. It opens in a read-only window, as a notecard's, at the newest line: Control+F finds, Control+G goes to a line, Control+K opens a link, Escape closes. The list's Open the folder opens it in Windows, and its Delete (Delete too; last in the Tab order) asks in Notices: gone for good.
+- **Reading one**: Read-out > Chat logs (`//chatlog`), the logs with when each last changed, the most recent first, Enter reading one; `//chatlog NAME` the one with that in its name; Chat log on a person's Applications key, on a group's, and in a group's or conference's message box. It opens in a read-only window, as a notecard's, at the newest line: Control+F finds, Control+G goes to a line, Control+K opens a link, Escape closes. The list's Open the folder opens it in Windows, and its Delete (Delete too) asks in Notices: gone for good. Delete all (Alt+A, last in the Tab order; a tester's friend's ask, 2026-12-04) deletes every log at once, the assistant's too, after one confirmation in Notices that says how many (`SojournChatLogs deleteAll`).
 - **A conversation opened again**: closing one no longer loses it. A new tab starts with its last 60 lines, under which "(Those are earlier lines. New ones follow.)", from the log, or with logs off from this session's memory (200 lines each; gone when the app closes). Nearby chat's history isn't filled at login: it's a different place by then. The session's `TesselIM history` isn't used, as `leave` drops it.
 - **Incognito**: nothing from a spell is written or remembered, seeing or blind, so a tab opened after one doesn't bring it back. What's on screen in an open tab stays as it is. Nor is anything kept with someone marked Always incognito with them, or any IM while IMs are incognito: their spell starts only once the conversation is in focus, so a first line would otherwise be kept.
 
@@ -3706,7 +3748,8 @@ it).
   `Commands.GoForAssistantAsync`) with the person's or thing's id or the point, and the walk is `//go person`,
   `//go object` or `//go xyz`'s, round things and people, ending beside a person, each line said to her as her own
   walks' are; it answers at once with `{walking, distance}`. Its in-region teleports (in the headset, or 40 m and over)
-  are `//go tp`'s, landing beside a person clear of others, answered with the line said. RLV holds it as it holds
+  are `//go tp`'s, landing beside a person clear of others (among the audience for someone up on a stage: `//go` >
+  At a show), answered with the line said. RLV holds it as it holds
   `startAutoPilot` (`RlvOps`: standing up), the teleports lower down; incognito refuses it, as it does the autopilot.
   Until then the assistant walked by the session's client-side autopilot (`LLAgent startAutoPilot`), straight through
   people, and a tester's friend walking to people through the assistant went visibly through dancers. That autopilot

@@ -178,6 +178,10 @@ public sealed partial class MainForm : Form
         _cmd.TeleportFallback = () => _set.WalkTeleportFallback;
         _cmd.AlwaysRun = () => _set.WalkAlwaysRun;
         _cmd.RoundPeople = () => _set.WalkRoundPeople;
+        _cmd.AmongAudience = () => _set.WalkAudience;
+        _cmd.Rays = rays;
+        _cmd.ArrivalSaidAt = () => Interlocked.Read(ref _arrivalSaidAt);
+        host.Session.LureTaken += _cmd.LureTaken;   // (an offer taken: where it lands her, up on a stage or not)
         _cmd.CueText = cue => _set.WalkText(cue);
         var planner = _cmd.Planner = new Sojourn.Access.Walk.PathPlanner(host.Session, rays);
         _cmd.Trails = new Sojourn.Access.Walk.Trails(host.Session);   // (where people around walk: following, a walk to someone)
@@ -795,6 +799,7 @@ public sealed partial class MainForm : Form
         //hover, //displayname, //maturity: say each; with a value, change it
         //run: always run (walking, //go and following), or walk again
         //walkround: //go, Walk to and the assistant's walks go round people in the way, or straight again
+        //audience: at a show, teleports to someone up on a stage, and their teleport offers, set you down among the audience; or beside them again
         //profile: your own profile, to read and change, and your picture; //profile NAME: anyone's
         //notes NAME: your own notes on someone
         //about: which version this is
@@ -1166,7 +1171,7 @@ public sealed partial class MainForm : Form
     // --- the session's own events: arrivals ---------------------------------------------------------------
 
     readonly CancellationTokenSource _eventsStop = new();
-    long _teleportedAt;
+    long _teleportedAt, _arrivalSaidAt;
 
     void StartEvents()
     {
@@ -1234,6 +1239,7 @@ public sealed partial class MainForm : Form
         OutfitMoving(login: false);   // (a teleport within the region too: attachments can drop and come back)
         if (_cmd.TeleportingSelf || _ops.Me() is not { } me) return;
         _lastRegion = me.Region;
+        Interlocked.Exchange(ref _arrivalSaidAt, Environment.TickCount64);
         Announce($"Arrived in {me.Region}.");
     }
 }

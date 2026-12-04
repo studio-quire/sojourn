@@ -1876,6 +1876,7 @@ def step_list(run, nonce, tester_id, procs):
         ("links", lambda: links(run)),
         ("walking round people", lambda: walking_round_people(run)),
         ("walking round dancers and people sitting", lambda: walking_round_dancers(run)),
+        ("at a show, among the audience", lambda: at_a_show(run)),
         ("recording a route", lambda: route_recording(run)),
         ("recording a route across a border", lambda: route_crossing(run)),
         ("recording a ride", lambda: ride_recording(run)),
@@ -10694,9 +10695,17 @@ def keeper_login(at):
     """Estate Keeper, the local grid's estate owner, logged in as a second visitor bot at (region, x, y, z): its process,
     or None (said) when the account is in use (tools/land.py running) or it didn't come up in a minute."""
     import grid
-    if online(*KEEPER):
-        return None
-    grid.console(f"reset user password {KEEPER[0]} {KEEPER[1]} {PASSWORD}", wait=2)
+    # (asked again once: the grid's console now and then never answers a request, and the step stopped on "timed out"
+    # here before the Keeper's process was started, 2026-12-04; both are the same asked twice)
+    for tries in range(2):
+        try:
+            if online(*KEEPER):
+                return None
+            grid.console(f"reset user password {KEEPER[0]} {KEEPER[1]} {PASSWORD}", wait=2)
+            break
+        except TimeoutError:
+            if tries:
+                raise
     log = open(OUT / "visitor" / "keeper.log", "w", encoding="utf-8")
     proc = subprocess.Popen(
         [str(DOTNET), str(VISITOR_DLL), "--port", str(KEEPER_PORT), "--first", KEEPER[0], "--last", KEEPER[1],
@@ -16056,6 +16065,191 @@ def walking_round_dancers(run):
                 tcp(PAL_PORTS[0], "tp %s %.2f %d %d" % (PAL_START[0], PAL_START[1] - 0.25, *PAL_START[2:]), 40)
             except (OSError, ToolError) as e:
                 print(f"     (the friend's teleport back: {e})")
+
+
+SHOW_COURSE = (236, 100)           # in COURSE_REGION: a stage, between the people course's north lane and the route's wall
+
+
+def at_a_show(run):
+    """At a show, set down among the audience (Commands.Audience.cs; docs/access-app.md at //go, A teleport to someone).
+    A tester's friend took performers' teleport offers at live shows and landed up on the stage beside them, in front of
+    everyone (2026-12-04). On flat ground in Atelier East, a stage 10 m by 5 and 0.9 m high, the visitor up on it 2.5 m
+    back from its front, her two friends and Estate Keeper (a third bot) standing on the ground in front of it:
+    - //go tp person to the visitor: lands among the audience, 3.3 to 5 m from them, on the ground, facing them, clear of
+      the three, said "Teleported to Access Visitor, among the audience: Access Visitor is up on the stage, ...";
+    - //audience off (said, the setting off): the same teleport lands beside them up on the stage; //audience on again;
+    - the visitor's teleport offer, taken from Atelier: she lands up beside them and is moved down the same way, said
+      "You landed up on the stage beside Access Visitor, so you're moved down among the audience: ...";
+    - Estate Keeper gone, two left below: not an audience, the teleport lands beside them on the stage;
+    - nobody below, the visitor alone up there (a friend on a platform): the teleport lands beside them on it, and their
+      offer, taken from across the region, leaves her there.
+    Needs no renderer."""
+    bx, by = SHOW_COURSE
+    tester_id, vid = api("LLAgent", "getID")["id"], visitor_id()
+    back_to_chat()
+    m = mark()
+    say_in_app(f"//tp {COURSE_REGION}/{bx - 12}/{by - 12}/25")
+    if not run.expect("(to the show's course)", ["Arrived", COURSE_REGION], m, 40):
+        return
+    time.sleep(1.5)
+    g = api("TesselAgent", "ground", points=[[bx, by]])["heights"][0] or 21.0
+    if n := clear_course(tester_id):
+        print(f"     (cleared {n} object(s) a run before left in {COURSE_REGION})")
+    top = g + 0.9
+    crowd = [(bx - 2.5, by - 4), (bx + 2.5, by - 4), (bx + 0.5, by - 6)]   # the two friends', Estate Keeper's
+    keeper_proc, moved_pals = None, False
+
+    def pal_tp(i, x, y, region=COURSE_REGION, z=None):
+        return tcp(PAL_PORTS[i], f"tp {region} {x:.2f} {y:.2f} {z if z is not None else g + 1.0:.1f}", 40)
+
+    def pos_of(reply):
+        p = re.search(r"<([-\d.]+), ([-\d.]+), ([-\d.]+)>", reply or "")
+        return (float(p[1]), float(p[2]), float(p[3])) if p else None
+
+    def below():
+        """Where the audience the bots make stands now (those in the course's region)."""
+        got = [pos_of(tcp(PAL_PORTS[i], "pos", 5)) if pal_up(i) and COURSE_REGION in (tcp(PAL_PORTS[i], "pos", 5) or "") else None for i in range(2)]
+        if keeper_proc:
+            got.append(pos_of(keeper("pos", 5)))
+        return [p for p in got if p]
+
+    def here():
+        """(x, y, z, metres from the visitor, how far her heading misses them in degrees)"""
+        x, y, z, h = tester_where()
+        vx, vy, _ = visitor_where()
+        bearing = math.degrees(math.atan2(vx - x, vy - y)) % 360
+        return x, y, z, math.dist((x, y), (vx, vy)), abs((h - bearing + 180) % 360 - 180)
+
+    def to_them(what):
+        """//go tp person to the visitor from 17 m off: the line said, and here()."""
+        go_tp(run, f"(the tester 17 m off the stage, {what})", bx - 12, by - 12, g + 1.5)
+        m = mark()
+        say_in_app(f"//go tp person {VNAME}")   # (whole: her friends and Estate Keeper's bots share the first name)
+        got = wait(lambda: next((e["text"] for e in said_since(m) if (e.get("text") or "").startswith(("Teleported", "The teleport", "Teleport didn't"))), None), 25, 0.2)
+        time.sleep(1.5)   # (turned to face them)
+        return got or "nothing said", here()
+
+    def take_offer(what):
+        """The visitor's teleport offer, taken by its Teleport key (the agent API's respond, as the notice's key does)."""
+        n0 = {n["id"] for n in api("LLNotifications", "listChannelNotifications", channel="Visible").get("notifications") or []}
+        v(f"tplure {tester_id} Come up and see the show")
+        offer = wait(lambda: next((n for n in api("LLNotifications", "listChannelNotifications", channel="Visible").get("notifications") or []
+                                   if n.get("name") == "TeleportOffered" and n["id"] not in n0), None), 15, 0.5)
+        if not run.check(f"({what}: the visitor's teleport offer came)", offer, ""):
+            return None
+        m = mark()
+        api("LLNotifications", "respond", uuid=offer["id"], response="Teleport")
+        return m
+
+    def on_stage(z):
+        return z > top + 0.5
+
+    try:
+        # the show: the stage, the visitor up on it, the audience in front
+        api("TesselBuild", "create", timeout=20, shape="box", name="Show Stage", pos=[bx, by + 3, g + 0.45], scale=[10, 5, 0.9])
+        got = visitor_tp(bx, by + 3, top + 1.2)
+        vat = visitor_settled(6)
+        run.check("(the visitor up on the stage)", got.startswith("arrived") and vat[2] > top + 0.5 and math.dist(vat[:2], (bx, by + 3)) < 1, f"{got}; at {vat}")
+        if not run.check("(her two friends are up)", pal_up(0) and pal_up(1), ""):
+            return
+        moved_pals = True
+        for i in range(2):
+            pal_tp(i, *crowd[i])
+        keeper_proc = keeper_login((COURSE_REGION, crowd[2][0], crowd[2][1], int(g + 1)))
+        if not run.check("(Estate Keeper logged in as a third of the audience)", keeper_proc, "" if keeper_proc else "the account in use, or it didn't come up in a minute"):
+            return
+        seen = wait(lambda: len([p for p in api("TesselAgent", "people", dist=96).get("people", []) if p.get("id") != vid and math.dist(p["pos"][:2], (bx, by - 4)) < 4]) >= 3, 15, 0.5)
+        run.check("(the three of the audience standing in front of the stage, the app seeing them)", seen, json.dumps(below()))
+
+        # a teleport to them: among the audience
+        log_at = len(latest_app_log())
+        said, (x, y, z, d, miss) = to_them("the audience in front")
+        crowd_now = below()
+        apart = min((math.dist((x, y), p[:2]) for p in crowd_now), default=math.inf)
+        run.check("a teleport to someone up on a stage before an audience: said as among the audience, where they are",
+                  re.fullmatch(rf"Teleported to {VNAME}, among the audience: {VNAME} is up on the stage, .*o'clock\.( //audience off lands you beside them\.)?", said), said)
+        run.check("and lands among the audience: 3.3 to 5 m from them, on the ground, facing them, clear of the three",
+                  3.3 <= d <= 5 and not on_stage(z) and miss < 35 and apart >= 1.0,
+                  f"{d:.1f} m from them, her middle {z - g:.2f} m over the ground (the stage's top {top - g:.1f}), facing {miss:.0f} degrees off them, "
+                  f"{apart:.1f} m from the nearest of the audience")
+        note = next((l for l in latest_app_log()[log_at:].splitlines() if "audience: " in l), "")
+        run.check("the session log says how it was read", "a stage; set down" in note and "3 below who can see them" in note, note[-300:] or "no audience line")
+
+        # her setting off: beside them on the stage, as before
+        m = mark()
+        say_in_app("//audience off")
+        run.expect("//audience off, said", ["Landing beside people", "//audience again"], m, 5)
+        run.check("(the setting has it off)", setting("walk_audience") is False, "")
+        said, (x, y, z, d, miss) = to_them("setting down among the audience off")
+        run.check("off, the teleport lands beside them up on the stage",
+                  said.startswith(f"Teleported to {VNAME}: ") and on_stage(z) and 1.2 <= d <= 3.6, f"{said}; {d:.1f} m from them, her middle {z - g:.2f} m up")
+        m = mark()
+        say_in_app("//audience")
+        run.expect("//audience turns it on again, said", ["Setting you down among the audience", "//audience again"], m, 5)
+        run.check("(the setting has it on)", setting("walk_audience") is True, "")
+
+        # their teleport offer, taken from another region: up beside them, then moved down
+        m = mark()
+        say_in_app(f"//tp {REGION}/{TESTER_START[0]}/{TESTER_START[1]}/{TESTER_START[2]}")
+        run.expect("(the tester over in Atelier)", ["Arrived", REGION], m, 40)
+        time.sleep(2)
+        log_at = len(latest_app_log())
+        if (m := take_offer("from Atelier")) is not None:
+            moved = run.expect("their offer taken: she lands up beside them, is moved down among the audience, and hears where they are",
+                               ["up on the stage beside", VNAME, "moved down among the audience", "o'clock"], m, 45)
+            heard = [e.get("text") or "" for e in said_since(m)]
+            run.check("and hears the region she's landed in once: its arrival, or in that line when the move came first",
+                      sum(1 for t in heard if t.startswith(f"Arrived in {COURSE_REGION}") or t.startswith(f"You landed in {COURSE_REGION}, up on")) == 1,
+                      " | ".join(heard))
+            time.sleep(1.5)
+            x, y, z, d, miss = here()
+            apart = min((math.dist((x, y), p[:2]) for p in below()), default=math.inf)
+            run.check("and she's among the audience: 3.3 to 5 m from them, on the ground, facing them, clear of the three",
+                      moved and 3.3 <= d <= 5 and not on_stage(z) and miss < 35 and apart >= 1.0,
+                      f"{d:.1f} m from them, her middle {z - g:.2f} m up, facing {miss:.0f} degrees off them, {apart:.1f} m from the nearest of the audience")
+            lines = [l for l in latest_app_log()[log_at:].splitlines() if "audience: " in l]
+            run.check("(the session log has the look from beside them)", any("a stage; set down" in l for l in lines), " | ".join(l[-200:] for l in lines[-3:]) or "no audience line")
+
+        # two below: not an audience
+        keeper_logout(keeper_proc)
+        keeper_proc = None
+        wait(lambda: not online(*KEEPER), 15, 1)
+        time.sleep(2)
+        said, (x, y, z, d, miss) = to_them("two below")
+        run.check("only two below: not an audience, the teleport lands beside them up on the stage",
+                  said.startswith(f"Teleported to {VNAME}: ") and on_stage(z) and 1.2 <= d <= 3.6, f"{said}; {d:.1f} m from them, her middle {z - g:.2f} m up")
+
+        # a friend alone up on a platform: beside them, by a teleport and by their offer
+        for i in range(2):
+            pal_tp(i, PAL_START[1] - 0.25 * (i + 1), PAL_START[2], region=PAL_START[0], z=PAL_START[3])
+        time.sleep(2)
+        said, (x, y, z, d, miss) = to_them("alone up there")
+        run.check("someone alone up on a platform: the teleport lands beside them on it, as before",
+                  said.startswith(f"Teleported to {VNAME}: ") and on_stage(z) and 1.2 <= d <= 3.6, f"{said}; {d:.1f} m from them, her middle {z - g:.2f} m up")
+        go_tp(run, "(the tester across the region from them)", bx - 40, by - 30, g + 1.5)
+        log_at = len(latest_app_log())
+        if (m := take_offer("alone up there")) is not None:
+            landed = wait(lambda: (h := here()) and h[3] < 3 and on_stage(h[2]), 20, 0.5)
+            time.sleep(10)
+            x, y, z, d, miss = here()
+            lines = [l for l in latest_app_log()[log_at:].splitlines() if "audience: " in l]
+            said = [e.get("text") or "" for e in said_since(m)]
+            run.check("their offer, alone up there: she lands beside them and is left there",
+                      landed and on_stage(z) and d < 3 and not any("moved down" in s or "walking you down" in s for s in said)
+                      and any("not before an audience" in l for l in lines),
+                      f"{d:.1f} m from them, her middle {z - g:.2f} m up; said: {' | '.join(said) or 'nothing'}; log: {' | '.join(l[-160:] for l in lines[-2:]) or 'none'}")
+    finally:
+        if keeper_proc:
+            keeper_logout(keeper_proc)
+        setting("walk_audience", True)
+        clear_course(tester_id)
+        visitor_tp(*VISITOR_START, region=REGION)
+        if moved_pals:
+            for i in range(2):
+                try:
+                    pal_tp(i, PAL_START[1] - 0.25 * (i + 1), PAL_START[2], region=PAL_START[0], z=PAL_START[3])
+                except (OSError, ToolError) as e:
+                    print(f"     (a friend's teleport back: {e})")
 
 
 def build_route_course(g):

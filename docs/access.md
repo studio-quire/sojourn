@@ -1885,7 +1885,31 @@ testers told why, and of the evening dev session, `docs/dev-session.md`, in #19 
   as a point, rather than letting go 1.5 m out (in the blind tester's logs of 11-21 to 29 that left her 0.5 to 0.8 m
   from them); a teleport beside someone lands clear of others. Not known on Second Life: dances from a personal HUD
   look like an animation overrider, so those dancers get only the ordinary room; whether the room looks clear to
-  others; seats arriving in time to be counted.
+  others; seats arriving in time to be counted. In 0.1.0.1320 (package check 55 of 55 on a rerun: the first run's
+  held-window stack read once came too late), sent to her (#20) and the blind tester (#499).
+- On 1320 (#21, 2026-12-04 morning): at live shows, teleporting to the performer set her on the stage, and she had the
+  assistant move her back; she asked to be set down about 4 m away at live shows and DJ sets. Told her (#22) the app
+  will set her among the audience, about 4 m out at its level, when someone is up on a stage with people around them,
+  and asked how she teleported (the app, the assistant, or an accepted offer, which lands where Second Life puts her).
+  An agent of this session is on the app's own teleports. She had accepted a teleport offer from the performer
+  (#23-24), so the main case is arriving from an accepted offer up on a stage: the app is to move her to the audience
+  itself, a setting on by default (told her, #25).
+- Dances (#26): could she touch a person wearing a dance HUD, and get a confirmation that she's dancing (asked, the
+  assistant's description had her standing while she thought a dance played, during a friend's DJ set). Told her (#27):
+  what they wear that others see is in their What they wear, touched by Enter; a HUD only its wearer can touch, its
+  invite reaching her in Notices; a description is one moment's picture; and that the app will say what's playing on
+  her (Their animations for herself) and when someone's dance starts or stops on her. Not built yet. A log after a
+  dance asked for.
+- Clearing logs and an updated profile picture (#28): both there already; told her the keys (#29): Read-out > Chat
+  logs (`//chatlog`, Delete), and My profile's Choose a picture and Upload a picture.
+- Deleting all chat logs at once (#31): wasn't there; added Delete all to the list (ad9a98c), told her (#32).
+- Built (c408c1d, an agent of this session; `docs/access-app.md`, `Commands.Audience.cs`): a stage is a performer's
+  floor 0.3-2.4 m above the floors of three or more people within 15 m who can see them, more below than up there;
+  her teleport to them, and an accepted offer that lands her up there beside them, put her 4 m out at the audience's
+  level, facing them (`walk_audience`, on; `//audience`); where an in-region teleport would go to a landing point, it
+  walks her down. Each reading is an `audience:` line in her log. Not known on Second Life: whether real venues read as
+  stages (mesh stages, seated audiences, glass), the walk-down at landing-point clubs, a friend's deck with three
+  people below misread. Walks to a performer unchanged.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 

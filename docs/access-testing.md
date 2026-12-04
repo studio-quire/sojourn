@@ -801,6 +801,19 @@ docstring with its checks in full):
   round it; and to the visitor: ends beside it the same way; the assistant's teleport to the visitor (`how:
   teleport`) with a friend standing 2 m off on her side, where it would have landed: lands beside the visitor and
   clear of the friend.
+- **at a show, among the audience** (about a minute and a half, no renderer needed; Claude Opus 5.5, 2026-12-04, after a
+  tester's friend landed up on the stage beside performers whose teleport offers she took): in Atelier East north of
+  the people course, a stage 10 m by 5 and 0.9 m high, the visitor up on it 2.5 m back from its front, her two friends
+  and Estate Keeper (logged in as a third bot) on the ground in front. `//go tp person` to the visitor: said "Teleported
+  to Access Visitor, among the audience: Access Visitor is up on the stage, ...", landing 3.3 to 5 m from it, on the
+  ground, facing it, a metre or more from the three, the session log's `audience:` line reading a stage; `//audience
+  off` (said, the setting off): the same teleport lands beside it on the stage, and `//audience` turns it on again; the
+  visitor's teleport offer (`tplure`) taken from Atelier by the agent API's respond: she lands beside it up there and is
+  moved down, "You landed up on the stage beside Access Visitor, so you're moved down among the audience: ...", the same
+  checks of where; Estate Keeper logged out, two below: the teleport lands beside it on the stage; nobody below (a
+  friend alone on a platform): the teleport lands beside it on the stage, and its offer, taken from across the region,
+  leaves her there, the log reading "not before an audience". A move walked where the parcel has a landing point isn't
+  run (the grid's parcels have none).
 - **recording a route** (about 2 minutes, no renderer needed): in Atelier East, north of the walk course, a wall with a
   doorway; in walk mode R starts recording, held Up walks through the doorway, taps of Right turn east, held Up walks on,
   then waits: P and P again on the spot a wait as long, said, Backspace taking it back, again and kept, R counting it,
@@ -1070,3 +1083,23 @@ other avatar is before and after comes from the agent API (`TesselAgent people`,
    walking round people off, does the same walk get past, and is the other avatar moved or their person bothered? If
    passing is fine there, a way should be let squeeze by someone (as near as bodies allow, from 1) before it's cut
    short of them.
+
+## At a show on Second Life
+
+Not run yet (written 2026-12-04 by Claude Opus 5.5, with the change). `docs/access-app.md` at `//go` > At a show was
+built and checked on OpenSim with bots standing still on a plain box; real venues are meshes, dancers, seats and
+crowds, and how they read is only known from a log. Each look is an `audience:` line in the session log, so a tester's
+log from a live show answers most of this without anyone else there. What to read in it, or ask:
+1. **Was it read as a stage?** At a live show or a DJ set where she took the performer's offer or teleported to them:
+   the `audience:` lines, how many below who can see them, how many up there with them, the stage's height. A show
+   read as "not before an audience" says which part fell short: too few seen below (people out of view, sitting on
+   benches or linked rows, which aren't counted), a glass booth front or an invisible wall hiding the performer, a
+   stage over 2.4 m, a band bigger than its audience.
+2. **Where it set her down**: among the audience, facing them, and not in a wall, a speaker or a table, nor on a
+   balcony or another floor. Did anyone around react?
+3. **Landing points**: clubs mostly have one. Did her offer still land her up beside the performer (Second Life lets
+   an offer past a landing point, as far as we know), and was the move walked ("walking you down") rather than a
+   teleport that went to the landing point? A walk off a stage with steps, or off one under 1.2 m without, should
+   work; a higher stage with none has no way, and says so.
+4. **The wrong way round**: a friend on their deck, roof or balcony with a few people below, read as a stage? Their
+   offer would then move her off it.

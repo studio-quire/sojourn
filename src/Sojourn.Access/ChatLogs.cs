@@ -199,6 +199,17 @@ public sealed class ChatLogs(string dir)
         lock (_lock) return DeleteLocked(file);
     }
 
+    /// <summary>Every log deleted (the assistant's among them); how many were.</summary>
+    public int DeleteAll()
+    {
+        Settle();
+        lock (_lock)
+        {
+            if (!Directory.Exists(dir)) return 0;
+            return Directory.EnumerateFiles(dir, "*.txt").ToList().Count(DeleteLocked);
+        }
+    }
+
     bool DeleteLocked(string file)
     {
         var path = Path.GetFullPath(Path.Combine(dir, Path.GetFileName(file)));
@@ -224,5 +235,7 @@ public sealed class ChatLogApi : LeapApi
             if (!logs.Delete(file)) throw new LeapError("no such log");
             return new JsonObject();
         });
+        Op("deleteAll", "{count}: every log deleted for good (count: how many she was told of) -> {deleted}", _ =>
+            new JsonObject { ["deleted"] = logs.DeleteAll() });
     }
 }
