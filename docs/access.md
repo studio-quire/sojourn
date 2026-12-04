@@ -2034,7 +2034,8 @@ keys, no menu until 15:58; her "3/ flip" mistyped into nearby chat).
   way, unsure it was free; asked again, it sat her. 15 s and 6 s. A request like that could end with the sit.
 - Built (e568aed, Claude Opus 5.5; `docs/access-app.md` > Stopping a vehicle > Over a border): a stop under way waits
   out a crossing's first moments for the seat; Space or `//stop` then waits for it too, 5 s at most.
-- Told her (#530), with the question whether a slash in walk mode should go to the Say box; yes (#531): built.
+- Told her (#530), with the question whether a slash in walk mode should go to the Say box; yes (#531): built (916a3bc).
+  In 0.1.0.1365 with e568aed (package check 55 of 55), sent to her (#532).
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -2161,8 +2162,15 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   minute); a higher pool floor, until a crossing line with hard faults. Asked her SSD or spinning disk (#518).
   Her 1360 ride of 12-04 brought that crossing line: Deltote's start-over with the pool 1.6 s behind (21 threads, 136
   waiting, 419 hard faults, the processor 17% busy) as a description's picture loaded; the other 32 crossings 0 ms.
-  Next: the view's loading (texture streams, terrain builds, meshes, all `Task.Run` on the shared pool) on threads of
-  its own.
+  Built (ccbdbf3, Claude Opus 5.5): the view's loading (texture streams with their disk reads, writes and decodes, mesh
+  and sculpt builds, terrain) on four threads of its own below normal priority, the collision model's on three of its
+  own, the cache's pruning and mesh writes off the pool too (`docs/performance.md` > Loading on threads of its own).
+  Staged on the perf grid during a description and a crossing, the pool ran 179 items a second against 500 before; no
+  crossing waited either way on our PC, even with the view's items held 300 ms, so hers will tell. Her crossing lines
+  now say what each set held ("the view's loading on 4 threads of its own: at most 4 busy and 120 waiting, the longest
+  wait 900 ms", or idle) and, with a pool wait of 100 ms or more, how many items the pool ran a second: a wait beside a
+  busy view set isn't the view's any more; one with few items a second is the session's own threads paging, and then
+  the pool's floor or her free memory is the lever.
 - Branch `fix/own-voice` (arrivals in Access's own voice) is WIP, not wired in.
 - Her PC's log (2026-10-31) named both chips at Vulkan 1.1.125 (driver 2.0.116, by its look a 2019 OEM driver): the view
   now draws on the processor there. Her logs of 2026-11-01 showed a session's first frame taking 1-3 minutes of

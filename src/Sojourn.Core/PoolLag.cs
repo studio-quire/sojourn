@@ -15,6 +15,7 @@ public static class PoolLag
     static readonly long[] At = new long[Kept], Waited = new long[Kept];   // Stopwatch ticks queued, ms waited
     static readonly int[] Threads = new int[Kept];                          // the pool's threads as each was queued
     static readonly long[] Pending = new long[Kept];                        // and the work waiting then
+    static readonly long[] Completed = new long[Kept];                      // and the items it had run by then
     static int _next, _started;
 
     /// <summary>The pool's floor of threads made at once on demand (beyond it .NET adds about one every half second
@@ -46,7 +47,9 @@ public static class PoolLag
             Volatile.Write(ref Waited[slot], -1);   // still waiting
             Threads[slot] = ThreadPool.ThreadCount;
             Pending[slot] = ThreadPool.PendingWorkItemCount;
+            Completed[slot] = ThreadPool.CompletedWorkItemCount;
             Volatile.Write(ref At[slot], queued);
+            foreach (var set in WorkerSet.All) set.Sample(queued);   // (the view's loading and the collision model's: WorkerSet)
             ThreadPool.UnsafeQueueUserWorkItem(_ =>
             {
                 long w = (long)Stopwatch.GetElapsedTime(queued).TotalMilliseconds;
@@ -75,4 +78,21 @@ public static class PoolLag
     }
 
     public static long? LongestMs(long from, long to) => Longest(from, to)?.Ms;
+
+    /// <summary>Items the pool ran a second, between the first and last samples from <paramref name="from"/> to
+    /// <paramref name="to"/>: with a long wait, few means its threads were held (blocked, or waiting on the disk), many a
+    /// backlog of quick work. Null with fewer than two samples then.</summary>
+    public static double? DoneASecond(long from, long to)
+    {
+        long first = long.MaxValue, last = long.MinValue, firstDone = 0, lastDone = 0;
+        for (int i = 0; i < Kept; i++)
+        {
+            long at = Volatile.Read(ref At[i]);
+            if (at == 0 || at < from || at > to) continue;
+            if (at < first) (first, firstDone) = (at, Completed[i]);
+            if (at > last) (last, lastDone) = (at, Completed[i]);
+        }
+        if (last <= first) return null;
+        return (lastDone - firstDone) / ((last - first) / (double)Stopwatch.Frequency);
+    }
 }

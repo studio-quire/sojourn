@@ -81,11 +81,17 @@ public sealed class CollisionShapes
     /// <summary>SOJOURN_COLLISION_SLOW_MESH=1: meshes' triangles only by LibreMetaverse's decode (for comparing).</summary>
     static readonly bool SlowMeshDecode = System.Environment.GetEnvironmentVariable("SOJOURN_COLLISION_SLOW_MESH") == "1";
 
-    public CollisionShapes(Action<string> log, int threads)
+    readonly Sojourn.Core.WorkerSet _work;
+
+    /// <param name="work">the collision model's threads: the download queue, reads of the disk cache and the decodes
+    /// run there, not on .NET's shared pool</param>
+    /// <param name="threads">decodes at once</param>
+    public CollisionShapes(Action<string> log, Sojourn.Core.WorkerSet work, int threads)
     {
         _log = log;
+        _work = work;
         _cpu = new SemaphoreSlim(Math.Max(1, threads));
-        _ = Task.Run(Pump);
+        _work.Post(Pump);
     }
 
     public int Count => _shapes.Count;
@@ -223,7 +229,7 @@ public sealed class CollisionShapes
         var picks = new List<(ShapeKey Key, CollisionShape Shape, IAssetSource Assets)>();
         while (!_stop)
         {
-            await Task.Delay(30).ConfigureAwait(false);
+            await _work.Delay(30);
             try
             {
                 long now = System.Environment.TickCount64;
@@ -306,6 +312,7 @@ public sealed class CollisionShapes
     async Task Decoded(Action decode)
     {
         await _cpu.WaitAsync().ConfigureAwait(false);
+        await _work.Yield();
         try { decode(); }
         finally { _cpu.Release(); }
     }

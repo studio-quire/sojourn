@@ -374,10 +374,17 @@ public sealed class CrossingGuard
             // gone, then a take as it finds them again: the first is the moment that matters)
             var keys = _keyChanges.Where(k => Near(k.Ts)).Select(k => $"{(k.Take ? "took" : "let go of")} keys {Ms(k.Ts)}").ToList();
             if (keys.Count > 0) parts.Add("a script " + string.Join(", ", keys));
-            // (with its threads and queue then: too few threads for what blocks, or a backlog of quick work)
-            parts.Add(PoolLag.Longest(t.HeardTs - f, Math.Max(t.ReplyTs, t.MovedTs)) is { } pool
-                ? $"the thread pool's longest wait from a second before to then {pool.Ms} ms" + (pool.Ms >= 100 ? $" ({pool.Threads} threads, {pool.Pending} items waiting)" : "")
+            // (with its threads and queue then, and how many items it got through a second meanwhile: few, its threads
+            // held, blocked or waiting on the disk; many, a backlog of quick work)
+            long from = t.HeardTs - f, to = Math.Max(t.ReplyTs, t.MovedTs);
+            parts.Add(PoolLag.Longest(from, to) is { } pool
+                ? $"the thread pool's longest wait from a second before to then {pool.Ms} ms" + (pool.Ms >= 100
+                    ? $" ({pool.Threads} threads, {pool.Pending} items waiting" + (PoolLag.DoneASecond(from, to) is { } rate ? $", {rate:0} run a second" : "") + ")" : "")
                 : "the thread pool not sampled");
+            // the work that waited in the pool before 2026-12-04 and now has threads of its own (the view's loading, the
+            // collision model's: WorkerSet), what each held meanwhile: a crossing during a description waits here, not there
+            foreach (var set in WorkerSet.All)
+                if (set.HeldLine(from, to) is { } held) parts.Add(held);
             // the last AgentUpdate LibreMetaverse sent (its camera; it stops sending after 10 the same): the viewer sends
             // one every frame, its camera following the vehicle (her partner's trains never start over in his, 2026-11-29)
             if (LastCamera?.GetValue(_c.Self.Movement) is Vector3 lc && DupCount?.GetValue(_c.Self.Movement) is int dup)

@@ -14,6 +14,11 @@ namespace Sojourn.Render.World;
 public sealed class RenderWorld : IDisposable
 {
     public GpuContext Gpu { get; }
+    /// <summary>The view's own threads for its loading and building (textures, meshes, sculpts, terrain), not .NET's
+    /// shared pool, which the session needs for its crossings, networking and the agent API (Core's WorkerSet):
+    /// twice the worker threads, so decodes and builds each have as many as before, below normal priority. One set a
+    /// process, kept when the renderer is made again after a lost GPU.</summary>
+    public Sojourn.Core.WorkerSet Work { get; }
     public TextureStore Textures { get; }
     public GeometryCache Geometry { get; }
     public MaterialStore Materials { get; }
@@ -49,8 +54,9 @@ public sealed class RenderWorld : IDisposable
     public RenderWorld(GpuContext gpu, int workerThreads = 4)
     {
         Gpu = gpu;
-        Textures = new TextureStore(workerThreads);
-        Geometry = new GeometryCache(workerThreads);
+        Work = Sojourn.Core.WorkerSet.Named("view", "the view's loading", 2 * workerThreads, ThreadPriority.BelowNormal);
+        Textures = new TextureStore(Work, workerThreads);
+        Geometry = new GeometryCache(Work, workerThreads);
         Materials = new MaterialStore();
         Textures.Retire = (img, slot) => RetireTexture(() =>
         {
@@ -268,6 +274,7 @@ public sealed class RenderWorld : IDisposable
 
     public void Dispose()
     {
+        Geometry.Stop();
         Resolver?.Dispose();
         Media.Dispose();
         Gpu.Vk.WaitIdle();

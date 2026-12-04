@@ -534,6 +534,10 @@ private with 1.1 GB in RAM). Read from her logs (Claude Opus 5.5, 2026-12-04):
   heap, the view's drawing memory and the rest; hard faults; the assistant's programs; the PC's free memory, commit and
   every program's hard faults), and the hard faults over each hold of the window and each crossing. Hard faults by the
   thousand over a start-over would settle it; few would point elsewhere (the region, a lock).
+- Her ride of 2026-12-04 afternoon brought the first such line: at Deltote the pool waited 1.6 s (21 threads, 136 items
+  waiting), 419 hard faults in the crossing's 4.7 s, 0.71 GB free and the processor 17% busy, as a description woke the
+  view and its loading filled the pool. That loading now has threads of its own (Threads > Loading on threads of its
+  own), and the crossing line says what it held.
 
 Measured here (the perf grid's forest, 8,500 prims, the view on the processor with `LP_NUM_THREADS=8`, no assistant; a
 VMMap-like read of committed and resident memory by region, VirtualQueryEx and QueryWorkingSetEx):
@@ -616,6 +620,65 @@ leaves and water moving). Checked for races with the world-owner checks, stress 
 threading (its findings fixed). On SL in the headset at Tempura (2026-10-28) the render thread's CPU was 5-8 ms a frame
 (Where the frame goes).
 
+### Loading on threads of its own, not the shared pool
+
+Since 2026-12-04 (Claude Opus 5.5). The view's loading and building went to .NET's shared thread pool (`Task.Run`),
+which also runs everything LibreMetaverse hands it (each event-queue message, a crossing's CrossedRegion among them),
+the session's network continuations and the agent API. So a crossing could queue behind a picture: on the blind
+tester's PC, short of memory, a description woke the view out of sight as her train crossed into Deltote, and the
+pool's longest wait was 1.6 s with 21 threads busy and 136 items waiting (0 ms at her other 32 crossings; her train's
+script started over; `docs/access.md`, 2026-12-04 afternoon). Raising the pool's floor further (16 since 1304) would
+only have shortened that queue.
+
+Now that work waits in queues of its own (Core's `WorkerSet`: a few threads, first in first out, its timers kept with
+it; one set a process by name, kept when the view out of sight is made again after a lost GPU):
+- **The view's loading** (`RenderWorld.Work`, threads "view 1..N"): twice the renderer's worker threads, 6 in the VR
+  client and 4 in Access's view, so decodes and builds each keep the concurrency their gates had; below normal
+  priority in both. The VR client's frame threads (main, render, scene workers, frame end) are all above normal, so the
+  frame doesn't feel the difference; what loading now gives way to is normal-priority work, the session's own and other
+  programs'. On it: `TextureStore`'s scheduler, its streams from the disk cache's read to the decode and the write of
+  what's fetched, and whole loads; `GeometryCache`'s mesh queue, the header and physics read from a fetched mesh, and
+  every build (prims, flexible prims' rest shapes, sculpts and their polls for the map, meshes and skins, trees and
+  grass); `Terrain`'s surfaces and meshes. A network fetch holds no thread while it waits; its answer comes on the pool
+  and the method goes straight back (`await set.Yield()`). A lost GPU's old mesh queue now stops (it had run on
+  forever, 50 ticks a second).
+- **The collision model** (`CollisionWorld.Work`, "collision 1..N", Access's): its decodes' count plus one, for
+  `LocalCollision`'s loop, whose pass builds the shapes of every prim new around her (most of them at a crossing);
+  normal priority, since walks wait on it.
+- Also off the pool: the disk cache's pruning (a thread of its own, below normal), a downloaded mesh's write to the
+  disk cache (asynchronous), the assistant's recorder's writer (a thread for the recording: it waited on each frame and
+  on ffmpeg's pipe).
+- Left on the pool, short or the session's own: a picture's handover once read back (the description's JPEG), flexible
+  prims' steps (frame work in the VR client, bounded), materials', animations' and region environments' small decodes
+  after their fetches, the LUTs' `Parallel.For` at the renderer's start, the collision model's rays (the walks' own
+  queries), snapshots' encodes and panoramas (asked for by the person), uploads' conversions, local bakes, the sound
+  catalog's decodes for loudness (a few a minute in her logs), and every LibreMetaverse handler.
+
+The crossing line (`CrossingGuard.TimingsAsync`) now says what each set held over the pool's window ("the view's loading
+on 4 threads of its own: at most 4 busy and 120 waiting, the longest wait 900 ms", or idle), and with a pool wait of
+100 ms or more how many items the pool got through a second meanwhile (`PoolLag.DoneASecond`): few, its threads held
+(blocked, or waiting on the disk); many, a backlog of quick work. A pool wait beside a busy view set is no longer the
+view's; one with few items a second is the session's own threads paging.
+
+Measured on the perf grid's forest, Access with the view on the processor and unseen, a cold cache, a description
+asked and a walk over the border a second later, then the same back (a staged script, one run each; `dotnet-counters`):
+the pool ran 179 items a second over those 40 s (at most 536) with the sets, 500 (at most 1305) with
+`SOJOURN_OWN_THREADS=0`, so about two thirds of the pool's work then was the view's and the collision model's. The
+crossings' pool waits were 0 ms either way here (no paging, twelve threads); the description took about the same (10.1
+and 10.3 s, 8.8 on the pool, its pictures no later by the log's whole seconds). With each of the sets' items held
+(`SOJOURN_TEST_SLOW_WORK_MS`, standing in for threads waiting on the disk) the pool still never waited here: at 300 ms
+and the work on the pool, 37 of the pool's threads were the view's at the crossing and the pool grew to keep up (new
+threads come quickly on a PC that isn't paging); on its own threads the view had 4 busy and 18 waiting, the longest
+868 ms, and the pool 0 ms, the description 24 s against 26. So this PC can't show the wait itself; it shows where the
+view's backlog sits now. The VR client arriving cold in the forest (`perfrun.py --cold`, desktop size, one run each):
+everything loaded 12.4 s after login against 12.1 on the pool, the first 10 s' frames 16.6 ms median and 25.3 at the
+99th percentile against 25.6, the render thread's CPU 5.3 ms at the 95th against 4.8, the same afterwards. The forest's
+80 textures are light; at a busy Second Life place a loading backlog now waits for six threads rather than the pool's
+sixteen or more, unmeasured.
+
+For comparing: `SOJOURN_OWN_THREADS=0` sends both sets' work to the shared pool as before (the crossing line then says
+what they had there); `SOJOURN_TEST_SLOW_WORK_MS=N` holds each item of theirs N ms before it runs.
+
 ## Busy places: the CPU
 
 The first main-grid sessions (2026-10-25) were CPU-bound: the render thread's scene phase took 12-58 ms and probe
@@ -641,8 +704,9 @@ planning 4-14, growing with the objects in range and with assets still loading, 
 - **Probe captures**: pooled draw lists, rebuilt at a capture's start and halfway rather than every frame; objects under
   a pixel of a 256-pixel face left out; one capture at a time, two of its twelve face renders a frame (a whole capture
   had added ~1-4 ms to one frame).
-- **Terrain** surfaces (10-17 ms) and patch meshes (8-28 ms) build on the thread pool, the last one drawn meanwhile
-  (`World/Terrain.cs`): they had dropped frames while walking.
+- **Terrain** surfaces (10-17 ms) and patch meshes (8-28 ms) build off the render thread, on the view's loading threads
+  (Threads > Loading on threads of its own), the last one drawn meanwhile (`World/Terrain.cs`): they had dropped frames
+  while walking.
 - **Particles** carry on from the last frame; bouncing and homing ones were integrated from birth every frame
   (`render_scenes.py particles`: 7.4-10.6 -> 1.1-2.1 ms a frame, 2026-10-26).
 - **Decoding** by OpenJPEG (native, `tools/openjpeg.py`): 1.7x faster than CoreJ2K on full decodes, a tenth of the

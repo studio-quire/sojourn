@@ -4005,7 +4005,9 @@ it).
     copies dropped (her logs of 2026-11-01: pressure 5-10, textures 0.0 GB).
   - the driver's threads (one rasteriser per logical processor and its queue's) are put below normal priority, as the
     view's own thread is, found by their start address inside `vulkan_lvp.dll`, so the screen reader and the window
-    come first.
+    come first. Its loading (textures, meshes, sculpts, terrain) runs on four threads of its own below normal too, and
+    the collision model's on three, not on .NET's shared pool where crossings and the session's networking wait
+    (`docs/performance.md` > Loading on threads of its own; the crossing line says what each held).
   - each picture logs its size, settling and drawing time ("on the processor: ... drawn in N ms"), the warm-up its two
     steps, each with how busy the whole processor was meanwhile and this app's share of it (`ProcessorShare`), so a
     tester's log says what it costs on her PC and whether a slow one was compiling or waiting its turn.

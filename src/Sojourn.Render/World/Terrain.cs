@@ -91,8 +91,8 @@ public sealed class Terrain
 
     long _builtAt, _streamedFrom;
     int _rebuilds;
-    /// <summary>How often the surface is rebuilt while patches keep arriving (each is 10-17 ms on the thread pool, and a
-    /// new patch mesh after it).</summary>
+    /// <summary>How often the surface is rebuilt while patches keep arriving (each is 10-17 ms on the view's threads, and
+    /// a new patch mesh after it).</summary>
     const long StreamingRebuildMs = 1500;
     /// <summary>Until then (Environment.TickCount64), a changed surface is rebuilt within a quarter second: a terraform
     /// stroke the person is watching (Agents/ParcelOps.Terraform.cs, through Client/Land/LandWiring.cs).</summary>
@@ -105,7 +105,7 @@ public sealed class Terrain
         _rebuilds = _streamedFrom != 0 ? _rebuilds + 1 : 0;
         if (_source.Heights() is not { } heights) return;
         var input = TerrainInput.FromHeights(heights, _source.Simulator);
-        _surfaceBuild = Task.Run(() => new TerrainSurface(input, TerrainNormalMode.Classic));
+        _surfaceBuild = _world.Work.Run(() => new TerrainSurface(input, TerrainNormalMode.Classic));
     }
 
     /// <summary>Give back this region's terrain geometry (the region left the renderer).</summary>
@@ -181,7 +181,7 @@ public sealed class Terrain
             return _lastMesh = cached.Range;
         }
         if (_meshBuild == null)
-            _meshBuild = (key, surface, Task.Run(() =>
+            _meshBuild = (key, surface, _world.Work.Run(() =>
             {
                 // tangents always (PBR terrain's normal maps need them; classic shading ignores them), so a region
                 // switching between the two keeps its meshes

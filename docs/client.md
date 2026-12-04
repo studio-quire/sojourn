@@ -191,7 +191,9 @@ read off its owner's turn"). `SOJOURN_RENDER_THREAD=0` renders on the main threa
 `SOJOURN_RENDER_STRESS=1` adds random delays at the hand-overs, for shaking out ordering assumptions. Within the frame,
 the draw lists are built in parts by three **scene workers** with the render thread (`World/DrawPlan.cs`,
 `SOJOURN_SCENE_THREADS=N`, 0 for none), and two **face resolvers** work out new and changed objects' faces off the
-frame (`World/FaceResolver.cs`, `SOJOURN_FACE_THREADS`).
+frame (`World/FaceResolver.cs`, `SOJOURN_FACE_THREADS`). Loading (textures fetched and decoded, meshes, sculpts and
+terrain built) runs on the **view's loading threads**, six below normal priority, not .NET's shared pool
+(`RenderWorld.Work`; `docs/performance.md` > Loading on threads of its own).
 
 The frame (`FrameRenderer.RenderFrame`), on the render thread, two frames in flight:
 1. Wait for the slot's fence (its arena, draw list and staging are then free), apply region changes and finished
@@ -540,7 +542,9 @@ lab 8300-8899; Tessel 9063, 9070, 9020, 9080.
   viewer's setSeedCapability does on a duplicate seed (`SecondGrantAsync`; `SOJOURN_TEST_CHILD_CAPS=A,B` stands in for
   a short grant on the local grid). The console says which way each went (`crossing into X: on its circuit
   as it was, as the viewer does; capabilities kept`, or `the slow way (why)`), and a few seconds on its moments in ms
-  from CrossedRegion reaching us, with the thread pool's longest wait (`PoolLag`); `SOJOURN_FAST_CROSSING=0` sends
+  from CrossedRegion reaching us, with the thread pool's longest wait (`PoolLag`) and what the view's loading and the
+  collision model, on threads of their own, held meanwhile (`docs/performance.md` > Loading on threads of its own);
+  `SOJOURN_FAST_CROSSING=0` sends
   every one the slow way, for comparing. The slow way, every crossing up to 3.2.0: Connect resends UseCircuitCode on the
   circuit it already has and blocks up to 60 s for the acknowledgement before CompleteAgentMovement goes out (on the
   main grid a region didn't acknowledge it while the blind tester rode a train over its border, 2026-11-01, so the
