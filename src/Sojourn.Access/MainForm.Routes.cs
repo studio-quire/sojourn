@@ -137,7 +137,7 @@ public sealed partial class MainForm
             {
                 bool wasPaused = rec.Paused;
                 rec.Finish();
-                if (rec.Steps.Count <= 1)
+                if (rec.Steps.Count <= 1 && rec.DriveSoFar == null)
                 {
                     if (!wasPaused) rec.Resume();
                     Answer("Nothing to save yet: the route is only where it starts. Still recording.");
@@ -179,7 +179,9 @@ public sealed partial class MainForm
         var (waits, secs) = rec.Waits();
         var waited = waits == 0 ? "" : waits == 1 ? $" (one a wait of {RouteRecorder.WaitWords(secs)})" : $" ({waits} of them waits, {RouteRecorder.WaitWords(secs)} in all)";
         var paused = !rec.Paused ? "" : rec.PausedSecs > 0 ? $", paused for {RouteRecorder.WaitWords(rec.PausedSecs)}" : ", paused";
-        return $"Recording{paused}: {Steps(rec.CountSteps())}{waited}, {Bearings.Metres(rec.Walked)} walked{LastPointWords(rec)}. "
+        // (a drive being recorded: the last step, as far as it's gone)
+        var driving = rec.DriveSoFar is { } d ? $", the last the drive you're on, {DriveTrack.LengthWords(d)} so far" : "";
+        return $"Recording{paused}: {Steps(rec.CountSteps())}{waited}{driving}, {Bearings.Metres(rec.Walked)} walked{(driving.Length > 0 ? "" : LastPointWords(rec))}. "
             + (key ? "Shift+R saves." : "//record save NAME saves.");
     }
 

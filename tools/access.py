@@ -1872,6 +1872,7 @@ def step_list(run, nonce, tester_id, procs):
         ("driving after someone over a border", lambda: driving_after_border(run)),
         ("driving after someone lost at a border", lambda: driving_after_lost(run)),
         ("driving after someone, the seat not sent over a border", lambda: driving_after_doubt(run)),
+        ("recording a drive and driving it again", lambda: drive_recording(run)),
         ("a seat letting go of the keys", lambda: seat_keys(run)),
         ("a seat's script starting over at a border", lambda: seat_restart(run)),
         ("a worn copy of what she sits on", lambda: worn_twin(run)),
@@ -15088,7 +15089,7 @@ def border_kart(run, visitor_x=22, row=0, kart="Border Kart", options=""):
     land = [y for y, hs in rows.items() if all(z is not None and 21 < z < 23 for z in hs)]
     if not run.check("(a strip of land at Atelier's east edge for the kart)", land, f"rows: {rows}"):
         return None
-    i = len(land) // 2 + row
+    i = max(0, len(land) // 2 + row)
     y = land[i if i < len(land) else max(0, len(land) // 2 - row)]
     gz = max(rows[y])
     v(f"tp {REGION} 230 {y + 3} {gz + 1.5}", timeout=40)
@@ -15569,7 +15570,268 @@ def driving_after_doubt(run):
         time.sleep(2)
 
 
-def vehicle_stop(run):
+DRIVE_KART = "Drive Kart"
+DRIVE_POINT = re.compile(r"^(-?[\d.]+),(-?[\d.]+),([\d.]+)((?:,[a-z]\d*)*)$")
+
+
+def drive_recording(run):
+    """A route recorded while driving, and driven again (Walk/RouteRecorder.cs > a drive, Walk/DriveTrack.cs,
+    Walk/WalkMode.Replay.cs; for the blind tester's grid drive with jumps, 2026-12-04). Seated in a kart on Atelier's
+    east strip, //record, then in walk mode a held Up east over the border into Atelier East, a turn left and one back
+    right, Space, //stand and //record save: the notecard starts with //sit (begun seated: no walk onto the seat's own
+    place), then one //drive line whose points run past 256 into Atelier East, then //stand. A fresh kart where it
+    began, the tester beside it, //route: the drive said as its step, the kart driven over the border the way it went
+    (its places while driven never far off the recorded track), stopped near where the recording's stopped, stood up,
+    "Route finished", and nothing said of running wide, the keys or it not moving. Then a ramp on the way in Atelier
+    East, driven straight over at speed and recorded the same: points in the air in its line, and driven again over the
+    ramp, in the air there by the session log, to near its end. Needs no renderer."""
+    at = border_kart(run, visitor_x=110, row=-3, kart=DRIVE_KART)
+    if not at:
+        return
+    y = at[0]
+    p0 = api("LLAgent", "getPosition")
+    corner = (p0["global"][0] - p0["region"][0], p0["global"][1] - p0["region"][1])   # Atelier's, in the grid's metres
+    gz = api("TesselAgent", "ground", points=[[222, y]])["heights"][0] or 22.0
+    names, ramp = [], None
+    airs = latest_app_log().count(": in the air")
+    try:
+        name = f"Drive {uuid.uuid4().hex[:6]}"
+        got = record_drive(run, name, corner, turns=True)
+        if not got:
+            return
+        names.append(name)
+        text, end = got
+        cmds = [l.strip() for l in text.splitlines() if l.strip().startswith("//")]
+        drives = [l for l in cmds if l.startswith("//drive ")]
+        pts = drive_points(drives[0], corner) if drives else []
+        print("     (the notecard: " + " | ".join(l if not l.startswith("//drive ") else f"{l.split(':')[0]}: {len(pts)} points" for l in cmds) + ")")
+        run.check("the notecard: //sit first (begun seated), one //drive line whose points run into Atelier East, //stand",
+                  cmds and cmds[0] == f"//sit {DRIVE_KART}" and len(drives) == 1 and cmds[-1] == "//stand"
+                  and any(x - corner[0] > 256 for x, *_ in pts), " | ".join(c[:80] for c in cmds))
+        if not pts:
+            return
+        if not replay_drive(run, name, pts, end, y, gz, "with turns"):
+            return
+        # (no jump on the flat, its crossing included: a moment there once read as 375 ms in the air)
+        run.check("no jump on the drive with turns, recorded or driven, its crossing included", latest_app_log().count(": in the air") == airs,
+                  " | ".join(re.findall(r"air: .*", latest_app_log())[-3:]))
+
+        # a ramp on the way, in Atelier 11 to 17 m on from the kart, its top 1.5 m up, 10 m wide and more of it south (the
+        # strip falls to the south, and a held Up drifted the kart 4 m that way, past a ramp 3 m wide)
+        if not fresh_kart(run, y, gz, "for the ramp"):
+            return
+        # (its low end's top 5 cm under the ground there: standing 15 cm proud, it stopped the kart dead)
+        rx, ry = 236.0, y - 3
+        rgz = api("TesselAgent", "ground", points=[[rx - 3, ry]])["heights"][0] or gz
+        lift = -0.05 + 3 * math.sin(math.radians(15)) - 0.15 * math.cos(math.radians(15))
+        ramp = api("TesselBuild", "create", 20, shape="box", pos=[rx, ry, rgz + lift], scale=[6, 10, 0.3], rot_euler=[0, -15, 0], name="Drive Ramp")["id"]
+        time.sleep(1)
+        if not sit_kart(run):
+            return
+        name = f"Drive {uuid.uuid4().hex[:6]}"
+        got = record_drive(run, name, corner, turns=False)
+        if not got:
+            return
+        names.append(name)
+        text, end = got
+        line = next((l.strip() for l in text.splitlines() if l.strip().startswith("//drive ")), "")
+        pts = drive_points(line, corner)
+        air = [p for p in pts if "a" in p[3]]
+        log = latest_app_log()
+        print(f"     (over the ramp: {len(pts)} points, {len(air)} in the air; {' | '.join(re.findall(r'air: .*', log)[-2:]) or 'no air lines'})")
+        run.check("driven over the ramp at speed, the drive's line has points in the air", air, line[:200])
+        if pts:
+            replay_drive(run, name, pts, end, y, gz, "over the ramp", jump=bool(air))
+    finally:
+        back_to_chat()
+        say_in_app("//record discard")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        try:
+            v(f"derez {DRIVE_KART}", timeout=15)
+        except Exception:
+            pass
+        if ramp:
+            # (from Atelier, where it is: asked from Atelier East it's "not found")
+            m = mark()
+            say_in_app(f"//tp {REGION}/221/{y - 2}/{gz + 1.5:.0f}")
+            wait(lambda: next((e for e in said_since(m) if re.match(r"(Arrived|Teleported)", e.get("text") or "")), None), 40, 0.3)
+            time.sleep(1.5)
+            gated(run, "(the ramp deleted)", "TesselBuild", "delete", 30, ids=[ramp])
+        for n in names:
+            delete_by_search(run, n)
+
+
+def drive_points(line, corner):
+    """A //drive line's points in the grid's metres: (x, y, speed, flags)."""
+    out = []
+    for w in line.split(":", 1)[-1].split():
+        if mm := DRIVE_POINT.match(w):
+            out.append((corner[0] + float(mm[1]), corner[1] + float(mm[2]), float(mm[3]), mm[4]))
+    return out
+
+
+def fresh_kart(run, y, gz, what):
+    """A fresh kart where the drive began (the visitor rezzes it from beside it, in chat range of its "ready", then goes
+    off out of the way), the tester beside it."""
+    try:
+        v(f"derez {DRIVE_KART}", timeout=15)
+    except Exception:
+        pass
+    # (she's in Atelier before it's rezzed, as in border_kart: rezzed while she was in Atelier East, its name never came
+    # to her session, and a route's //sit by name found nothing)
+    m = mark()
+    say_in_app(f"//tp {REGION}/221/{y - 2}/{gz + 1.5:.0f}")
+    there = wait(lambda: next((e for e in said_since(m) if re.match(r"(Arrived|Teleported)", e.get("text") or "")), None), 40, 0.3)
+    if not run.check("(the tester beside where it began)", there, " | ".join(e.get("text") or "" for e in said_since(m))):
+        return False
+    time.sleep(1.5)
+    v(f"tp {REGION} 230 {y + 3} {gz + 1.5}", timeout=40)
+    time.sleep(2)
+    made = v(f"kart {DRIVE_KART} 222 {y} {gz + 0.4} facing 0", timeout=60)
+    v(f"tp {COURSE_REGION} 110 {y} 22.5", timeout=40)
+    if not run.check(f"(a fresh kart where the drive began, {what})", made.startswith("kart"), made):
+        return False
+    named = wait(lambda: [o for o in api("TesselObjects", "nearby", dist=10, query=DRIVE_KART).get("objects") or [] if o.get("name") == DRIVE_KART], 15, 0.5)
+    return run.check("(the fresh kart known by name)", named, json.dumps(api("TesselObjects", "nearby", dist=10).get("objects"))[:400])
+
+
+def sit_kart(run):
+    m = mark()
+    say_in_app(f"//sit {DRIVE_KART}")
+    run.expect("(sitting in the kart)", [f"Sitting on {DRIVE_KART}"], m, 10)
+    if not run.expect("(its script takes the keys)", ["kart controls taken"], m, 15):
+        return False
+    time.sleep(3)   # (the region's word that the keys are taken can come after the script's line)
+    return True
+
+
+def kart_still(secs):
+    """The seat's place, once it has moved under 0.2 m over 1.5 s (within secs), else None."""
+    looks = []
+    end = time.time() + secs
+    while time.time() < end:
+        g = api("LLAgent", "getPosition")["global"]
+        looks.append((time.time(), g))
+        old = [p for t, p in looks if time.time() - t >= 1.5]
+        if old and math.dist(old[-1][:2], g[:2]) < 0.2:
+            return g
+        time.sleep(0.25)
+    return None
+
+
+def record_drive(run, name, corner, turns):
+    """Seated in the kart: //record, a held Up east (with turns: a left and back right 6 m on, in Atelier), let go 3 m
+    past the border, coasting to a stop in Atelier East's flat (its hill beyond rolled a kart back), //stand, //record
+    save NAME. (the notecard's text, the seat's place once still, the grid's metres), or None."""
+    m = mark()
+    say_in_app("//record")
+    if not run.expect("(recording, seated in the kart)", ["Recording a route"], m, 5):
+        return None
+    key("f3")
+    wait_focus(lambda d: d["id"] == "walkPad", 5)
+    border = corner[0] + 256
+    gpos = lambda: api("LLAgent", "getPosition")["global"]
+    x0 = gpos()[0]
+    u("keydown focus | 38")
+    try:
+        if turns and wait(lambda: gpos()[0] > x0 + 6 or None, 6, 0.05):
+            u("keydown focus | 37")
+            time.sleep(0.4)
+            u("keyup focus | 37")
+            time.sleep(0.4)
+            u("keydown focus | 39")
+            time.sleep(0.4)
+            u("keyup focus | 39")
+        crossed = wait(lambda: gpos()[0] > border + 3 or None, 15, 0.05)
+    finally:
+        u("keyup focus | 38")
+    end = kart_still(15)
+    if not end:
+        key("space")
+        end = kart_still(10)
+    key("esc")
+    wait_focus(lambda d: d["id"] == "chatInput", 5)
+    at = end or gpos()
+    if not run.check(f"(the kart driven {'with turns' if turns else 'straight'} over the border into Atelier East and come to a stop)", crossed and end,
+                     f"at {at[0] - corner[0]:.0f},{at[1] - corner[1]:.0f} in Atelier's metres; still: {bool(end)}"):
+        return None
+    m = mark()
+    say_in_app("//stand")
+    run.expect("(standing)", ["Standing"], m, 5)
+    time.sleep(2)
+    m = mark()
+    say_in_app(f"//record save {name}")
+    run.expect("//record save keeps the route", [f"Saved {name}"], m, 20)
+    root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
+    routes = inv_items(root).get("Routes")
+    card = routes and inv_items(routes).get(name)
+    text = api("TesselInventory", "readNotecard", item_id=card).get("text", "") if card else ""
+    return text, end
+
+
+def replay_drive(run, name, pts, end, y, gz, what, jump=False):
+    """A fresh kart where the drive began, the tester beside it, //route NAME: the drive said as its step, played to its
+    end, its places while driven near the track (pts, the grid's metres), stopped near the recording's end. True when it
+    finished."""
+    if not fresh_kart(run, y, gz, what):
+        return False
+    samples, done = [], threading.Event()
+
+    def sample():
+        while not done.is_set():
+            try:
+                st = api("SojournWalk", "status")
+                g = api("LLAgent", "getPosition")["global"]
+                samples.append((g[0], g[1], st.get("seated"), st.get("driving"), st.get("airborne")))
+            except Exception:
+                pass
+            time.sleep(0.15)
+
+    th = threading.Thread(target=sample, daemon=True)
+    th.start()
+    m = mark()
+    say_in_app(f"//route {name}")
+    try:
+        run.expect(f"//route says the drive as its step ({what})", ["driving", "as recorded", "an arrow key or Space takes the wheel"], m, 30)
+        finished = run.expect(f"and plays it to its end ({what})", [f"Route finished: {name}"], m, 120)
+    finally:
+        done.set()
+        th.join(2)
+    texts = [e.get("text") or "" for e in said_since(m)]
+    if not finished:
+        print("     (said: " + " | ".join(texts)[-1200:] + ")")
+
+    def off(x, yy):
+        best = float("inf")
+        for (ax, ay, *_), (bx, by, *_) in zip(pts, pts[1:]):
+            dx, dy = bx - ax, by - ay
+            l2 = dx * dx + dy * dy
+            t = 0 if l2 < 1e-9 else max(0.0, min(1.0, ((x - ax) * dx + (yy - ay) * dy) / l2))
+            best = min(best, math.hypot(x - ax - dx * t, yy - ay - dy * t))
+        return best
+
+    driven = [s for s in samples if s[3] == "driving the route"]
+    offs = sorted(off(s[0], s[1]) for s in driven)
+    seated = [s for s in samples if s[2]]
+    last = seated[-1] if seated else None
+    to_end = math.hypot(last[0] - end[0], last[1] - end[1]) if last else None
+    print(f"     ({what}: {len(driven)} places while driven, off the track at most {offs[-1] if offs else 0:.1f} m, "
+          f"nine in ten within {offs[int(len(offs) * 0.9)] if offs else 0:.1f}; stopped {to_end if to_end is not None else -1:.1f} m from where the recording stopped"
+          f"{f'; in the air at {sum(1 for s in driven if s[4])} places' if jump else ''})")
+    run.check(f"driven along the way it went ({what}): never more than 5 m off the recorded track", driven and offs[-1] <= 5,
+              f"{len(driven)} places, at most {offs[-1] if offs else 0:.1f} m off")
+    run.check(f"and stopped within 5 m of where the recording stopped ({what})", to_end is not None and to_end <= 5, f"{to_end}")
+    bad = [t for t in texts if any(w in t for w in ("ran wide", "isn't moving", "let go of your keys", "going backward", "Route paused"))]
+    run.check(f"nothing said of running wide, the keys, it not moving or backing ({what})", not bad, " | ".join(bad))
+    log = latest_app_log()
+    tail = log[log.rfind("convoy: driving the route"):] if "convoy: driving the route" in log else ""
+    run.check(f"the session log has the drive start and reach its end ({what})", tail and "route: the drive's end reached" in tail,
+              " | ".join(re.findall(r"convoy: (?:driving the route|route: .*)", log)[-3:]) or "none")
+    if jump:
+        run.check("over the ramp the seat was in the air, by the session log", re.search(r"air: the seat .* in the air", tail),
+                  " | ".join(re.findall(r"air: .*", tail)[:3]) or "no air lines")
+    return bool(finished)
     """Stopping a vehicle by its controls (Walk/WalkMode.Stop.cs; the blind tester's freight train ran off the end of its
     track, 2026-11-01). On a flat stretch of Atelier East: the visitor's kart as a car, driven by a held Up, stopped by
     Space with Up still held (the back control held, let go as it's nearly still: it never backs); then its kart as a

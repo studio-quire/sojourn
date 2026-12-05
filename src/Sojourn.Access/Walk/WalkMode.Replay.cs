@@ -1,0 +1,354 @@
+using LibreMetaverse;
+using Microsoft.Extensions.Logging;
+using Vector2 = System.Numerics.Vector2;
+using Vector3 = System.Numerics.Vector3;
+
+namespace Sojourn.Access.Walk;
+
+/// <summary>
+/// A route's drive (docs/access-app.md > Walk mode > Recording a route > A drive): the vehicle she's on driven along a
+/// recorded track (DriveTrack) at the pace it went, by driving after someone's own machinery (WalkMode.Convoy.cs: the
+/// keys held for her, steered by the way the seat faces with its learned offset, never backward, Down only in measured
+/// presses, the convoy's crossings, her own arrows or Space taking the wheel) with the track in place of the one ahead:
+/// it aims along the track a second or so ahead of where she is on it, and holds Up while she's slower than the track
+/// went a little further on, coming down in time for its slower stretches, its stops (waited out as long as they were)
+/// and its end. Where she is along it is looked for only a little behind and a way ahead of where she was, so a track
+/// that laps or crosses itself is never taken for its other pass. A jump: the approach is taken without Down and with Up
+/// held through small overshoots, and in the air (as recorded there, or as the seat's height over the floor says now)
+/// the wheel stays straight, Up as it was and no Down. Running wide of the track or anything that ends driving after
+/// someone ends it, said by the route. Also here: whether the seat is in the air now, for the convoy and the recorder.
+/// Written by Claude Opus 5.5, 2026-12-04, for the blind tester's grid drive with jumps, to ride it on her own.
+/// </summary>
+public sealed partial class WalkMode
+{
+    // off the track by more than RouteWide for RouteWideFor, or RouteWideNow at once: ran wide. The end within
+    // RouteEndWithin of it; at least RouteFloor asked for where the track goes on (a crawl recorded isn't a stall). A start
+    // within RouteStartWithin of the track. In the air as the seat's height says: for at most RouteAirFor (a floor the
+    // collision model has only partly isn't a jump that long), and RouteAirAfter after a landing
+    const float RouteWide = 12f, RouteWideNow = 25f, RouteEndWithin = 2.5f, RouteFloor = 1.5f, RouteStartWithin = 25f;
+    const long RouteWideFor = 2000, RouteAirFor = 1500, RouteAirAfter = 400, RouteEndStopFor = 15_000;
+
+    /// <summary>How a route's drive ended: why (the line, null when it reached its end), how far along the track it got,
+    /// and whether it reached the end.</summary>
+    public readonly record struct RouteDriveEnd(string? Why, float Along, bool Finished);
+
+    sealed class RouteRun
+    {
+        public readonly DriveTrack Track;
+        public readonly Vector2[] P;       // the points in the grid's metres, as the convoy goes
+        public float[] S => Track.S;
+        public float Along, Off, Target;   // how far along it she is and how far off it; the pace asked for (the log)
+        public int Waited = -1;            // the last stop on the way waited out (its point)
+        public long WaitUntil, OffSince, AirUntil;
+        public readonly TaskCompletionSource<RouteDriveEnd> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public RouteRun(DriveTrack track)
+        {
+            Track = track;
+            P = track.Points.Select(p => new Vector2((float)p.X, (float)p.Y)).ToArray();
+        }
+
+        /// <summary>The segment along it: S[i] at or before s, S[i + 1] after.</summary>
+        public int SegmentAt(float s)
+        {
+            int lo = 0, hi = S.Length - 1;
+            if (s <= 0) return 0;
+            if (s >= S[^1]) return S.Length - 2;
+            while (hi - lo > 1) { int mid = (lo + hi) / 2; if (S[mid] <= s) lo = mid; else hi = mid; }
+            return lo;
+        }
+
+        float T(int i, float s) => S[i + 1] - S[i] is var len && len > 1e-3f ? Math.Clamp((s - S[i]) / len, 0, 1) : 0;
+        public Vector2 At(float s) { int i = SegmentAt(s); return Vector2.Lerp(P[i], P[i + 1], T(i, s)); }
+        float V(float s) { int i = SegmentAt(s); var p = Track.Points; return p[i].V + (p[i + 1].V - p[i].V) * T(i, s); }
+
+        /// <summary>The nearest place on the track between lo and hi along it: how far along, and how far off.</summary>
+        public (float Along, float Off) Project(Vector2 me, float lo, float hi)
+        {
+            int i0 = SegmentAt(Math.Max(0, lo)), i1 = SegmentAt(Math.Min(S[^1], hi));
+            float best = float.MaxValue, along = 0;
+            for (int i = i0; i <= i1; i++)
+            {
+                var a = P[i];
+                var ab = P[i + 1] - a;
+                float len2 = ab.LengthSquared();
+                float t = len2 < 1e-6f ? 0 : Math.Clamp(Vector2.Dot(me - a, ab) / len2, 0, 1);
+                float d = Vector2.Distance(me, a + ab * t);
+                if (d < best) { best = d; along = S[i] + t * (S[i + 1] - S[i]); }
+            }
+            return (along, best);
+        }
+
+        public bool AirAt(float s) { int i = SegmentAt(s); return Track.Points[i].Air || Track.Points[i + 1].Air; }
+        bool Takeoff(int i) => i + 1 < P.Length && !Track.Points[i].Air && Track.Points[i + 1].Air;
+
+        /// <summary>A jump's takeoff within d ahead.</summary>
+        public bool TakeoffWithin(float s, float d)
+        {
+            for (int i = SegmentAt(s) + 1; i < P.Length && S[i] <= s + d; i++) if (Takeoff(i)) return true;
+            return false;
+        }
+
+        /// <summary>A stop on the way not yet waited out, its point within d ahead or behind her: its index, else -1.</summary>
+        public int PendingWait(float s, float d)
+        {
+            for (int i = Waited + 1; i < P.Length && S[i] <= s + d; i++) if (Track.Points[i].Wait > 0) return i;
+            return -1;
+        }
+
+        /// <summary>The pace asked for here, going at <paramref name="speed"/>: the fastest recorded over the next 3 m and
+        /// a second (so a start from standing asks for the pace it set off to), at least RouteFloor, and no faster than what's
+        /// ahead allows, braking at ConvoyBraking after 0.3 s: each point's speed (RouteFloor at least), a stop not yet
+        /// waited out and the end 0, looking no further than a jump's takeoff (a jump is taken at the speed it was, whatever
+        /// came after it).</summary>
+        public float TargetAt(float s, float speed)
+        {
+            var pts = Track.Points;
+            float reach = 3 + speed, v = MathF.Max(V(s), V(s + reach));
+            int i = SegmentAt(s) + 1;
+            for (int k = i; k < P.Length && S[k] < s + reach; k++) v = MathF.Max(v, pts[k].V);
+            v = MathF.Max(v, RouteFloor);
+            float react = speed * 0.3f;
+            for (; i < P.Length && S[i] - s < 80; i++)
+            {
+                bool stop = i == P.Length - 1 || pts[i].Wait > 0 && i > Waited;
+                float vi = stop ? 0 : MathF.Max(RouteFloor, pts[i].V);
+                v = MathF.Min(v, MathF.Sqrt(vi * vi + 2 * ConvoyBraking * MathF.Max(0, S[i] - s - react)));
+                if (Takeoff(i)) break;
+            }
+            return v;
+        }
+    }
+
+    (RouteRun Run, long At)? _routeEnding;
+
+    /// <summary>A route's //drive: the vehicle she's on driven along the track from the nearest place on it (to
+    /// <paramref name="from"/> along it when resuming, else within its first 60 m, else anywhere), within 25 m. Null, with
+    /// why, when it can't; else a task ending once it's done.</summary>
+    public Task<RouteDriveEnd>? DriveRoute(DriveTrack track, float? from, out string? why)
+    {
+        why = null;
+        if (Me() is not { Sitting: true } b) { why = "You're not seated: the drive needs you on the vehicle. Sit on it, then //route resume."; return null; }
+        string seat = b.SeatName ?? "your seat";
+        string? cant = !KeysKept ? $"{seat} hasn't taken your keys" : _railTrack != null ? $"{seat} runs on rails"
+            : Throttle != null ? $"{seat} runs on a throttle" : null;
+        if (cant != null) { why = $"I can't drive the route: {cant}."; return null; }
+        var run = new RouteRun(track);
+        var me = Global(b);
+        var at = from is { } f ? run.Project(me, f - 40, f + 40) : run.Project(me, 0, 60);
+        if (at.Off > RouteStartWithin) at = run.Project(me, 0, track.Length);
+        if (at.Off > RouteStartWithin)
+        {
+            var start = run.P[0] - me;
+            why = $"You're {Bearings.Metres(at.Off)} from the drive's track; it starts {Bearings.Relative(start.X, start.Y, 0, Compass(b.Yaw))}. "
+                + "Within 25 metres of it, //route resume drives it.";
+            return null;
+        }
+        if (at.Along >= track.Length - RouteEndWithin) return Task.FromResult(new RouteDriveEnd(null, track.Length, true));
+        run.Along = at.Along;
+        while (run.Waited + 1 < run.P.Length && run.S[run.Waited + 1] < at.Along - 2) run.Waited++;   // (stops behind her are past)
+        if (_convoy is { } was) EndConvoy($"No longer {was.Doing}: driving the route instead.");
+        if (_seatLearned?.Seat != b.SeatName) _seatLearned = new SeatLearned(b.SeatName);
+        var c = _convoy = new Convoy("the route", UUID.Zero, ConvoyGap, _seatLearned!) { Route = run };
+        ConvoyLog($"driving the route: {run.P.Length} points, {track.Length:0} m, {track.Secs:0} s as recorded, from {at.Along:0} m along ({at.Off:0.0} m off it), in {b.RegionName}");
+        ConvoyLog($"the seat driven: {seat}");
+        new Thread(() => ConvoyPresses(c)) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "convoy presses" }.Start();
+        return run.Done.Task;
+    }
+
+    /// <summary>The route playing it stopped (//route stop, //route skip, //kill; her keys and Space have ended the drive
+    /// already): a drive under way ends, the vehicle stopped by its controls if it's moving, as Space would.</summary>
+    public void EndRouteDrive()
+    {
+        if (_convoy?.Route != null)
+        {
+            EndConvoy("The route stopped.");
+            if (Me() is { Sitting: true } b && Moving(b) && _vstop == null) Line(StartVehicleStop(b, "the route stopped", heldUp: true) ?? "Stopping.");
+        }
+        if (_routeEnding is { } e) { _routeEnding = null; e.Run.Done.TrySetResult(new RouteDriveEnd(null, e.Run.Along, true)); }
+    }
+
+    /// <summary>A route's drive, each tick: where she is along the track, what ends it (running wide, its end), where to
+    /// aim, the pace asked for, and whether it's coming up to a jump, in the air or waiting out a stop. False when it
+    /// ended this tick.</summary>
+    bool RouteAim(Convoy c, RouteRun r, Body b, long now, Vector2 me, float ground, float reach,
+        out Vector2 aim, out float target, out bool approach, out bool air, out bool waiting)
+    {
+        aim = default;
+        target = 0;
+        approach = air = waiting = false;
+        bool recordedAir = r.AirAt(r.Along);
+        // (in the air the seat's place can come seldom, and a crossing's seat late: further ahead to look for her then)
+        float ahead = MathF.Max(30f, ground * 3 + 15) + (recordedAir || _airSince != 0 || now - c.CrossedAt < 5000 ? 40 : 0);
+        var (along, off) = r.Project(me, r.Along - 8, r.Along + ahead);
+        (r.Along, r.Off) = (along, off);
+        if (off > RouteWide) { if (r.OffSince == 0) r.OffSince = now; }
+        else r.OffSince = 0;
+        if (off > RouteWideNow || r.OffSince != 0 && now - r.OffSince > RouteWideFor)
+        {
+            ConvoyLog($"route: {off:0.0} m off the track at {along:0} m along, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0}: letting go");
+            bool moving = Moving(b);
+            string? not = moving ? StartVehicleStop(b, "ran wide", heldUp: true) : null;
+            EndConvoy($"You ran wide of the route, {Bearings.Metres(off)} off it, so I've let go of the keys"
+                + (!moving ? "." : not == null ? " and I'm stopping." : $". {not}"));
+            return false;
+        }
+        if (along >= r.S[^1] - RouteEndWithin) { RouteFinish(r, b, now); return false; }
+        if (r.AirAt(along) || _airSince != 0 && now - _airSince < RouteAirFor) r.AirUntil = now + RouteAirAfter;
+        air = now < r.AirUntil;
+        approach = !air && r.TakeoffWithin(along, MathF.Max(12f, ground * 2));
+        target = r.TargetAt(along, ground);
+        int w = r.PendingWait(along, 6f);
+        if (w >= 0)
+        {
+            // at a stop on the way (the pace asked for comes down to it): stopped there, then waiting as long as it was recorded
+            int secs = r.Track.Points[w].Wait;
+            if (along >= r.S[w] - 1.5f || r.WaitUntil != 0) target = 0;
+            if (r.WaitUntil == 0 && (ground < 0.5f || along > r.S[w] + 8))
+            {
+                r.WaitUntil = now + secs * 1000L;
+                ConvoyLog($"route: waiting {secs} s at {r.S[w]:0} m along, as recorded");
+                if (secs >= 5) Line($"Waiting {RouteRecorder.WaitWords(secs)}, as recorded.");
+            }
+            else if (r.WaitUntil != 0 && now >= r.WaitUntil)
+            {
+                (r.Waited, r.WaitUntil) = (w, 0);
+                target = r.TargetAt(along, ground);
+                ConvoyLog("route: waited; going on");
+            }
+            waiting = r.WaitUntil != 0;
+        }
+        r.Target = target;
+        aim = r.At(along + reach);
+        return true;
+    }
+
+    /// <summary>The seat not sent over a crossing for longer than a moment (WalkMode.Convoy.cs > ConvoyByMap for driving
+    /// after someone): where she'd be by now, carried on the way she was going at her pace, along the track; Up let go
+    /// there if the track turns or slows ahead. Nothing pressed: the wheel straight and no Down till the seat comes.</summary>
+    void RouteByReckoning(Convoy c, RouteRun r, long now)
+    {
+        if (c.LastMe is not { } last || !c.Fwd) return;
+        var me = last + c.Heading * MathF.Max(0, c.LastPace) * MathF.Min(3f, (now - c.LastMeAt) / 1000f);
+        var (along, _) = r.Project(me, r.Along - 5, r.Along + 60);
+        float target = r.TargetAt(along, MathF.Max(0, c.LastPace));
+        var on = r.At(along + 10) - r.At(along);
+        float bend = on.LengthSquared() > 1 ? MathF.Abs(Wrap(MathF.Atan2(on.Y, on.X) - MathF.Atan2(c.Heading.Y, c.Heading.X))) : 0;
+        if (c.LastPace <= target + 1 && bend <= 0.45f) return;
+        c.Fwd = false;
+        ConvoyLog($"route: the seat not sent for {(now - c.DoubtSince) / 1000.0:0.0} s: by where I'd be, {along:0} m along, the track "
+            + (bend > 0.45f ? $"turns {bend * 180 / MathF.PI:0} degrees ahead" : $"slower ahead ({target:0.0} m/s)") + ": Up let go");
+    }
+
+    /// <summary>The track's end reached: the keys let go and the vehicle stopped by its controls (Stopping a vehicle),
+    /// and the drive done once it has (RouteEndTick), so the route's next step (standing up) finds it still.</summary>
+    void RouteFinish(RouteRun r, Body b, long now)
+    {
+        _convoy = null;
+        _convoyEndedAt = now;
+        ConvoyLog($"route: the drive's end reached, {r.Along:0} m along of {r.S[^1]:0}, {r.Off:0.0} m off it, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0}");
+        string? not = Moving(b) ? StartVehicleStop(b, "the drive's end", heldUp: true) : null;
+        if (not != null) ConvoyLog($"route: at its end the stop didn't press: {not}");
+        _routeEnding = (r, now);
+    }
+
+    void RouteEndTick(long now)
+    {
+        if (_routeEnding is not { } e || _vstop != null && now - e.At < RouteEndStopFor) return;
+        _routeEnding = null;
+        e.Run.Done.TrySetResult(new RouteDriveEnd(null, e.Run.Along, true));
+    }
+
+    /// <summary>For the log: a route drive's state.</summary>
+    static string RouteState(RouteRun r, bool approach, bool air, bool waiting) =>
+        $"route: {r.Along:0} m along of {r.S[^1]:0}, {r.Off:0.0} m off it, the pace asked {r.Target:0.0} m/s"
+        + (waiting ? ", waiting" : air ? ", in the air" : approach ? ", coming to a jump" : "");
+
+    // --- in the air ------------------------------------------------------------------------------------------------
+    // The seat's height over the floor under it (a ray down past the vehicle, the higher of what it meets and the ground),
+    // ten times a second while driving after someone, a route's drive or a route recording: over the usual (the lowest
+    // quarter of the last 5 s) by more than a metre two looks running, with the seat moving up or down, is in the air;
+    // under 0.6 m over two running is down. Over 30 m isn't taken (a floor the collision model doesn't have), nor a
+    // crossing's first 2 s.
+
+    /// <summary>The seat is in the air as its height over the floor says (a jump), for the recorder.</summary>
+    public bool Airborne => _airSince != 0;
+    /// <summary>The seat she's on has her keys and isn't on rails or a throttle: she drives it (the recorder keeps a drive).</summary>
+    public bool SeatDriven => KeysKept && _railTrack == null && Throttle == null;
+    /// <summary>Seated on something she drives: a route's drive can start.</summary>
+    public bool ReadyToDrive => Me() is { Sitting: true } && SeatDriven;
+
+    readonly Queue<(long T, float Clear)> _clears = new();
+    readonly Queue<(long T, float Z)> _airZ = new();
+    long _airSince, _airEndedAt = long.MinValue / 2, _airAskedAt, _airCrossedAt;
+    ulong _airRegion;
+    int _airVotes;
+    bool _airBusy;
+
+    /// <summary>In the air now, for at most RouteAirFor, or landed within RouteAirAfter.</summary>
+    bool AirLately(long now) => _airSince != 0 && now - _airSince < RouteAirFor || now - _airEndedAt < RouteAirAfter;
+
+    void AirTick(Body b, long now)
+    {
+        if (!b.Sitting || _convoy == null && Recorder is not { On: true, Paused: false })
+        {
+            if (_clears.Count > 0 || _airSince != 0) { _clears.Clear(); _airZ.Clear(); _airSince = 0; _airVotes = 0; }
+            _airRegion = 0;
+            return;
+        }
+        // (a crossing's first 2 s while watching: the seat's place and the region's frame can disagree, and one did, "in the
+        // air" for 375 ms at the test's border; and the floor's usual starts again over there)
+        if (b.Region != _airRegion)
+        {
+            if (_airRegion != 0) { _airCrossedAt = now; _clears.Clear(); _airZ.Clear(); _airSince = 0; _airVotes = 0; }
+            _airRegion = b.Region;
+        }
+        if (now - _airCrossedAt < 2000) return;
+        if (_airBusy || !_rays.Ready || now - _airAskedAt < 100 || S.Region is not { } w || w.Handle != b.Region) return;
+        (_airAskedAt, _airBusy) = (now, true);
+        var at = b.Pos;
+        float ground = w.TerrainHeight(at.X, at.Y) ?? float.NegativeInfinity;
+        // the seat moving up or down: by the region's word, or its height over the last half second
+        _airZ.Enqueue((now, at.Z));
+        while (_airZ.Count > 0 && now - _airZ.Peek().T > 500) _airZ.Dequeue();
+        bool climbing = MathF.Abs(b.Vel.Z) > 1f || _airZ.Count > 1 && MathF.Abs(at.Z - _airZ.Peek().Z) > 0.3f;
+        _ = Run(b.Region, b.Linkset);
+
+        async Task Run(ulong region, IReadOnlySet<uint>? set)
+        {
+            try
+            {
+                var got = await _rays.CollideManyAsync([(at, -Vector3.UnitZ, 60f)], set);
+                if (got is not { } batch || batch.Region != region) return;
+                float prim = batch.Hits[0] is { Avatar: false } h ? at.Z - h.Distance : float.NegativeInfinity;
+                float floor = MathF.Max(ground, prim);
+                if (float.IsFinite(floor)) AirSample(at.Z - floor, climbing, Environment.TickCount64);
+            }
+            catch (Exception) { /* a region left meanwhile: the next look asks again */ }
+            finally { _airBusy = false; }
+        }
+    }
+
+    /// <param name="climbing">The seat moving up or down: a jump moves it, where a floor the collision model hasn't got
+    /// yet (a track piece's shape still coming) would only seem to drop away under it.</param>
+    void AirSample(float clear, bool climbing, long now)
+    {
+        _clears.Enqueue((now, clear));
+        while (_clears.Count > 0 && now - _clears.Peek().T > 5000) _clears.Dequeue();
+        if (_clears.Count < 10) return;
+        var sorted = _clears.Select(x => x.Clear).OrderBy(x => x).ToArray();
+        float usual = sorted[sorted.Length / 4], over = clear - usual;
+        bool up = over > 1f && over < 30f && (climbing || _airSince != 0), down = over < 0.6f;
+        _airVotes = up ? Math.Max(1, _airVotes + 1) : down ? Math.Min(-1, _airVotes - 1) : 0;
+        if (_airSince == 0 && _airVotes >= 2)
+        {
+            _airSince = now;
+            S.Log.LogInformation("air: the seat {Over:0.0} m higher over the floor than its usual {Usual:0.0}: in the air", over, usual);
+        }
+        else if (_airSince != 0 && _airVotes <= -2)
+        {
+            S.Log.LogInformation("air: down again after {Ms} ms", now - _airSince);
+            (_airEndedAt, _airSince) = (now, 0);
+        }
+    }
+}

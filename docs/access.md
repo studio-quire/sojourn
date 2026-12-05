@@ -2037,6 +2037,28 @@ keys, no menu until 15:58; her "3/ flip" mistyped into nearby chat).
 - Told her (#530), with the question whether a slash in walk mode should go to the Say box; yes (#531): built (916a3bc).
   In 0.1.0.1365 with e568aed (package check 55 of 55), sent to her (#532).
 
+### A grid drive in one region, driving after a van (0.1.0.1368, the blind tester, 2026-12-04 evening)
+
+`tester-20261205T003904-7837b1` (part of the session; how to follow asked first, #535, told #536): on Bike Chopper in
+Sanctuary Oasis, `//follow` the van's driver from 19:09 (10 m, then 3 m behind), the van still until about 19:33, then
+driven after at the bike's best, about 8 m/s, the van 5-9 m/s: the gap 4 m to 56 m on straights, closed at turns, aim
+within 20 degrees; ended at 19:37. Her note: the bike was slow, so she rode second behind her partner instead, but
+following worked. No crossings (one region). Told her (#543).
+- Tomorrow her partner leads her through again on a copy of his bike and she'll record the route to ride it alone (#544,
+  #545); it has jumps (#548-#550). A recorded route doesn't drive a vehicle she drove herself (replay only waits), so
+  told her (#551) a route recorded while riding will keep the track and pace and replay will drive along it, as
+  driving after someone does, best recorded while driving after him. Built (9f4eeb3, an agent of this session;
+  `docs/access-app.md` > Recording a route > A drive): recording on a vehicle she drives keeps one `//drive` line of
+  `X,Y,SPEED` points (`,a` in the air, `,wN` a stop), kept where the line or speed strays, at least every 30 m, after a
+  `//sit`; replay drives it with the convoy's follower, holding Up while she's slower than the track went where she is
+  and braking in time for slower stretches and the end, searching for her on the track only near where she was (her
+  drive laps the same circuit), stopping the bike before `//stand`, letting go if she runs 12 m wide for 2 s. Jumps:
+  no Down presses from 12 m before a takeoff, wheel straight and nothing braking in the air (the seat over a metre
+  higher over the floor than usual and moving), which driving after someone does too now (`air:` lines). On the local
+  grid: an S-turn drive over a border replayed within 0.7-1.3 m, a 1.5 m ramp at 9 m/s marked and taken within
+  0.2-0.4 m. Not known on Second Life: whether the model has the sky track's mesh floors (else no jump is seen),
+  whether her bike steers in the air.
+
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
 An independent review (Claude Opus 5.5, reading the code beside Radegast's source and NVDA's, JAWS's and Microsoft's
@@ -2170,7 +2192,7 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   now say what each set held ("the view's loading on 4 threads of its own: at most 4 busy and 120 waiting, the longest
   wait 900 ms", or idle) and, with a pool wait of 100 ms or more, how many items the pool ran a second: a wait beside a
   busy view set isn't the view's any more; one with few items a second is the session's own threads paging, and then
-  the pool's floor or her free memory is the lever.
+  the pool's floor or her free memory is the lever. In 0.1.0.1368 (package check 55 of 55), sent to her (#534).
 - Branch `fix/own-voice` (arrivals in Access's own voice) is WIP, not wired in.
 - Her PC's log (2026-10-31) named both chips at Vulkan 1.1.125 (driver 2.0.116, by its look a 2019 OEM driver): the view
   now draws on the processor there. Her logs of 2026-11-01 showed a session's first frame taking 1-3 minutes of

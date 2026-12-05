@@ -88,6 +88,9 @@ public sealed partial class WalkMode
         public readonly UUID Id = id;
         public readonly float Gap = gap;
         public readonly SeatLearned Learned = learned;
+        public RouteRun? Route;                       // a route's drive: the track in place of someone ahead (WalkMode.Replay.cs)
+        /// <summary>"driving after Kestrel", "driving the route": what it's doing, for its words.</summary>
+        public string Doing => Route != null ? "driving the route" : $"driving after {Name}";
         public readonly Queue<Vector2> Way = new();   // where they went, in the grid's metres, so a crossing moves nothing
         public int Guesses;                           // the last this many of Way are the way on guessed while they're lost
         public Vector2? Last, PaceFrom;
@@ -180,7 +183,10 @@ public sealed partial class WalkMode
 
     Convoy? _convoy;
 
-    public string? DrivingAfter => _convoy?.Name;
+    /// <summary>Who it's driving after (null for a route's drive).</summary>
+    public string? DrivingAfter => _convoy is { Route: null } c ? c.Name : null;
+    /// <summary>What it's driving: "driving after Kestrel", "driving the route"; null when neither.</summary>
+    public string? DrivingWords => _convoy?.Doing;
 
     bool ConvoyDown(K k) => _convoy is { } c && k switch
     {
@@ -207,6 +213,7 @@ public sealed partial class WalkMode
             return;
         }
         if (_seatLearned?.Seat != b.SeatName) _seatLearned = new SeatLearned(b.SeatName);
+        if (_convoy is { Route: not null }) EndConvoy($"No longer driving the route: driving after {name} instead.");
         _convoy = new Convoy(name, id, gap ?? ConvoyGap, _seatLearned!);
         // the seat's name on a line of its own: a log sent leaves out any line repeating words someone wrote, and on
         // 2026-11-08 that took every line naming her scooter (its name was most likely in an IM she was sent)
@@ -286,16 +293,18 @@ public sealed partial class WalkMode
         }
     }
 
-    /// <summary>Lets go of the keys (the next Drive clears them), saying why if there's a why.</summary>
     long _convoyEndedAt = long.MinValue / 2;
 
+    /// <summary>Lets go of the keys (the next Drive clears them), saying why if there's a why; a route's drive hands the
+    /// why to the route playing it, which says it with how to go on (Commands).</summary>
     public void EndConvoy(string? line)
     {
         if (_convoy is not { } c) return;
         _convoy = null;
         _convoyEndedAt = Environment.TickCount64;
-        ConvoyLog($"ended driving after {c.Name}: {line ?? "quietly"}");
-        if (line != null) Line(line);
+        ConvoyLog($"ended {c.Doing}: {line ?? "quietly"}");
+        if (c.Route is { } r) r.Done.TrySetResult(new RouteDriveEnd(line, r.Along, false));
+        else if (line != null) Line(line);
     }
 
     static float Wrap(float a) => MathF.Atan2(MathF.Sin(a), MathF.Cos(a));
@@ -305,7 +314,7 @@ public sealed partial class WalkMode
         if (_convoy is not { } c || now < c.DecideAt) return;
         c.DecideAt = now + ConvoyEvery;
         bool doubt = SeatInDoubt(b);
-        if (!b.Sitting && !doubt) { EndConvoy($"You're off your seat, so no longer driving after {c.Name}."); return; }
+        if (!b.Sitting && !doubt) { EndConvoy($"You're off your seat, so no longer {c.Doing}."); return; }
         if (c.Region != null && b.RegionName != c.Region)
         {
             c.CrossedAt = now;
@@ -331,8 +340,8 @@ public sealed partial class WalkMode
             {
                 bool atCrossing = c.CrossedInto != null && c.KeysLostSince - c.CrossedAt < ConvoyCrossingGrace;
                 EndConvoy(atCrossing
-                    ? $"The vehicle let go of your keys at the crossing into {c.CrossedInto}, so no longer driving after {c.Name}. Sitting on it again usually gives them back."
-                    : $"The vehicle let go of your keys, so no longer driving after {c.Name}.");
+                    ? $"The vehicle let go of your keys at the crossing into {c.CrossedInto}, so no longer {c.Doing}. Sitting on it again usually gives them back."
+                    : $"The vehicle let go of your keys, so no longer {c.Doing}.");
                 return;
             }
         }
@@ -363,7 +372,9 @@ public sealed partial class WalkMode
             c.Left = c.Right = false;
             c.FarSince = 0;   // (her own crossing between two far sightings isn't "on end")
             if (c.Backing) { c.Backing = false; c.BackingSince = 0; }
-            if (now - c.DoubtSince >= ConvoyDoubtTrust) ConvoyByMap(c, b, now);
+            if (now - c.DoubtSince < ConvoyDoubtTrust) { }
+            else if (c.Route is { } dr) RouteByReckoning(c, dr, now);
+            else ConvoyByMap(c, b, now);
             return;
         }
 
@@ -385,7 +396,142 @@ public sealed partial class WalkMode
         // and by the region's word
         float speed = Speed(b);
         float ground = moved?.Length() ?? speed, reach = MathF.Max(5f, ground);
-        Vector2 them;
+        // in the air (a jump) by the seat's height over the floor now, and for a route's drive where its track was too: the
+        // wheel straight, Up as it was, no Down and nothing taken for backing (the seat's moves can come seldom and odd)
+        bool air = AirLately(now);
+        Vector2 aim;
+        float dist = 0, target = 0;
+        bool approach = false, waiting = false;
+        var route = c.Route;
+        if (route != null)
+        {
+            if (!RouteAim(c, route, b, now, me, ground, reach, out aim, out target, out approach, out bool routeAir, out waiting)) return;
+            air |= routeAir;
+        }
+        else if (!ConvoyAim(c, b, now, me, ground, reach, gx, gy, out aim, out _, out dist)) return;
+        bool guessing = c.Lost != null;
+
+        // steered by the way it faces, not the way it's going: travel lags the wheel, and steering by it overshoots into a spin.
+        // The offset (a seat turned on its vehicle) learned only while Up drives it and no Down has lately: learned while
+        // it backed, it took the back for the front; and only while its moves go the way the region's word says (a word
+        // read wrong would teach a wrong offset)
+        var said = new Vector2(b.Vel.X, b.Vel.Y);
+        bool agree = moved is not { } m0 || m0.Length() > 2f && Vector2.Dot(Vector2.Normalize(m0), Vector2.Normalize(said)) > 0.9f;
+        var l = c.Learned;
+        if (speed > 2f && agree && now - c.SteeredAt > 500 && c.Fwd && !c.Backing && now - c.BackAt > 1000 && !air)
+        {
+            l.Offset = Math.Clamp(l.Offset + 0.3f * Wrap(MathF.Atan2(b.Vel.Y, b.Vel.X) - b.Yaw - l.Offset), -ConvoyMaxOffset, ConvoyMaxOffset);
+            if (++l.OffsetSeen == 10) ConvoyLog($"the way it goes forward learned: {l.Offset * 180 / MathF.PI:0} degrees from the way the seat faces");
+        }
+        float err = Wrap(MathF.Atan2(aim.Y - me.Y, aim.X - me.X) - b.Yaw - l.Offset);   // positive is to the left
+        // how fast it goes the way it's driven, backward below 0 (speed alone read her scooter's backing as closing on him),
+        // by the region's word and by its moves. One word can be far off what the seat does: on her ride of 2026-11-11 the
+        // words 2 s apart went 6.8, 9.8, 12.3, 0.4, 7.7 m/s, and four said backward, while it went 4-6 m every 2 s (most
+        // likely her scooter kicked by the drive's own Down presses, the moves over 2 s smoothing them out). So the
+        // room to slow is reckoned by its moves, a Down goes only while both say forward, and Up is held only while
+        // whichever is faster leaves room
+        var drive = new Vector2(MathF.Cos(b.Yaw + l.Offset), MathF.Sin(b.Yaw + l.Offset));
+        float fwdSaid = Vector2.Dot(said, drive);
+        float? fwdMoved = moved is { } m1 ? Vector2.Dot(m1, drive) : null;
+        float? fwdQuick = quick is { } q1 ? Vector2.Dot(q1, drive) : null;
+        float fwd = fwdMoved ?? fwdSaid, fwdLow = MathF.Min(fwd, fwdSaid), fwdHigh = MathF.Max(fwd, fwdSaid);
+        float closing = MathF.Max(0f, fwd - c.Pace), room = Room(closing), roomUp = Room(MathF.Max(0f, fwdHigh - c.Pace));
+        bool close = dist < c.Gap;
+        // (no faster than a turn this sharp can be made at)
+        float most = MathF.Abs(err) > ConvoySharp ? ConvoyTurnPace : MathF.Abs(err) > 1f ? 6f : float.MaxValue;
+        ConvoyKick(c, now, fwdSaid, fwdQuick);
+        // backward by the region's word, unless its moves over the last quarter second say it's going on forward: a word
+        // read backward alone pressed Up, and on her scooter one Up press most likely set it going full ahead (at 10:00:17
+        // that day, just before the crossing it ran on through). While they disagree it isn't steered either: steering
+        // that's right going forward circles in reverse
+        bool saidBack = fwdSaid < -ConvoyBacking || c.Backing && fwdSaid < -0.3f, movesOn = fwdQuick > ConvoyMovesOn;
+        if (saidBack && movesOn && !c.Disputed) ConvoyLog($"the region's word is backward at {-fwdSaid:0.0} m/s, its moves forward at {fwdQuick:0.0}: not taken for backing");
+        c.Disputed = saidBack && movesOn;
+        bool backing = air ? c.Backing : saidBack && !movesOn;
+        if (backing != c.Backing)
+        {
+            c.Backing = backing;
+            string moves = fwdQuick is { } fm ? $" (by its moves {fm:0.0})" : "";
+            ConvoyLog(backing ? $"going backward at {-fwdSaid:0.0} m/s{moves}: Up to stop it" : $"no longer going backward, after {now - c.BackingSince} ms");
+            c.BackingSince = backing ? now : 0;
+            if (!backing) c.BackedAt = now;
+        }
+        if (backing && now - c.BackingSince > ConvoyBackingFor)
+        {
+            EndConvoy($"{b.SeatName ?? "The vehicle"} is going backward and Up didn't stop it, so I've let go of the keys.");
+            return;
+        }
+        // a route's drive: slowed where it's over the pace asked for by 1.5 m/s, not coming to a jump or in the air; driving
+        // after someone, closing on them within the room to slow. Either, over a turn's pace by 2
+        bool mayBrake = !backing && !air && fwdLow > ConvoyBrakeFloor && now - c.BackedAt > ConvoyAfterBacking;
+        bool slower = mayBrake && (route != null
+            ? !approach && (fwd > target + 1.5f || fwd > most + 2f)
+            : closing > 1f && dist < c.Gap + room * 0.6f || fwd > most + 2f);
+        // a press, then a wait for its news: longer the slower it goes. A Down only once the last one's effect is in, and only
+        // as long as what one takes off leaves a margin (held back: it coasts with Up let go)
+        long wait = MathF.Abs(fwdLow) > 6f ? 250 : MathF.Abs(fwdLow) > 3f ? 350 : 450;
+        bool press = now - c.PressAt >= wait;
+        bool due = slower && press && c.KickAt == 0;
+        c.Back = due && ConvoyMayPress(c, fwdLow);
+        if (due && !c.Back) c.HeldBack++;
+        // Up: in the air as it was; a route's drive, while under the pace asked for (by 1.5 coming to a jump, so a small
+        // overshoot doesn't cost the jump its speed), not waiting out a stop; driving after someone, while further than the
+        // gap and the room to slow
+        c.Fwd = air ? c.Fwd && !backing
+            : route != null ? !backing && !waiting && fwd < target + (approach ? 1.5f : 0.3f) && fwdHigh < most
+            : !backing && dist > c.Gap + roomUp && fwdHigh < most;
+        if (c.Back) ConvoyBrake(c, now, fwdSaid, fwdQuick);
+        else if (backing && press) ConvoyPress(c, up: true, now);
+        (c.LastMe, c.LastMeAt, c.Heading, c.LastPace) = (me, now, drive, fwd);
+        bool steering = !backing && !c.Disputed && !air && !waiting && (c.Fwd || speed > 0.5f || ground > 0.5f);
+        // the keys held for a share of each cycle, by how far off it is: a held key turns as far as the vehicle's script likes
+        bool turning = steering && MathF.Abs(err) > ConvoyDeadband
+            && now % ConvoySteerCycle < ConvoySteerCycle * Math.Clamp(MathF.Abs(err) / 0.5f, 0.3f, 1f);
+        c.Left = turning && err > 0;
+        c.Right = turning && err < 0;
+        if (c.Left || c.Right) c.SteeredAt = now;
+
+        // (not while the keys read as untaken: that has its own end, and a vehicle not driven doesn't move). By its moves
+        // over 2 s where it has them: against a table on 2026-11-11 the word read 0.5 to 0.8 m/s now and then, each
+        // starting the 6 s again, and Up was held 34 s
+        if (c.Fwd && (SeatSpeed(2000) ?? speed) < 0.3f && c.KeysLostSince == 0)
+        {
+            if (c.StuckSince == 0) c.StuckSince = now;
+            else if (now - c.StuckSince > ConvoyStuckAfter) { EndConvoy($"{b.SeatName ?? "The vehicle"} isn't moving, so I've let go of the keys."); return; }
+        }
+        else c.StuckSince = 0;
+
+        if (route == null && _set.WalkText("follow") && !guessing)
+        {
+            if (close && ground < 0.5f && !c.ToldWith) { c.ToldWith = true; Line($"With {c.Name}, {Bearings.Metres(dist)} away."); }
+            if (dist > c.Gap * 2) c.ToldWith = false;
+            if (dist > ConvoyFar && !c.ToldFar) { c.ToldFar = true; Line($"{c.Name} is getting away, {Bearings.Metres(dist)} off."); }
+            if (dist < ConvoyFar / 2) c.ToldFar = false;
+        }
+        if (now - c.LogAt > 2000)
+        {
+            string keys = $"{(c.Fwd ? "up " : "")}{(c.Left ? "left " : "")}{(c.Right ? "right" : "")}".TrimEnd();
+            string presses = (c.DownPresses > 0 ? $", {c.DownPresses} of Down" : "") + (c.UpPresses > 0 ? $", {c.UpPresses} of Up" : "")
+                + (c.HeldBack > 0 ? $", Down held back {c.HeldBack * ConvoyEvery / 1000.0:0.0} s (one would take {l.Kick:0.0} m/s off)" : "");
+            string seen = guessing ? "where they'd be by now (not seen)" : $"{c.Name}, by {c.SeenHow} in {c.SeenIn?.Name}";
+            string moves = fwdMoved is { } fm ? $", by its moves {MathF.Abs(fm):0.0}{(fm < -0.3f ? " backward" : "")}" : "";
+            string where = $"at {speed:0.0} m/s{(fwdSaid < -0.3f ? " backward" : "")}{moves}, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0},";
+            string steer = $" aim {err * 180 / MathF.PI:0} degrees off ({Vector2.Distance(aim, me):0} m on)";
+            var state = route != null
+                ? $"{RouteState(route, approach, air, waiting)}, {where}{steer}, keys {(keys.Length > 0 ? keys : "none")}{presses}"
+                : $"{dist:0.0} m from {seen} (their pace {c.Pace:0.0} m/s) {where}{steer}, {c.Way.Count} points ahead, keys {(keys.Length > 0 ? keys : "none")}{presses}"
+                  + (air ? ", in the air" : "");
+            // (every 2 s while anything changes; waiting still behind them, every 15 s)
+            if (state != c.Logged || now - c.LogAt > 15_000) { ConvoyLog(state); c.Logged = state; c.LogAt = now; c.DownPresses = c.UpPresses = c.HeldBack = 0; }
+        }
+    }
+
+    /// <summary>Driving after someone, each tick: where they are (seen, or where they'd be by now along the way on while
+    /// lost), what ends it (a jump, losing them for good), the way they went laid down as points, and where to aim along
+    /// it. False when it ended this tick.</summary>
+    bool ConvoyAim(Convoy c, Body b, long now, Vector2 me, float ground, float reach, uint gx, uint gy, out Vector2 aim, out Vector2 them, out float dist)
+    {
+        (aim, them, dist) = (default, default, 0);
         var sight = ConvoySees(c, now);
         if (sight == null) c.FarSince = 0;   // (a jump is seen too far 2 s on end: a tick without them starts it again)
         if (sight is { } far0 && ConvoyTooFar(c, far0, gx, gy, now) is { } far)
@@ -403,7 +549,7 @@ public sealed partial class WalkMode
             {
                 EndConvoy($"{c.Name} jumped away, a teleport most likely, so I've let go of the keys.");
                 RequestStop();
-                return;
+                return false;
             }
             sight = null;
         }
@@ -462,7 +608,7 @@ public sealed partial class WalkMode
             c.Fwd = c.Back = c.Left = c.Right = false;
             if (c.LostSince == 0) { c.LostSince = now; ConvoyLog($"{c.Name} not seen ({InView(c.Id)})"); }
             else if (now - c.LostSince > ConvoyLostAfter) { EndConvoy($"Lost {c.Name}, so I've let go of the keys."); RequestStop(); }
-            return;
+            return false;
         }
         else
         {
@@ -485,11 +631,9 @@ public sealed partial class WalkMode
                 ConvoyLog($"searched {(now - lost.At) / 1000.0:0.0} s, {along:0} m along the way on of {lost.Length:0}: {InView(c.Id)}");
                 EndConvoy($"Couldn't find {c.Name} again, so I've let go of the keys.");
                 RequestStop();
-                return;
+                return false;
             }
         }
-        bool guessing = c.Lost != null;
-
         // points she's come within reach of, or gone past to one side (the next no further than it), are behind her
         while (c.Way.Count > 1)
         {
@@ -499,114 +643,14 @@ public sealed partial class WalkMode
             c.Way.Dequeue();
             c.Guesses = Math.Min(c.Guesses, c.Way.Count);
         }
-        var aim = c.Way.Count > 0 ? c.Way.Peek() : them;
-        float dist = Vector2.Distance(them, me);
+        aim = c.Way.Count > 0 ? c.Way.Peek() : them;
+        dist = Vector2.Distance(them, me);
         // close behind them the way runs out within the reach: aim on past them the way they're heading, not at a point a
         // metre or two ahead, where every half-metre to one side read as a sharp turn and swung the keys (a 3 m gap at
         // 11 m/s on her scooter trip of 2026-11-08 left the aim 0.5 to 3 m ahead; her steering weaved)
         if (Vector2.Distance(aim, me) < reach)
             aim = dist < reach && ConvoyHeading(c) is { } heading ? them + heading * (reach - dist) : them;
-
-        // steered by the way it faces, not the way it's going: travel lags the wheel, and steering by it overshoots into a spin.
-        // The offset (a seat turned on its vehicle) learned only while Up drives it and no Down has lately: learned while
-        // it backed, it took the back for the front; and only while its moves go the way the region's word says (a word
-        // read wrong would teach a wrong offset)
-        var said = new Vector2(b.Vel.X, b.Vel.Y);
-        bool agree = moved is not { } m0 || m0.Length() > 2f && Vector2.Dot(Vector2.Normalize(m0), Vector2.Normalize(said)) > 0.9f;
-        var l = c.Learned;
-        if (speed > 2f && agree && now - c.SteeredAt > 500 && c.Fwd && !c.Backing && now - c.BackAt > 1000)
-        {
-            l.Offset = Math.Clamp(l.Offset + 0.3f * Wrap(MathF.Atan2(b.Vel.Y, b.Vel.X) - b.Yaw - l.Offset), -ConvoyMaxOffset, ConvoyMaxOffset);
-            if (++l.OffsetSeen == 10) ConvoyLog($"the way it goes forward learned: {l.Offset * 180 / MathF.PI:0} degrees from the way the seat faces");
-        }
-        float err = Wrap(MathF.Atan2(aim.Y - me.Y, aim.X - me.X) - b.Yaw - l.Offset);   // positive is to the left
-        // how fast it goes the way it's driven, backward below 0 (speed alone read her scooter's backing as closing on him),
-        // by the region's word and by its moves. One word can be far off what the seat does: on her ride of 2026-11-11 the
-        // words 2 s apart went 6.8, 9.8, 12.3, 0.4, 7.7 m/s, and four said backward, while it went 4-6 m every 2 s (most
-        // likely her scooter kicked by the drive's own Down presses, the moves over 2 s smoothing them out). So the
-        // room to slow is reckoned by its moves, a Down goes only while both say forward, and Up is held only while
-        // whichever is faster leaves room
-        var drive = new Vector2(MathF.Cos(b.Yaw + l.Offset), MathF.Sin(b.Yaw + l.Offset));
-        float fwdSaid = Vector2.Dot(said, drive);
-        float? fwdMoved = moved is { } m1 ? Vector2.Dot(m1, drive) : null;
-        float? fwdQuick = quick is { } q1 ? Vector2.Dot(q1, drive) : null;
-        float fwd = fwdMoved ?? fwdSaid, fwdLow = MathF.Min(fwd, fwdSaid), fwdHigh = MathF.Max(fwd, fwdSaid);
-        float closing = MathF.Max(0f, fwd - c.Pace), room = Room(closing), roomUp = Room(MathF.Max(0f, fwdHigh - c.Pace));
-        bool close = dist < c.Gap;
-        // (no faster than a turn this sharp can be made at)
-        float most = MathF.Abs(err) > ConvoySharp ? ConvoyTurnPace : MathF.Abs(err) > 1f ? 6f : float.MaxValue;
-        ConvoyKick(c, now, fwdSaid, fwdQuick);
-        // backward by the region's word, unless its moves over the last quarter second say it's going on forward: a word
-        // read backward alone pressed Up, and on her scooter one Up press most likely set it going full ahead (at 10:00:17
-        // that day, just before the crossing it ran on through). While they disagree it isn't steered either: steering
-        // that's right going forward circles in reverse
-        bool saidBack = fwdSaid < -ConvoyBacking || c.Backing && fwdSaid < -0.3f, movesOn = fwdQuick > ConvoyMovesOn;
-        if (saidBack && movesOn && !c.Disputed) ConvoyLog($"the region's word is backward at {-fwdSaid:0.0} m/s, its moves forward at {fwdQuick:0.0}: not taken for backing");
-        c.Disputed = saidBack && movesOn;
-        bool backing = saidBack && !movesOn;
-        if (backing != c.Backing)
-        {
-            c.Backing = backing;
-            string moves = fwdQuick is { } fm ? $" (by its moves {fm:0.0})" : "";
-            ConvoyLog(backing ? $"going backward at {-fwdSaid:0.0} m/s{moves}: Up to stop it" : $"no longer going backward, after {now - c.BackingSince} ms");
-            c.BackingSince = backing ? now : 0;
-            if (!backing) c.BackedAt = now;
-        }
-        if (backing && now - c.BackingSince > ConvoyBackingFor)
-        {
-            EndConvoy($"{b.SeatName ?? "The vehicle"} is going backward and Up didn't stop it, so I've let go of the keys.");
-            return;
-        }
-        bool slower = !backing && fwdLow > ConvoyBrakeFloor && now - c.BackedAt > ConvoyAfterBacking
-            && (closing > 1f && dist < c.Gap + room * 0.6f || fwd > most + 2f);
-        // a press, then a wait for its news: longer the slower it goes. A Down only once the last one's effect is in, and only
-        // as long as what one takes off leaves a margin (held back: it coasts with Up let go)
-        long wait = MathF.Abs(fwdLow) > 6f ? 250 : MathF.Abs(fwdLow) > 3f ? 350 : 450;
-        bool press = now - c.PressAt >= wait;
-        bool due = slower && press && c.KickAt == 0;
-        c.Back = due && ConvoyMayPress(c, fwdLow);
-        if (due && !c.Back) c.HeldBack++;
-        c.Fwd = !backing && dist > c.Gap + roomUp && fwdHigh < most;
-        if (c.Back) ConvoyBrake(c, now, fwdSaid, fwdQuick);
-        else if (backing && press) ConvoyPress(c, up: true, now);
-        (c.LastMe, c.LastMeAt, c.Heading, c.LastPace) = (me, now, drive, fwd);
-        bool steering = !backing && !c.Disputed && (c.Fwd || speed > 0.5f || ground > 0.5f);
-        // the keys held for a share of each cycle, by how far off it is: a held key turns as far as the vehicle's script likes
-        bool turning = steering && MathF.Abs(err) > ConvoyDeadband
-            && now % ConvoySteerCycle < ConvoySteerCycle * Math.Clamp(MathF.Abs(err) / 0.5f, 0.3f, 1f);
-        c.Left = turning && err > 0;
-        c.Right = turning && err < 0;
-        if (c.Left || c.Right) c.SteeredAt = now;
-
-        // (not while the keys read as untaken: that has its own end, and a vehicle not driven doesn't move). By its moves
-        // over 2 s where it has them: against a table on 2026-11-11 the word read 0.5 to 0.8 m/s now and then, each
-        // starting the 6 s again, and Up was held 34 s
-        if (c.Fwd && (SeatSpeed(2000) ?? speed) < 0.3f && c.KeysLostSince == 0)
-        {
-            if (c.StuckSince == 0) c.StuckSince = now;
-            else if (now - c.StuckSince > ConvoyStuckAfter) { EndConvoy($"{b.SeatName ?? "The vehicle"} isn't moving, so I've let go of the keys."); return; }
-        }
-        else c.StuckSince = 0;
-
-        if (_set.WalkText("follow") && !guessing)
-        {
-            if (close && ground < 0.5f && !c.ToldWith) { c.ToldWith = true; Line($"With {c.Name}, {Bearings.Metres(dist)} away."); }
-            if (dist > c.Gap * 2) c.ToldWith = false;
-            if (dist > ConvoyFar && !c.ToldFar) { c.ToldFar = true; Line($"{c.Name} is getting away, {Bearings.Metres(dist)} off."); }
-            if (dist < ConvoyFar / 2) c.ToldFar = false;
-        }
-        if (now - c.LogAt > 2000)
-        {
-            string keys = $"{(c.Fwd ? "up " : "")}{(c.Left ? "left " : "")}{(c.Right ? "right" : "")}".TrimEnd();
-            string presses = (c.DownPresses > 0 ? $", {c.DownPresses} of Down" : "") + (c.UpPresses > 0 ? $", {c.UpPresses} of Up" : "")
-                + (c.HeldBack > 0 ? $", Down held back {c.HeldBack * ConvoyEvery / 1000.0:0.0} s (one would take {l.Kick:0.0} m/s off)" : "");
-            string seen = guessing ? "where they'd be by now (not seen)" : $"{c.Name}, by {c.SeenHow} in {c.SeenIn?.Name}";
-            string moves = fwdMoved is { } fm ? $", by its moves {MathF.Abs(fm):0.0}{(fm < -0.3f ? " backward" : "")}" : "";
-            var state = $"{dist:0.0} m from {seen} (their pace {c.Pace:0.0} m/s) at {speed:0.0} m/s{(fwdSaid < -0.3f ? " backward" : "")}{moves}, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0},"
-                + $" aim {err * 180 / MathF.PI:0} degrees off ({Vector2.Distance(aim, me):0} m on), {c.Way.Count} points ahead, keys {(keys.Length > 0 ? keys : "none")}{presses}";
-            // (every 2 s while anything changes; waiting still behind them, every 15 s)
-            if (state != c.Logged || now - c.LogAt > 15_000) { ConvoyLog(state); c.Logged = state; c.LogAt = now; c.DownPresses = c.UpPresses = c.HeldBack = 0; }
-        }
+        return true;
     }
 
     /// <summary>The one driven after, where a convoy goes by: as <see cref="See"/>, but a copy of them that has been a

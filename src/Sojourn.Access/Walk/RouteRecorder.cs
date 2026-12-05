@@ -19,7 +19,9 @@ namespace Sojourn.Access.Walk;
 /// - a region crossed on foot: the last point before the border and the first after it;
 /// - a teleport: `//go tp xyz` within the region, else `//tp` and its SLurl;
 /// - sitting (`//sit NAME`, when the seat has a name) and standing; a seat that moved her more than 5 m (a ride) leaves
-///   a note and a `//pause` as long as the ride took before `//stand`;
+///   a note and a `//pause` as long as the ride took before `//stand`; one she drove (it had her keys, by her arrows or
+///   driving after someone, and runs on no rails or throttle) leaves a `//drive` line instead, the way it went and how
+///   fast (DriveTrack), which a played route drives again (2026-12-04, for the blind tester's grid drive with jumps);
 /// - things touched on the way (`//touch NAME` and a `//pause 2` for a door to swing), and notes she adds (plain lines,
 ///   which `//route` reads out);
 /// - waits (`//pause` lines, ten minutes at most a line): one she asks for, or a pause gone on from where it began, as
@@ -31,12 +33,24 @@ namespace Sojourn.Access.Walk;
 /// </summary>
 public sealed class RouteRecorder
 {
-    public enum Kind { Go, Teleport, Sit, Stand, Touch, Note, Wait }
+    public enum Kind { Go, Teleport, Sit, Stand, Touch, Note, Wait, Drive }
 
-    /// <summary>One thing in the route. Region and Pos: where she was (the region it happened in, its frame); Text: the
-    /// seat, the thing touched or the note; Secs: for a stand after a ride, how long it took, for a wait how long it is;
-    /// Why: what kept a point.</summary>
-    public sealed record Step(Kind Kind, ulong Region, string RegionName, Vector3 Pos, string? Text = null, int Secs = 0, string? Why = null);
+    /// <summary>One thing in the route. Region and Pos: where she was (the region it happened in, its frame; a drive's
+    /// end); Text: the seat, the thing touched or the note; Secs: for a stand after a ride, how long it took, for a wait
+    /// how long it is; Why: what kept a point; Track: a drive's.</summary>
+    public sealed record Step(Kind Kind, ulong Region, string RegionName, Vector3 Pos, string? Text = null, int Secs = 0, string? Why = null,
+        DriveTrack? Track = null);
+
+    /// <summary>A drive being recorded: the seat's samples since she sat (or went on after a pause), the body at the last,
+    /// how far it went and how many of its moves the seat was hers to drive.</summary>
+    sealed class DriveSamples
+    {
+        public readonly List<DriveTrack.Sample> Raw = new();
+        public WalkMode.Body Last;
+        public int Moves, Driven;
+        public double Along;
+        public long RejectSince;
+    }
 
     const float Tolerance = 0.8f;      // a stretch may stray this far from the walk before a point is kept
     const float HeightWeight = 1.5f;   // heights count half again: stairs and ramps keep their ends
@@ -63,6 +77,8 @@ public sealed class RouteRecorder
     Vector3? _doorFrom;
     bool _doorBusy;
     (ulong Region, Vector3 Pos, long At)? _pausedAt;   // where and when the pause began (none: a wait stands for it, or no pause)
+    DriveSamples? _drive;   // seated: the seat's moves since she sat or went on, a drive if she drove it
+    bool _droveThisSit;     // a drive kept since she sat (so standing up writes no ride's wait)
 
     public RouteRecorder(WalkMode walk, LocalCollision rays)
     {
@@ -92,6 +108,7 @@ public sealed class RouteRecorder
         _jump = null;
         _steps.Add(new Step(Kind.Go, b.Region, b.RegionName, b.Pos, Why: "the start"));
         _seated = false;
+        (_drive, _droveThisSit) = (null, false);
         if (b.Sitting) SatDown(b, Environment.TickCount64);
         Restart(b);
         return true;
@@ -103,15 +120,18 @@ public sealed class RouteRecorder
         _pausedAt = null;
         _steps.Clear();
         _track.Clear();
+        (_drive, _droveThisSit) = (null, false);
     }
 
-    /// <summary>Stops sampling, keeping where she is as a point, and where and when for a wait if she goes on here.</summary>
+    /// <summary>Stops sampling, keeping where she is as a point (seated, the drive so far), and where and when for a wait
+    /// if she goes on here.</summary>
     public void Pause()
     {
         if (!On || Paused) return;
         if (Here() is { } b)
         {
             if (!b.Sitting) KeepHere(b, "where you paused");
+            else CloseDrive();
             _pausedAt = (b.Region, b.Pos, Environment.TickCount64);
         }
         Paused = true;
@@ -131,6 +151,7 @@ public sealed class RouteRecorder
         var paused = _pausedAt;
         _pausedAt = null;
         if (Here() is not { } b) return (0, "");
+        if (b.Sitting && _seated) _drive ??= new DriveSamples();   // (the drive goes on as one of its own)
         long now = Environment.TickCount64;
         if (paused is { } p && p.Region == b.Region && Vector2.Distance(Flat(p.Pos), Flat(b.Pos)) <= SameSpot)
         {
@@ -240,7 +261,10 @@ public sealed class RouteRecorder
     public int CountSteps() => Lines().Count(Commands.IsCommand);
 
     /// <summary>The last place in the route (a point, a teleport's landing, a seat, where she stood up).</summary>
-    public Step? LastPlace() => _steps.LastOrDefault(s => s.Kind is Kind.Go or Kind.Teleport or Kind.Sit or Kind.Stand);
+    public Step? LastPlace() => _steps.LastOrDefault(s => s.Kind is Kind.Go or Kind.Teleport or Kind.Sit or Kind.Stand or Kind.Drive);
+
+    /// <summary>A drive being recorded now: how far it's gone (null when there's none, or it isn't one yet).</summary>
+    public float? DriveSoFar => _drive is { } d && d.Along >= 5 && d.Driven * 2 >= d.Moves ? (float)d.Along : null;
 
     // --- the tick ------------------------------------------------------------------------------------------------------
 
@@ -248,6 +272,7 @@ public sealed class RouteRecorder
     public void Tick(WalkMode.Body b, long now)
     {
         if (!On || Paused) { _prev = null; return; }
+        if (_seated) DriveSample(b, now);   // (before the crossing's settling below: a drive goes on over it)
         if (_prev is not { } p) { _prev = b; return; }
         // a region changed or a jump: wait for the position to settle (a crossing's first updates can carry the old
         // region's coordinates), then tell a crossing from a teleport by how far it really went
@@ -267,7 +292,9 @@ public sealed class RouteRecorder
             _jump = (p, b.Region, now);
             return;
         }
-        if (b.Sitting != _seated)
+        // (a seated crossing's moment before the region has sent her seat isn't standing up: a drive cut there was a stand
+        // and a sit mid-road in the played route)
+        if (b.Sitting != _seated && !(_seated && _walk.SeatInDoubt(b)))
         {
             if (b.Sitting) { KeepHere(p, "before sitting"); SatDown(b, now); }
             else StoodUp(b, now);
@@ -275,7 +302,7 @@ public sealed class RouteRecorder
             return;
         }
         _prev = b;
-        if (b.Sitting) return;
+        if (b.Sitting || _seated) return;
         if (_trackRegion != b.Region || _track.Count == 0) Restart(b);
         if (Vector2.Distance(Flat(_track[^1]), Flat(b.Pos)) < Sample) return;
         _walked += Vector2.Distance(Flat(_track[^1]), Flat(b.Pos));
@@ -287,11 +314,11 @@ public sealed class RouteRecorder
     void Landed(WalkMode.Body from, WalkMode.Body to, long now)
     {
         float far = Vector2.Distance(Global(from), Global(to));
-        if (from.Sitting || to.Sitting)
+        if (from.Sitting || to.Sitting || _seated)
         {
             // sitting down onto a seat a way off, a ride across a border, a teleport that stood her up: the seat's business
             if (!_seated && to.Sitting) { KeepHere(from, "before sitting"); SatDown(to, now); }
-            else if (_seated && !to.Sitting) StoodUp(to, now);
+            else if (_seated && !to.Sitting && !_walk.SeatInDoubt(to)) StoodUp(to, now);
             Restart(to);
             return;
         }
@@ -316,6 +343,7 @@ public sealed class RouteRecorder
         _satAt = now;
         _satFrom = Global(b);
         _seat = b.SeatName;
+        (_drive, _droveThisSit) = (new DriveSamples(), false);
         if (_seat is { Length: > 0 } name)
         {
             _steps.Add(new Step(Kind.Sit, b.Region, b.RegionName, b.Pos, name));
@@ -326,12 +354,64 @@ public sealed class RouteRecorder
 
     void StoodUp(WalkMode.Body b, long now)
     {
+        CloseDrive();
         _seated = false;
         int secs = (int)((now - _satAt) / 1000);
-        bool ride = Vector2.Distance(_satFrom, Global(b)) > 5;
+        bool ride = !_droveThisSit && Vector2.Distance(_satFrom, Global(b)) > 5;
+        _droveThisSit = false;
         _steps.Add(new Step(Kind.Stand, b.Region, b.RegionName, b.Pos, _seat, ride ? Math.Max(1, secs) : 0));
         _walk.PointCue($"Step {CountSteps()}: standing up.");
         Restart(b);
+    }
+
+    // --- a drive ----------------------------------------------------------------------------------------------------
+
+    /// <summary>Seated, each tick: the seat's place, the grid's metres, when it changed and every 250 ms while it didn't;
+    /// one further than it could have gone (a crossing's moment in the frame of the region left, most likely) only once
+    /// it's lasted 3 s, the gap going straight.</summary>
+    void DriveSample(WalkMode.Body b, long now)
+    {
+        if (_drive is not { } d || !b.Sitting) return;
+        Utils.LongToUInts(b.Region, out var gx, out var gy);
+        double x = gx + (double)b.Pos.X, y = gy + (double)b.Pos.Y;
+        if (d.Raw.Count > 0)
+        {
+            var last = d.Raw[^1];
+            double moved = Math.Sqrt((x - last.X) * (x - last.X) + (y - last.Y) * (y - last.Y));
+            if (moved < 0.05 && now - last.T < 250) return;
+            if (moved > 20 + 25 * (now - last.T) / 1000.0)
+            {
+                if (d.RejectSince == 0) d.RejectSince = now;
+                if (now - d.RejectSince < 3000) return;
+            }
+            else if (moved >= 0.05)
+            {
+                d.Moves++;
+                if (_walk.SeatDriven) d.Driven++;
+                d.Along += moved;
+            }
+            d.RejectSince = 0;
+        }
+        d.Raw.Add(new DriveTrack.Sample(now, x, y, _walk.Airborne));
+        d.Last = b;
+    }
+
+    /// <summary>The drive so far as a step, when it was one: over 5 m, the seat hers to drive for most of its moves.</summary>
+    Step? DriveStep()
+    {
+        if (_drive is not { Raw.Count: >= 2 } d || d.Along < 5 || d.Driven * 2 < d.Moves) return null;
+        return DriveTrack.FromSamples(d.Raw) is { } track ? new Step(Kind.Drive, d.Last.Region, d.Last.RegionName, d.Last.Pos, _seat, Track: track) : null;
+    }
+
+    /// <summary>The drive being recorded ends here (standing up, a pause): kept as a step when it was one.</summary>
+    void CloseDrive()
+    {
+        var step = DriveStep();
+        _drive = null;
+        if (step == null) return;
+        _steps.Add(step);
+        _droveThisSit = true;
+        _walk.PointCue($"Step {CountSteps()}: the drive, {DriveTrack.LengthWords(step.Track!.Length)}.");
     }
 
     /// <summary>The track since the last point starts again here.</summary>
@@ -423,7 +503,8 @@ public sealed class RouteRecorder
 
     // --- the notecard ------------------------------------------------------------------------------------------------
 
-    /// <summary>The route as a notecard's lines: a first line saying where it starts, then the steps.</summary>
+    /// <summary>The route as a notecard's lines: a first line saying where it starts, then the steps (a drive still being
+    /// recorded last, as it is so far: saved seated, the route ends with it).</summary>
     public List<string> Lines()
     {
         var lines = new List<string>();
@@ -433,10 +514,17 @@ public sealed class RouteRecorder
         ulong frame = s0.Region;
         float z = s0.Pos.Z;
         bool first = true;
-        foreach (var s in _steps)
+        var steps = (DriveStep() is { } open ? _steps.Append(open) : _steps).ToList();
+        for (int i = 0; i < steps.Count; i++)
         {
+            var s = steps[i];
             switch (s.Kind)
             {
+                // begun seated: the start is the seat's own place, which nobody standing beside it can walk onto, so the
+                // route starts with sitting on it
+                case Kind.Go when first && i + 1 < steps.Count && steps[i + 1].Kind == Kind.Sit && steps[i + 1].Region == s.Region
+                                  && Vector3.Distance(steps[i + 1].Pos, s.Pos) < 2:
+                    break;
                 case Kind.Go:
                     var p = s.Pos + Offset(s.Region, frame);
                     lines.Add(!first && Math.Abs(s.Pos.Z - z) > 1
@@ -469,9 +557,12 @@ public sealed class RouteRecorder
                 case Kind.Note:
                     lines.Add(s.Text!);
                     break;
+                case Kind.Drive:
+                    lines.Add(s.Track!.Line(frame));   // (in the frame of the step before; the step after in the one it ended in)
+                    break;
             }
             first = false;
-            if (s.Kind is Kind.Go or Kind.Teleport or Kind.Sit or Kind.Stand) { frame = s.Region; z = s.Pos.Z; }
+            if (s.Kind is Kind.Go or Kind.Teleport or Kind.Sit or Kind.Stand or Kind.Drive) { frame = s.Region; z = s.Pos.Z; }
         }
         return lines;
     }
@@ -485,6 +576,7 @@ public sealed class RouteRecorder
         Kind.Stand => "standing up",
         Kind.Touch => $"touching {s.Text}",
         Kind.Wait => $"the wait of {WaitWords(s.Secs)}",
+        Kind.Drive => $"the drive, {DriveTrack.LengthWords(s.Track!.Length)}",
         _ => $"the note: {s.Text}",
     };
 

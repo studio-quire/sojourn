@@ -753,6 +753,22 @@ docstring with its checks in full):
   50 m). The log has it going by where it was and Atelier East's map list, a Down among those lines, and the seat sent
   after about 6 s; the kart gets no further than the visitor; then "With" them. OpenSim sends the map list seconds apart,
   Second Life about once a second.
+- **recording a drive and driving it again** (about 2 minutes, no renderer needed; Claude Opus 5.5, 2026-12-04, for the blind tester's
+  grid drive with jumps): seated in a kart on Atelier's east strip (`border_kart`, three rows south), `//record`, then in
+  walk mode a held Up east with a turn left and back right 6 m on, let go 3 m past the border so the kart coasts to a stop
+  on Atelier East's flat (its hill beyond rolled a kart back, and the stop said "Let go, but it's moving backward"),
+  `//stand`, `//record save`: the notecard is `//sit Drive Kart` first (begun seated, no walk onto the seat's own place),
+  one `//drive` line with points past 256, `//stand`. A fresh kart where it began, the tester beside it, `//route`: the
+  drive said as its step, played to "Route finished", the kart's places while driven (sampled every 0.15 s) at most 5 m
+  off the recorded track and stopped within 5 m of where the recording's stopped, nothing said of running wide, the
+  keys, not moving, backing or a pause, the session log's drive start and end, and no `air:` jump in all that (its
+  crossing once read as one, for 375 ms). Then a ramp in Atelier 11-17 m on (a
+  box tilted 15 degrees, its top 1.5 m up, 10 m wide and more of it south, as the strip falls that way and a held Up
+  drifted the kart 4 m past a ramp 3 m wide; its low end's top under the ground, as 15 cm proud it stopped the kart
+  dead), driven straight over and recorded the same: points marked in the air in its line, and driven again over it, in
+  the air by the session log's `air:` lines, to near its end. The run prints each drive's points, how far off the
+  track it went and how near the end it stopped. A fresh kart is rezzed with the tester in Atelier already (rezzed while
+  she was in Atelier East, its name never reached her session and the route's `//sit` found nothing).
 - **driving after someone lost at a border** (about 2 minutes, no renderer needed): the same kart and strip a row over,
   the visitor walking east from 8 m inside Atelier East as the kart sets off, and `//blindconvoy 0.5 6` (the test's own
   command: the convoy doesn't see them from half a second on, for 6 s, since nothing on the local grid hides someone):

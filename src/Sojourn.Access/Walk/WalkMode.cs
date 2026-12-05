@@ -310,7 +310,9 @@ public sealed partial class WalkMode
         Listen(b);
         _rays.Riding = b.Sitting && Speed(b) > 3f ? b.Vel : null;
         StopTick(b, now);
+        AirTick(b, now);
         ConvoyTick(b, now);
+        RouteEndTick(now);
         Drive(b, dt, now);
         Steps(b, dt);
         Distance(b, now);

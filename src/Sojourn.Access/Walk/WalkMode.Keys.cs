@@ -140,7 +140,7 @@ public sealed partial class WalkMode
                 if (!_turnSmooth && Me() is { } b && !Driving(b)) Step(key == K.TurnL ? -1 : +1, b);
             }
             if (key is K.Fwd or K.Back or K.SideL or K.SideR && !HeldMoveBefore(key)) { _moveSince = now; _toldBlocked = false; }
-            if (key is K.Fwd or K.Back or K.TurnL or K.TurnR && _convoy is { } convoy) EndConvoy($"The wheel's yours: no longer driving after {convoy.Name}.");
+            if (key is K.Fwd or K.Back or K.TurnL or K.TurnR && _convoy is { } convoy) EndConvoy($"The wheel's yours: no longer {convoy.Doing}.");
             if (key is K.Fwd or K.Back && Me() is { Sitting: true }) CountThrottle(key);
             if (Me() is { Sitting: true } on)
                 // which of her keys a seat was sent and when, so a log can say whether a vehicle's change was her press

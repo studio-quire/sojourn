@@ -840,6 +840,7 @@ Radegast's syntax, so blind residents' notecard routes run as they are; typed in
 | `//status [doing|region|parcel|location|health|money|time|music]` | any or all of them; music: what the parcel's stream is playing ("Playing: ...", in the whole status only when the parcel has music); health: "Health 80%." (in the whole status only while it's below full; the region sends it only once something hurts you where damage is on, so before that it says so); doing says "always running" while that's on |
 | `//route NOTECARD` / `//route` / `//route stop` / `//route resume` / `//route skip` | play a route: a notecard's `//` lines one at a time (with no name, the lines on the clipboard, as copied from a blog), each walk or teleport finished before the next ("Step 2 of 7."), a wait said where it starts ("Step 17 of 78: waiting 19 seconds."; a run of `//pause` lines, as a long wait is written, once as their total; under a second not said), other lines read as notes; a step that doesn't get there pauses it, and so does a step to a point (`//go xyz`) that the walk called done 2.5 m or more across from it, or, given with its height, on another floor 2 m over or under ("as near as the way goes", trusted to the region, on straight: "Route paused at step 4 of 9: it ended 6 metres short of its point. //route resume tries it again; //route skip goes on without it; //route stop ends it."); `//route resume` tries that step again, `//route skip` goes on without it (Skipping a step, below), and `//route stop` on a paused route forgets it ("Route ended: NAME."). In the inventory, a notecard's Applications key has Play as a route |
 | `//record` / `note [WORDS]` / `wait SECONDS` / `undo` / `pause` / `resume` / `save [NAME]` / `discard` | record a route by walking it: start, or while recording how it's going; a note here (no words: just a point); a wait in the route here (`20`, `2 minutes`, `1:30`; an hour at most), whether recording or paused; take back the last point, note or wait; pause recording, and go on (`resume`; within 2 m of where it paused, the route waits there as long as the pause, said, and `undo` takes that back); save it as a notecard in Routes (with no name, asked; `stop`, `end`, `finish`, `done` the same); throw it away (Walk mode > Recording a route) |
+| `//drive POINTS` | drive the vehicle she's on along a recorded drive's track at the pace it went: the line a route recorded while she drives writes, which `//route` plays (Walk mode > Recording a route > A drive); an arrow key or Space takes the wheel |
 | `//pause [SECONDS]` | wait (in a route, before its next line, said as its step starts; a second unless said; ten minutes at most a line); while recording a route, `//record wait SECONDS` puts one in it |
 | `//thread COMMAND` | run a command without waiting for it: in a route, the next line goes on at once (typed, a command never holds the next anyway) |
 | `//threads` / `//kill` | what's running (a route and its step, a walk, following, a pause, what `//thread` started); stop all of it. A teleport under way can't be stopped, and is said so |
@@ -1653,6 +1654,20 @@ over a border; real vehicles' turning and braking, roads, and how close a gap ho
   the time a copy was first named by another region's list is forgotten once that region's list stops naming them (it
   used to stay, so a later list could drop a copy at once); and a list as long as OpenSim's cap (60) doesn't count as
   naming everyone.
+- **In the air** (`Walk/WalkMode.Replay.cs`; Claude Opus 5.5, 2026-12-04, before the blind tester's grid drive with
+  jumps): ten times a second while driving after someone, a route's drive or a route recording, the seat's height over
+  the floor under it (a ray down past the vehicle in the collision model, the higher of what it meets and the ground)
+  against the usual, the lowest quarter of the last 5 s: over it by more than a metre two looks running, with the seat
+  moving up or down (the region's word over 1 m/s, or 0.3 m in half a second: a jump moves it, where a track piece whose
+  shape the model hasn't fetched yet would only seem to drop away under it), is in the air; under 0.6 m two running is
+  down again, each a line in the session log (`air: the seat 2.1 m higher over the floor
+  than its usual 1.2: in the air`, `air: down again after 900 ms`); over 30 m isn't taken (a floor the model doesn't
+  have), nor is anything in a crossing's first 2 s, after which the usual starts again (at the test's border the seat's
+  place and the region's frame disagreed for a moment, and it read as 375 ms in the air). In the air and 0.4 s after
+  landing, for at most 1.5 s of it (a floor the model has only partly isn't a jump that long): the wheel straight (a
+  held key steering in the air, by a yaw the seat's seldom updates leave stale, could land it sideways), Up as it was,
+  no Down, nothing taken for backing and no offset learned; the state line ends ", in the air". A route recording
+  marks the drive's points in the air from it (Recording a route > A drive).
 - **The log**: its start (who, how far behind, and the seat on a line of its own, since a sent log leaves out any line
   repeating words someone wrote to her, which on her trip took every line naming her scooter), every 2 s where it is,
   how far from them (by which region's copy or list) and their pace, where it aims and how far on, the keys it holds;
@@ -2227,7 +2242,10 @@ What's kept, from where the avatar goes rather than the keys pressed, so any way
   the form SLurls are shared in, which `//tp` takes and Radegast's Control+G does) for another.
 - **Sitting and standing**: `//sit NAME` by the seat's name (a seat with none is said and left out), `//stand`; a seat
   that carried her over 5 m (a ride) writes a note and `//pause` lines as long as the ride took before `//stand`, so a
-  scripted ride replays (a vehicle she drove herself isn't driven on replay: the route only waits as long).
+  scripted ride replays. One she drove writes a `//drive` line instead, and a played route drives it (A drive, below).
+  Begun seated, the route starts with its `//sit`: its start is the seat's own place, which nobody standing beside the
+  seat can walk onto. A seated crossing's moment before the region has sent her seat isn't standing up (a crossing
+  whose seat came late wrote a `//stand` and a `//sit` mid-road until 2026-12-04).
 - **Touches**: something touched while recording (T in walk mode, Touch on an object, `//touch WORDS`) as `//touch` with
   its name or her words, then `//pause 2` for a door to swing. A part touched from Alt+7's parts or faces list is
   written in the words `//touch` finds it by again: the object's name, then the part's, and a face by its number
@@ -2250,8 +2268,84 @@ The notecard starts with a line saying where the route starts ("Starts in Atelie
 note when played), then the steps in order. `//go xyz X,Y` is written with a tenth of a metre where there is one, and
 in the frame of the region the step before it ended in, as a played route will be in that region when it starts the
 line (so past a border it runs over 256 or below 0); Z only where the level changed by more than a metre (otherwise
-`//go xyz` keeps her height, as her routes do). Everything but `//sit`, `//touch` and `//pause` (ours) and the SLurl
-teleport (Control+G) runs in Radegast line by line.
+`//go xyz` keeps her height, as her routes do). Everything but `//sit`, `//touch`, `//pause` and `//drive` (ours) and the
+SLurl teleport (Control+G) runs in Radegast line by line.
+
+**A drive** (`Walk/DriveTrack.cs`, `Walk/WalkMode.Replay.cs`; Claude Opus 5.5, 2026-12-04, before the blind tester
+rode a grid drive with jumps after her partner, to record it and ride it on her own; `docs/access.md` has her ask).
+Seated on something she drives while a route records (it has her keys, by her arrows or driving after someone, for most
+of the way, and runs on no rails or throttle), the seat's place is kept at every move the region sends and each 250 ms
+while it's still, and where she stands up or pauses recording it becomes one line, the way it went and how fast:
+
+`//drive 1.2 kilometres, about 2 minutes 30 seconds: 213.1,155.2,0 214.6,160,4.1 ... 229.2,111.6,0`
+
+The words before the colon are for a person reading the notecard, who moves past the line with one Down. Then the
+points, each `X,Y,SPEED`: where, in the metres of the region the step before ended in (as `//go xyz` are, so past a
+border over 256 or below 0), and how fast there in metres a second (over about a second round it), with `,a` on a point
+in the air and `,wN` on one where it stood still N seconds on the way (2 s or more within 1.5 m; none at the start or
+the end, where a drive stands anyway). Points are kept where they matter, not every couple of metres: the line between
+them strays no more than half a metre from where it went and the speed no more than about 0.8 m/s from how fast
+(Douglas-Peucker over both, 1 m/s counting as 0.6 m), with a point at least every 30 m, each stop, and each jump's
+takeoff and landing; the replay follows the straight line between them. Offline, a synthetic drive of four laps of an
+oval, 850 m with a stop and a jump a lap, kept 134 points (2.1 KB) of 836 samples, every sample within 0.26 m of the
+line. Past 3000 points the tolerance doubles (a notecard holds 64 KB). R while recording says it ("the last the drive
+you're on, 640 metres so far"), standing up ticks it as a step ("Step 4: the drive, 640 metres."), and saved seated the
+route ends with it. A crossing's moment whose place comes in the frame of the region left (further than it could have
+gone) isn't kept until it has lasted 3 s.
+
+Played (by `//route`, or the line typed), a drive is one step, said as it starts: "Step 2 of 3: driving 1.2 kilometres,
+about 2 minutes 30 seconds, as recorded; an arrow key or Space takes the wheel." It needs her seated on what she drives;
+after a route's `//sit` it waits up to 8 s for the seat's script to take her keys. Seated already where a route walks to
+a seat and sits on it before its drive (she sat on her vehicle herself, maybe not where it was), the route goes straight
+to the drive (", as you're seated already"). It starts from the nearest place on the track within 25 m: within its first
+60 m, else anywhere (resumed, within 40 m of where it got to); further off, "You're 120 metres from the drive's track; it
+starts 130 metres, four o'clock. Within 25 metres of it, //route resume drives it."
+
+It drives by driving after someone's machinery (above: the keys held for her, steered by the way the seat faces with its
+learned offset, never backward, Down only in measured presses, its crossings, what it learns of the vehicle kept for the
+next drive on that seat) with the track where the one ahead would be. Where she is along the track is looked for only
+from 8 m behind to 30 m ahead (or three seconds and 15 m) of where she was, 40 m more in the air or just after a
+crossing, so a track that laps or crosses itself (her grid drive went round its circuit four times) is never taken for
+its other pass. It aims at the track a second ahead of her (5 m at least), as the convoy aims along someone's way. Up
+is held while she's slower than the pace asked for by 0.3 m/s: the fastest the track went over the next 3 m and a
+second (so a start from standing asks for the pace it set off to), at least 1.5 m/s, and no faster than what's ahead
+allows braking at 2.5 m/s² after 0.3 s, to each point's speed, to 0 at a stop not yet waited out and at the end. Down
+goes only 1.5 m/s over it, and the convoy's turn paces stand (3 m/s over 90 degrees off, 6 over 57).
+- **A jump**: from 12 m (or two seconds) before a takeoff, Up is held through overshoots up to 1.5 m/s and no Down goes,
+  and the pace asked for doesn't look past the takeoff (a jump is taken at the speed it was, whatever came after the
+  landing). In the air, as the track has it there or as the seat's height over the floor says now (Driving after
+  someone > In the air), and 0.4 s after: the wheel straight, Up as it was, no Down, nothing taken for backing. So a jump
+  comes out as recorded if it was taken at speed; one the recording crept over is crept over.
+- **A stop on the way**: the pace asked for comes down to 0 at its point; stopped there (or 8 m past it), it waits as
+  long as the recording did, said from 5 s ("Waiting 30 seconds, as recorded."), then goes on.
+- **A crossing**: the convoy's (nothing decided till the region sends her seat: the wheel straight, Up as it was, no
+  Down); past 1.5 s of that, where she'd be by now (carried on the way she was going at her pace) along the track, and Up
+  let go if the track turns over 25 degrees in the next 10 m there or slows by over 1 m/s.
+- **The end**: within 2.5 m of the track's end the keys are let go and the vehicle stopped by its controls (Stopping a
+  vehicle: "Stopped."), the step done once it's still (or 15 s on), so the route's `//stand` finds it stopped.
+- **What ends it**, said by the route with how to go on ("Route paused at step 2 of 3. Bike isn't moving, so I've let go
+  of the keys. //route resume drives on from where you are; //route skip goes on without it; //route stop ends it."):
+  over 12 m off the track for 2 s on end, or 25 m at once ("You ran wide of the route, 15 metres off it, so I've let go of
+  the keys and I'm stopping.", stopped by its controls); whatever ends driving after someone, in its words with "driving
+  the route" (not moving for 6 s with Up held, going backward with Up not stopping it, the keys let go, off the seat);
+  her arrow key ("The wheel's yours: no longer driving the route."); Space or `//stop` (stopped by its controls, "Route
+  stopped at step 2 of 3. ..."); `//route stop`, `//route skip` or `//kill` (ended, and stopped by its controls if
+  moving); `//follow NAME` (driving after them instead). `//route resume` drives on from the nearest place on the track
+  within 40 m of where it got to.
+- **The log**: the convoy's lines, with `convoy: driving the route: N points, L m, S s as recorded, from A m along (O m
+  off it), in REGION`, every 2 s `route: A m along of L, O m off it, the pace asked V m/s` (`, coming to a jump`, `, in
+  the air`, `, waiting`) with the convoy's speeds, aim and keys, each wait, running wide and the end with where; and the
+  `air:` lines.
+- **Tested** (`tools/access.py`, "recording a drive and driving it again", `docs/access-testing.md`) on the local grid in
+  the visitor's kart, which tops out at 10 m/s and whose Down is reverse thrust: recorded by keys from Atelier over the
+  border into Atelier East with a turn left and back right (46 m, 9-15 points; `//sit Drive Kart`, the `//drive` line,
+  `//stand`), then played from a fresh kart where it began: over six runs the places sampled while it drove (every
+  0.15 s) were at most 0.7-1.3 m off the recorded track, and it stopped 2.1-2.8 m from where the recording had; no jump
+  read on it. Then a ramp 1.5 m high driven over straight at about 9 m/s: in the air for half a second by the seat's
+  height, two points marked `,a`; played again it was "coming to a jump" from 15 m before it, Up held through 0.3 m/s
+  over the pace, in the air 500-625 ms, at most 0.2-0.4 m off the track, stopped 2.2-2.6 m from the recording's end (two
+  runs). Not run on the local grid: a stop on the way, running wide, a seat not sent over a crossing during a drive, a
+  drive resumed partway (the convoy's own steps run the crossing's for driving after someone).
 
 While recording: each kept point ticks (the `route` cue, sound only by default; with text, "Step 5: a turn."), counted
 as `//route` will count them (its `//` lines); R says the count (with the waits among them: "12 steps (2 of them waits,
