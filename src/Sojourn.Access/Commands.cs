@@ -104,6 +104,7 @@ public sealed partial class Commands
                 case "tp": return await TeleportAsync(rest);
                 case "status": await StatusAsync(rest); return true;
                 case "route": await RouteAsync(rest); return true;
+                case "drive": return await DriveAsync(rest, frame);
                 case "record": if (Record != null) await Record(AfterVerb(line)); return true;
                 case "pause": return await PauseAsync(rest);
                 case "thread": return ThreadCommand(AfterVerb(line));
@@ -186,6 +187,8 @@ public sealed partial class Commands
             "play a route: a notecard's (or the clipboard's) // lines one at a time, each walk finished before the next, other lines read as notes; where a step doesn't get there the route pauses, resume tries that step again and skip goes on without it (skip while it plays leaves out the step it's on)"),
         ("record", "//record | //record note WORDS | //record wait SECONDS | //record undo | //record pause | //record resume | //record save [NAME] | //record discard",
             "record a route by walking it (R in walk mode): start, or while recording how it's going; a note here; a wait here, where the played route stands still that long; take back the last point, note or wait; pause recording, and go on (going on where you paused, the route waits there as long as you were paused); save it as a notecard in Routes; or throw it away"),
+        ("drive", "//drive POINTS",
+            "drive the vehicle you're on along a recorded drive's track, at the pace it went: a route recorded while you drive writes this line, and //route plays it; an arrow key or Space takes the wheel"),
         ("pause", "//pause [SECONDS]", "wait (in a route: before its next line; 1 second unless said); while recording a route, //record wait SECONDS puts one in it"),
         ("thread", "//thread COMMAND", "run a command without waiting for it: in a route, the next line goes on at once"),
         ("threads", "//threads", "what's running: a route, a walk, following, a pause, commands started by //thread"),
@@ -1683,7 +1686,8 @@ public sealed partial class Commands
         _route?.Cancel();
         StopWalking();
         StopFollowing(quiet: true);
-        if (route) _say("Route stopped: you're walking by hand. //route resume goes on; //route skip goes on without the step it was on.");
+        // (a drive's step: the route says it stopped, with how to go on, and she's at the wheel, not walking)
+        if (route && !_driving) _say("Route stopped: you're walking by hand. //route resume goes on; //route skip goes on without the step it was on.");
     }
 
     void StopWalking()
@@ -1808,6 +1812,7 @@ public sealed partial class Commands
         }
         var t = (await _ops.ObjectsAsync(96, 5, name)).FirstOrDefault();
         if (t == null) { _say($"Nothing called {name} nearby."); return; }
+        _sitAskedAt = Environment.TickCount64;
         var r = await _ops.DoAsync("LLAgent", "requestSit", new JsonObject { ["obj_uuid"] = t.Id.ToString() });
         _say(PersonOps.Error(r) is { } e ? $"Couldn't sit on {t.Name}: {e}" : $"Sitting on {t.Name}.");
     }
@@ -1815,7 +1820,7 @@ public sealed partial class Commands
     async Task StandAsync()
     {
         // first, or the vehicle's keys going as she stands are heard as the vehicle letting go of them
-        if (WalkMode is { DrivingAfter: { } car } w) w.EndConvoy($"No longer driving after {car}.");
+        if (WalkMode is { DrivingWords: { } doing } w) w.EndConvoy($"No longer {doing}.");
         WalkMode?.StandAsked();
         await _ops.DoAsync("LLAgent", "requestStand");
         _say("Standing.");
@@ -1831,10 +1836,10 @@ public sealed partial class Commands
     async Task FollowAsync(List<string> a)
     {
         var name = string.Join(" ", a);
-        if (name.Length == 0) { _say(WalkMode?.DrivingAfter is { } after ? $"Driving after {after}." : _following != null ? $"Following {_following}." : "Not following anyone."); return; }
+        if (name.Length == 0) { _say(WalkMode?.DrivingWords is { } doing ? $"{char.ToUpperInvariant(doing[0])}{doing[1..]}." : _following != null ? $"Following {_following}." : "Not following anyone."); return; }
         if (name.Equals("stop", StringComparison.OrdinalIgnoreCase))
         {
-            if (WalkMode is { DrivingAfter: { } car } w) w.EndConvoy($"No longer driving after {car}.");
+            if (WalkMode is { DrivingWords: { } doing } w) w.EndConvoy($"No longer {doing}.");
             else StopFollowing(quiet: false);
             return;
         }
@@ -2531,28 +2536,50 @@ public sealed partial class Commands
                 if (stop.IsCancellationRequested) { Stopped(i, frame, $"Route stopped before step {step + 1} of {steps}. //route resume goes on; //route skip goes on without it."); return; }
                 var line = lines[i];
                 if (!IsCommand(line)) { Quoted($"Note: {line}"); continue; }
+                // seated already where the route walks to a seat and sits on it before a drive (she sat on her vehicle
+                // herself, maybe not where it was): straight on to the drive, which starts from the nearest of its track
+                string seated = "";
+                if (LineVerb(line) is "go" or "sit" && _ops.Client?.Self.SittingOn is not (null or 0) && DriveAhead(lines, i) is int d)
+                {
+                    WalkNote($"route: seated already, so on from line {i + 1} to the drive at line {d + 1}");
+                    step = lines.Take(d).Count(IsCommand);
+                    (i, line, seated) = (d, lines[d], ", as you're seated already");
+                }
                 step++;
                 var verb = line.TrimStart()[2..].TrimStart();
                 if (verb.StartsWith("route", StringComparison.OrdinalIgnoreCase) || verb.StartsWith("record", StringComparison.OrdinalIgnoreCase)) continue;
                 _playing = $"the route {name}, at step {step} of {steps}";
+                // a drive resumed goes on from where it got to along its track
+                bool drive = LineVerb(line) == "drive";
+                float? driveFrom = drive && i == from && _driveAt is { } da && da.Lines == lines && da.Index == i ? da.Along : null;
                 // a wait says so where it starts, or a listener takes the quiet for a stall; a run of //pause lines (a
                 // long wait, ten minutes a line) is said once as its total, and a wait under a second isn't said
                 bool waitGoingOn = PauseOf(line) != null && i > from && PauseOf(lines[i - 1]) != null;
-                if (!waitGoingOn)
+                if (drive) _say(DriveStepWords(line, step, steps, driveFrom != null, seated));
+                else if (!waitGoingOn)
                 {
                     double wait = lines.Skip(i).Select(PauseOf).TakeWhile(s => s != null).Sum(s => s!.Value);
                     _say(wait >= 1 ? $"Step {step} of {steps}: waiting {Walk.RouteRecorder.WaitWords((int)Math.Round(wait))}." : $"Step {step} of {steps}.");
                 }
                 _pointEnd = null;
                 ulong at = frame, began = Here();
-                bool ok = await RunAsync(line, LineFrame(at));
-                if (stop.IsCancellationRequested) { Stopped(i, at, $"Route stopped at step {step} of {steps}. //route resume does it again; //route skip goes on without it."); return; }
+                bool ok = drive ? await DriveAsync(Split(line.TrimStart()[2..].TrimStart('/')).Skip(1).ToList(), at, driveFrom) : await RunAsync(line, LineFrame(at));
+                // (what ended a drive: the route says it, with how to go on from where it got to)
+                string why = drive && _driveEnd?.Why is { } w ? " " + w : "";
+                if (drive) _driveAt = _driveEnd is { Finished: false } de ? (lines, i, de.Along) : null;
+                if (stop.IsCancellationRequested)
+                {
+                    Stopped(i, at, drive ? $"Route stopped at step {step} of {steps}.{why} //route resume drives on from where you are; //route skip goes on without it."
+                        : $"Route stopped at step {step} of {steps}. //route resume does it again; //route skip goes on without it.");
+                    return;
+                }
                 // (a step to a point that the walk called done well off it: as one that didn't get there)
                 var missed = ok ? PointMissed() : null;
                 if (!ok || missed != null)
                 {
                     _routeAt = (name, lines, i, at);
-                    _say($"Route paused at step {step} of {steps}{(missed != null ? $": {missed}" : "")}. //route resume tries it again; //route skip goes on without it; //route stop ends it.");
+                    _say(drive ? $"Route paused at step {step} of {steps}.{why} //route resume drives on from where you are; //route skip goes on without it; //route stop ends it."
+                        : $"Route paused at step {step} of {steps}{(missed != null ? $": {missed}" : "")}. //route resume tries it again; //route skip goes on without it; //route stop ends it.");
                     return;
                 }
                 // the next line is in the coordinates of the region this step left her in, as Radegast reads it in the
@@ -2620,6 +2647,9 @@ public sealed partial class Commands
             case "go" when rest.FirstOrDefault()?.Equals("tp", StringComparison.OrdinalIgnoreCase) == true:
                 what = ", a teleport within the region";
                 break;
+            case "drive":
+                what = ", the drive";
+                break;
             case "go" when GoPoint(rest) is { } p && sim != null:
                 // a walk across a border: the lines after it are in the coordinates of the region it went into
                 var g = InFrame(p, frame, 0);
@@ -2666,8 +2696,73 @@ public sealed partial class Commands
         return words.Count == 0 ? "" : words[0].ToLowerInvariant().TrimEnd(':');
     }
 
-    /// <summary>A step that takes her somewhere (as RouteRecorder keeps the frame: a walk, a teleport, sitting, standing).</summary>
-    static bool Moves(string line) => LineVerb(line) is "go" or "tp" or "sit" or "stand" or "unsit";
+    /// <summary>A step that takes her somewhere (as RouteRecorder keeps the frame: a walk, a teleport, sitting, standing, a drive).</summary>
+    static bool Moves(string line) => LineVerb(line) is "go" or "tp" or "sit" or "stand" or "unsit" or "drive";
+
+    // --- drive ------------------------------------------------------------------------------------------------------
+
+    /// <summary>A drive under way (StopAll says nothing of walking by hand over it: the route says it stopped); how the
+    /// last one ended; and a route's drive left unfinished, to resume from where it got to along its track.</summary>
+    volatile bool _driving;
+    long _sitAskedAt = long.MinValue / 2;
+    Walk.WalkMode.RouteDriveEnd? _driveEnd;
+    (List<string> Lines, int Index, float Along)? _driveAt;
+
+    /// <summary>`//drive POINTS` (a route's line, written where she drove while it recorded): the vehicle she's on driven
+    /// along the track at its pace (Walk/DriveTrack, WalkMode.Replay.cs), its points in <paramref name="frame"/>'s metres
+    /// (0: her region's), from <paramref name="from"/> along it when a route resumes it. True once it reached its end and
+    /// the vehicle stopped; false when it can't start (said why) or something ended it (its words in _driveEnd, for the
+    /// route to say).</summary>
+    async Task<bool> DriveAsync(List<string> a, ulong frame, float? from = null)
+    {
+        _driveEnd = null;
+        if (WalkMode is not { } walk) { _say("Not in a region yet."); return false; }
+        if (frame == 0) frame = Here();
+        if (Walk.DriveTrack.Parse(a, frame) is not { } track) { _say("//drive takes a recorded drive's points, as a route recorded while you drive writes them."); return false; }
+        // (a route's //sit just before: the region seats her and the seat's script asks for her keys a moment after)
+        for (int i = 0; i < 40 && !walk.ReadyToDrive && (_ops.Client?.Self.SittingOn is not (null or 0) || Environment.TickCount64 - _sitAskedAt < 10_000); i++)
+            await Task.Delay(200);
+        var done = walk.DriveRoute(track, from, out var why);
+        if (done == null) { _say(why ?? "Couldn't drive it."); return false; }
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_route?.Token ?? CancellationToken.None, _kill.Token);
+        _driving = true;
+        try
+        {
+            var end = await done.WaitAsync(stop.Token);
+            _driveEnd = end;
+            return end.Finished;
+        }
+        catch (OperationCanceledException)
+        {
+            walk.EndRouteDrive();
+            if (done.IsCompletedSuccessfully) _driveEnd = done.Result;
+            return false;
+        }
+        finally { _driving = false; }
+    }
+
+    /// <summary>What a route says as a drive's step starts: how far and how long, or that it goes on from where she is.</summary>
+    static string DriveStepWords(string line, int step, int steps, bool resuming, string seated)
+    {
+        var track = Walk.DriveTrack.Parse(Split(line.TrimStart()[2..].TrimStart('/')).Skip(1), 0);
+        string what = resuming || track == null ? "driving on from where you are"
+            : $"driving {Walk.DriveTrack.LengthWords(track.Length)}, about {Walk.RouteRecorder.WaitWords(Math.Max(1, (int)Math.Round(track.Secs)))}, as recorded";
+        return $"Step {step} of {steps}{seated}: {what}; an arrow key or Space takes the wheel.";
+    }
+
+    /// <summary>The route's next //drive from line i, when only walks, sitting and notes come before it (a route recorded
+    /// from standing to a vehicle, or begun on it with its start point first); else null.</summary>
+    static int? DriveAhead(List<string> lines, int i)
+    {
+        for (; i < lines.Count; i++)
+        {
+            if (!IsCommand(lines[i])) continue;
+            var verb = LineVerb(lines[i]);
+            if (verb == "drive") return i;
+            if (verb is not ("go" or "sit")) return null;
+        }
+        return null;
+    }
 
     /// <summary>A `//go xyz X,Y[,Z]` line's point (or bare `//go X,Y[,Z]`, as GoAsync reads them), from the words after go;
     /// null for any other.</summary>

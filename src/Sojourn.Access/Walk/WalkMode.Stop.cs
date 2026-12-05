@@ -107,7 +107,7 @@ public sealed partial class WalkMode
     /// as well) everything the app was walking stops.</summary>
     void StopKey(Body? b)
     {
-        if (_convoy is { } convoy) EndConvoy($"The wheel's yours: no longer driving after {convoy.Name}.");
+        if (_convoy is { } convoy) EndConvoy($"The wheel's yours: no longer {convoy.Doing}.");
         // in a seated crossing's first moments the new region hasn't sent her seat yet: asked again each tick until it has,
         // 5 s at most (read as standing, Space would only stop walks and say "Stopped." with the vehicle going on)
         if (b is { } crossing && SeatInDoubt(crossing))
