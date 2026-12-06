@@ -79,6 +79,28 @@ public sealed partial class WalkMode
             return (along, best);
         }
 
+        /// <summary>Where the track passes within <paramref name="within"/> of her, and within 8 m of as near as it comes
+        /// (not the far side of a circuit), the pass nearest along it to <paramref name="near"/> (a track that laps passes
+        /// a place once a lap: a start takes the first, a resume the one it got to), and the nearest place on that pass;
+        /// null when it passes nowhere so near.</summary>
+        public (float Along, float Off)? PassNear(Vector2 me, float near, float within)
+        {
+            var (_, nearest) = Project(me, 0, S[^1]);
+            float reach = MathF.Min(within, nearest + 8);
+            float? pass = null;
+            for (int i = 0; i + 1 < P.Length; i++)
+            {
+                var a = P[i];
+                var ab = P[i + 1] - a;
+                float len2 = ab.LengthSquared();
+                float t = len2 < 1e-6f ? 0 : Math.Clamp(Vector2.Dot(me - a, ab) / len2, 0, 1);
+                if (Vector2.Distance(me, a + ab * t) > reach) continue;
+                float along = S[i] + t * (S[i + 1] - S[i]);
+                if (pass is not { } p || MathF.Abs(along - near) < MathF.Abs(p - near)) pass = along;
+            }
+            return pass is { } s ? Project(me, s - 30, s + 30) : null;
+        }
+
         public bool AirAt(float s) { int i = SegmentAt(s); return Track.Points[i].Air || Track.Points[i + 1].Air; }
         bool Takeoff(int i) => i + 1 < P.Length && !Track.Points[i].Air && Track.Points[i + 1].Air;
 
@@ -123,8 +145,8 @@ public sealed partial class WalkMode
     (RouteRun Run, long At)? _routeEnding;
 
     /// <summary>A route's //drive: the vehicle she's on driven along the track from the nearest place on it (to
-    /// <paramref name="from"/> along it when resuming, else within its first 60 m, else anywhere), within 25 m. Null, with
-    /// why, when it can't; else a task ending once it's done.</summary>
+    /// <paramref name="from"/> along it when resuming, else within its first 60 m, else where it passes her nearest along
+    /// to that or its start), within 25 m. Null, with why, when it can't; else a task ending once it's done.</summary>
     public Task<RouteDriveEnd>? DriveRoute(DriveTrack track, float? from, out string? why)
     {
         why = null;
@@ -136,9 +158,12 @@ public sealed partial class WalkMode
         var run = new RouteRun(track);
         var me = Global(b);
         var at = from is { } f ? run.Project(me, f - 40, f + 40) : run.Project(me, 0, 60);
-        if (at.Off > RouteStartWithin) at = run.Project(me, 0, track.Length);
+        // (not simply the nearest anywhere: on a track that laps, that was any lap's pass by here, the last as likely as the
+        // first)
+        if (at.Off > RouteStartWithin && run.PassNear(me, from ?? 0, RouteStartWithin) is { } pass) at = pass;
         if (at.Off > RouteStartWithin)
         {
+            at = run.Project(me, 0, track.Length);
             var start = run.P[0] - me;
             why = $"You're {Bearings.Metres(at.Off)} from the drive's track; it starts {Bearings.Relative(start.X, start.Y, 0, Compass(b.Yaw))}. "
                 + "Within 25 metres of it, //route resume drives it.";
@@ -146,7 +171,10 @@ public sealed partial class WalkMode
         }
         if (at.Along >= track.Length - RouteEndWithin) return Task.FromResult(new RouteDriveEnd(null, track.Length, true));
         run.Along = at.Along;
-        while (run.Waited + 1 < run.P.Length && run.S[run.Waited + 1] < at.Along - 2) run.Waited++;   // (stops behind her are past)
+        // (stops behind her are past; resumed, so is one she's stopped at, as a wait is waited from up to 6 m before its
+        // point: she most likely took the wheel to cut it short, and going on waited it all again)
+        float past = from != null ? at.Along + 6 : at.Along - 2;
+        while (run.Waited + 1 < run.P.Length && run.S[run.Waited + 1] < past) run.Waited++;
         if (_convoy is { } was) EndConvoy($"No longer {was.Doing}: driving the route instead.");
         if (_seatLearned?.Seat != b.SeatName) _seatLearned = new SeatLearned(b.SeatName);
         var c = _convoy = new Convoy("the route", UUID.Zero, ConvoyGap, _seatLearned!) { Route = run };

@@ -37,7 +37,8 @@ public sealed class DriveTrack
     const float MostApart = 30f;        // a point at least this often
     const double StillWithin = 1.5;     // a stop: within this of one place ...
     const long StillFor = 2000;         // ... for at least this long
-    const int MostPoints = 3000;        // past that the tolerance doubles (a notecard holds 64 KB)
+    const int MostPoints = 3000;        // past that the speed counts for less, then the tolerance doubles (a notecard holds 64 KB)
+    const float MostTolerance = 8f;     // ... up to this
 
     public DriveTrack(IReadOnlyList<Point> points)
     {
@@ -160,9 +161,13 @@ public sealed class DriveTrack
         }
         var idx = Enumerable.Range(0, last + 1).Where(i => !drop[i]).ToList();
 
-        for (float tol = Tolerance; ; tol *= 2)
+        // over the budget, the pace is let go before the line (counted half as much each time, then not at all), and only
+        // then the line: off the track is what costs her, and the takeoffs, landings and stops keep their speeds anyway
+        for (int round = 0; ; round++)
         {
-            var keep = Simplify(raw, v, idx, forced, tol);
+            float speedWeight = round < 3 ? SpeedWeight / (1 << round) : 0;
+            float tol = round <= 3 ? Tolerance : Tolerance * (1 << (round - 3));
+            var keep = Simplify(raw, v, idx, forced, tol, speedWeight);
             // a point at least every MostApart metres (keep is in idx's order, a part of it)
             var kept = new List<int>();
             int qk = 0;
@@ -172,16 +177,17 @@ public sealed class DriveTrack
                 if (qk < keep.Count && i == keep[qk]) { kept.Add(i); next = s[i] + MostApart; qk++; }
                 else if (qk < keep.Count && s[i] >= next && s[keep[qk]] - s[i] >= 5) { kept.Add(i); next = s[i] + MostApart; }
             }
-            if (kept.Count > MostPoints && tol < 8) continue;
+            if (kept.Count > MostPoints && tol < MostTolerance) continue;
             var points = kept.Select(i => new Point(raw[i].X, raw[i].Y, MathF.Round(v[i], 1), raw[i].Air, wait[i])).ToList();
             return new DriveTrack(points);
         }
     }
 
     /// <summary>Douglas-Peucker between each two forced points over the samples left (idx), in metres with speed counted
-    /// as SpeedWeight metres a metre a second: the indices kept, in order.</summary>
-    static List<int> Simplify(IReadOnlyList<Sample> raw, float[] v, List<int> idx, bool[] forced, float tol)
+    /// as <paramref name="speedWeight"/> metres a metre a second: the indices kept, in order.</summary>
+    static List<int> Simplify(IReadOnlyList<Sample> raw, float[] v, List<int> idx, bool[] forced, float tol, float speedWeight)
     {
+        (double X, double Y, double Z) At(int i) => (raw[i].X, raw[i].Y, v[i] * speedWeight);
         var keep = new bool[idx.Count];
         int start = 0;
         for (int q = 1; q < idx.Count; q++)
@@ -198,7 +204,7 @@ public sealed class DriveTrack
                 double most = tol;
                 for (int m = lo + 1; m < hi; m++)
                 {
-                    double d = FromSegment(At(raw, v, idx[m]), At(raw, v, idx[lo]), At(raw, v, idx[hi]));
+                    double d = FromSegment(At(idx[m]), At(idx[lo]), At(idx[hi]));
                     if (d > most) { most = d; worst = m; }
                 }
                 if (worst < 0) continue;
@@ -212,8 +218,6 @@ public sealed class DriveTrack
         for (int q = 0; q < idx.Count; q++) if (keep[q]) kept.Add(idx[q]);
         return kept;
     }
-
-    static (double X, double Y, double Z) At(IReadOnlyList<Sample> raw, float[] v, int i) => (raw[i].X, raw[i].Y, v[i] * SpeedWeight);
 
     static double FromSegment((double X, double Y, double Z) p, (double X, double Y, double Z) a, (double X, double Y, double Z) b)
     {

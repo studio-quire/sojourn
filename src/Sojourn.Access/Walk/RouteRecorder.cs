@@ -42,14 +42,15 @@ public sealed class RouteRecorder
         DriveTrack? Track = null);
 
     /// <summary>A drive being recorded: the seat's samples since she sat (or went on after a pause), the body at the last,
-    /// how far it went and how many of its moves the seat was hers to drive.</summary>
+    /// how far it went and how many of its moves the seat was hers to drive; Shift, the pauses gone on from where they began
+    /// taken out of its times (its samples' T is the clock less it), so a pause is neither a stop nor a slow stretch.</summary>
     sealed class DriveSamples
     {
         public readonly List<DriveTrack.Sample> Raw = new();
         public WalkMode.Body Last;
         public int Moves, Driven;
         public double Along;
-        public long RejectSince;
+        public long RejectSince, Shift;
     }
 
     const float Tolerance = 0.8f;      // a stretch may stray this far from the walk before a point is kept
@@ -60,6 +61,7 @@ public sealed class RouteRecorder
     const float Jump = 12f;            // further than this between two ticks: a teleport or a region's change, not a step
     const float Crossed = 15f;         // a region changed and it settled within this of where she was: walked across
     const float SameSpot = 2f;         // went on within this of where she paused: the same spot, and the route waits there
+    const float SameSeatSpot = 5f;     // ... on the seat of a drive, within this: the drive carries on as one, the pause left out
     public const int MaxWait = 3600;   // a wait is an hour at most
 
     readonly WalkMode _walk;
@@ -79,6 +81,9 @@ public sealed class RouteRecorder
     (ulong Region, Vector3 Pos, long At)? _pausedAt;   // where and when the pause began (none: a wait stands for it, or no pause)
     DriveSamples? _drive;   // seated: the seat's moves since she sat or went on, a drive if she drove it
     bool _droveThisSit;     // a drive kept since she sat (so standing up writes no ride's wait)
+    // paused on a drive: its samples and the step it was kept as (and whether one was kept before it this sit), so going on
+    // from about there on the same seat, nothing kept since, takes the step back and carries the drive on
+    (DriveSamples Samples, Step Step, bool DroveBefore)? _heldDrive;
 
     public RouteRecorder(WalkMode walk, LocalCollision rays)
     {
@@ -108,7 +113,7 @@ public sealed class RouteRecorder
         _jump = null;
         _steps.Add(new Step(Kind.Go, b.Region, b.RegionName, b.Pos, Why: "the start"));
         _seated = false;
-        (_drive, _droveThisSit) = (null, false);
+        (_drive, _droveThisSit, _heldDrive) = (null, false, null);
         if (b.Sitting) SatDown(b, Environment.TickCount64);
         Restart(b);
         return true;
@@ -120,21 +125,33 @@ public sealed class RouteRecorder
         _pausedAt = null;
         _steps.Clear();
         _track.Clear();
-        (_drive, _droveThisSit) = (null, false);
+        (_drive, _droveThisSit, _heldDrive) = (null, false, null);
     }
 
     /// <summary>Stops sampling, keeping where she is as a point (seated, the drive so far), and where and when for a wait
-    /// if she goes on here.</summary>
-    public void Pause()
+    /// if she goes on here. Drive: it paused a drive (going on from about here on the same seat carries it on); Moving: the
+    /// vehicle going at the time, so what she rides while paused is left out of the route.</summary>
+    public (bool Drive, bool Moving) Pause()
     {
-        if (!On || Paused) return;
+        if (!On || Paused) return (false, false);
+        bool drive = false, moving = false;
         if (Here() is { } b)
         {
             if (!b.Sitting) KeepHere(b, "where you paused");
-            else CloseDrive();
+            else
+            {
+                var (samples, drove) = (_drive, _droveThisSit);
+                if (CloseDrive() is { } step && samples != null)
+                {
+                    _heldDrive = (samples, step, drove);
+                    drive = true;
+                    moving = new Vector2(b.Vel.X, b.Vel.Y).Length() > 1f;
+                }
+            }
             _pausedAt = (b.Region, b.Pos, Environment.TickCount64);
         }
         Paused = true;
+        return (drive, moving);
     }
 
     /// <summary>How long the recording has been paused, in seconds (0 when it isn't, or a wait stands for the pause).</summary>
@@ -149,10 +166,24 @@ public sealed class RouteRecorder
         if (!On || !Paused) return (0, "");
         Paused = false;
         var paused = _pausedAt;
-        _pausedAt = null;
+        var held = _heldDrive;
+        (_pausedAt, _heldDrive) = (null, null);
         if (Here() is not { } b) return (0, "");
-        if (b.Sitting && _seated) _drive ??= new DriveSamples();   // (the drive goes on as one of its own)
         long now = Environment.TickCount64;
+        // paused on a drive and going on from about there, on the same seat, with nothing kept since: the same drive carries
+        // on, the pause taken out of its times (she paused to leave it out: no wait, and no stop where it stood)
+        if (held is { } h && paused is { } hp && b.Sitting && _seated && b.SeatName == _seat
+            && Vector2.Distance(Global(hp.Region, hp.Pos), Global(b)) <= SameSeatSpot && _steps.Count > 0 && ReferenceEquals(_steps[^1], h.Step))
+        {
+            _steps.RemoveAt(_steps.Count - 1);
+            _droveThisSit = h.DroveBefore;
+            h.Samples.Shift += now - hp.At;
+            _drive = h.Samples;
+            _satAt += now - hp.At;
+            Restart(b);
+            return (0, " The drive carries on.");
+        }
+        if (b.Sitting && _seated) _drive ??= new DriveSamples();   // (the drive goes on as one of its own)
         if (paused is { } p && p.Region == b.Region && Vector2.Distance(Flat(p.Pos), Flat(b.Pos)) <= SameSpot)
         {
             int secs = Rounded((now - p.At) / 1000.0);
@@ -369,9 +400,10 @@ public sealed class RouteRecorder
     /// <summary>Seated, each tick: the seat's place, the grid's metres, when it changed and every 250 ms while it didn't;
     /// one further than it could have gone (a crossing's moment in the frame of the region left, most likely) only once
     /// it's lasted 3 s, the gap going straight.</summary>
-    void DriveSample(WalkMode.Body b, long now)
+    void DriveSample(WalkMode.Body b, long clock)
     {
         if (_drive is not { } d || !b.Sitting) return;
+        long now = clock - d.Shift;
         Utils.LongToUInts(b.Region, out var gx, out var gy);
         double x = gx + (double)b.Pos.X, y = gy + (double)b.Pos.Y;
         if (d.Raw.Count > 0)
@@ -403,15 +435,28 @@ public sealed class RouteRecorder
         return DriveTrack.FromSamples(d.Raw) is { } track ? new Step(Kind.Drive, d.Last.Region, d.Last.RegionName, d.Last.Pos, _seat, Track: track) : null;
     }
 
-    /// <summary>The drive being recorded ends here (standing up, a pause): kept as a step when it was one.</summary>
-    void CloseDrive()
+    /// <summary>The route's lines as a save would write them, worked out later on any thread from what's kept now: the
+    /// drive so far is simplified there (an hour of samples took 40-90 ms on a quick PC, too long for the window's thread
+    /// each minute).</summary>
+    public Func<List<string>> LinesLater()
+    {
+        var steps = _steps.ToList();
+        if (_drive is not { Raw.Count: >= 2 } d || d.Along < 5 || d.Driven * 2 < d.Moves) return () => LinesOf(steps);
+        var (raw, last, seat) = (d.Raw.ToArray(), d.Last, _seat);
+        return () => LinesOf(DriveTrack.FromSamples(raw) is { } track
+            ? [.. steps, new Step(Kind.Drive, last.Region, last.RegionName, last.Pos, seat, Track: track)] : steps);
+    }
+
+    /// <summary>The drive being recorded ends here (standing up, a pause): kept as a step when it was one (returned).</summary>
+    Step? CloseDrive()
     {
         var step = DriveStep();
         _drive = null;
-        if (step == null) return;
+        if (step == null) return null;
         _steps.Add(step);
         _droveThisSit = true;
         _walk.PointCue($"Step {CountSteps()}: the drive, {DriveTrack.LengthWords(step.Track!.Length)}.");
+        return step;
     }
 
     /// <summary>The track since the last point starts again here.</summary>
@@ -505,16 +550,17 @@ public sealed class RouteRecorder
 
     /// <summary>The route as a notecard's lines: a first line saying where it starts, then the steps (a drive still being
     /// recorded last, as it is so far: saved seated, the route ends with it).</summary>
-    public List<string> Lines()
+    public List<string> Lines() => LinesOf(DriveStep() is { } open ? [.. _steps, open] : _steps);
+
+    static List<string> LinesOf(IReadOnlyList<Step> steps)
     {
         var lines = new List<string>();
-        if (_steps.Count == 0) return lines;
-        var s0 = _steps[0];
+        if (steps.Count == 0) return lines;
+        var s0 = steps[0];
         lines.Add(Inv($"Starts in {s0.RegionName}, at {Math.Round(s0.Pos.X):0}, {Math.Round(s0.Pos.Y):0}, {Math.Round(s0.Pos.Z):0}."));
         ulong frame = s0.Region;
         float z = s0.Pos.Z;
         bool first = true;
-        var steps = (DriveStep() is { } open ? _steps.Append(open) : _steps).ToList();
         for (int i = 0; i < steps.Count; i++)
         {
             var s = steps[i];
