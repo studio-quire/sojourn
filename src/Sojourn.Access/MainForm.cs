@@ -275,6 +275,7 @@ public sealed partial class MainForm : Form
         _ = SayChatLogsOnceAsync();
         FillAssistantEarlier();
         _ = SayCacheClearedAsync();
+        _ = SayRouteFromBeforeAsync();
         AutoSitArrived("login", 0);
     }
 
@@ -303,6 +304,7 @@ public sealed partial class MainForm : Form
         KeepAlwaysRun();
         WatchMusicTitle();
         WatchAnimatedBy();
+        KeepRouteRecording();
     }
 
     string? _songInHistory;

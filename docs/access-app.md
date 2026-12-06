@@ -2226,7 +2226,20 @@ however she likes: the arrows,
 (`//record save NAME`) keeps where she stands as the last point, asks the name (offering "REGION route") and saves a
 notecard in a Routes folder at the top of her inventory (made the first time; a name taken there gets a number), said
 with how to play it ("Saved Lobby to bar in Routes: 7 steps. //route Lobby to bar plays it."), playable at once and
-movable like any notecard. Escape in the name box keeps recording. `//record discard` throws it away.
+movable like any notecard. Escape in the name box keeps recording. `//record discard` throws it away. A notecard whose
+text couldn't be saved is deleted again (Core's createNotecard), so trying again doesn't leave an empty one beside it.
+
+**Kept on disk while it records** (Claude Opus 5.5, 2026-12-05, before the blind tester recorded an hour's drive on a
+PC short of memory, where it lived only in memory until saved): the text a save would write goes to
+`route-recording.txt` in the account's state dir about each minute and whenever a step is kept or taken back (a drive
+so far simplified with it, off the window's thread: an hour of one took 35-95 ms on the main PC), written whole beside
+it and moved over it; it goes once the route is saved or thrown away. One there at login (the app crashed or was
+closed while recording) is the route from before, said once about 6 s after arriving ("A route you were recording
+wasn't saved when Sojourn Access closed (3 steps, from Atelier). //record save NAME saves it; //record discard
+throws it away."): Shift+R or `//record save NAME` saves it as any route (the name box offering its start region's),
+`//record discard` drops it, and until one of them starting another recording, or any other recording word, says the
+same instead, so the two never mix. It isn't recording again: a drive cut off by a crash is saved as far as it went, and
+the rest is recorded as a route of its own.
 
 What's kept, from where the avatar goes rather than the keys pressed, so any way of moving records the same:
 - **Turns and level changes**: the track (a sample each 0.3 m) kept as straight stretches; a point where the stretch
@@ -2262,7 +2275,7 @@ What's kept, from where the avatar goes rather than the keys pressed, so any way
   as it goes on ("Recording again. The route waits 19 seconds here, as long as you paused; Backspace takes it back.");
   P's own words say so first ("Recording paused, 9 steps. P goes on; going on from here, the route waits here as long
   as you were paused."). A wait asked for while paused stands for the pause's own. Backspace takes a wait back whole,
-  however many lines it is.
+  however many lines it is. Paused on a drive, it's otherwise (A drive, below).
 
 The notecard starts with a line saying where the route starts ("Starts in Atelier East, at 236, 120, 22.", read as a
 note when played), then the steps in order. `//go xyz X,Y` is written with a tenth of a metre where there is one, and
@@ -2288,18 +2301,34 @@ them strays no more than half a metre from where it went and the speed no more t
 (Douglas-Peucker over both, 1 m/s counting as 0.6 m), with a point at least every 30 m, each stop, and each jump's
 takeoff and landing; the replay follows the straight line between them. Offline, a synthetic drive of four laps of an
 oval, 850 m with a stop and a jump a lap, kept 134 points (2.1 KB) of 836 samples, every sample within 0.26 m of the
-line. Past 3000 points the tolerance doubles (a notecard holds 64 KB). R while recording says it ("the last the drive
-you're on, 640 metres so far"), standing up ticks it as a step ("Step 4: the drive, 640 metres."), and saved seated the
-route ends with it. A crossing's moment whose place comes in the frame of the region left (further than it could have
-gone) isn't kept until it has lasted 3 s.
+line. Past 3000 points (a notecard holds 64 KB) the speed counts for half as much, a quarter, an eighth, then not at all,
+and only then does the line's tolerance double, to 8 m at most: off the track is what costs her, and takeoffs,
+landings and stops keep their speeds whatever (2026-12-05; before, both loosened together). Offline, an hour behind
+someone on a 200 m oval at 5-8 m/s, 72,000 samples, the follower's Up pulses on top: with pulses of 1.5 and 3 m/s it
+was 2,600 and 2,500 points with the line within 1.0 and 1.9 m, now 2,400 within 0.5 m (35 KB), simplified in 35-95 ms on
+the main PC. R while recording says it ("the last the drive you're on, 640 metres so far"), standing up ticks it as a
+step ("Step 4: the drive, 640 metres."), and saved seated the route ends with it. A crossing's moment whose place comes
+in the frame of the region left (further than it could have gone) isn't kept until it has lasted 3 s.
+
+Pausing recording on a drive (2026-12-05, the evening dev session's call after a review): the drive so far is kept as a step,
+and going on within 5 m of where it paused, on the same seat, nothing kept meanwhile, takes that step back and carries
+the drive on as one, the pause taken out of its times, so it's neither a wait nor a stop on the way ("Recording paused,
+3 steps. P goes on; going on from here, the drive carries on." then "Recording again. The drive carries on."). Paused
+while the vehicle moves (over 1 m/s), it says instead "Recording paused, 3 steps; what you ride while paused won't be in
+the route. P goes on.": going on further off starts a drive of its own from there, as before, and a played route stops
+at the first's end and starts the next where its track passes her. The scripted test pauses one where the kart came to a
+stop and checks for one `//drive` line and no `//pause`.
 
 Played (by `//route`, or the line typed), a drive is one step, said as it starts: "Step 2 of 3: driving 1.2 kilometres,
 about 2 minutes 30 seconds, as recorded; an arrow key or Space takes the wheel." It needs her seated on what she drives;
 after a route's `//sit` it waits up to 8 s for the seat's script to take her keys. Seated already where a route walks to
 a seat and sits on it before its drive (she sat on her vehicle herself, maybe not where it was), the route goes straight
 to the drive (", as you're seated already"). It starts from the nearest place on the track within 25 m: within its first
-60 m, else anywhere (resumed, within 40 m of where it got to); further off, "You're 120 metres from the drive's track; it
-starts 130 metres, four o'clock. Within 25 metres of it, //route resume drives it."
+60 m (resumed, within 40 m of where it got to), else where the track passes within 25 m of her (and within 8 m of as
+near as it comes, so not a circuit's far side), the pass nearest along it to its start (resumed, to where it got to), as a track that laps passes a place once a lap and the nearest of them
+was the last lap as likely as the first (a reviewer's read, 2026-12-05); further off, "You're 120 metres from the
+drive's track; it starts 130 metres, four o'clock. Within 25 metres of it, //route resume drives it.", and a resume
+that couldn't start keeps where the drive had got to.
 
 It drives by driving after someone's machinery (above: the keys held for her, steered by the way the seat faces with its
 learned offset, never backward, Down only in measured presses, its crossings, what it learns of the vehicle kept for the
@@ -2331,7 +2360,8 @@ goes only 1.5 m/s over it, and the convoy's turn paces stand (3 m/s over 90 degr
   her arrow key ("The wheel's yours: no longer driving the route."); Space or `//stop` (stopped by its controls, "Route
   stopped at step 2 of 3. ..."); `//route stop`, `//route skip` or `//kill` (ended, and stopped by its controls if
   moving); `//follow NAME` (driving after them instead). `//route resume` drives on from the nearest place on the track
-  within 40 m of where it got to.
+  within 40 m of where it got to (else the pass nearest along to it, above), a stop on the way within 6 m ahead counted
+  as waited (she most likely took the wheel to cut its wait short).
 - **The log**: the convoy's lines, with `convoy: driving the route: N points, L m, S s as recorded, from A m along (O m
   off it), in REGION`, every 2 s `route: A m along of L, O m off it, the pace asked V m/s` (`, coming to a jump`, `, in
   the air`, `, waiting`) with the convoy's speeds, aim and keys, each wait, running wide and the end with where; and the

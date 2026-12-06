@@ -1991,7 +1991,8 @@ session by Send a log's Session list (#501).
 - Her friend's dance (log `tester-friend-3-20261204T184116-80cb08`, 1352, 08:39-08:40): a club's dance HUD asked
   whether to dance with her friend, permission given by itself, "animating her: ... (a dance, not hers, named)" and the
   line said (left out of the log as it names people), the assistant confirming she was dancing. Her note called it an
-  example of what she means; asked what she'd hoped for (#53): it worked fine, she said (#54).
+  example of what she means; asked what she'd hoped for (#53): it worked fine, she said (#54), and she'll send one
+  after a friend's set; told her (#55, 2026-12-05) 1373 is out, the slash from walk mode the change for her.
 - 0.1.0.1360 (the side or clock in driving warnings, the walk too far; package check 55 of 55), sent to the blind
   tester (#527).
 
@@ -2057,7 +2058,31 @@ following worked. No crossings (one region). Told her (#543).
   higher over the floor than usual and moving), which driving after someone does too now (`air:` lines). On the local
   grid: an S-turn drive over a border replayed within 0.7-1.3 m, a 1.5 m ramp at 9 m/s marked and taken within
   0.2-0.4 m. Not known on Second Life: whether the model has the sky track's mesh floors (else no jump is seen),
-  whether her bike steers in the air.
+  whether her bike steers in the air. In 0.1.0.1373 (package check 55 of 55), sent to her with how to record and ride
+  it (#553).
+  The drive takes about an hour (#554): `DriveTrack` keeps at most about 3000 points (a point every 30 m at least, the
+  tolerance doubled past that), about 55 KB at most for an hour, under a notecard's 64 KB; told her it fits (#555).
+  Reviewed before her recording (an agent of the dev session, 2026-12-05): a replay started over 25 m from the
+  track's first 60 m took the nearest point anywhere, on her 200 m oval (about 110 laps an hour, by her follow log)
+  most likely a late lap, and a resume re-ran a stop she'd cut short: both fixed (1be5a50, 138d2a6), unreleased. Left
+  in 1373: the recording only in memory until saved (a crash or closing the app loses it), a pause while riding ending
+  the drive there. Told her (#556): save at once, leave the app open if anything goes wrong, no pause while riding,
+  and on 1373 sit within 25 m of the start to ride it. Autosave, a pause on the bike carried on, and the point budget
+  loosening speed before position being built for the next build.
+
+### A new train's first border (0.1.0.1368, the blind tester, 2026-12-05 evening)
+
+`tester-20261205T235458-298e6f` (18:42 to 18:54), her note: the train stopped by itself, possibly lag. Read (Claude Opus
+5.5): her partner gave her "2026 Hobo" at login (the VRC train script, by its lines; whether it has his one-line change
+isn't known); still on 1368, as recording on 1373 would take too long to fetch then. A rough grid: Concinna's
+neighbours answered UseCircuitCode after 6 tries, two teleports failed ("couldn't finish in time"), a seed and the
+viewer stats failed to send. Rezzed at Bhaga, sat 18:50:09, her partner and another aboard; at the first border, Bhaga
+into Fishii (18:52:53), a start-over of the known kind: the region's reply +644 ms (72-123 usually), release and take at
++1672 ms, said ("started over ... It has your keys"). Ours not slow: the pool's longest wait 0 ms, the view's set 2 ms,
+9 hard faults, 0.5-0.9 GB free. No "the seat first sent" in the line: the region hadn't sent the train in Fishii by the
+time it was logged, about +3.1 s (on the Yule Flyer the seat came +35 to +1186 ms after, 12-04): what we're sent,
+not where the train was, so it doesn't say which arrived first. One crossing, so it doesn't settle whether Access alone holds without his change.
+Told her (#557), asking whether the Hobo has his change.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -2213,6 +2238,16 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   Voice is panned by the server from the heading we send (`VoiceClient.SetListener`: ahead, left and up in Second Life's
   frame, as the viewer sends the camera's), not heard on Second Life by us. Her ears with walk mode's sonar and in voice
   are the real check.
+- A recorded drive's air marks on a bend (a review of the drive feature, Claude Opus 5.5, 2026-12-05;
+  `docs/access-app.md` > Recording a route > A drive): live, "in the air" by the seat's height counts for 1.5 s at most,
+  but the marks a recording keeps (`WalkMode.Airborne`) have no such cap, and a false one (a ramp or bridge piece the
+  collision model lacks, a floor 1 to 30 m under it, the seat moving up or down) lasts until the floor's usual catches
+  up, about 4 s. Played, the wheel is held straight over the whole marked stretch, so one on a bend would drive straight
+  off it, ending as running wide (or a fall from a raised track). Not seen yet. If a log shows one (`air:` lines in a
+  recording, then `route: ... in the air` with the aim drifting wide): hold the wheel straight only where the marked
+  stretch's points keep within a metre or two of the line between its ends, as a real jump's do seen from above (and if
+  the bike steered in the air, straight is wrong anyway). Left as it is until then, as it changes how jumps are taken on
+  behaviour not seen on Second Life.
 
 ### Questions for a blind tester
 

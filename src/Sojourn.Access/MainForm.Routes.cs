@@ -26,6 +26,97 @@ public sealed partial class MainForm
         _walk.RecordKey = words => _ = RecordWordsAsync(words, key: true);
         _walk.Touched += name => rec.Touched(name);
         _cmd.Record = words => (Task)Invoke(() => RecordWordsAsync(words, key: false));
+        LoadRouteFromBefore();
+    }
+
+    // --- kept on disk while it records ------------------------------------------------------------------------------
+    // The route as a save would write it, in the account's state dir, written about each minute and whenever a step is
+    // kept or taken back (Slow), atomically, off the window's thread; gone once saved or thrown away. One found there at
+    // login is a route recorded when the app closed (a crash, or quitting while recording), kept as the route from
+    // before: said once, saved by //record save NAME, dropped by //record discard, and in the way of starting another
+    // until then. An hour's drive on the blind tester's PC lived only in memory until it was saved (2026-12-05).
+
+    const string RouteFileName = "route-recording.txt";
+    string _routeFile = "";
+    string? _routeBefore;   // the route from before (its text), not saved yet
+    readonly object _routeFileLock = new();
+    int _routeFileGen;      // bumped by a delete: a write asked for before it doesn't bring the file back
+    long _routeFileAsked, _routeFileWritten;
+    long _routeKeptAt;
+    int _routeKeptSteps = -1;
+    string? _routeKeptText;
+
+    void LoadRouteFromBefore()
+    {
+        _routeFile = Path.Combine(Host!.Session.StateDir, RouteFileName);
+        try
+        {
+            if (!File.Exists(_routeFile)) return;
+            var text = File.ReadAllText(_routeFile);
+            if (text.Split('\n').Any(l => Commands.IsCommand(l.Trim()))) _routeBefore = text;
+            else File.Delete(_routeFile);
+        }
+        catch (Exception e) { Host.Log.LogWarning("record: the route kept from before couldn't be read: {Error}", e.Message); }
+    }
+
+    /// <summary>Said once, a little after arriving: a route from before that wasn't saved, and how to save or drop it.</summary>
+    async Task SayRouteFromBeforeAsync()
+    {
+        if (_routeBefore is not { } text) return;
+        await Task.Delay(TimeSpan.FromSeconds(6));   // (after what comes with arriving)
+        if (IsDisposed || _routeBefore == null) return;
+        var (steps, region) = RouteWords(text);
+        Announce($"A route you were recording wasn't saved when Sojourn Access closed ({Steps(steps)}{(region != null ? $", from {region}" : "")}). "
+            + "//record save NAME saves it; //record discard throws it away.");
+    }
+
+    /// <summary>A route's text: how many steps, and the region it starts in (from its first line, as Lines writes it).</summary>
+    static (int Steps, string? Region) RouteWords(string text)
+    {
+        var lines = text.Split('\n').Select(l => l.Trim()).ToList();
+        var start = System.Text.RegularExpressions.Regex.Match(lines.FirstOrDefault() ?? "", @"^Starts in (.+), at -?\d");
+        return (lines.Count(Commands.IsCommand), start.Success ? start.Groups[1].Value : null);
+    }
+
+    /// <summary>Slow's: the route being recorded written to its file, when a step was kept or taken back or a minute on
+    /// (the drive so far with it), worked out and written off the window's thread, and only when its text changed.</summary>
+    void KeepRouteRecording()
+    {
+        if (_route is not { On: true } rec || _routeFile.Length == 0) return;
+        long now = Environment.TickCount64;
+        int steps = rec.Steps.Count;
+        if (steps == _routeKeptSteps && now - _routeKeptAt < 60_000) return;
+        (_routeKeptSteps, _routeKeptAt) = (steps, now);
+        var lines = rec.LinesLater();
+        var (path, gen, asked) = (_routeFile, _routeFileGen, ++_routeFileAsked);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var text = string.Join("\n", lines());
+                lock (_routeFileLock)
+                {
+                    if (gen != _routeFileGen || asked < _routeFileWritten || text == _routeKeptText) return;
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    File.WriteAllText(path + ".tmp", text);
+                    File.Move(path + ".tmp", path, overwrite: true);
+                    (_routeFileWritten, _routeKeptText) = (asked, text);
+                }
+            }
+            catch (Exception e) { Host?.Log.LogWarning("record: the route couldn't be kept on disk: {Error}", e.Message); }
+        });
+    }
+
+    /// <summary>The file gone: the route saved or thrown away.</summary>
+    void DeleteRouteFile()
+    {
+        lock (_routeFileLock)
+        {
+            _routeFileGen++;
+            _routeKeptText = null;
+            try { File.Delete(_routeFile); } catch (Exception) { }
+        }
+        _routeKeptSteps = -1;
     }
 
     ToolStripMenuItem RouteMenu()
@@ -57,6 +148,31 @@ public sealed partial class MainForm
         string K(string keyWords, string command) => key ? keyWords : command;
         var undo = K("Backspace", "//record undo");
 
+        // the route from before, not saved yet: saved or dropped before another starts (the two then never mix)
+        if (!rec.On && _routeBefore is { } before)
+        {
+            switch (verb)
+            {
+                case "save" or "stop" or "end" or "finish" or "done":
+                {
+                    var name = rest.Length > 0 ? rest : Dialogs.Ask(this, "Save the route from before", "Route name", $"{RouteWords(before).Region ?? "Recorded"} route");
+                    if (name == null) { Answer("Not saved; the route from before is still kept."); return; }
+                    await SaveRouteFromBeforeAsync(before, name);
+                    return;
+                }
+                case "discard" or "cancel":
+                    _routeBefore = null;
+                    DeleteRouteFile();
+                    Answer($"The route from before thrown away ({Steps(RouteWords(before).Steps)}).");
+                    return;
+                case "help":
+                    break;
+                default:
+                    Answer($"First the route you were recording when Sojourn Access closed, which wasn't saved ({Steps(RouteWords(before).Steps)}): "
+                        + $"{K("Shift+R", "//record save NAME")} saves it; //record discard throws it away.");
+                    return;
+            }
+        }
         if (verb is "" or "start" or "status")
         {
             if (rec.On) { Answer(RouteState(rec, key)); return; }
@@ -120,8 +236,11 @@ public sealed partial class MainForm
                 }
                 else if (verb == "pause")
                 {
-                    rec.Pause();
-                    Answer($"Recording paused, {Steps(rec.CountSteps())}. {K("P", "//record resume")} goes on; going on from here, the route waits here as long as you were paused.");
+                    var (drive, moving) = rec.Pause();
+                    var on = K("P", "//record resume");
+                    Answer(moving ? $"Recording paused, {Steps(rec.CountSteps())}; what you ride while paused won't be in the route. {on} goes on."
+                        : drive ? $"Recording paused, {Steps(rec.CountSteps())}. {on} goes on; going on from here, the drive carries on."
+                        : $"Recording paused, {Steps(rec.CountSteps())}. {on} goes on; going on from here, the route waits here as long as you were paused.");
                 }
                 else Answer("Recording already.");
                 return;
@@ -130,6 +249,7 @@ public sealed partial class MainForm
             {
                 int n = rec.CountSteps();
                 rec.Discard();
+                DeleteRouteFile();
                 Answer($"Route thrown away ({Steps(n)}); not recording.");
                 return;
             }
@@ -194,45 +314,68 @@ public sealed partial class MainForm
         return where == null ? "" : $"; the last point is {where}";
     }
 
-    /// <summary>The route as a notecard in Routes (a name taken there already gets a number), said with how to play it.</summary>
+    /// <summary>The route being recorded saved (SaveRouteCardAsync), said; failing, said, and it goes on recording.</summary>
     async Task SaveRouteAsync(RouteRecorder rec, string name, bool wasPaused)
     {
         var text = string.Join("\n", rec.Lines());
-        int steps = rec.CountSteps();
-        var inv = Host!.Session.Inventory;
         try
         {
-            var root = inv.FolderFor(FolderType.Root);
-            await inv.EnsureLoadedAsync(root, CancellationToken.None);
-            var store = _ops.Client!.Inventory.Store;
-            var folder = store.GetContents(root).OfType<InventoryFolder>().FirstOrDefault(f => f.Name.Equals("Routes", StringComparison.OrdinalIgnoreCase))?.UUID;
-            bool made = false;
-            if (folder == null)
-            {
-                var f = await _ops.DoAsync("TesselInventory", "createFolder", new JsonObject { ["name"] = "Routes", ["parent_id"] = root.ToString() });
-                if (PersonOps.Error(f) != null || !UUID.TryParse(f.Str("folder_id"), out var fid)) throw new InvalidOperationException(PersonOps.Error(f) ?? "no folder came back");
-                folder = fid;
-                made = true;
-            }
-            await inv.EnsureLoadedAsync(folder.Value, CancellationToken.None);
-            var taken = store.GetContents(folder.Value).Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var given = name;
-            for (int i = 2; taken.Contains(name); i++) name = $"{given} {i}";
-            var r = await _ops.DoAsync("TesselInventory", "createNotecard", new JsonObject
-            {
-                ["name"] = name, ["folder_id"] = folder.Value.ToString(), ["text"] = text,
-                ["desc"] = $"A route recorded in Sojourn Access, from {rec.StartRegion}: //route {name} plays it",
-            });
-            if (PersonOps.Error(r) is { } e) throw new InvalidOperationException(e);
+            var said = await SaveRouteCardAsync(text, rec.CountSteps(), rec.StartRegion, name);
             rec.Discard();
-            var renamed = name != given ? $" (there's a {given} already)" : "";
-            Answer($"Saved {name}{renamed} in {(made ? "a new folder, Routes, at the top of your inventory" : "Routes")}: {Steps(steps)}. //route {name} plays it.");
-            RefreshInventory(root, folder.Value);
+            DeleteRouteFile();
+            Answer(said);
         }
         catch (Exception ex)
         {
             if (!wasPaused) rec.Resume();
             Answer($"Couldn't save the route: {ex.Message}. Still recording; Shift+R tries again.");
         }
+    }
+
+    /// <summary>The route from before saved, said; failing, said, and it's still kept.</summary>
+    async Task SaveRouteFromBeforeAsync(string text, string name)
+    {
+        var (steps, region) = RouteWords(text);
+        try
+        {
+            var said = await SaveRouteCardAsync(text, steps, region, name);
+            _routeBefore = null;
+            DeleteRouteFile();
+            Answer(said);
+        }
+        catch (Exception ex) { Answer($"Couldn't save the route from before: {ex.Message}. It's still kept; //record save NAME tries again."); }
+    }
+
+    /// <summary>A route as a notecard in Routes (a name taken there already gets a number): the words saying it's saved, with
+    /// how to play it.</summary>
+    async Task<string> SaveRouteCardAsync(string text, int steps, string? startRegion, string name)
+    {
+        var inv = Host!.Session.Inventory;
+        var root = inv.FolderFor(FolderType.Root);
+        await inv.EnsureLoadedAsync(root, CancellationToken.None);
+        var store = _ops.Client!.Inventory.Store;
+        var folder = store.GetContents(root).OfType<InventoryFolder>().FirstOrDefault(f => f.Name.Equals("Routes", StringComparison.OrdinalIgnoreCase))?.UUID;
+        bool made = false;
+        if (folder == null)
+        {
+            var f = await _ops.DoAsync("TesselInventory", "createFolder", new JsonObject { ["name"] = "Routes", ["parent_id"] = root.ToString() });
+            if (PersonOps.Error(f) != null || !UUID.TryParse(f.Str("folder_id"), out var fid)) throw new InvalidOperationException(PersonOps.Error(f) ?? "no folder came back");
+            folder = fid;
+            made = true;
+        }
+        await inv.EnsureLoadedAsync(folder.Value, CancellationToken.None);
+        var taken = store.GetContents(folder.Value).Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var given = name;
+        for (int i = 2; taken.Contains(name); i++) name = $"{given} {i}";
+        var r = await _ops.DoAsync("TesselInventory", "createNotecard", new JsonObject
+        {
+            ["name"] = name, ["folder_id"] = folder.Value.ToString(), ["text"] = text,
+            ["desc"] = $"A route recorded in Sojourn Access, from {startRegion}: //route {name} plays it",
+        });
+        if (PersonOps.Error(r) is { } e) throw new InvalidOperationException(e);
+        try { RefreshInventory(root, folder.Value); }
+        catch (Exception x) { Host.Log.LogWarning("record: saved, the inventory's view not refreshed: {Error}", x.Message); }   // (saved all the same)
+        var renamed = name != given ? $" (there's a {given} already)" : "";
+        return $"Saved {name}{renamed} in {(made ? "a new folder, Routes, at the top of your inventory" : "Routes")}: {Steps(steps)}. //route {name} plays it.";
     }
 }

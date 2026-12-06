@@ -2566,7 +2566,9 @@ public sealed partial class Commands
                 bool ok = drive ? await DriveAsync(Split(line.TrimStart()[2..].TrimStart('/')).Skip(1).ToList(), at, driveFrom) : await RunAsync(line, LineFrame(at));
                 // (what ended a drive: the route says it, with how to go on from where it got to)
                 string why = drive && _driveEnd?.Why is { } w ? " " + w : "";
-                if (drive) _driveAt = _driveEnd is { Finished: false } de ? (lines, i, de.Along) : null;
+                // (one that couldn't start, too far from the track, keeps where the last got to: resumed from a lap's pass
+                // further on, it went on from the first lap)
+                if (drive && _driveEnd is { } de) _driveAt = de.Finished ? null : (lines, i, de.Along);
                 if (stop.IsCancellationRequested)
                 {
                     Stopped(i, at, drive ? $"Route stopped at step {step} of {steps}.{why} //route resume drives on from where you are; //route skip goes on without it."

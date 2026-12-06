@@ -523,6 +523,11 @@ docstring with its checks in full):
   this grid. The stand-in answers in the service's shape but flat (every flag under the top folder): the real
   service's nesting, its 403 on a big subtree, its timing and whether Second Life copies a mark with an item are only
   checked on Second Life (`docs/inventory.md` > Checks only Second Life can do).
+- **a route kept from before the app closed** (with the last, as it logs out and in; 2026-12-05): `//record` and a note,
+  `route-recording.txt` in the account's state dir starting "Starts in" with the note in it; the app closed and started
+  again, Enter at the login form: said once after arriving that a route wasn't saved when it closed, with `//record
+  save NAME` and `//record discard`; `//record` saying the route from before comes first instead of starting; `//record
+  save NAME` saving it, the notecard holding the note, the file gone; then `//record` starting a new one (discarded).
 - **favorite landmarks at login** (last, as it logs out and in): a landmark of where the tester stands made in the
   Favorites bar (`SojournPeople addFavorite`), `favorite-starts.json` written for the account with its region, Places
   naming the folder "Favorites bar"; then a `//tp` away, the app closed, started again without `--autologin`, Alt+S to
@@ -762,7 +767,9 @@ docstring with its checks in full):
   drive said as its step, played to "Route finished", the kart's places while driven (sampled every 0.15 s) at most 5 m
   off the recorded track and stopped within 5 m of where the recording's stopped, nothing said of running wide, the
   keys, not moving, backing or a pause, the session log's drive start and end, and no `air:` jump in all that (its
-  crossing once read as one, for 375 ms). Then a ramp in Atelier 11-17 m on (a
+  crossing once read as one, for 375 ms). Then from a fresh kart a drive paused where it came to a stop, 8 s, and gone
+  on from there (2026-12-05): "the drive carries on" said at both, the route kept on disk meanwhile with the drive under
+  way in it, and the notecard one `//drive` line, no `//pause`, no stop on the way as long as the pause. Then a ramp in Atelier 11-17 m on (a
   box tilted 15 degrees, its top 1.5 m up, 10 m wide and more of it south, as the strip falls that way and a held Up
   drifted the kart 4 m past a ramp 3 m wide; its low end's top under the ground, as 15 cm proud it stopped the kart
   dead), driven straight over and recorded the same: points marked in the air in its line, and driven again over it, in

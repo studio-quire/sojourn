@@ -495,7 +495,16 @@ public sealed partial class InventoryOps
         var item = await c.Inventory.CreateItemAsync(folder, name, a.Str("desc") ?? "", AssetType.Notecard, UUID.Zero,
             InventoryType.Notecard, next, cts.Token) ?? throw new LeapError("the notecard item wasn't created");
         var text = a.Str("text") ?? "";
-        var asset = await SaveNotecardAsync(item, NotecardFile.Asset(text), cts.Token);
+        UUID asset;
+        try { asset = await SaveNotecardAsync(item, NotecardFile.Asset(text), cts.Token); }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // the item was made before its text could be saved: an empty notecard left behind is only in the way (a route
+            // saved again after a failure came out as "NAME 2" beside an empty "NAME")
+            try { await c.Inventory.RemoveItemAsync(item.UUID, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (Exception) { /* left, as before */ }
+            throw;
+        }
         var j = _s.Inventory.ItemJson(item);
         j["asset_id"] = asset.ToString();
         j["item_id"] = item.UUID.ToString();

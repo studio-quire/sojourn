@@ -1887,6 +1887,7 @@ def step_list(run, nonce, tester_id, procs):
         ("a roof under the water", lambda: roof_under_water(run)),
         ("favorites in the inventory", lambda: favorites(run, nonce)),
         # (last: they log out and in again, from the login form)
+        ("a route kept from before the app closed", lambda: route_from_before(run, procs)),
         ("remembering the password at login", lambda: remember_password(run, procs)),
         ("favorite landmarks at login", lambda: favorite_starts(run, nonce, procs)),
         ("logging out, back to the login window", lambda: log_out(run, procs)),
@@ -4840,6 +4841,60 @@ def relaunch(run, procs, drop=("--autologin",)):
     except ToolError:
         pass
     return app
+
+
+def route_from_before(run, procs):
+    """A route being recorded kept on disk (MainForm.Routes.cs; route-recording.txt in the account's state dir), and kept
+    from before when the app closes while recording: //record and a note, the file there with the note in it; the app
+    closed and started again, logged in by Enter: said once that a route wasn't saved when it closed, with how to save
+    or drop it; //record then says the same instead of starting; //record save NAME saves it, the notecard holding the
+    note, and the file gone."""
+    state = OUT / "app" / "state" / "127.0.0.1_9700" / f"{TESTER[0]}.{TESTER[1]}".lower() / "route-recording.txt"
+    note = f"before closing {uuid.uuid4().hex[:6]}"
+    m = mark()
+    say_in_app("//record")
+    if not run.expect("(recording)", ["Recording a route"], m, 5):
+        return
+    say_in_app(f"//record note {note}")
+    kept = wait(lambda: (lambda t: t if note in t else None)(state.read_text(encoding="utf-8") if state.exists() else ""), 10, 0.5)
+    run.check("the route being recorded kept on disk as a save would write it, its note in it", kept and kept.startswith("Starts in"),
+              (kept or "no file")[:200])
+    if not kept:
+        say_in_app("//record discard")
+        return
+    if relaunch(run, procs) is None:
+        return
+    m = mark()
+    key("enter")
+    st = wait(lambda: (lambda s: s if s.get("connected") else None)(status()), LOGIN_SECS, 1)
+    if not run.check("(logged in again)", st, "connected" if st else "not connected"):
+        return
+    try:
+        u(f"activate {APP_PID}")
+    except ToolError:
+        pass
+    run.expect("said once after arriving: a route wasn't saved when the app closed, and how to save or drop it",
+               ["wasn't saved when Sojourn Access closed", "//record save NAME saves it", "//record discard"], m, 30)
+    wait_focus(lambda d: d["id"] == "chatInput", 15)
+    m = mark()
+    say_in_app("//record")
+    run.expect("//record doesn't start another: the route from before first", ["First the route you were recording", "//record save NAME"], m, 5)
+    name = f"Before {uuid.uuid4().hex[:6]}"
+    m = mark()
+    say_in_app(f"//record save {name}")
+    if not run.expect("//record save NAME saves the route from before", [f"Saved {name}", f"//route {name} plays it"], m, 20):
+        return
+    root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
+    routes = inv_items(root).get("Routes")
+    card = routes and inv_items(routes).get(name)
+    text = api("TesselInventory", "readNotecard", item_id=card).get("text", "") if card else ""
+    run.check("the notecard holds the route from before, its note", note in text, text[:200] or "no notecard")
+    run.check("and the file is gone", wait(lambda: not state.exists(), 5, 0.3), str(state))
+    m = mark()
+    say_in_app("//record")
+    run.expect("(after it, //record starts a new one)", ["Recording a route"], m, 5)
+    say_in_app("//record discard")
+    delete_by_search(run, name)
 
 
 def remember_password(run, procs):
@@ -15582,7 +15637,8 @@ def drive_recording(run):
     place), then one //drive line whose points run past 256 into Atelier East, then //stand. A fresh kart where it
     began, the tester beside it, //route: the drive said as its step, the kart driven over the border the way it went
     (its places while driven never far off the recorded track), stopped near where the recording's stopped, stood up,
-    "Route finished", and nothing said of running wide, the keys or it not moving. Then a ramp on the way in Atelier
+    "Route finished", and nothing said of running wide, the keys or it not moving. Then, from a fresh kart, a drive
+    paused where it came to a stop and gone on from there: one //drive line, no //pause. Then a ramp on the way in Atelier
     East, driven straight over at speed and recorded the same: points in the air in its line, and driven again over the
     ramp, in the air there by the session log, to near its end. Needs no renderer."""
     at = border_kart(run, visitor_x=110, row=-3, kart=DRIVE_KART)
@@ -15615,6 +15671,23 @@ def drive_recording(run):
         # (no jump on the flat, its crossing included: a moment there once read as 375 ms in the air)
         run.check("no jump on the drive with turns, recorded or driven, its crossing included", latest_app_log().count(": in the air") == airs,
                   " | ".join(re.findall(r"air: .*", latest_app_log())[-3:]))
+
+        # paused where it stopped and gone on from there on the same seat: one drive, the pause left out
+        if not fresh_kart(run, y, gz, "for a pause") or not sit_kart(run):
+            return
+        name = f"Drive {uuid.uuid4().hex[:6]}"
+        got = record_drive_paused(run, name)
+        if got:
+            names.append(name)
+            cmds = [l.strip() for l in got.splitlines() if l.strip().startswith("//")]
+            drives = [l for l in cmds if l.startswith("//drive ")]
+            pts = drive_points(drives[0], corner) if drives else []
+            waits = [int(w) for *_, f in pts for w in re.findall(r"w(\d+)", f)]
+            print("     (the notecard: " + " | ".join(l if not l.startswith("//drive ") else f"{l.split(':')[0]}: {len(pts)} points" for l in cmds)
+                  + f"; waits on the way {waits})")
+            run.check("paused and gone on from there: one //drive line and no //pause, the 8 s paused not a stop on the way",
+                      len(drives) == 1 and not any(c.startswith("//pause") for c in cmds) and all(w < 6 for w in waits),
+                      " | ".join(c[:80] for c in cmds))
 
         # a ramp on the way, in Atelier 11 to 17 m on from the kart, its top 1.5 m up, 10 m wide and more of it south (the
         # strip falls to the south, and a held Up drifted the kart 4 m that way, past a ramp 3 m wide)
@@ -15768,6 +15841,51 @@ def record_drive(run, name, corner, turns):
     card = routes and inv_items(routes).get(name)
     text = api("TesselInventory", "readNotecard", item_id=card).get("text", "") if card else ""
     return text, end
+
+
+def record_drive_paused(run, name):
+    """Seated in the kart: //record, Up held 1.5 s and the kart left to coast to a stop, //record pause (going on from
+    there, the drive carries on), 8 s, //record resume (it does), the same again, //record save NAME seated. The
+    notecard's text, or None."""
+    m = mark()
+    say_in_app("//record")
+    if not run.expect("(recording, seated in the kart, for a pause)", ["Recording a route"], m, 5):
+        return None
+
+    def leg():
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        u("keydown focus | 38")
+        time.sleep(1.5)
+        u("keyup focus | 38")
+        still = kart_still(15)
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
+        return still
+
+    if not run.check("(driven a few metres and come to a stop)", leg(), "still moving after 15 s"):
+        return None
+    m = mark()
+    say_in_app("//record pause")
+    run.expect("//record pause on a drive, stopped: going on from here, the drive carries on", ["Recording paused", "the drive carries on"], m, 5)
+    time.sleep(8)
+    m = mark()
+    say_in_app("//record resume")
+    run.expect("//record resume where it paused, on the same seat: the drive carries on", ["Recording again", "The drive carries on"], m, 5)
+    if not run.check("(driven on and come to a stop again)", leg(), "still moving after 15 s"):
+        return None
+    # (kept on disk as the steps changed, the drive under way with them: worked out off the window's thread)
+    state = OUT / "app" / "state" / "127.0.0.1_9700" / f"{TESTER[0]}.{TESTER[1]}".lower() / "route-recording.txt"
+    kept = state.read_text(encoding="utf-8") if state.exists() else ""
+    run.check("the route kept on disk while it records, the drive under way in it", "//drive " in kept, kept[:160] or "no file")
+    m = mark()
+    say_in_app(f"//record save {name}")
+    if not run.expect("(//record save, seated)", [f"Saved {name}"], m, 20):
+        return None
+    root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
+    routes = inv_items(root).get("Routes")
+    card = routes and inv_items(routes).get(name)
+    return api("TesselInventory", "readNotecard", item_id=card).get("text", "") if card else None
 
 
 def replay_drive(run, name, pts, end, y, gz, what, jump=False):
