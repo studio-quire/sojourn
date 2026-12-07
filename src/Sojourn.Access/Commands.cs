@@ -2472,6 +2472,7 @@ public sealed partial class Commands
     (string Name, List<string> Lines, int Next, ulong Frame)? _routeAt;
     /// <summary>The route playing now and the step it's on (//threads).</summary>
     volatile string? _playing;
+    public bool RoutePlaying => _route != null;
     /// <summary>The route playing (PlayLinesAsync), for `//route skip` to wait out.</summary>
     Task _played = Task.CompletedTask;
     /// <summary>`//route skip` while a route plays: it stops quietly where it is, and the skip goes on from there.</summary>

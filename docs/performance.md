@@ -458,19 +458,55 @@ Open:
   windows have the same types beside the floats (terrain vertices 7%, indices 5%, mesh vertices 3%), so that's most
   likely hers too, with sounds (above) (read from the types and sizes, not stacks). Keeping those arrays (a neighbour's
   surface between rebuilds, the meshes' arrays pooled, the heights by terrain version) is the next lever, not started.
-- Giving the free space back: `SOJOURN_COMPACT_HEAP=MINUTES` compacts the large object heap now and then
-  (`Realtime/HeapCompaction.cs`, off unless set) and logs what it held every thread for and what it gave back. On our
-  places (pictures every 10 s, every 3 minutes when over 64 MB was free): 34-35 ms each time with 130-150 MB live; the
-  large object heap's free space 95-116 MB to none, back to 51-59 MB within two minutes of pictures and arrivals;
-  committed memory 21 MB less the first time and none the second (freed regions are given back to Windows gradually).
-  At her heap (gen2 0.6-1.0 GB) on her processor that would be roughly half a second to a second a time, more where
-  the heap is paged out (a compaction touches every live object), for what may be a few hundred MB after a burst like
-  a login's (scaled, not measured). Every thread waits meanwhile, the window's too. Left off (Claude Opus 5.5,
-  2026-11-15, the session directing Access): what it gave back here was small and didn't last, against a frozen window
-  on her PC each time. Worth another look only if her logs' new memory line shows the free space staying large and
-  her PC paging for it, and then once, at a quiet moment (after login settles), rather than on a timer.
 - Not looked at for want of SL here: what many avatars hold (a party's 60), and the view's pick copies of what it has
   drawn (positions, UVs and indices of every shape, kept for touches).
+
+#### Giving the free space back
+
+On a PC short of memory, Access compacts its managed heap at a quiet moment and gives the free space to Windows
+(`HeapReturn`, `HeapPages`, `MainForm.Quiet.cs`; Claude Opus 5.5, 2026-12-06). Why: in the tester's log of 2026-12-06
+the heap stood at 1.28 GB committed for the hour she mostly sat still after an hour's train rides, gen2 912 MB with
+456-544 free and the large object heap 356 with about 230 free, her PC at about 1.25 GB free. Background collections
+don't compact, and the runtime's own compacting ones leave the large object heap as it is.
+
+- **When**: every 5 s it looks. Worth it: 400 MB or more free in gen2 and the large object heap, and under 2 GB free on
+  the PC. Quiet: no key or mouse anywhere on the PC for 20 s; within a metre of the same spot for 30 s (so no walk, ride,
+  teleport or border); no follow, walk, drive, route or recording under way; the assistant not
+  working (a description's pictures are its work or a ride recording's); no music playing with under 2 s buffered; the
+  window's thread not held in the last 30 s, and no stack of such a hold being read (below). At least 10 minutes apart,
+  doubling up to 80 while it gives back under 200 MB or is left for later.
+- **What's paged out comes back first**: a collection that meets a paged-out page waits for the disk with every thread,
+  thousands of times over if the free space it moves objects into is out. So the heap's pages are looked up first
+  (VirtualQuery over the collector's reservation, QueryWorkingSetEx; 20-30 ms for 1.3 GB), and those in the page file
+  read back on `HeapReturn`'s own thread while the app runs on, for up to 15 s or until a key. With more than 1 MB still
+  out it's left for later, and so it is at once when what's out comes to more than half the free space: then there's
+  little RAM to win. Pages out of the working set but still in RAM cost little (1.3 GB of them made 280 ms 484). Memory
+  Windows has compressed most likely counts as the page file too; it reads back without the disk.
+- **What it costs, measured here** (a bench at her heap's size: 450-500 MB live in gen2, 5.7-9.4 million objects, as
+  much again free, the large object heap 350 MB with 200-240 free; other programs using a third to half of the
+  processor): every thread held 280-605 ms, committed 1.32-1.35 GB to 0.59-0.64 at once. `GCCollectionMode.Forced` took
+  218 ms and gave back only 100 MB of it. At 2.5 times slower a core that's 0.7-1.5 s on her PC. Her own logs say
+  about the same: each compaction the runtime does by itself there (ten on 2026-12-06, most while riding) comes with
+  0.3-0.65 s of pauses in its 10 s with 185-330 MB live, and 0.9-1.2 s with 480-500 (2026-11-26); two came with 2.4 and
+  3.4 s at about 200 MB live, which looks like paging (2026-11-29, 12-03).
+- **A PC that's stalling makes it longer, hard faults or not**: in a test here while the whole PC hitched (threads of any
+  program waking 50-250 ms late for a minute, other jobs taking its memory), a heap of only 83 MB held every thread 3.0 s
+  with 9 hard faults, where 10-17 ms is usual. The window's thread had been held 5 s by then and its stack was being read,
+  which alone makes a compaction 2.5-4.5 times as long (the copy of the process: 235 ms became 606-636): hence that rule.
+- **It doesn't last through a ride**: in that log gen2's free space was back to about 200 MB one to six minutes after
+  two of the runtime's compactions, while she rode. Parked, it should mostly stay given back.
+- **The log**: "heap: Windows' page file is on C:, a spinning disk" (or solid-state) once a session. Each time: "heap:
+  free space given back at a quiet moment, every thread held N ms ...", with the hard faults meanwhile, the app's, the
+  PC's and the heap's memory before and after, and where the heap's pages were. "not given back: ..." when it was left
+  for later, and after 10 minutes of being worth it without a quiet moment (then 30, then 90) a line with what was in
+  the way. `WindowWatch` doesn't take these holds for the window's: the stack it reads at a second's hold is a copy of the process,
+  which would take the memory just given back.
+- Nothing is said and there's no setting. `SOJOURN_COMPACT_HEAP=0` turns it off; `=test` does it every quiet minute
+  whatever the memory, keys not counted. Voice and world sounds play from native threads, so a hold shouldn't be heard
+  (read from the code, not listened to).
+
+Unknown until her next long log: how long it holds her PC, which disk she has, how much of the heap is paged out when
+it's worth doing, and whether reading it back (untried here on pages really on disk) is quick enough.
 
 #### The first picture after login
 

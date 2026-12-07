@@ -284,7 +284,14 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
             if q:
                 objs = sorted((o for o in objs if like(seen(o), q) > 0.3),
                               key=lambda o: -max(like(o.get("name", ""), q), like(o.get("text") or "", q)))
-            out["objects"] = [{"id": o["id"], "name": o.get("name"), "dist": o.get("dist"), "owner_id": o.get("owner_id"),
+            # who's at each thing, where someone is: a seat's free or it isn't (an Access tester was sat on a performer's
+            # piano stool, 2026-12-06: the stool and the performer were both in the lists, and nothing put them together)
+            here = [p for p in await kit.people(int(args.get("radius") or 30) + 2) if p.get("pos")]
+            def at(o):
+                got = [f"{p.get('said') or p.get('display_name')}, {d:.1f} m" for p in here
+                       if o.get("pos") and (d := math.dist(p["pos"], o["pos"])) < 1.5]
+                return {"people_at_it": got[:4]} if got else {}
+            out["objects"] = [{"id": o["id"], "name": o.get("name"), "dist": o.get("dist"), "owner_id": o.get("owner_id"), **at(o),
                                "desc": (o.get("desc") or "")[:80],
                                **({"floating_text": " / ".join(o["text"].splitlines())[:120]} if o.get("text") else {}),
                                **({"for_sale": o["sale"]} if o.get("sale") else {})}
@@ -548,7 +555,17 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
             await kit.call("LLAgent", "requestSit", **({"obj_uuid": args["id"]} if args.get("id") else {}))
         except ApiError as e:
             return error(str(e))
-        return text("sitting")
+        if getattr(kit, "app", None) != "access":
+            return text("sitting")
+        # where the seat put them, beside whom: they may have no other way to know
+        await asyncio.sleep(1.5)
+        try:
+            close = [f"{p.get('said') or p.get('display_name')}, {p['dist']:.1f} m" for p in await kit.people(3) if p.get("dist") is not None and p["dist"] < 1.2]
+        except ApiError:
+            close = []
+        return text({"sitting": True, "people_within_reach": close,
+                     "note": "on a seat made for two that's the pose; otherwise they're in or on each other: tell the person, and offer another seat"}
+                    if close else {"sitting": True, "people_within_reach": []})
 
     @tool("stand", "Stand up.", S())
     async def stand(args):

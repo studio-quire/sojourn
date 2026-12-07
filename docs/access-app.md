@@ -3962,6 +3962,10 @@ it).
   (Windows' list of processes; the PC's hard faults are each program's since the last read, added up); the crossing
   timing line ends with this app's and the PC's hard faults from a second before the crossing, and a hold of the
   window's thread with those over the hold.
+- **The heap's free space given back** (`HeapReturn`, 2026-12-06): on a PC with under 2 GB free, once 400 MB or more of
+  the managed heap is free space, it's compacted and given back to Windows at a quiet moment (no keys anywhere for 20 s,
+  nothing moving or under way), every thread held about a second on the blind tester's PC by estimate; "heap: ..." lines
+  in the log, nothing said. `docs/performance.md` > Giving the free space back.
 - **Lists and trees emptied without waiting on screen readers** (`UiaRelease`, 2026-11-13): as WinForms removes an item
   it disconnects the item's UI Automation provider (`UiaDisconnectProvider`), which waits on the programs listening to UI
   Automation. With a listener attached as NVDA attaches, that was half a millisecond for each item a reader had touched

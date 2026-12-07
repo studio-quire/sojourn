@@ -976,7 +976,7 @@ Seven logs with her notes (our words): `tester-20261111T215734-f0bf01` (16:16-16
   far as the log shows; it can't say which. Ours: nothing followed "it hasn't said yet", and the pose notice said "after
   you stood up". Now what the region says next is said ("X has you standing now, off Triumph TR3."), the notice says
   "now you're off it", and the log says at 15 s (and 2 minutes) what the region had of her avatar and where the car was.
-- **Her GTFO HUD out of reach after borders** ("I suddenly could not touch my GTFO HUD"): `//touch ...` answered
+- **Her GTFO HUD out of reach after borders** ("I suddenly could not touch my GTFO HUD"): `//touch gtfo` answered
   "Nothing called gtfo within 10 metres or on your HUDs" for over a minute after her train crossed a border, and in the
   next log after three more borders, until something drew a picture. The view out of sight places HUDs from the
   region's scene, which only a drawn frame read, and on her processor there are none between pictures: a region come
@@ -2111,7 +2111,8 @@ marked jump taken as recorded.
   say, never once landed or nearly still; a jump's run-up as fast as it was before the takeoff; stuck with Up held, it
   backs off 2 m and tries again, twice; heights in the track (`,zN`), so falling off a raised track is said and a resume
   takes the pass at her level. Her recording plays as it is, without heights. Told her the cause and a way past it
-  (#566, #568).
+  (#566, #568). In 0.1.0.1389 with the rest of that day's (package check 55 of 55), sent to her (#573), a log after
+  the ride asked for.
 - The trains before it (11:59 to 12:54, her partner asking her to check them): the Christmas Rusher (81 crossings), the
   Fylingdale Flyer (13), the Gryphon Express (13) and the Yule Flyer (11): 118 crossings, no start-over, the keys never
   let go at a border; the region's reply a median 82 ms (118 at most), the pool's longest wait 2 ms, the seat a median
@@ -2140,6 +2141,19 @@ short, saying it was walking her into it. By walk mode she did it (18:52).
   morning's 118 crossings had none so. And one start-over, into Bearadise at 18:38:16, the region's reply 4263 ms (80-95
   elsewhere), release and take at +4999 ms. Ours not slow: the pool 0 ms, `//ride` recording meanwhile. Told her, with the
   places for her partner (#571).
+
+### Sat on a performer's stool (her friend, 0.1.0.1383, 2026-12-06 evening)
+
+`tester-friend-3-20261207T020726-c40baa`, the note: the assistant put them under the performer, and they only found out when
+someone IMed them. Read (Claude Opus 5.5): at a gazebo show they asked the assistant whether they were on the stage or in
+anyone's way; it offered the nearest seat, a "Musical Escape" stool by a grand piano, and sat them on it, 40 cm from
+the performer; asked five times more whether they were in the way, the quick model said it couldn't see and nobody had
+said so, with describe at hand and the 40 cm known.
+- Built: the assistant's nearby says who's at each thing (`people_at_it`, within 1.5 m), its sit says who's within reach
+  once seated (Access only), and `prompt-access.md` says to find out and say plainly, and which seats to leave. Replayed
+  to Haiku 5.5 with that scene made up, old and new, two runs a question: seated there, "Maybe, I can't see" became
+  "Yes", and it looks or measures before answering; "am I blocking NAME?" went to the block list in both, so the prompt
+  now says which is meant (not run again). Told them (#56).
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -2275,6 +2289,10 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   wait 900 ms", or idle) and, with a pool wait of 100 ms or more, how many items the pool ran a second: a wait beside a
   busy view set isn't the view's any more; one with few items a second is the session's own threads paging, and then
   the pool's floor or her free memory is the lever. In 0.1.0.1368 (package check 55 of 55), sent to her (#534).
+  Her log of 12-06 had the heap at 1.28 GB committed for an hour after her rides, about 700 MB of it free: from the next
+  build Access gives that back to Windows when the PC is short and nothing is under way (25fb098, an agent of the dev
+  session; `docs/performance.md` > Giving the free space back). Unreleased after 1389. Her next log's `heap:` lines say
+  how long it held her PC and which kind of disk she has (she hasn't answered #518).
 - Branch `fix/own-voice` (arrivals in Access's own voice) is WIP, not wired in.
 - Her PC's log (2026-10-31) named both chips at Vulkan 1.1.125 (driver 2.0.116, by its look a 2019 OEM driver): the view
   now draws on the processor there. Her logs of 2026-11-01 showed a session's first frame taking 1-3 minutes of
