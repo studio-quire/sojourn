@@ -976,7 +976,7 @@ Seven logs with her notes (our words): `tester-20261111T215734-f0bf01` (16:16-16
   far as the log shows; it can't say which. Ours: nothing followed "it hasn't said yet", and the pose notice said "after
   you stood up". Now what the region says next is said ("X has you standing now, off Triumph TR3."), the notice says
   "now you're off it", and the log says at 15 s (and 2 minutes) what the region had of her avatar and where the car was.
-- **Her GTFO HUD out of reach after borders** ("I suddenly could not touch my GTFO HUD"): `//touch gtfo` answered
+- **Her GTFO HUD out of reach after borders** ("I suddenly could not touch my GTFO HUD"): `//touch ...` answered
   "Nothing called gtfo within 10 metres or on your HUDs" for over a minute after her train crossed a border, and in the
   next log after three more borders, until something drew a picture. The view out of sight places HUDs from the
   region's scene, which only a drawn frame read, and on her processor there are none between pictures: a region come
@@ -2132,7 +2132,7 @@ short, saying it was walking her into it. By walk mode she did it (18:52).
 - Built (`docs/access-app.md` > Into a portal > Walk into): Walk into in a thing's actions, `//go into NAME`, the
   assistant's go with how "into". Told her (#569).
 - "/3 rerail" was said in nearby chat, not sent to her train's channel: most likely a space before it, which the viewer
-  trims; now trimmed. One slash for two has said eight of her commands aloud since 11-01 ("/touch gtfo", "/follow
+  trims; now trimmed. One slash for two has said eight of her commands aloud since 11-01 ("/touch ...", "/follow
   ...", "/links", "/sendlog"): now it runs the command, unless a gesture has those words.
 - The ride before it (#570: derailed lots), the Yule Flyer on Bellisseria's line from Campwich Forest, 18:05 to 18:41, 54
   crossings: the track lost eight times (Deermoor, Epsom Quarry, Bentwhistle, Gully Wash, Moose Lodge, Naughty Pine, Idlewood,

@@ -143,7 +143,7 @@ public sealed partial class MainForm
     /// of the line, is), else the line is said.</summary>
     /// <remarks>Trimmed, as the viewer does: a space before "/3 rerail" said it to everyone and not to the blind tester's
     /// train (2026-12-06). And one slash typed for two runs the command, where no gesture has those words: eight of hers in
-    /// five weeks ("/touch gtfo", "/follow ...", "/sendlog") were said aloud.</remarks>
+    /// five weeks ("/touch ...", "/follow ...", "/sendlog") were said aloud.</remarks>
     async Task SayOrPlayAsync(string text, string type)
     {
         text = text.Trim();
