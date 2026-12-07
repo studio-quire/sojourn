@@ -91,6 +91,8 @@ public sealed partial class WalkMode
     long _stopWaitingSince;   // a stop asked in a crossing's first moments, waiting for the region to send her seat (0: none)
     int _throttleTaps;
     bool _wasSitting;
+    /// <summary>She's sitting where she wasn't a moment ago (a crossing's moment can read so too).</summary>
+    public Action? SatDown { get; set; }
     long _trackEndAt;
 
     /// <summary>A stop under way ("hold", "pulses", "taps", "checking" one at a time, "reading" the throttle it says,
@@ -197,7 +199,7 @@ public sealed partial class WalkMode
     void StopTick(Body b, long now)
     {
         b = TestLagged(b, now);
-        if (b.Sitting != _wasSitting) { _throttleTaps = 0; _fwdHeldFor = 0; _seatTrack.Clear(); ThrottleReset(); _wasSitting = b.Sitting; }
+        if (b.Sitting != _wasSitting) { _throttleTaps = 0; _fwdHeldFor = 0; _seatTrack.Clear(); ThrottleReset(); _wasSitting = b.Sitting; if (b.Sitting) SatDown?.Invoke(); }
         if (b.Sitting)
         {
             var g = new Vector2((b.Region >> 32) + b.Pos.X, (b.Region & 0xFFFFFFFF) + b.Pos.Y);
