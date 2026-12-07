@@ -28,6 +28,10 @@ namespace Sojourn.Access;
 ///   click; neither when nothing of it takes touches). Touching it isn't done for her: a touch is a second action on
 ///   someone's thing, with what it does varying (a menu, a landmark, a pay window, a group invite), and she has it a key
 ///   away in the same menu as Walk to.
+/// Walk into (2026-12-06), asked for by name: Walk into on a thing, `//go into NAME`, the assistant's go with how "into",
+/// the same step into anything up to 6 m across (a candycane at a club breaks when walked into, and the blind tester's
+/// walks and the assistant's each stopped 2 m short of it). It ends saying she walked into it, or that it's gone, with
+/// nothing of being sent anywhere unless its name says portal.
 /// Every walk, a portal's or not, ends quietly on a teleport that isn't its own (WatchAway): until then one on the way
 /// (a portal not known for one) or an offer taken meanwhile left the walk going on from wherever she landed, and
 /// OpenSim's autopilot with it (StopWhereLandedAsync).
@@ -36,9 +40,9 @@ public sealed partial class Commands
 {
     /// <summary>A thing a walk goes into, not stopping beside it: its parts (whose question or menu ends the walk), the
     /// middle of its box seen from above, how far across it goes from that, its bottom and top, whether any of it takes
-    /// touches, whether its left click sits, and why it counts (for the log).</summary>
+    /// touches, whether its left click sits, whether its name says portal, and why it counts (for the log).</summary>
     sealed record Portal(UUID Id, string Name, IReadOnlySet<UUID> Parts, Vector3 Middle, float Reach, float Low, float High,
-        bool Touch, bool Sit, string Why);
+        bool Touch, bool Sit, bool Named, string Why);
 
     static readonly Regex PortalWords = new(@"\b(portals?|portail|teleport\w*|t[eé]l[eé]port\w*|tp|stargate)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -50,8 +54,8 @@ public sealed partial class Commands
 
     /// <summary>The thing with this id as a portal, or null: its name says so (not a board or a sign) or it's volume
     /// detect, and it's no more than <see cref="PortalReach"/> across. <paramref name="note"/>: a thing named for one
-    /// but too big is logged.</summary>
-    Portal? PortalOf(UUID thing, string name, bool note = false)
+    /// but too big is logged. <paramref name="asked"/>: she asked to walk into it, so anything counts.</summary>
+    Portal? PortalOf(UUID thing, string name, bool note = false, bool asked = false)
     {
         if (_s.Region is not { } w || w.PrimById(thing) is not { } root || root.ParentID != 0) return null;
         var parts = new List<Primitive> { root };
@@ -60,18 +64,18 @@ public sealed partial class Commands
         foreach (var p in parts) flags |= _s.State.PrimFlagsOf(p);
         bool vd = (flags & Sojourn.Session.Control.PhysicsShapes.VolumeDetect) != 0;
         bool named = PortalWords.IsMatch(name) && !NotPortalWords.IsMatch(name);
-        if (!vd && !named) return null;
+        if (!vd && !named && !asked) return null;
         if (BoxOf(w, parts) is not var (min, max)) return null;
         var middle = new Vector3((min.X + max.X) / 2, (min.Y + max.Y) / 2, (min.Z + max.Z) / 2);
         float reach = new Vector2((max.X - min.X) / 2, (max.Y - min.Y) / 2).Length();
         if (reach > PortalReach)
         {
-            if (note) WalkNote(string.Create(CultureInfo.InvariantCulture, $"go: {name} counts as a portal by its {(named ? "name" : "volume detect")}, but at {reach:0.0} m across from its middle it's walked to as a thing"));
+            if (note) WalkNote(string.Create(CultureInfo.InvariantCulture, $"go: {name} counts as a portal by {(asked ? "her asking" : named ? "its name" : "its volume detect")}, but at {reach:0.0} m across from its middle it's walked to as a thing"));
             return null;
         }
         var ids = parts.Select(p => p.ID).ToHashSet();
-        return new Portal(thing, name, ids, middle, reach, min.Z, max.Z, (flags & PrimFlags.Touch) != 0, root.ClickAction == ClickAction.Sit,
-            named && vd ? "its name and volume detect" : named ? "its name" : "volume detect");
+        return new Portal(thing, name, ids, middle, reach, min.Z, max.Z, (flags & PrimFlags.Touch) != 0, root.ClickAction == ClickAction.Sit, named,
+            asked && !named ? "her asking to walk into it" : named && vd ? "its name and volume detect" : named ? "its name" : "volume detect");
     }
 
     /// <summary>The box a linked set fills, along the region's axes (each part's box as its rotation turns it, as
@@ -221,7 +225,7 @@ public sealed partial class Commands
     {
         ulong origin = _ops.Client?.Network.CurrentSim?.Handle ?? 0;
         WalkNote(string.Create(CultureInfo.InvariantCulture,
-            $"go: into {what}, a portal by {p.Why}: its middle {p.Middle.X:0.00},{p.Middle.Y:0.00}, {p.Reach:0.0} m across from it, from {p.Low:0.00} to {p.High:0.00} high{(p.Touch ? "; takes touches" : "")}{(p.Sit ? "; its left click sits" : "")}"));
+            $"go: into {what}, {(p.Named ? "a portal " : "")}by {p.Why}: its middle {p.Middle.X:0.00},{p.Middle.Y:0.00}, {p.Reach:0.0} m across from it, from {p.Low:0.00} to {p.High:0.00} high{(p.Touch ? "; takes touches" : "")}{(p.Sit ? "; its left click sits" : "")}"));
         string? held = null;
         var was = _hold.Value;
         _hold.Value = line => line.StartsWith("Finished walking", StringComparison.Ordinal) && (held = line) != null;
@@ -260,7 +264,8 @@ public sealed partial class Commands
 
     /// <summary>The step in: the region's autopilot straight at its middle (AimFor's 1.4 m at least, the same line),
     /// at her height, until she's in it or held against it, then pressed and waited on (the constants above); a
-    /// teleport (true) or its question ends it quietly; otherwise said.</summary>
+    /// teleport (true) or its question ends it quietly; otherwise said. Something not named a portal isn't waited on once
+    /// she's let go, and walking into it, or its going as she did (what breaks), is done (true).</summary>
     async Task<bool> StepInAsync(Portal p, string what, CancellationToken ct, ulong origin, Away away)
     {
         if (_ops.Client is not { } c || MeIn(origin) is not { } from) return false;
@@ -275,6 +280,7 @@ public sealed partial class Commands
         double best = first;
         bool letGo = false, moved = false;
         string how = "";
+        bool Gone() => _s.Region is { } w && w.Handle == origin && w.PrimById(p.Id) == null;
         while (true)
         {
             await Task.Delay(100, CancellationToken.None);
@@ -295,7 +301,8 @@ public sealed partial class Commands
                 continue;
             }
             if (!letGo && now - inAt > PressFor) { letGo = true; CancelAutoPilot(); }
-            if (now - inAt > SendWait) break;
+            if (now - inAt > (p.Named ? SendWait : PressFor)) break;
+            if (!p.Named && Gone()) break;
         }
         if (!letGo) CancelAutoPilot();
         await Task.Delay(300, CancellationToken.None);
@@ -306,8 +313,13 @@ public sealed partial class Commands
         // against it, or short of it with something else in the way
         bool against = at <= Math.Max(p.Reach, 0.5f) + 0.7f;
         WalkNote(string.Create(CultureInfo.InvariantCulture,
-            $"go: into {what}: not sent; {how} after {(inAt > 0 ? inAt - start : Environment.TickCount64 - start) / 1000.0:0.0} s, at {end.X:0.00},{end.Y:0.00},{end.Z:0.00}, {at:0.0} m from its middle ({(against ? "at it" : "short of it")}), from {first:0.0} m"));
-        var tryNext = p.Sit ? " Sitting on it is worth a try." : p.Touch ? " Touch is worth a try." : "";
+            $"go: into {what}: {(Gone() ? "gone from the region" : "not sent")}; {how} after {(inAt > 0 ? inAt - start : Environment.TickCount64 - start) / 1000.0:0.0} s, at {end.X:0.00},{end.Y:0.00},{end.Z:0.00}, {at:0.0} m from its middle ({(against ? "at it" : "short of it")}), from {first:0.0} m"));
+        if (!p.Named && (against || Gone()))
+        {
+            _say(Gone() ? $"Walked into {what}; it's gone now." : $"Walked into {what}.");
+            return true;
+        }
+        var tryNext = !p.Named ? "" : p.Sit ? " Sitting on it is worth a try." : p.Touch ? " Touch is worth a try." : "";
         _say(against ? $"Walked into {what}, but it didn't send you anywhere.{tryNext}"
             : $"Couldn't get into {what}: something's in the way. {what} is {_ops.Where(p.Middle) ?? Bearings.Metres(at)}.{tryNext}");
         return false;

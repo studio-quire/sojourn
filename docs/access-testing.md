@@ -769,7 +769,9 @@ docstring with its checks in full):
   keys, not moving, backing or a pause, the session log's drive start and end, and no `air:` jump in all that (its
   crossing once read as one, for 375 ms). Then from a fresh kart a drive paused where it came to a stop, 8 s, and gone
   on from there (2026-12-05): "the drive carries on" said at both, the route kept on disk meanwhile with the drive under
-  way in it, and the notecard one `//drive` line, no `//pause`, no stop on the way as long as the pause. Then a ramp in Atelier 11-17 m on (a
+  way in it, and the notecard one `//drive` line, no `//pause`, no stop on the way as long as the pause. Then drives typed as a route
+  writes them (2026-12-06): one 15 m up refused, one with a jump marked on the flat driven on to its end, one through a wall
+  backed off from it twice and let go of. Then a ramp in Atelier 11-17 m on (a
   box tilted 15 degrees, its top 1.5 m up, 10 m wide and more of it south, as the strip falls that way and a held Up
   drifted the kart 4 m past a ramp 3 m wide; its low end's top under the ground, as 15 cm proud it stopped the kart
   dead), driven straight over and recorded the same: points marked in the air in its line, and driven again over it, in

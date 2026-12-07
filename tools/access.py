@@ -14209,8 +14209,18 @@ def walk_unseen_steps(run):
         noway = said_in(m, f"{VNAME} is ", "No way to")
         run.check("following it up the steps the model hasn't got, never 'no way up'", with_it and z > D + 0.5 and not noway,
                   f"at {x - hx:.1f}, {y - hy:.1f}, its middle {z - D:+.1f} m over the deck; " + " | ".join(said_in(m, "")))
-        say_in_app("//follow stop")
-        time.sleep(1)
+        m = mark()
+        say_in_app("//go 1")
+        run.expect("a walk of her own ends the follow, and that's said", ["No longer following", VNAME], m, 8)
+        run.check("and the session log has the command typed", "typed: //go" in latest_app_log(), "")
+        m, n = mark(), visitor_n()
+        say_in_app("/follow")
+        run.expect("one slash for two runs the command", ["Not following anyone"], m, 5)
+        say_in_app(" /77 quiet please")
+        time.sleep(2)
+        loud = [d for d in (json.loads(l) for l in v(f"heard 50 since {n}").splitlines() if l.startswith("{")) if "follow" in d.get("msg", "") or "quiet please" in d.get("msg", "")]
+        run.check("neither it nor a channel line with a space before it is said aloud", not loud, f"{loud}")
+        time.sleep(2)
 
         # with it at the foot of the steps as it walks up them (her log at 20:11 on 2026-11-19: "With ..., 2 metres",
         # then "... is 2 metres above you, ...; no way up from here."): following goes on up after it
@@ -15689,6 +15699,8 @@ def drive_recording(run):
                       len(drives) == 1 and not any(c.startswith("//pause") for c in cmds) and all(w < 6 for w in waits),
                       " | ".join(c[:80] for c in cmds))
 
+        drive_faults(run, y, gz)
+
         # a ramp on the way, in Atelier 11 to 17 m on from the kart, its top 1.5 m up, 10 m wide and more of it south (the
         # strip falls to the south, and a held Up drifted the kart 4 m that way, past a ramp 3 m wide)
         if not fresh_kart(run, y, gz, "for the ramp"):
@@ -15715,6 +15727,7 @@ def drive_recording(run):
         run.check("driven over the ramp at speed, the drive's line has points in the air", air, line[:200])
         if pts:
             replay_drive(run, name, pts, end, y, gz, "over the ramp", jump=bool(air))
+        run.check("the drive's line has its height", any("z" in p[3] for p in pts), line[:200])
     finally:
         back_to_chat()
         say_in_app("//record discard")
@@ -15733,6 +15746,54 @@ def drive_recording(run):
             gated(run, "(the ramp deleted)", "TesselBuild", "delete", 30, ids=[ramp])
         for n in names:
             delete_by_search(run, n)
+
+
+def drive_faults(run, y, gz):
+    """Drives typed as a route writes them, along the strip: one whose track is 15 m up (refused,
+    said); one with a jump marked where it's flat, come to slowing with Up let go, where the blind tester's bike rolled to a
+    stop and stood for good (2026-12-06): driven on to its end; one through a wall: backed off from it twice, then let go
+    of."""
+    if not fresh_kart(run, y, gz, "for a jump that isn't one") or not sit_kart(run):
+        return
+    m = mark()
+    say_in_app(f"//drive 222,{y},0,z{gz + 15:.0f} 252,{y},0")
+    run.expect("a drive whose track is 15 m up isn't started", ["metres above you"], m, 5)
+    m = mark()
+    say_in_app(f"//drive 222,{y},0 226,{y},8 232,{y},2.5 234,{y},2.5,a 247,{y},2.5,a 249,{y},2.5 252,{y},0")
+    done = wait(lambda: "route: the drive's end reached" in latest_app_log().rsplit("convoy: driving the route", 1)[-1] or None, 40, 0.5)
+    lines = re.findall(r"route: (\d+ m along.*)", latest_app_log().rsplit("convoy: driving the route", 1)[-1])
+    print("     (the jump that isn't one: " + " | ".join(l[:150] for l in lines[-8:]) + ")")
+    run.check("a jump marked where it's flat doesn't leave it standing: driven on to its end", done, " | ".join(l[:150] for l in lines[-3:]))
+    say_in_app("//stand")
+    time.sleep(1.5)
+    # (the kart cleared by the visitor from beside it: left at 249 m, 117 m from where the visitor waits, it stopped the
+    # ramp's kart dead as it landed, three runs of five)
+    v(f"tp {REGION} 244 {y + 4} {gz + 1.5}", timeout=40)
+    time.sleep(2)
+    run.check("(that kart cleared off the strip)", "error" not in v(f"derez {DRIVE_KART}", timeout=15).lower(), "")
+    if not fresh_kart(run, y, gz, "for a wall"):
+        return
+    wall = api("TesselBuild", "create", 20, shape="box", pos=[238, y, gz + 1], scale=[0.5, 10, 4], name="Drive Wall")["id"]
+    time.sleep(1)
+    try:
+        against_wall(run, y)
+    finally:
+        say_in_app("//stand")
+        time.sleep(1.5)
+        gated(run, "(the wall deleted)", "TesselBuild", "delete", 30, ids=[wall])
+
+
+def against_wall(run, y):
+    if not sit_kart(run):
+        return
+    m = mark()
+    say_in_app(f"//drive 222,{y},0 226,{y},5 248,{y},5 252,{y},0")
+    run.expect("against a wall it says it's stuck and backs off", ["Stuck: backing off a little"], m, 30)
+    ended = wait(lambda: re.search(r"ended driving the route: .*isn't moving", latest_app_log().rsplit("convoy: driving the route", 1)[-1]), 40, 0.5)
+    log = latest_app_log().rsplit("convoy: driving the route", 1)[-1]
+    backs = [float(b) for b in re.findall(r"route: backed off ([\d.]+) m", log)]
+    print("     (the wall: " + " | ".join(re.findall(r"convoy: ((?:route: (?:not moving|backed)|going back|no longer going|ended).*)", log)) + ")")
+    run.check("backed off twice, 1 to 5 m each, then let go of", ended and len(backs) == 2 and all(1 <= b <= 5 for b in backs), f"{backs}")
 
 
 def drive_points(line, corner):
@@ -17016,6 +17077,21 @@ def walking_into_portals(run):
         run.check("a portal that doesn't send her: said so, and that touching it is worth a try",
                   "Walked into Access Portal, but it didn't send you anywhere. Touch is worth a try." in said and not sent, " | ".join(said))
         run.check("and she's against its face (its middle 0.15 m in)", from_portal(x, y) < 1.1 and x < bx, f"{from_portal(x, y):.2f} m from its middle, at {x:.1f}, {y:.1f}")
+
+        # anything, when she asks to walk into it (a club's breakable candycane, 2026-12-06): her words and the assistant's
+        block = api("TesselBuild", "create", 20, shape="box", pos=[bx, by + 8, g + 1], scale=[0.6, 0.6, 2], name="Breakable Cane")["id"]
+        wait(lambda: any(o.get("name") == "Breakable Cane" for o in api("TesselObjects", "nearby", dist=40, query="Breakable").get("objects") or []) or None, 15, 0.5)
+        try:
+            for how, ask in (("//go into", lambda: say_in_app("//go into Breakable Cane")), ("the assistant's go", lambda: api("SojournGo", "go", to=block, how="into"))):
+                go_tp(run, f"(the tester 5 m west of a post, {how})", bx - 5, by + 8, g + 1.5)
+                m = mark()
+                ask()
+                run.expect(f"{how}: said as a walk into it", ["Walking", "into Breakable Cane"], m, 8)
+                run.expect("and walked into it, nothing of being sent", ["Walked into Breakable Cane."], m, 15)
+                x, y, *_ = tester_where()
+                run.check("and she's against it", math.dist((x, y), (bx, by + 8)) < 1.1, f"{math.dist((x, y), (bx, by + 8)):.2f} m from its middle")
+        finally:
+            gated(run, "(the post deleted)", "TesselBuild", "delete", 30, ids=[block])
 
         # an ordinary walk, the visitor's offer taken part way: it ends there
         go_tp(run, "(the tester at the foot of a long walk north)", bx - 10, by - 6, g + 1.5)

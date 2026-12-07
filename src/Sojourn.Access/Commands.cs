@@ -41,6 +41,11 @@ public sealed partial class Commands
 
     public static bool IsCommand(string text) => text.TrimStart().StartsWith("//", StringComparison.Ordinal);
 
+    /// <summary>A line whose one slash stands before a command's name ("/follow Kestrel"), as the `//` line it was meant
+    /// as; else null.</summary>
+    public static string? OneSlash(string text) =>
+        text.Length > 1 && text[0] == '/' && text.Split(' ', 2)[0][1..].ToLowerInvariant() is var verb && All.Any(c => c.Name == verb) ? "/" + text : null;
+
     /// <summary>A `//` line; true when it did what it says (a walk got there, a teleport arrived), which a route waits
     /// for before its next line. <paramref name="frame"/>: a route's line, the region whose coordinates its `//go xyz`
     /// is in, when that isn't the one she's in (a step left out by `//route skip` that would have crossed a border).</summary>
@@ -172,8 +177,8 @@ public sealed partial class Commands
 
     static readonly (string Name, string Usage, string Desc)[] All =
     {
-        ("go", "//go [tp] N [direction] | //go [tp] xyz X,Y[,Z] (or just X,Y[,Z]) | //go [tp] person NAME | //go [tp] object NAME",
-            "walk (or with tp, teleport) N metres ahead or toward a direction (N, NE, ENE... or left, right, back), to region coordinates, or to someone or something"),
+        ("go", "//go [tp] N [direction] | //go [tp] xyz X,Y[,Z] (or just X,Y[,Z]) | //go [tp] person NAME | //go [tp] object NAME | //go into NAME",
+            "walk (or with tp, teleport) N metres ahead or toward a direction (N, NE, ENE... or left, right, back), to region coordinates, or to someone or something; into: walk right into a thing, not stop beside it (something that breaks or does something when you bump it)"),
         ("find", "//find person NAME | //find object NAME | //find NAME", "where everyone and everything with that name is, the nearest first"),
         ("describe", "//describe | //describe me | //describe NAME | //describe person NAME | //describe object NAME | //describe more",
             "the assistant describes where you are, you and what you're wearing, someone or something; more: the last one in detail"),
@@ -285,6 +290,9 @@ public sealed partial class Commands
     {
         bool tp = a.Count > 0 && a[0].Equals("tp", StringComparison.OrdinalIgnoreCase);
         if (tp) a = a.Skip(1).ToList();
+        // //go into NAME: a thing walked into, not stopped beside (Commands.Portals.cs > Walk into)
+        bool into = !tp && a.Count > 1 && a[0].Equals("into", StringComparison.OrdinalIgnoreCase);
+        if (into) a = a[1].Equals("object", StringComparison.OrdinalIgnoreCase) && a.Count > 2 ? a.Skip(1).ToList() : a.Skip(1).Prepend("object").ToList();
         if (a.Count == 0 || a[0].Equals("help", StringComparison.OrdinalIgnoreCase)) { Help("go"); return false; }
         if (_ops.Me() is not { } me) { _say("Not in a region yet."); return false; }
         Vector3 target;
@@ -370,7 +378,7 @@ public sealed partial class Commands
         var hint = kind is "person" or "object" ? $"//go tp {kind} {string.Join(" ", a.Skip(1))}"
             : string.Create(CultureInfo.InvariantCulture, $"//go tp xyz {target.X:0},{target.Y:0}");
         ulong origin = _ops.Client?.Network.CurrentSim?.Handle ?? 0;
-        bool walked = await WalkAsync(target, what, stop, hint, toPerson, thing);
+        bool walked = await WalkAsync(target, what, stop, hint, toPerson, thing, into);
         if (kind == "xyz") _pointEnd = (MeIn(origin), target, level);
         return walked;
     }
@@ -379,7 +387,7 @@ public sealed partial class Commands
     /// in her region (<paramref name="point"/>, its height NaN where not given), as `//go person`, `//go object` and
     /// `//go xyz` go, or teleported there as `//go tp` is. A walk answers as it sets out and goes on, said to her as
     /// her own are; a teleport answers once it's landed, with the line said.</summary>
-    public async Task<JsonObject> GoForAssistantAsync(UUID id, Vector3? point, bool teleport)
+    public async Task<JsonObject> GoForAssistantAsync(UUID id, Vector3? point, bool teleport, bool into = false)
     {
         if (_ops.Me() is not { } me) throw new Sojourn.Core.Leap.LeapError("not in a region yet");
         Vector3 target;
@@ -411,9 +419,11 @@ public sealed partial class Commands
             _say(line);
             return new JsonObject { ["teleported"] = ok, ["said"] = line, ["distance"] = distance };
         }
-        _ = WalkAsync(target, what, stop, hint, toPerson, thing);
+        if (into && (thing == UUID.Zero || PortalOf(thing, what, asked: true) == null))
+            throw new Sojourn.Core.Leap.LeapError(thing == UUID.Zero ? "how into: only a thing, by its id or name" : $"{what} is too big to walk into as one thing (over 12 m across): walk to it, or to a point in it");
+        _ = WalkAsync(target, what, stop, hint, toPerson, thing, into);
         var going = new JsonObject { ["walking"] = what, ["distance"] = distance };
-        if (thing != UUID.Zero && PortalOf(thing, what) != null) going["into"] = true;   // (a portal: it ends by stepping in)
+        if (thing != UUID.Zero && PortalOf(thing, what, asked: into) != null) going["into"] = true;   // (a portal: it ends by stepping in)
         return going;
     }
 
@@ -585,17 +595,18 @@ public sealed partial class Commands
     /// Where the only way is through someone it ends short of them, saying who, and never by the teleport.
     /// <paramref name="thing"/>: the object it's to, whose floor is the one at its foot (FootOf). A portal (its name, or
     /// volume detect: PortalOf) is walked into, not stopped beside (IntoAsync). A teleport that isn't the walk's own
-    /// (a portal on the way, an offer taken meanwhile) ends any walk there, quietly (WatchAway).</summary>
-    public Task<bool> WalkAsync(Vector3 target, string what, double stop = 1, string? tpHint = null, UUID toPerson = default, UUID thing = default)
+    /// (a portal on the way, an offer taken meanwhile) ends any walk there, quietly (WatchAway). <paramref name="into"/>:
+    /// she asked to walk into it, whatever it is.</summary>
+    public Task<bool> WalkAsync(Vector3 target, string what, double stop = 1, string? tpHint = null, UUID toPerson = default, UUID thing = default, bool into = false)
     {
         if (_ops.Me() is null || _ops.Client is null) return Task.FromResult(false);
-        StopFollowing(quiet: true);
+        EndFollowSaid();
         _walk?.Cancel();
         var walk = _walk = new CancellationTokenSource();
         var heading = _heading = new Walk.WalkMode.Target(what, () => new System.Numerics.Vector3(target.X, target.Y, target.Z), false);
         tpHint ??= string.Create(CultureInfo.InvariantCulture, $"//go tp xyz {target.X:0},{target.Y:0}");
         var foot = thing != UUID.Zero ? FootOf(thing, target) : ((float Z, float Reach)?)null;
-        var portal = thing != UUID.Zero ? PortalOf(thing, what, note: true) : null;
+        var portal = thing != UUID.Zero ? PortalOf(thing, what, note: true, asked: into) : null;
         return Task.Run(async () =>
         {
             var flying = WatchFlying(what);
@@ -1679,13 +1690,14 @@ public sealed partial class Commands
         mv.SendUpdate(true);
     }
 
-    /// <summary>The person takes over by hand (walk mode's keys): a walk, a follow and a route all stop, quietly.</summary>
+    /// <summary>The person takes over by hand (walk mode's keys): a walk, a follow and a route all stop, the follow's
+    /// and the route's end said.</summary>
     public void StopAll()
     {
         bool route = _route != null;
         _route?.Cancel();
         StopWalking();
-        StopFollowing(quiet: true);
+        EndFollowSaid();
         // (a drive's step: the route says it stopped, with how to go on, and she's at the wheel, not walking)
         if (route && !_driving) _say("Route stopped: you're walking by hand. //route resume goes on; //route skip goes on without the step it was on.");
     }
@@ -2201,6 +2213,19 @@ public sealed partial class Commands
         if (Math.Abs(dz) < 1) return $"No way to {name} from here: {Bearings.Relative(dx, dy, dz, heading)}.";
         var off = flat >= 2 ? $", {Bearings.Metres(flat)} away at {Bearings.Clock(Bearings.Compass(0, 0, dx, dy) - heading)}" : "";
         return $"{name} is {Bearings.Metres(Math.Abs(dz))} {(dz > 0 ? "above" : "below")} you{off}; no way {(dz > 0 ? "up" : "down")} from here.";
+    }
+
+    /// <summary>A line read in turn, after what's being answered (an answer of its own would cut it off or be cut off).</summary>
+    public Action<string>? After { get; set; }
+
+    /// <summary>A follow ended by something else she did (a walk, her own arrow key): said, after that thing's own line.
+    /// Quiet until 2026-12-06, when a walk to a rug 4 s into following her partner left the blind tester not knowing why
+    /// it had stopped.</summary>
+    void EndFollowSaid()
+    {
+        if (_following is not { } who) return;
+        StopFollowing(quiet: true);
+        After?.Invoke($"No longer following {who}.");
     }
 
     void StopFollowing(bool quiet)

@@ -22,13 +22,13 @@ public sealed class GoApi : LeapApi
     public GoApi(AgentSession s, Commands cmd) : base(s)
     {
         _cmd = cmd;
-        Op("go", "{to: a person's or a thing's id (in view) | [x, y] or [x, y, z] in this region, how?: walk (the default) | teleport} -> "
+        Op("go", "{to: a person's or a thing's id (in view) | [x, y] or [x, y, z] in this region, how?: walk (the default) | into (a thing walked into, not stopped beside: what breaks, opens or sends you on when bumped) | teleport} -> "
             + "{walking, distance} at once (the walk goes on, round things and people, ending beside a person; the app says it to the "
             + "person as it goes and when it ends) | {teleported, said} once it's landed (beside a person, clear of others)",
             async (a, ct) =>
             {
                 var how = a.Str("how") ?? "walk";
-                if (how is not ("walk" or "teleport")) throw new LeapError("how: walk or teleport");
+                if (how is not ("walk" or "into" or "teleport")) throw new LeapError("how: walk, into or teleport");
                 Vector3? point = null;
                 var id = UUID.Zero;
                 if (a["to"] is JsonArray xyz)
@@ -38,7 +38,7 @@ public sealed class GoApi : LeapApi
                     point = new Vector3((float)xyz[0]!.GetValue<double>(), (float)xyz[1]!.GetValue<double>(), xyz.Count > 2 ? (float)xyz[2]!.GetValue<double>() : float.NaN);
                 }
                 else if (!UUID.TryParse(a.Str("to"), out id)) throw new LeapError("to: a person's or a thing's id, or [x, y, z] in this region");
-                return await _cmd.GoForAssistantAsync(id, point, how == "teleport");
+                return await _cmd.GoForAssistantAsync(id, point, how == "teleport", how == "into");
             });
     }
 }

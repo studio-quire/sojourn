@@ -829,13 +829,14 @@ Radegast's syntax, so blind residents' notecard routes run as they are; typed in
 |---|---|
 | `//go [tp] N [dir]` | walk (tp: teleport) N metres ahead, or toward N, NNE ... NNW (16 points, or words), or left, right, back |
 | `//go [tp] xyz X,Y[,Z]` | to region coordinates (Z defaults to your height); two or three numbers alone (`//go 25,25,56`, `//go 25 25`) are coordinates too |
+| `//go into NAME` | walk right into a thing, not stop beside it (Walk into, below) |
 | `//go [tp] person NAME` / `object NAME` / `NAME` | to the nearest person whose name starts with NAME / object whose name has it; a name alone is a person, else an object; a teleport to a person lands beside them, facing them (below); someone by that name further than 512 m (another region, a sky platform far above or below) is said with how far, too far to walk, and Request teleport suggested, not "Nobody called NAME nearby." (the blind tester, 2026-12-04) |
 | `//find person NAME` / `object NAME` (or just `//find NAME`) | "Kestrel is 4 m away, two o'clock, to the northeast, at your level.": everyone and everything that matches, the nearest first, the first eight and how many more |
 | `//face DEG` / `DIR` / `left`/`right`/`around` / `person NAME` / `object NAME` | turn; degrees are SL's (0 east, counter-clockwise), as Radegast's |
 | `//sit NAME` / `//sit ground`, `//stand` (`//unsit`) | sit on the nearest thing with that name, on the ground; stand |
 | `//profile` / `//profile NAME`, `//notes NAME` | your own profile to change (Your profile and notes, below), or anyone's, by name; your notes on someone |
 | `//block NAME` / `//unblock NAME` / `//blocks` | block someone or something nearby, take one off, the list (Control+Shift+Y, Enter or Delete unblocks; Block is also on a person's and an object's Applications key, and on B in a notice) |
-| `//follow NAME` / `//follow NAME METRES` / `//follow stop` / `//follow` | follow as they move (2.5 m behind where they'll be in a moment, around what's in the way and up or down the stairs, or the way they walked where the collision model has none to their floor: Walk mode > Their trail; at the wheel, Driving after someone, below), stop, or say who; said: when you're with them and they've stopped, when they sit, when they're getting away, when it goes their way, when their floor is out of reach from where you can get to, when they're gone |
+| `//follow NAME` / `//follow NAME METRES` / `//follow stop` / `//follow` | follow as they move (2.5 m behind where they'll be in a moment, around what's in the way and up or down the stairs, or the way they walked where the collision model has none to their floor: Walk mode > Their trail; at the wheel, Driving after someone, below), stop, or say who; said: when you're with them and they've stopped, when they sit, when they're getting away, when it goes their way, when their floor is out of reach from where you can get to, when they're gone, and when a walk or your own key ends it |
 | `//tp list` / `N` / `NAME` / `Region/X/Y/Z` / an SLurl | landmarks in "Radegast Landmarks" (else Landmarks), by number or name; or a place |
 | `//status [doing|region|parcel|location|health|money|time|music]` | any or all of them; music: what the parcel's stream is playing ("Playing: ...", in the whole status only when the parcel has music); health: "Health 80%." (in the whole status only while it's below full; the region sends it only once something hurts you where damage is on, so before that it says so); doing says "always running" while that's on |
 | `//route NOTECARD` / `//route` / `//route stop` / `//route resume` / `//route skip` | play a route: a notecard's `//` lines one at a time (with no name, the lines on the clipboard, as copied from a blog), each walk or teleport finished before the next ("Step 2 of 7."), a wait said where it starts ("Step 17 of 78: waiting 19 seconds."; a run of `//pause` lines, as a long wait is written, once as their total; under a second not said), other lines read as notes; a step that doesn't get there pauses it, and so does a step to a point (`//go xyz`) that the walk called done 2.5 m or more across from it, or, given with its height, on another floor 2 m over or under ("as near as the way goes", trusted to the region, on straight: "Route paused at step 4 of 9: it ended 6 metres short of its point. //route resume tries it again; //route skip goes on without it; //route stop ends it."); `//route resume` tries that step again, `//route skip` goes on without it (Skipping a step, below), and `//route stop` on a paused route forgets it ("Route ended: NAME."). In the inventory, a notecard's Applications key has Play as a route |
@@ -1196,6 +1197,12 @@ o'clock." The session log has "go: into NAME, a portal by its name: its middle .
 to 24.25 high; takes touches" and how it ended ("go: into NAME: not sent; held after 1.4 s, at ..., 0.4 m from its
 middle (at it), from 1.1 m", or the teleport or question that ended it). Volume detect counts as phantom in the
 collision model too (`PhysicsShapes.Collide`): avatars pass through it.
+
+**Walk into** (2026-12-06, after a club's candycane that breaks when walked into, which every walk stopped 2 m short of):
+the same step into anything she names, up to 6 m across from its middle: Walk into in a thing's actions, `//go into NAME`,
+the assistant's go with how "into". It ends "Walked into NAME.", or "Walked into NAME; it's gone now." where it went as
+she did, 2 s after she's against it, with nothing of being sent or touching unless its name says portal (a volume-detect
+thing walked to ends so too). Bigger than that, it's walked to as a thing; the assistant is told so.
 
 Any walk, a portal's or not, ends at a teleport that isn't its own, with nothing said of the walk (`WatchAway`): a
 portal on the way not known for one, an offer taken while walking, the assistant's teleport. Until then the walk went on
@@ -2295,10 +2302,11 @@ while it's still, and where she stands up or pauses recording it becomes one lin
 The words before the colon are for a person reading the notecard, who moves past the line with one Down. Then the
 points, each `X,Y,SPEED`: where, in the metres of the region the step before ended in (as `//go xyz` are, so past a
 border over 256 or below 0), and how fast there in metres a second (over about a second round it), with `,a` on a point
-in the air and `,wN` on one where it stood still N seconds on the way (2 s or more within 1.5 m; none at the start or
-the end, where a drive stands anyway). Points are kept where they matter, not every couple of metres: the line between
+in the air, `,wN` on one where it stood still N seconds on the way (2 s or more within 1.5 m; none at the start or
+the end, where a drive stands anyway) and `,zN` where its height becomes N whole metres (since 2026-12-06, as her track
+runs over itself; a build before that passes over it). Points are kept where they matter, not every couple of metres: the line between
 them strays no more than half a metre from where it went and the speed no more than about 0.8 m/s from how fast
-(Douglas-Peucker over both, 1 m/s counting as 0.6 m), with a point at least every 30 m, each stop, and each jump's
+(Douglas-Peucker over both and the height, 1 m/s counting as 0.6 m and a metre up as 0.25), with a point at least every 30 m, each stop, and each jump's
 takeoff and landing; the replay follows the straight line between them. Offline, a synthetic drive of four laps of an
 oval, 850 m with a stop and a jump a lap, kept 134 points (2.1 KB) of 836 samples, every sample within 0.26 m of the
 line. Past 3000 points (a notecard holds 64 KB) the speed counts for half as much, a quarter, an eighth, then not at all,
@@ -2342,9 +2350,19 @@ allows braking at 2.5 m/s² after 0.3 s, to each point's speed, to 0 at a stop n
 goes only 1.5 m/s over it, and the convoy's turn paces stand (3 m/s over 90 degrees off, 6 over 57).
 - **A jump**: from 12 m (or two seconds) before a takeoff, Up is held through overshoots up to 1.5 m/s and no Down goes,
   and the pace asked for doesn't look past the takeoff (a jump is taken at the speed it was, whatever came after the
-  landing). In the air, as the track has it there or as the seat's height over the floor says now (Driving after
-  someone > In the air), and 0.4 s after: the wheel straight, Up as it was, no Down, nothing taken for backing. So a jump
-  comes out as recorded if it was taken at speed; one the recording crept over is crept over.
+  landing). A takeoff's recorded pace has the landing in it (over half a second each side, its mark a moment late), so
+  the run-up's last second is asked for at least as fast as the track went before it. In the air as the seat's height over
+  the floor says now (Driving after someone > In the air), and 0.4 s after: the wheel straight, Up as it was, no Down,
+  nothing taken for backing. The track's own mark counts the same for its first 0.6 s, till the seat's height can say
+  (as long as it was recorded where no floor is known), never once landed there nor under 2 m/s: counted for the whole
+  stretch until 2026-12-06, it left the blind tester's bike standing on one for good, no key held (`docs/access.md` > Her
+  recorded ride played). So a jump comes out as recorded if it was taken at speed; one the recording crept over is crept over.
+- **Stuck**: Up held and not moving for 2.5 s, on a vehicle that has driven forward before: "Stuck: backing off a
+  little.", Down in presses (no faster than 2.5 m/s back, 1.5 s at most) till it's 2 m back, 3 the second time, then on,
+  aimed at the track again (the test: a kart against a wall went 2.4 and 3.1 m back); a third time within 15 m along, it's let go of after 6 s as driving after someone is.
+- **Fallen off**: with heights in the track, over 5 m above or below it for 1.5 s and not in the air: "You've come off the
+  track, it's 12 metres above you, so I've let go of the keys and I'm stopping." A start or a resume takes only a pass
+  at her level, else says how far above or below the track is.
 - **A stop on the way**: the pace asked for comes down to 0 at its point; stopped there (or 8 m past it), it waits as
   long as the recording did, said from 5 s ("Waiting 30 seconds, as recorded."), then goes on.
 - **A crossing**: the convoy's (nothing decided till the region sends her seat: the wheel straight, Up as it was, no
@@ -2364,7 +2382,7 @@ goes only 1.5 m/s over it, and the convoy's turn paces stand (3 m/s over 90 degr
   as waited (she most likely took the wheel to cut its wait short).
 - **The log**: the convoy's lines, with `convoy: driving the route: N points, L m, S s as recorded, from A m along (O m
   off it), in REGION`, every 2 s `route: A m along of L, O m off it, the pace asked V m/s` (`, coming to a jump`, `, in
-  the air`, `, waiting`) with the convoy's speeds, aim and keys, each wait, running wide and the end with where; and the
+  the air`, `, in the air as recorded`, `, waiting`) with the convoy's speeds, aim and keys, each wait, running wide and the end with where; and the
   `air:` lines.
 - **Tested** (`tools/access.py`, "recording a drive and driving it again", `docs/access-testing.md`) on the local grid in
   the visitor's kart, which tops out at 10 m/s and whose Down is reverse thrust: recorded by keys from Atelier over the

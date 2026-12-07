@@ -27,6 +27,19 @@ public sealed partial class WalkMode
     // collision model has only partly isn't a jump that long), and RouteAirAfter after a landing
     const float RouteWide = 12f, RouteWideNow = 25f, RouteEndWithin = 2.5f, RouteFloor = 1.5f, RouteStartWithin = 25f;
     const long RouteWideFor = 2000, RouteAirFor = 1500, RouteAirAfter = 400, RouteEndStopFor = 15_000;
+    // Where the track was in the air, its word is taken only for RouteMarkTrust, till the seat's height can say (with no
+    // floor known to measure from, as long as it was recorded and RouteMarkTrust more), never once landed since getting
+    // there nor slower than RouteMarkPace: taken for the whole stretch, the blind tester's bike (2026-12-06) came to one
+    // with Up let go, rolled to a stop 3 m before its end and stood there for good, no key held, resumed into the same
+    const long RouteMarkTrust = 600;
+    const float RouteMarkPace = 2f;
+    // Off the track's height by more than RouteFallen for RouteFallenFor, not in the air: fallen off it (a raised track)
+    const float RouteFallen = 5f;
+    const long RouteFallenFor = 1500;
+    // Not moving with Up held for RouteStuckFor: backed off by Down, held till it's gone RouteBackOff (half as far again
+    // the second time) or RouteBackFor is up, then on; twice within RouteStuckAgain of one place, then let go as before
+    const long RouteStuckFor = 2500, RouteBackFor = 1500;
+    const float RouteBackOff = 2f, RouteBackPace = 2.5f, RouteStuckAgain = 15f;
 
     /// <summary>How a route's drive ended: why (the line, null when it reached its end), how far along the track it got,
     /// and whether it reached the end.</summary>
@@ -39,13 +52,33 @@ public sealed partial class WalkMode
         public float[] S => Track.S;
         public float Along, Off, Target;   // how far along it she is and how far off it; the pace asked for (the log)
         public int Waited = -1;            // the last stop on the way waited out (its point)
-        public long WaitUntil, OffSince, AirUntil;
+        public long WaitUntil, OffSince, AirUntil, FallenSince;
+        public long MarkedSince, MarkedFor;   // on a stretch recorded in the air since (0: not), and how long it was there
+        public bool ByMark;                   // in the air by the track's word alone (the log)
+        public float StuckAt = float.NegativeInfinity;   // where along it last backed off, how often there, and from where
+        public int BackOffs;
+        public Vector2 BackFrom;
+        public long BackOffSince;             // backing off since (0: not)
+        readonly float[] _v;                  // each point's pace, a jump's run-up as fast as it was before (below)
         public readonly TaskCompletionSource<RouteDriveEnd> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public RouteRun(DriveTrack track)
         {
             Track = track;
             P = track.Points.Select(p => new Vector2((float)p.X, (float)p.Y)).ToArray();
+            // a takeoff's pace is over half a second each side of it, and its mark comes a moment after the real one, so a hard
+            // landing is in it (17 m/s on the tester's track read as 10.7, and the bike slowed for the jump): the run-up's
+            // last second is at least as fast as the track went before it
+            _v = track.Points.Select(p => p.V).ToArray();
+            for (int i = 1; i < P.Length; i++)
+            {
+                if (!Takeoff(i)) continue;
+                float from = S[i] - track.Points[i].V * 0.9f;
+                if (from <= 0) continue;
+                int b = SegmentAt(from);
+                float before = track.Points[b].V + (track.Points[b + 1].V - track.Points[b].V) * T(b, from);
+                for (int k = i; k > b; k--) _v[k] = MathF.Max(_v[k], before);
+            }
         }
 
         /// <summary>The segment along it: S[i] at or before s, S[i + 1] after.</summary>
@@ -60,7 +93,14 @@ public sealed partial class WalkMode
 
         float T(int i, float s) => S[i + 1] - S[i] is var len && len > 1e-3f ? Math.Clamp((s - S[i]) / len, 0, 1) : 0;
         public Vector2 At(float s) { int i = SegmentAt(s); return Vector2.Lerp(P[i], P[i + 1], T(i, s)); }
-        float V(float s) { int i = SegmentAt(s); var p = Track.Points; return p[i].V + (p[i + 1].V - p[i].V) * T(i, s); }
+        float V(float s) { int i = SegmentAt(s); return _v[i] + (_v[i + 1] - _v[i]) * T(i, s); }
+
+        /// <summary>The track's height along it (null: a track kept without heights, before 2026-12-06).</summary>
+        public float? Z(float s)
+        {
+            int i = SegmentAt(s);
+            return Track.Points[i].Z is { } a && Track.Points[i + 1].Z is { } b ? a + (b - a) * T(i, s) : null;
+        }
 
         /// <summary>The nearest place on the track between lo and hi along it: how far along, and how far off.</summary>
         public (float Along, float Off) Project(Vector2 me, float lo, float hi)
@@ -83,9 +123,13 @@ public sealed partial class WalkMode
         /// (not the far side of a circuit), the pass nearest along it to <paramref name="near"/> (a track that laps passes
         /// a place once a lap: a start takes the first, a resume the one it got to), and the nearest place on that pass;
         /// null when it passes nowhere so near.</summary>
-        public (float Along, float Off)? PassNear(Vector2 me, float near, float within)
+        /// <param name="z">Her height: a pass over RouteFallen above or below her isn't hers (a track over itself), where
+        /// the track has heights.</param>
+        public (float Along, float Off)? PassNear(Vector2 me, float z, float near, float within)
         {
-            var (_, nearest) = Project(me, 0, S[^1]);
+            float nearest = float.MaxValue;
+            for (int i = 0; i + 1 < P.Length; i++)
+                if (Level(S[i], z)) nearest = MathF.Min(nearest, Project(me, S[i], S[i]).Off);
             float reach = MathF.Min(within, nearest + 8);
             float? pass = null;
             for (int i = 0; i + 1 < P.Length; i++)
@@ -96,13 +140,25 @@ public sealed partial class WalkMode
                 float t = len2 < 1e-6f ? 0 : Math.Clamp(Vector2.Dot(me - a, ab) / len2, 0, 1);
                 if (Vector2.Distance(me, a + ab * t) > reach) continue;
                 float along = S[i] + t * (S[i + 1] - S[i]);
+                if (!Level(along, z)) continue;
                 if (pass is not { } p || MathF.Abs(along - near) < MathF.Abs(p - near)) pass = along;
             }
             return pass is { } s ? Project(me, s - 30, s + 30) : null;
         }
 
+        public bool Level(float s, float z) => Z(s) is not { } at || MathF.Abs(at - z) <= RouteFallen;
+
         public bool AirAt(float s) { int i = SegmentAt(s); return Track.Points[i].Air || Track.Points[i + 1].Air; }
         bool Takeoff(int i) => i + 1 < P.Length && !Track.Points[i].Air && Track.Points[i + 1].Air;
+
+        /// <summary>How long the stretch in the air she's on took as recorded, from here to its landing.</summary>
+        public long AirFrom(float s)
+        {
+            double secs = 0;
+            for (int i = SegmentAt(s); i + 1 < P.Length && (Track.Points[i].Air || Track.Points[i + 1].Air); i++)
+                secs += (S[i + 1] - MathF.Max(s, S[i])) / MathF.Max(1f, (Track.Points[i].V + Track.Points[i + 1].V) / 2);
+            return (long)(secs * 1000);
+        }
 
         /// <summary>A jump's takeoff within d ahead.</summary>
         public bool TakeoffWithin(float s, float d)
@@ -128,13 +184,13 @@ public sealed partial class WalkMode
             var pts = Track.Points;
             float reach = 3 + speed, v = MathF.Max(V(s), V(s + reach));
             int i = SegmentAt(s) + 1;
-            for (int k = i; k < P.Length && S[k] < s + reach; k++) v = MathF.Max(v, pts[k].V);
+            for (int k = i; k < P.Length && S[k] < s + reach; k++) v = MathF.Max(v, _v[k]);
             v = MathF.Max(v, RouteFloor);
             float react = speed * 0.3f;
             for (; i < P.Length && S[i] - s < 80; i++)
             {
                 bool stop = i == P.Length - 1 || pts[i].Wait > 0 && i > Waited;
-                float vi = stop ? 0 : MathF.Max(RouteFloor, pts[i].V);
+                float vi = stop ? 0 : MathF.Max(RouteFloor, _v[i]);
                 v = MathF.Min(v, MathF.Sqrt(vi * vi + 2 * ConvoyBraking * MathF.Max(0, S[i] - s - react)));
                 if (Takeoff(i)) break;
             }
@@ -160,13 +216,19 @@ public sealed partial class WalkMode
         var at = from is { } f ? run.Project(me, f - 40, f + 40) : run.Project(me, 0, 60);
         // (not simply the nearest anywhere: on a track that laps, that was any lap's pass by here, the last as likely as the
         // first)
-        if (at.Off > RouteStartWithin && run.PassNear(me, from ?? 0, RouteStartWithin) is { } pass) at = pass;
+        if ((at.Off > RouteStartWithin || !run.Level(at.Along, b.Pos.Z)) && run.PassNear(me, b.Pos.Z, from ?? 0, RouteStartWithin) is { } pass) at = pass;
         if (at.Off > RouteStartWithin)
         {
             at = run.Project(me, 0, track.Length);
             var start = run.P[0] - me;
             why = $"You're {Bearings.Metres(at.Off)} from the drive's track; it starts {Bearings.Relative(start.X, start.Y, 0, Compass(b.Yaw))}. "
                 + "Within 25 metres of it, //route resume drives it.";
+            return null;
+        }
+        if (!run.Level(at.Along, b.Pos.Z) && run.Z(at.Along) is { } level)
+        {
+            float up = level - b.Pos.Z;
+            why = $"The drive's track is {Bearings.Metres(MathF.Abs(up))} {(up > 0 ? "above" : "below")} you here. On it, //route resume drives it.";
             return null;
         }
         if (at.Along >= track.Length - RouteEndWithin) return Task.FromResult(new RouteDriveEnd(null, track.Length, true));
@@ -221,9 +283,29 @@ public sealed partial class WalkMode
                 + (!moving ? "." : not == null ? " and I'm stopping." : $". {not}"));
             return false;
         }
+        bool flying = _airSince != 0 && now - _airSince < RouteAirFor;
+        if (r.Z(along) is { } level && !flying && !r.AirAt(along) && now - c.CrossedAt > 2000 && MathF.Abs(level - b.Pos.Z) > RouteFallen)
+        {
+            if (r.FallenSince == 0) r.FallenSince = now;
+            else if (now - r.FallenSince > RouteFallenFor)
+            {
+                float up = level - b.Pos.Z;
+                ConvoyLog($"route: {up:0.0} m under the track's height at {along:0} m along, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0},{b.Pos.Z:0}: letting go");
+                bool moving = Moving(b);
+                string? not = moving ? StartVehicleStop(b, "off the track", heldUp: true) : null;
+                EndConvoy($"You've come off the track, it's {Bearings.Metres(MathF.Abs(up))} {(up > 0 ? "above" : "below")} you, so I've let go of the keys"
+                    + (!moving ? "." : not == null ? " and I'm stopping." : $". {not}"));
+                return false;
+            }
+        }
+        else r.FallenSince = 0;
         if (along >= r.S[^1] - RouteEndWithin) { RouteFinish(r, b, now); return false; }
-        if (r.AirAt(along) || _airSince != 0 && now - _airSince < RouteAirFor) r.AirUntil = now + RouteAirAfter;
+        if (!r.AirAt(along)) r.MarkedSince = 0;
+        else if (r.MarkedSince == 0) (r.MarkedSince, r.MarkedFor) = (now, now - _airKnownAt < 500 ? RouteMarkTrust : r.AirFrom(along) + RouteMarkTrust);
+        bool marked = r.MarkedSince != 0 && now - r.MarkedSince < r.MarkedFor && _airEndedAt < r.MarkedSince && ground > RouteMarkPace;
+        if (flying || marked) r.AirUntil = now + RouteAirAfter;
         air = now < r.AirUntil;
+        r.ByMark = air && !flying && marked;
         approach = !air && r.TakeoffWithin(along, MathF.Max(12f, ground * 2));
         target = r.TargetAt(along, ground);
         int w = r.PendingWait(along, 6f);
@@ -290,7 +372,37 @@ public sealed partial class WalkMode
     /// <summary>For the log: a route drive's state.</summary>
     static string RouteState(RouteRun r, bool approach, bool air, bool waiting) =>
         $"route: {r.Along:0} m along of {r.S[^1]:0}, {r.Off:0.0} m off it, the pace asked {r.Target:0.0} m/s"
-        + (waiting ? ", waiting" : air ? ", in the air" : approach ? ", coming to a jump" : "");
+        + (waiting ? ", waiting" : r.BackOffSince != 0 ? ", backing off" : air ? r.ByMark ? ", in the air as recorded" : ", in the air" : approach ? ", coming to a jump" : "");
+
+    /// <summary>A route's drive not moving with Up held: a little way back by Down, then on, aimed at the track again,
+    /// twice about one place (against a wall, the Up that held it there never would). True while backing off, the keys
+    /// its own.</summary>
+    bool RouteBackOffTick(Convoy c, RouteRun r, Body b, long now, Vector2 me, float fwdSaid, float? fwdMoved)
+    {
+        if (r.BackOffSince == 0)
+        {
+            // (only a vehicle that has gone forward for the drive before: one that never moved wants its engine started, not a wall)
+            if (c.StuckSince == 0 || now - c.StuckSince < RouteStuckFor || c.Learned.OffsetSeen < 10) return false;
+            if (MathF.Abs(r.Along - r.StuckAt) > RouteStuckAgain) r.BackOffs = 0;
+            if (r.BackOffs == 2) return false;
+            r.BackOffs++;
+            (r.StuckAt, r.BackFrom, r.BackOffSince, c.StuckSince) = (r.Along, me, now, 0);
+            ConvoyLog($"route: not moving with Up held for {RouteStuckFor / 1000.0:0.0} s at {r.Along:0} m along: backing off ({r.BackOffs} of 2)");
+            if (r.BackOffs == 1) Line("Stuck: backing off a little.");
+        }
+        float gone = Vector2.Distance(me, r.BackFrom), far = RouteBackOff * (r.BackOffs == 2 ? 1.5f : 1);
+        float back = -MathF.Min(fwdSaid, fwdMoved ?? fwdSaid);
+        c.Fwd = c.Left = c.Right = false;
+        if (gone >= far || now - r.BackOffSince > RouteBackFor)
+        {
+            ConvoyLog($"route: backed off {gone:0.0} m in {now - r.BackOffSince} ms, at {MathF.Max(0, back):0.0} m/s: on again");
+            r.BackOffSince = 0;
+            return false;
+        }
+        // (in presses, each let go by its own thread: a vehicle's Down can be a strong reverse)
+        if (back < RouteBackPace && !c.PressDown) ConvoyPress(c, up: false, now);
+        return true;
+    }
 
     // --- in the air ------------------------------------------------------------------------------------------------
     // The seat's height over the floor under it (a ray down past the vehicle, the higher of what it meets and the ground),
@@ -308,7 +420,7 @@ public sealed partial class WalkMode
 
     readonly Queue<(long T, float Clear)> _clears = new();
     readonly Queue<(long T, float Z)> _airZ = new();
-    long _airSince, _airEndedAt = long.MinValue / 2, _airAskedAt, _airCrossedAt;
+    long _airSince, _airEndedAt = long.MinValue / 2, _airAskedAt, _airCrossedAt, _airKnownAt = long.MinValue / 2;
     ulong _airRegion;
     int _airVotes;
     bool _airBusy;
@@ -366,6 +478,7 @@ public sealed partial class WalkMode
         if (_clears.Count < 10) return;
         var sorted = _clears.Select(x => x.Clear).OrderBy(x => x).ToArray();
         float usual = sorted[sorted.Length / 4], over = clear - usual;
+        if (over < 30f) _airKnownAt = now;
         bool up = over > 1f && over < 30f && (climbing || _airSince != 0), down = over < 0.6f;
         _airVotes = up ? Math.Max(1, _airVotes + 1) : down ? Math.Min(-1, _airVotes - 1) : 0;
         if (_airSince == 0 && _airVotes >= 2)

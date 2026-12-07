@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using LibreMetaverse;
+using Microsoft.Extensions.Logging;
 using Sojourn.Core;
 using Sojourn.Session.Social;
 
@@ -99,6 +100,7 @@ public sealed partial class MainForm
             Remember(_chatSent, text);
             _chatRecall = -1;
             _chatInput.Clear();
+            NoteTyped(text);
             if (Commands.IsCommand(text)) { _ = _cmd.RunAsync(text); return; }
             var type = e.Control ? "shout" : e.Shift ? "whisper" : "normal";
             // a gesture's trigger plays it instead of being said (its replacement text, or the rest of the line, is)
@@ -110,6 +112,17 @@ public sealed partial class MainForm
             Recall(_chatInput, _chatSent, ref _chatRecall, e.KeyCode == Keys.Up ? +1 : -1);
         }
         else PageKeyWhereTyping(e);
+    }
+
+    /// <summary>For a log she sends: which command she typed, or which script's channel she wrote on and its first word,
+    /// nothing after it and no number (a door's code). A walk that ended her follow (2026-12-06) and her train's and bike's
+    /// channel commands showed only as what came of them.</summary>
+    void NoteTyped(string text)
+    {
+        var t = text.TrimStart();
+        if (Commands.IsCommand(t)) Host?.Log.LogInformation("typed: //{Verb}", t.TrimStart('/').Split(' ', 2)[0]);
+        else if (System.Text.RegularExpressions.Regex.Match(t, @"^/(-?\d+)\s*([A-Za-z]*)") is { Success: true } m)
+            Host?.Log.LogInformation("typed: on channel {Channel}: {Word}", m.Groups[1].Value, m.Groups[2].Value is { Length: > 0 } w ? w : "(no word)");
     }
 
     /// <summary>Page Up or Page Down where she types, where they do nothing: they reach the world, and a script that has
@@ -128,9 +141,14 @@ public sealed partial class MainForm
 
     /// <summary>A line from Say: a gesture's trigger plays it instead of being said (its replacement text, or the rest
     /// of the line, is), else the line is said.</summary>
+    /// <remarks>Trimmed, as the viewer does: a space before "/3 rerail" said it to everyone and not to the blind tester's
+    /// train (2026-12-06). And one slash typed for two runs the command, where no gesture has those words: eight of hers in
+    /// five weeks ("/touch gtfo", "/follow ...", "/sendlog") were said aloud.</remarks>
     async Task SayOrPlayAsync(string text, string type)
     {
+        text = text.Trim();
         if (await TriggeredAsync(text) is { } revised) { if (revised.Length > 0) await SayAsync(revised, type); return; }
+        if (Commands.OneSlash(text) is { } command) { NoteTyped(command); await _cmd.RunAsync(command); return; }
         await SayAsync(MuEmote(text), type);   // (after the triggers: a gesture's may start with a colon)
     }
 
@@ -240,6 +258,7 @@ public sealed partial class MainForm
             Remember(cv.Sent, text);
             cv.Recall = -1;
             cv.Input.Clear();
+            NoteTyped(text);
             if (Commands.IsCommand(text)) { _ = _cmd.RunAsync(text); return; }
             _ = cv.Builders ? SendToBuildersAsync(cv, text) : SendImAsync(cv, text);
         }

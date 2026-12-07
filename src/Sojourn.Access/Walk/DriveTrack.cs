@@ -11,19 +11,20 @@ namespace Sojourn.Access.Walk;
 /// again by walk mode (WalkMode.Replay.cs). The line, after a few words a person can hear and move past ("//drive 1.2
 /// kilometres, about 2 minutes 30 seconds:"), is the points, each `X,Y,SPEED` in the metres of the region the step
 /// before it ended in (as a route's `//go xyz` are, so past a border they run over 256 or below 0) and its speed there in
-/// metres a second, with `,a` where it was in the air (a jump) and `,wN` where it stood still N seconds on the way. Points
+/// metres a second, with `,a` where it was in the air (a jump), `,wN` where it stood still N seconds on the way and `,zN`
+/// where its height became N metres (since 2026-12-06, for a track that runs over itself; builds before pass over it). Points
 /// are kept where they matter, not every couple of metres: the track's line strays no more than half a metre from where
 /// it went and its speed no more than about 0.8 m/s from how fast, with a point at least every 30 m; the replay lays its
 /// own every 2.5 m between them. Written by Claude Opus 5.5, 2026-12-04, for the blind tester's grid drive with jumps.
 /// </summary>
 public sealed class DriveTrack
 {
-    /// <summary>A point: where (the grid's metres), how fast it went there (m/s), whether it was in the air, and how long
-    /// it stood still there (seconds; 0: it didn't).</summary>
-    public readonly record struct Point(double X, double Y, float V, bool Air = false, int Wait = 0);
+    /// <summary>A point: where (the grid's metres), how fast it went there (m/s), whether it was in the air, how long
+    /// it stood still there (seconds; 0: it didn't), and how high (null: a track kept without heights).</summary>
+    public readonly record struct Point(double X, double Y, float V, bool Air = false, int Wait = 0, float? Z = null);
 
-    /// <summary>The seat as the region placed it while recording: when, where (the grid's metres), and in the air.</summary>
-    public readonly record struct Sample(long T, double X, double Y, bool Air);
+    /// <summary>The seat as the region placed it while recording: when, where (the grid's metres), in the air, how high.</summary>
+    public readonly record struct Sample(long T, double X, double Y, bool Air, float Z);
 
     public readonly IReadOnlyList<Point> Points;
     /// <summary>How far along the track each point is, metres.</summary>
@@ -34,6 +35,7 @@ public sealed class DriveTrack
 
     const float Tolerance = 0.5f;       // the line strays no more than this from where it went, metres
     const float SpeedWeight = 0.6f;     // a metre a second counts as this many metres: about 0.8 m/s of speed within the tolerance
+    const float HeightWeight = 0.25f;   // a metre of height counts as this many: heights within 2 m between points
     const float MostApart = 30f;        // a point at least this often
     const double StillWithin = 1.5;     // a stop: within this of one place ...
     const long StillFor = 2000;         // ... for at least this long
@@ -62,11 +64,13 @@ public sealed class DriveTrack
         Utils.LongToUInts(frame, out var fx, out var fy);
         var sb = new StringBuilder("//drive ");
         sb.Append(LengthWords(Length)).Append(", about ").Append(RouteRecorder.WaitWords(Math.Max(1, (int)Math.Round(Secs)))).Append(':');
+        int? z = null;
         foreach (var p in Points)
         {
             sb.Append(' ').Append(N(p.X - fx)).Append(',').Append(N(p.Y - fy)).Append(',').Append(N(p.V));
             if (p.Air) sb.Append(",a");
             if (p.Wait > 0) sb.Append(",w").Append(p.Wait.ToString(CultureInfo.InvariantCulture));
+            if (p.Z is { } h && Math.Max(0, (int)MathF.Round(h)) is var whole && whole != z) sb.Append(",z").Append((z = whole).Value.ToString(CultureInfo.InvariantCulture));
         }
         return sb.ToString();
     }
@@ -79,6 +83,7 @@ public sealed class DriveTrack
     {
         Utils.LongToUInts(frame, out var fx, out var fy);
         var points = new List<Point>();
+        float? z = null;
         foreach (var w in words)
         {
             var m = PointWord.Match(w.Trim());
@@ -92,8 +97,9 @@ public sealed class DriveTrack
             {
                 if (flag == "a") air = true;
                 else if (flag[0] == 'w' && int.TryParse(flag.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var s)) wait = Math.Clamp(s, 0, RouteRecorder.MaxWait);
+                else if (flag[0] == 'z' && int.TryParse(flag.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var h)) z = h;
             }
-            points.Add(new Point(x, y, v, air, wait));
+            points.Add(new Point(x, y, v, air, wait, z));
         }
         return points.Count >= 2 ? new DriveTrack(points) : null;
     }
@@ -178,16 +184,16 @@ public sealed class DriveTrack
                 else if (qk < keep.Count && s[i] >= next && s[keep[qk]] - s[i] >= 5) { kept.Add(i); next = s[i] + MostApart; }
             }
             if (kept.Count > MostPoints && tol < MostTolerance) continue;
-            var points = kept.Select(i => new Point(raw[i].X, raw[i].Y, MathF.Round(v[i], 1), raw[i].Air, wait[i])).ToList();
+            var points = kept.Select(i => new Point(raw[i].X, raw[i].Y, MathF.Round(v[i], 1), raw[i].Air, wait[i], raw[i].Z)).ToList();
             return new DriveTrack(points);
         }
     }
 
     /// <summary>Douglas-Peucker between each two forced points over the samples left (idx), in metres with speed counted
-    /// as <paramref name="speedWeight"/> metres a metre a second: the indices kept, in order.</summary>
+    /// as <paramref name="speedWeight"/> metres a metre a second and height by HeightWeight: the indices kept, in order.</summary>
     static List<int> Simplify(IReadOnlyList<Sample> raw, float[] v, List<int> idx, bool[] forced, float tol, float speedWeight)
     {
-        (double X, double Y, double Z) At(int i) => (raw[i].X, raw[i].Y, v[i] * speedWeight);
+        (double X, double Y, double V, double Z) At(int i) => (raw[i].X, raw[i].Y, v[i] * speedWeight, raw[i].Z * HeightWeight);
         var keep = new bool[idx.Count];
         int start = 0;
         for (int q = 1; q < idx.Count; q++)
@@ -219,13 +225,13 @@ public sealed class DriveTrack
         return kept;
     }
 
-    static double FromSegment((double X, double Y, double Z) p, (double X, double Y, double Z) a, (double X, double Y, double Z) b)
+    static double FromSegment((double X, double Y, double V, double Z) p, (double X, double Y, double V, double Z) a, (double X, double Y, double V, double Z) b)
     {
-        double abx = b.X - a.X, aby = b.Y - a.Y, abz = b.Z - a.Z;
-        double len2 = abx * abx + aby * aby + abz * abz;
-        double t = len2 < 1e-9 ? 0 : Math.Clamp(((p.X - a.X) * abx + (p.Y - a.Y) * aby + (p.Z - a.Z) * abz) / len2, 0, 1);
-        double dx = p.X - (a.X + abx * t), dy = p.Y - (a.Y + aby * t), dz = p.Z - (a.Z + abz * t);
-        return Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        double abx = b.X - a.X, aby = b.Y - a.Y, abv = b.V - a.V, abz = b.Z - a.Z;
+        double len2 = abx * abx + aby * aby + abv * abv + abz * abz;
+        double t = len2 < 1e-9 ? 0 : Math.Clamp(((p.X - a.X) * abx + (p.Y - a.Y) * aby + (p.V - a.V) * abv + (p.Z - a.Z) * abz) / len2, 0, 1);
+        double dx = p.X - (a.X + abx * t), dy = p.Y - (a.Y + aby * t), dv = p.V - (a.V + abv * t), dz = p.Z - (a.Z + abz * t);
+        return Math.Sqrt(dx * dx + dy * dy + dv * dv + dz * dz);
     }
 
     static double Dist(double ax, double ay, double bx, double by) => Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by));

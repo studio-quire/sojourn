@@ -444,6 +444,11 @@ public sealed partial class WalkMode
         // read backward alone pressed Up, and on her scooter one Up press most likely set it going full ahead (at 10:00:17
         // that day, just before the crossing it ran on through). While they disagree it isn't steered either: steering
         // that's right going forward circles in reverse
+        if (route != null && RouteBackOffTick(c, route, b, now, me, fwdSaid, fwdMoved))
+        {
+            (c.Backing, c.BackingSince, c.LastMe, c.LastMeAt, c.Heading, c.LastPace) = (false, 0, me, now, drive, 0);
+            return;
+        }
         bool saidBack = fwdSaid < -ConvoyBacking || c.Backing && fwdSaid < -0.3f, movesOn = fwdQuick > ConvoyMovesOn;
         if (saidBack && movesOn && !c.Disputed) ConvoyLog($"the region's word is backward at {-fwdSaid:0.0} m/s, its moves forward at {fwdQuick:0.0}: not taken for backing");
         c.Disputed = saidBack && movesOn;
@@ -515,7 +520,7 @@ public sealed partial class WalkMode
                 + (c.HeldBack > 0 ? $", Down held back {c.HeldBack * ConvoyEvery / 1000.0:0.0} s (one would take {l.Kick:0.0} m/s off)" : "");
             string seen = guessing ? "where they'd be by now (not seen)" : $"{c.Name}, by {c.SeenHow} in {c.SeenIn?.Name}";
             string moves = fwdMoved is { } fm ? $", by its moves {MathF.Abs(fm):0.0}{(fm < -0.3f ? " backward" : "")}" : "";
-            string where = $"at {speed:0.0} m/s{(fwdSaid < -0.3f ? " backward" : "")}{moves}, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0},";
+            string where = $"at {speed:0.0} m/s{(fwdSaid < -0.3f ? " backward" : "")}{moves}, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0},{b.Pos.Z:0},";
             string steer = $" aim {err * 180 / MathF.PI:0} degrees off ({Vector2.Distance(aim, me):0} m on)";
             var state = route != null
                 ? $"{RouteState(route, approach, air, waiting)}, {where}{steer}, keys {(keys.Length > 0 ? keys : "none")}{presses}"

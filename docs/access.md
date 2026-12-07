@@ -2068,7 +2068,16 @@ following worked. No crossings (one region). Told her (#543).
   in 1373: the recording only in memory until saved (a crash or closing the app loses it), a pause while riding ending
   the drive there. Told her (#556): save at once, leave the app open if anything goes wrong, no pause while riding,
   and on 1373 sit within 25 m of the start to ride it. Autosave, a pause on the bike carried on, and the point budget
-  loosening speed before position being built for the next build.
+  loosening speed before position being built for the next build. Built (ee763a7, the same agent;
+  `docs/access-app.md` > Recording a route): the text a save would write kept in `route-recording.txt` in the
+  account's state folder, about every minute and at each step, off the window's thread; at the next login an unsaved
+  one is said and `//record save NAME` or `//record discard` takes it (a new recording refused till then); a failed
+  upload deletes its empty notecard (Core's createNotecard); a pause while stopped and going on within 5 m on the same
+  seat keeps one drive, the paused time left out; a pause while moving says what's ridden meanwhile won't be in it; over
+  3000 points the pace gives way before the line (a synthetic hour on a 200 m oval within 0.5 m, 35 KB). In 0.1.0.1383
+  (package check 55 of 55), sent to her (#559) as the one to record with. She's fetching it; the ride is tomorrow, 12-06
+  (#560), logs after recording and after riding alone asked for (#561); not today after all, as she was unwell and
+  cleared space on her PC (#562); told her old version folders can go, nothing of hers is in them (#563, #564).
 
 ### A new train's first border (0.1.0.1368, the blind tester, 2026-12-05 evening)
 
@@ -2083,6 +2092,54 @@ into Fishii (18:52:53), a start-over of the known kind: the region's reply +644 
 time it was logged, about +3.1 s (on the Yule Flyer the seat came +35 to +1186 ms after, 12-04): what we're sent,
 not where the train was, so it doesn't say which arrived first. One crossing, so it doesn't settle whether Access alone holds without his change.
 Told her (#557), asking whether the Hobo has his change.
+
+### Her recorded ride played, and a follow that ended unsaid (0.1.0.1383, the blind tester, 2026-12-06)
+
+`tester-20261206T190049-816371` (11:53 to 14:00), her note: trains tested, not what the log is for; she recorded a route
+after her partner on her motorbike, teleported back to the start and played it, got stuck in a wall and couldn't get out.
+Read (Claude Opus 5.5). Recorded 13:34 to 13:46 at Sanctuary Oasis on "Blind Driver" in gear 3: 9.5 km in 10 min 46 s,
+1994 points, 31 KB, a raised track that runs over itself between 500 and 525 m; seven `air:` jumps, the model having its
+floors. Played from 13:49: 4.7 km in 6.5 minutes at up to 18 m/s, a median 0.8 m off the track, nine in ten within 2, one
+marked jump taken as recorded.
+- The stall: coming to the second (a tunnel's "invisiprim"), the pace asked was 10.7 m/s where she'd gone in at 17 (a
+  takeoff's pace is over half a second each side, and the landing was hard), so Up was let go and no Down pressed; on
+  the marked stretch the keys stayed as they were, none, whatever the seat's height said (down after 500 ms), and the bike
+  rolled to rest 3 m before the stretch's end. "Not moving" counts only with Up held, so it stood there saying nothing;
+  each `//route resume` went back into the same. Whether it touched the wall the log can't say. At 13:58:48, no keys
+  held, something moved it 4 m and turned it 60 degrees; she had only typed `//route resume` (#567).
+- Built (`docs/access-app.md` > Recording a route > A drive): the track's word for a jump counts only until the seat's height can
+  say, never once landed or nearly still; a jump's run-up as fast as it was before the takeoff; stuck with Up held, it
+  backs off 2 m and tries again, twice; heights in the track (`,zN`), so falling off a raised track is said and a resume
+  takes the pass at her level. Her recording plays as it is, without heights. Told her the cause and a way past it
+  (#566, #568).
+- The trains before it (11:59 to 12:54, her partner asking her to check them): the Christmas Rusher (81 crossings), the
+  Fylingdale Flyer (13), the Gryphon Express (13) and the Yule Flyer (11): 118 crossings, no start-over, the keys never
+  let go at a border; the region's reply a median 82 ms (118 at most), the pool's longest wait 2 ms, the seat a median
+  447 ms after (954 at most), not sent by the line's writing at 16. Which of them have his one-line change isn't known.
+  Her "Stopped"s are hers, or the track's end (12:32, 12:53). Tenera's switch took her three tries (12:38-12:42): called right each time, the throw a moment after she'd passed it at 10 m/s, then thrown at 5.
+- `tester-20261206T152109-fadf71` (10:04 to 10:21), her note: following her partner seemed to stop, though she hadn't told it
+  to. Following from 10:19:42; at 10:19:46 "Walking 4 metres to" a rug in the hall, not from the objects list (its
+  actions are logged), so a `//go` most likely, and a walk ended a follow without a word. She doesn't recall it (#567).
+  Now "No longer following NAME." comes after the walk's own line, or after an arrow key or Space that takes over, and the log
+  has which command was typed (`typed: //go`), and for a script's channel the first word, never a number.
+
+### A candycane to walk into, and one slash for two (0.1.0.1383, the blind tester, 2026-12-06 evening)
+
+`tester-20261206T235703-ff7117` (18:01 to 18:57), her note: candycanes at a club break when walked into; she had to use the
+arrows, which is fine, but wanted us to see how it went, the assistant's help included. Read (Claude Opus 5.5): solid to the
+model, so `//go` ended 2 m short (on a lamp post with candy cane in its name first), and the assistant's go twice 2 m
+short, saying it was walking her into it. By walk mode she did it (18:52).
+- Built (`docs/access-app.md` > Into a portal > Walk into): Walk into in a thing's actions, `//go into NAME`, the
+  assistant's go with how "into". Told her (#569).
+- "/3 rerail" was said in nearby chat, not sent to her train's channel: most likely a space before it, which the viewer
+  trims; now trimmed. One slash for two has said eight of her commands aloud since 11-01 ("/touch gtfo", "/follow
+  ...", "/links", "/sendlog"): now it runs the command, unless a gesture has those words.
+- The ride before it (#570: derailed lots), the Yule Flyer on Bellisseria's line from Campwich Forest, 18:05 to 18:41, 54
+  crossings: the track lost eight times (Deermoor, Epsom Quarry, Bentwhistle, Gully Wash, Moose Lodge, Naughty Pine, Idlewood,
+  Bearadise), six within 7 s of a border, most on curves of rails 2 to 4 m long, at 5 m/s three times, 10 four, 20 once; the
+  morning's 118 crossings had none so. And one start-over, into Bearadise at 18:38:16, the region's reply 4263 ms (80-95
+  elsewhere), release and take at +4999 ms. Ours not slow: the pool 0 ms, `//ride` recording meanwhile. Told her, with the
+  places for her partner (#571).
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -2238,16 +2295,9 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   Voice is panned by the server from the heading we send (`VoiceClient.SetListener`: ahead, left and up in Second Life's
   frame, as the viewer sends the camera's), not heard on Second Life by us. Her ears with walk mode's sonar and in voice
   are the real check.
-- A recorded drive's air marks on a bend (a review of the drive feature, Claude Opus 5.5, 2026-12-05;
-  `docs/access-app.md` > Recording a route > A drive): live, "in the air" by the seat's height counts for 1.5 s at most,
-  but the marks a recording keeps (`WalkMode.Airborne`) have no such cap, and a false one (a ramp or bridge piece the
-  collision model lacks, a floor 1 to 30 m under it, the seat moving up or down) lasts until the floor's usual catches
-  up, about 4 s. Played, the wheel is held straight over the whole marked stretch, so one on a bend would drive straight
-  off it, ending as running wide (or a fall from a raised track). Not seen yet. If a log shows one (`air:` lines in a
-  recording, then `route: ... in the air` with the aim drifting wide): hold the wheel straight only where the marked
-  stretch's points keep within a metre or two of the line between its ends, as a real jump's do seen from above (and if
-  the bike steered in the air, straight is wrong anyway). Left as it is until then, as it changes how jumps are taken on
-  behaviour not seen on Second Life.
+- A recorded drive's false air marks (a review, 2026-12-05): live, "in the air" by the seat's height counts for 1.5 s at
+  most, and since 2026-12-06 a mark alone for 0.6 s, so a false one on a bend holds the wheel straight for that long
+  at most (1.5 s where the live look is fooled too, 25 m at her bike's pace). Not seen yet.
 
 ### Questions for a blind tester
 
