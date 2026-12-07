@@ -728,7 +728,12 @@ docstring with its checks in full):
   with "it takes you left; the branch, East Yard, goes right", not the decoy; the status op has the track; a held Up
   holds back the trailing one from far off (set for the other line) and never says the decoy; the log has the
   `track from` and `lines part`/`lines join` lines. `RailTrack.Follow` itself can be run offline on a log's rails
-  (with a slack for their rounding).
+  (with a slack for their rounding). In the first part, after passing both: backing west past the second (the last one
+  said), Shift+W a few metres past it says the first instead of throwing it ("You've passed the switch you heard: not
+  thrown. ... Again throws this one."), nothing heard by the visitor, and Shift+W again throws it. Last, across a
+  border (`switch_across`): the visitor's switch 10 m inside Atelier East, the tester on foot in Atelier 6 m short of
+  the border; `//switch` says it, `//switch flip` throws it from there (the visitor hears the stand set; the log's
+  `throwing ..., across the border` line names the part touched), `//switch main` sets it back.
 - `package --check`'s three provider checks fail on a PC with a key in `%LOCALAPPDATA%\Sojourn\secretsssistant` (the
   main PC's since 2026-11-04, from the installed VR app): the saved "claude" gives way to it, while the check's sidecar has
   a LOCALAPPDATA of its own and finds none. Not the build's fault.

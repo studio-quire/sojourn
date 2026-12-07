@@ -1489,7 +1489,18 @@ Rail Consortium's free tools follow), and first met on real track on 2026-11-02 
   lines are); a stand without a Status, if they changed,
   "Switch thrown: its guide rails changed, but its stand doesn't say which way." The channel
   commands aren't used: neighbouring stands may share a channel, and a shout would throw them all. A switch across a
-  border is said but can't be thrown from here (touches go to the current region).
+  border is thrown from where she is (2026-12-07): the touch goes to the stand's own region, as the viewer's click on
+  a thing in the next region does (`requestTouch` finds a thing by id in a region beside hers and sends the touch
+  there without a surface; never something worn). Until then it was refused ("throw it once you're in its region"),
+  and Tenera's stand, 65 m past the border her train came in by, left her 3 s for it at 10 m/s (three tries,
+  2026-12-06). Whether Second Life's region acts on a touch from the region beside it isn't seen yet: the viewer sends
+  it there the same way, and her next throw near a border says (the log's `throwing ..., across the border` line and
+  what came after).
+  A throw pressed just after passing the switch she was last told of (announced, asked by W or thrown within the
+  last minute; passed within 3 s of travel, 15 m at least), with another the next ahead, doesn't throw that one:
+  "You've passed the switch you heard: not thrown. Switch 75 metres ahead, set to the main line, Crumbi Junction.
+  Again throws this one." (written in the history; the same press again throws it). Her second try at Tenera's was
+  that press, a second late, and went to the junction beyond.
 - Checked offline against the third log's rails (the same code, `RailTrack.Follow` with a slack for the rounding):
   Neumoegen's stand at 101, 135 came out consistent all three ways (its stand said Main, the main line's rails Guides,
   the branch's alternates; she only left northward there, so none of it was ridden through): southbound from the

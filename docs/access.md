@@ -2118,6 +2118,20 @@ marked jump taken as recorded.
   let go at a border; the region's reply a median 82 ms (118 at most), the pool's longest wait 2 ms, the seat a median
   447 ms after (954 at most), not sent by the line's writing at 16. Which of them have his one-line change isn't known.
   Her "Stopped"s are hers, or the track's end (12:32, 12:53). Tenera's switch took her three tries (12:38-12:42): called right each time, the throw a moment after she'd passed it at 10 m/s, then thrown at 5.
+- Tenera's switch, read again by the evening's dev session (Claude Opus 5.5, 2026-12-07): its stand (Tenera 191, 240,
+  the Crumbi Junction wye) is 65 m past the border from Webworm. Each time it was said at 60 m, a second before the
+  crossing, which left her 3 to 4 s in its region at 10 m/s, and a throw from Webworm would have been refused ("across
+  the border ... throw it once you're in its region"). First try: W at 17 m, no throw. Second: W at 30 and 15 m, then
+  Shift+W a second past it, which went to the next stand (Crumbi 13, 219, 75 m on) and was refused only because that
+  one was across a border too. Third: at 5 m/s from the Crumbi side, thrown 25 m out (its answer in a second), then a
+  flip and through it onto the branch.
+  Built (`docs/access-app.md` > Rail switches, Throwing): a throw goes to the stand's own region, so a switch across a
+  border is thrown as soon as it's said (`requestTouch` reaches a thing by id in a region beside hers, for the
+  assistant's touches too); and a throw pressed just after passing the switch she was last told of says the next one
+  instead of throwing it, the same again throwing that. On the local grid (the rail switches step, 67 of 67): a switch
+  10 m inside Atelier East thrown from Atelier in a second, heard set by the visitor; backing past the second switch,
+  Shift+W said the first, threw nothing, and threw it at the second press. Not seen on Second Life: whether its region
+  acts on a touch from the region beside it (the viewer sends its clicks there the same way).
 - `tester-20261206T152109-fadf71` (10:04 to 10:21), her note: following her partner seemed to stop, though she hadn't told it
   to. Following from 10:19:42; at 10:19:46 "Walking 4 metres to" a rug in the hall, not from the objects list (its
   actions are logged), so a `//go` most likely, and a walk ended a follow without a word. She doesn't recall it (#567).
@@ -2157,7 +2171,8 @@ said so, with describe at hand and the 40 cm known.
 - A DJ too, they said (#57). The prompt has DJs' booths; and the app itself now says it, whoever chose the seat (`Commands.SeatTaken.cs`):
   "You're sitting right where Kestrel is.", 2.5 s after sitting down within 0.6 m of someone not on the same seat, two pose
   balls excepted. On the local grid: said with the visitor on the stool, nothing with the visitor 5 m off. Not seen on Second Life, where how
-  often a couple's furniture in two parts sets it off is the thing to watch.
+  often a couple's furniture in two parts sets it off is the thing to watch. In 0.1.0.1394 with the heap's free space given back (package
+  check 55 of 55), sent to them (#63) and the blind tester (#575).
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -2293,9 +2308,9 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   wait 900 ms", or idle) and, with a pool wait of 100 ms or more, how many items the pool ran a second: a wait beside a
   busy view set isn't the view's any more; one with few items a second is the session's own threads paging, and then
   the pool's floor or her free memory is the lever. In 0.1.0.1368 (package check 55 of 55), sent to her (#534).
-  Her log of 12-06 had the heap at 1.28 GB committed for an hour after her rides, about 700 MB of it free: from the next
-  build Access gives that back to Windows when the PC is short and nothing is under way (25fb098, an agent of the dev
-  session; `docs/performance.md` > Giving the free space back). Unreleased after 1389. Her next log's `heap:` lines say
+  Her log of 12-06 had the heap at 1.28 GB committed for an hour after her rides, about 700 MB of it free: since then
+  Access gives that back to Windows when the PC is short and nothing is under way (25fb098, an agent of the dev
+  session; `docs/performance.md` > Giving the free space back). In 0.1.0.1394. Her next log's `heap:` lines say
   how long it held her PC and which kind of disk she has (she hasn't answered #518).
 - Branch `fix/own-voice` (arrivals in Access's own voice) is WIP, not wired in.
 - Her PC's log (2026-10-31) named both chips at Vulkan 1.1.125 (driver 2.0.116, by its look a 2019 OEM driver): the view

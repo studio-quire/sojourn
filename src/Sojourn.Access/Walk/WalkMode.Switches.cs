@@ -792,7 +792,25 @@ public sealed partial class WalkMode
         if (b.Sitting && Speed(b) > 1f && !WayAhead(b, Way(b), s, _switchLook, out _) && Behind(b, s))
         { Line($"No switch ahead to throw: the nearest is {WhereWords(b, s)}."); return; }
         if (!s.Stand) { Line("That switch has no switch stand to throw it by."); return; }
-        if (S.Region is not { } here || here.Handle != s.Region) { Line($"That switch is across the border, {WhereWords(b, s)}: throw it once you're in its region."); return; }
+        // a press meant for the switch she was just told of, a moment after passing it, doesn't throw the next one (her
+        // second try at Tenera's, 2026-12-06: Shift+W a second past it went to the junction 75 m on, which only a
+        // border kept from being thrown): that one said, and thrown by the same again
+        if (JustPassed(b, s) is { } passed)
+        {
+            _switchBusy = true;
+            try { s = await ReadSwitchAsync(s, rails: true); }
+            finally { _switchBusy = false; }
+            var line = $"You've passed the switch you heard: not thrown. {Sentence(s, WhereWords(Me() ?? b, s))} Again throws this one.";
+            SwitchLog($"not thrown: {PartWords(passed)}, the last one said, just passed; said \"{line}\" of {PartWords(s)}{JunctionLogWords(s)}");
+            Told(s);
+            Written(line);
+            return;
+        }
+        // its own region's, which may be the next one: the touch goes there, as the viewer's click on a thing across a
+        // border does (Tenera's stand is 65 m past the border she came in by, 6 s at her train's pace, and the app
+        // said to wait until she was in its region: three tries, 2026-12-06)
+        if (RegionOf(s) is not { } here) { Line("The switch isn't here any more."); return; }
+        bool across = S.Region is not { } mine || mine.Handle != here.Handle;
         _switchBusy = true;
         try
         {
@@ -803,7 +821,7 @@ public sealed partial class WalkMode
             var part = TouchPartOf(here, s.LocalId);
             if (part == null) { Line("The switch isn't here any more."); return; }
             long t0 = Environment.TickCount64;
-            SwitchLog($"throwing {PartWords(s)}{(to != null ? " to " + to : "")}: was {was ?? "unknown"}; touching "
+            SwitchLog($"throwing {PartWords(s)}{(to != null ? " to " + to : "")}{(across ? ", across the border" : "")}: was {was ?? "unknown"}; touching "
                 + $"{(part.LocalID == s.LocalId ? "the root" : $"{part.Properties?.Name?.Trim() ?? "a part"} (local {part.LocalID})")}, "
                 + $"{part.Scale.X:0.#}x{part.Scale.Y:0.#}x{part.Scale.Z:0.#}; guide rails within 60 m: {guides.Count}{JunctionLogWords(s)}");
             var r = await _ops.DoAsync("LLAgent", "requestTouch", new JsonObject { ["obj_uuid"] = part.ID.ToString() });
@@ -872,6 +890,17 @@ public sealed partial class WalkMode
 
     void Written(string line) { History(line); Line(line); }
 
+    /// <summary>Riding on, the switch she was last told of (within the last minute) when it isn't the one a throw would
+    /// go to and she passed it within the last 3 s of travel (15 m at least); else null.</summary>
+    RailSwitch? JustPassed(Body b, RailSwitch target)
+    {
+        if (!b.Sitting || Speed(b) <= 1f || _switchLastTold.Id == target.Id || Environment.TickCount64 - _switchLastTold.At > 60_000) return null;
+        if (_switches.FirstOrDefault(x => x.Id == _switchLastTold.Id) is not { } last) return null;
+        return !WayAhead(b, Way(b), last, _switchLook, out _) && Behind(b, last) && Flat(last.Pos, b.Pos) < MathF.Max(15f, Speed(b) * 3f) ? last : null;
+    }
+
+    (UUID Id, long At) _switchLastTold;
+
     /// <summary>Behind her by the way she's going, a couple of metres past at least.</summary>
     bool Behind(Body b, RailSwitch s)
     {
@@ -918,6 +947,7 @@ public sealed partial class WalkMode
     void Told(RailSwitch s)
     {
         _switchToldAs[s.Id] = s.Setting?.Status ?? "";
+        _switchLastTold = (s.Id, Environment.TickCount64);
         _switchToldWay[s.Id] = WayKey(s);
         _switchInWay[s.Id] = Environment.TickCount64;
         _switchPending.Remove(s.Id);

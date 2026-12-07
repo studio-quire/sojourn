@@ -14767,6 +14767,32 @@ def rail_switches(run):
         print(f"     (passing both, at {walk_pos()[0]:.1f}: {lines})")
         run.check("driving on past both: the next one said once, not its rails beyond it, the one passed not again",
                   len(lines) == 1 and SWITCH_LINE.match(lines[0]), " | ".join(lines) or "none said")
+
+        # a throw pressed a moment after passing the switch she was last told of doesn't go to the next one (her second
+        # try at Tenera's, 2026-12-06: Shift+W a second past it went to the junction beyond). Backing west: the second
+        # switch, the last one said, passed by a few metres; Shift+W says the first instead of throwing it, and again
+        # throws it
+        time.sleep(3)   # the kart coasts to a stop
+        n = visitor_n()
+        m = mark()
+        u("keydown focus | 40")
+        back = wait(lambda: (lambda x: x if x < b - 4 else None)(walk_pos()[0]), 25, 0.3)
+        key("shift+w")
+        late = walk_said(m, ["You've passed the switch you heard"], 6)
+        at = walk_pos()[0]
+        run.check("Shift+W just past the switch last said, another ahead: not thrown, the one ahead said instead",
+                  back and late and re.match(r"You've passed the switch you heard: not thrown\. Switch \d+ metres ahead, set to the main line, "
+                                             r"North Station\. Again throws this one\.$", late["text"]),
+                  ((late or {}).get("text") or " | ".join(e.get("text") or "" for e in said_since(m))) + f" (backing, at {at:.1f}; the switches at {a} and {b})")
+        sets = [l for l in (v(f"heard 50 since {n}") or "").splitlines() if '"switch Main"' in l or '"switch Branch"' in l]
+        run.check("(nothing thrown by it)", not sets, " | ".join(sets))
+        m = mark()
+        key("shift+w")
+        got = walk_said(m, ["Switch set to"], 10)
+        u("keyup focus | 40")
+        run.check("Shift+W again throws the one it said", got and got["text"] == "Switch set to the branch, East Yard.",
+                  (got or {}).get("text") or " | ".join(e.get("text") or "" for e in said_since(m)))
+        run.heard_by_visitor("(the stand set by it)", lambda d: d["msg"] == "switch Branch", n, 8, "switch Branch")
         key("esc")
         wait_focus(lambda d: d["id"] == "chatInput", 5)
         logs = sorted((OUT / "app" / "logs").glob("*.log"), key=lambda p: p.stat().st_mtime)
@@ -14781,6 +14807,7 @@ def rail_switches(run):
                   and far and all(f" {b}, " in p_ for p_ in far), " | ".join(parts[:6]) or "none")
 
         rail_track(run, y)
+        switch_across(run)
     finally:
         say_in_app("//stand")
         time.sleep(1)
@@ -14789,6 +14816,66 @@ def rail_switches(run):
         except Exception:
             pass
         clear_owned(COURSE_REGION, visitor_id())
+
+
+def switch_across(run):
+    """A switch thrown from the region beside its own (the blind tester's train came into Tenera 65 m before a switch, 6 s
+    at its pace, and was told to throw it once she was in its region: three tries, 2026-12-06). The visitor's switch 10 m
+    inside Atelier East, the tester on foot in Atelier 6 m short of the border: //switch says it, //switch flip throws it
+    (the touch sent to the stand's own region, as the viewer's click on a thing across a border is), the new setting is
+    said, the visitor hears the stand set, and the session log says the throw went across the border. Called by
+    rail_switches, the tester in Atelier East when it starts."""
+    say_in_app("//stand")
+    time.sleep(1)
+    clear_owned(COURSE_REGION, visitor_id())
+    time.sleep(2)
+    y = h = None
+    for yy in (60, 100, 140, 180, 30):
+        got = api("TesselAgent", "ground", points=[[10, yy]])["heights"][0]
+        if got is not None:
+            y, h = yy, got
+            break
+    if not run.check("(ground for a switch by Atelier East's west edge)", y is not None, ""):
+        return
+    visitor_tp(14, y + 8, h + 1.5)
+    time.sleep(1.5)
+    made = v(f"switch 10 {y} {h} 135", timeout=90)
+    if not run.check("(the visitor's switch 10 m inside Atelier East)", made.startswith("switch"), made):
+        return
+    m = mark()
+    say_in_app(f"//tp {REGION}/250/{y}/{int(h) + 3}")
+    if not run.expect("(the tester to Atelier, 6 m short of the border)", ["Arrived", REGION], m, 40):
+        return
+    time.sleep(4)
+    where = api("LLAgent", "getPosition")
+    here = [round(c) for c in where["region"]]
+    got = None
+    for tries in range(4):   # (its stand's name is asked for at the first look)
+        m = mark()
+        say_in_app("//switch")
+        got = wait(lambda: next((e for e in said_since(m) if "Switch" in (e.get("text") or "") and "set to the main line" in (e.get("text") or "")), None), 6)
+        if got:
+            break
+        time.sleep(2)
+    run.check("//switch from the region beside it says the switch across the border",
+              got and "North Station" in got["text"], ((got or {}).get("text") or " | ".join(e.get("text") or "" for e in said_since(m))) + f" (the tester at {here})")
+    n = visitor_n()
+    m = mark()
+    t0 = time.time()
+    say_in_app("//switch flip")
+    thrown = run.expect("//switch flip throws it from there", ["Switch set to the branch, East Yard."], m, 10)
+    if thrown:
+        run.check("said within a couple of seconds", thrown["t"] / 1000 - t0 <= 3, f'{thrown["t"] / 1000 - t0:.1f} s')
+    run.heard_by_visitor("the stand across the border was set by the touch", lambda d: d["msg"] == "switch Branch", n, 8, "switch Branch")
+    logs = sorted((OUT / "app" / "logs").glob("*.log"), key=lambda p: p.stat().st_mtime)
+    log = logs[-1].read_text(encoding="utf-8", errors="replace") if logs else ""
+    line = re.findall(r"switch: throwing Switch Stand .*, across the border: .*", log)
+    # (the part that takes touches, 0.8x0.8x1.6, not the stand: its name may not have come from the region beside hers)
+    run.check("the session log says the throw went across the border, to the stand's part that takes touches",
+              line and "touching the root" not in line[-1] and "0.8x0.8x1.6" in line[-1], (line[-1] if line else "no such line")[:300])
+    m = mark()
+    say_in_app("//switch main")
+    run.expect("//switch main sets it back from there", ["Switch set to the main line, North Station."], m, 10)
 
 
 def rail_track(run, y1):

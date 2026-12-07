@@ -4,6 +4,7 @@ using LibreMetaverse;
 using LibreMetaverse.Packets;
 using Sojourn.Core.Agents;
 using Sojourn.Core.Rendering;
+using Sojourn.Core.World;
 
 namespace Sojourn.Core.Leap;
 
@@ -71,7 +72,8 @@ public sealed class LLAgent : SessionApi
         Op("getAutoPilot", "-> {enabled}", _ => new JsonObject { ["enabled"] = S.Motion.Moving });
         Op("requestTouch", "{obj_uuid | position, at?: [x,y,z] a point on it to touch, face?, hold?: seconds} -> {touched, face, st, held?}: "
             + "lands where at says, else where the person last pointed at it, else its middle as seen from the eye; "
-            + "face alone, where the app can find that face of the prim (Sojourn Access), on its middle", TouchAsync);
+            + "face alone, where the app can find that face of the prim (Sojourn Access), on its middle; "
+            + "a thing by obj_uuid in a region beside mine is touched there, on no point in particular", TouchAsync);
         Op("requestSit", "{obj_uuid | position} or none for the ground -> {sitting_on?}: an object's seat waits for the region to seat me", SitAsync);
         Op("requestStand", "", _ => { C.Self.Stand(); return new JsonObject(); });
         Op("requestTeleport", "{regionname, x, y, z, skip_confirmation, timeout=12}: raises TeleportViaSLAPP to confirm; skip_confirmation "
@@ -207,6 +209,16 @@ public sealed class LLAgent : SessionApi
         return null;
     }
 
+    /// <summary>A thing by id in a region beside the person's, in view, and that region. Never something worn: what she
+    /// wears is only where she is, and a copy the last region hasn't dropped yet after a crossing isn't it.</summary>
+    (RegionWorld, Primitive)? Neighbouring(UUID id)
+    {
+        var here = S.Region;
+        foreach (var rw in S.VisibleRegions())
+            if (!ReferenceEquals(rw, here) && rw.PrimById(id) is { } p && !S.Objects.IsAttachment(rw, p, out _, out _)) return (rw, p);
+        return null;
+    }
+
     /// <summary>A click on the object as the viewer's: where on its surface it lands (the point given, else where the
     /// person last pointed at it, else its middle as seen from the eye), so faces, buttons drawn on one face and
     /// llDetectedTouchST/UV work; held for <c>hold</c> seconds between the press and the release, or with until_key_up as
@@ -219,7 +231,14 @@ public sealed class LLAgent : SessionApi
         // a thing by id not here yet waits up to 3 s: what she wears comes again from each region a vehicle carries her
         // into, and a HUD's button pressed as it crossed wasn't found (the blind tester's drive, 2026-11-14)
         long began = Environment.TickCount64;
+        var pw = W;
         var p = Target(a, true);
+        // a thing by id in a neighbouring region in view is touched there, as the viewer's click on it is (LLToolGrab
+        // sends ObjectGrab to the object's own region): a rail switch just past a border, thrown before the train is in
+        // its region (the blind tester's three tries at Tenera's, 2026-12-06). Without a surface: the finders look
+        // only where she is
+        bool across = false;
+        if (p == null && a.Uuid("obj_uuid") is { } far && Neighbouring(far) is { } n) { (pw, p) = n; across = true; }
         bool waited = false;
         for (int i = 0; p == null && a.Has("obj_uuid") && i < 12; i++)
         {
@@ -227,11 +246,11 @@ public sealed class LLAgent : SessionApi
             await Task.Delay(250, ct);
             p = Target(a, true);
         }
-        if (p == null) throw new LeapError("requestTouch could not find the target in this region");
+        if (p == null) throw new LeapError("requestTouch could not find the target in this region or the ones beside it");
         var at = a.Vec3("at");
         TouchPoint? hit = null;
         // (just come again, it may not be placed or drawn yet: a HUD's screen, a part's faces)
-        for (int i = 0; hit == null && i < (waited ? 4 : 1) && (i == 0 || Environment.TickCount64 - began < 5000); i++)
+        for (int i = 0; !across && hit == null && i < (waited ? 4 : 1) && (i == 0 || Environment.TickCount64 - began < 5000); i++)
         {
             if (i > 0) await Task.Delay(500, ct);
             if (at == null && a.Has("face") && S.FindFaceSurface is { } findFace)
@@ -241,9 +260,9 @@ public sealed class LLAgent : SessionApi
         }
         // a HUD found only by waiting (a crossing) and not placed yet: a touch without a surface would reach its buttons
         // as nowhere in particular, so it's refused rather than sent
-        if (hit == null && waited && Rlv.RlvNames.IsHud((int)S.Objects.RootOf(W, p).PrimData.AttachmentPoint))
+        if (hit == null && waited && Rlv.RlvNames.IsHud((int)S.Objects.RootOf(pw, p).PrimData.AttachmentPoint))
             throw new LeapError("that HUD isn't shown again yet after the region changed: press it again in a moment");
-        ulong region = Sim.Handle;
+        ulong region = across ? pw.Handle : Sim.Handle;
         uint local = p.LocalID;
         var id = p.ID;
         var surface = TouchSurface.None;
