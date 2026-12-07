@@ -424,7 +424,7 @@ public sealed class RouteRecorder
             }
             d.RejectSince = 0;
         }
-        d.Raw.Add(new DriveTrack.Sample(now, x, y, _walk.Airborne));
+        d.Raw.Add(new DriveTrack.Sample(now, x, y, _walk.Airborne, b.Pos.Z));
         d.Last = b;
     }
 

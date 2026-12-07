@@ -420,7 +420,8 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
     @tool("go", "Take the person somewhere. to: an object or avatar id, 'x,y,z' in this region, a landmark's id, or "
           "words: a thing or person in view (\"the fountain\"), a landmark's name, a region name (with optional "
           "' x,y,z'). Several things in view fitting the words come back as candidates. how: auto (teleport in the "
-          "headset, walk nearby on the desktop), walk, or teleport.", S(["to"], to=str, how=str))
+          "headset, walk nearby on the desktop), walk (stops beside a thing), into (walks right into a thing, for one "
+          "that breaks, opens or does something when bumped), or teleport.", S(["to"], to=str, how=str))
     async def go(args):
         to = (args.get("to") or "").strip()
         how = args.get("how") or "auto"
@@ -467,20 +468,22 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
                     return error(str(e))
                 return text(r if r.get("teleported") else {**r, "note": f"teleport to {name} started, not arrived yet"})
         dist = math.dist(region[:2], target[:2])
-        walk = how == "walk" or (how == "auto" and not kit.vr and dist < 40)
+        walk = how in ("walk", "into") or (how == "auto" and not kit.vr and dist < 40)
         if getattr(kit, "app", None) == "access":
             # Sojourn Access walks the way its person's own //go does (round things and people, ending beside a person,
             # each line said to them) and lands a teleport beside a person clear of others; the session's autopilot
             # below walks straight through people (a tester's friend went visibly through dancers, 2026-12)
             kit.did(f"{'walking' if walk else 'teleporting'} {dist:.0f} m")
             try:
-                r = await kit.call("SojournGo", "go", 40, to=target_id or list(target), how="walk" if walk else "teleport")
+                r = await kit.call("SojournGo", "go", 40, to=target_id or list(target),
+                                   how="into" if how == "into" else "walk" if walk else "teleport")
             except ApiError as e:
                 return error(str(e))
             return text({**r, "note": "the app tells the person how it goes and where they end up; no need to repeat that"})
         if walk:
             kit.did(f"walking {dist:.0f} m")
-            await kit.call("LLAgent", "startAutoPilot", target_global=[gx + target[0], gy + target[1], target[2]], stop_distance=1.5)
+            await kit.call("LLAgent", "startAutoPilot", target_global=[gx + target[0], gy + target[1], target[2]],
+                           stop_distance=0.2 if how == "into" else 1.5)
             return text({"walking": True, "distance": round(dist, 1)})
         # a short hop in the region: land beside the target, not inside it (a person: not on their head), at its height,
         # facing it, as Sojourn Access's own teleport to a person (Commands.BesideAsync) and roughly the official viewer's
