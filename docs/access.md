@@ -2154,6 +2154,10 @@ said so, with describe at hand and the 40 cm known.
   to Haiku 5.5 with that scene made up, old and new, two runs a question: seated there, "Maybe, I can't see" became
   "Yes", and it looks or measures before answering; "am I blocking NAME?" went to the block list in both, so the prompt
   now says which is meant (not run again). Told them (#56).
+- A DJ too, they said (#57). The prompt has DJs' booths; and the app itself now says it, whoever chose the seat (`Commands.SeatTaken.cs`):
+  "You're sitting right where Kestrel is.", 2.5 s after sitting down within 0.6 m of someone not on the same seat, two pose
+  balls excepted. On the local grid: said with the visitor on the stool, nothing with the visitor 5 m off. Not seen on Second Life, where how
+  often a couple's furniture in two parts sets it off is the thing to watch.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 

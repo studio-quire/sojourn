@@ -1198,6 +1198,9 @@ to 24.25 high; takes touches" and how it ended ("go: into NAME: not sent; held a
 middle (at it), from 1.1 m", or the teleport or question that ended it). Volume detect counts as phantom in the
 collision model too (`PhysicsShapes.Collide`): avatars pass through it.
 
+**Sat where someone is** (2026-12-06; `Commands.SeatTaken.cs`, whose summary has when it stays quiet): 2.5 s after sitting
+down, by any means, "You're sitting right where Kestrel is." when someone's middle is within 0.6 m of hers.
+
 **Walk into** (2026-12-06, after a club's candycane that breaks when walked into, which every walk stopped 2 m short of):
 the same step into anything she names, up to 6 m across from its middle: Walk into in a thing's actions, `//go into NAME`,
 the assistant's go with how "into". It ends "Walked into NAME.", or "Walked into NAME; it's gone now." where it went as

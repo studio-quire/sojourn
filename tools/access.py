@@ -17093,6 +17093,25 @@ def walking_into_portals(run):
         finally:
             gated(run, "(the post deleted)", "TesselBuild", "delete", 30, ids=[block])
 
+        # sat down where someone is (a performer's stool, a DJ, 2026-12-06): said; with them gone, nothing
+        stool = api("TesselBuild", "create", 20, shape="box", pos=[bx - 8, by + 8, g + 0.1], scale=[0.6, 0.6, 0.2], name="Piano Stool")["id"]
+        try:
+            go_tp(run, "(the tester 4 m from a stool)", bx - 12, by + 8, g + 1.5)
+            for where, x in (("on it", bx - 8), ("5 m off", bx - 3)):
+                visitor_tp(x, by + 8, g + 1.5)
+                time.sleep(2)
+                m = mark()
+                api("LLAgent", "requestSit", obj_uuid=stool)
+                time.sleep(6)
+                said = [e.get("text") or "" for e in said_since(m)]
+                run.check(f"sitting on a stool with someone {where}: {'said' if where == 'on it' else 'nothing said of them'}",
+                          any(f"You're sitting right where {VNAME} is." in s for s in said) == (where == "on it"), " | ".join(said))
+                say_in_app("//stand")
+                time.sleep(2)
+        finally:
+            gated(run, "(the stool deleted)", "TesselBuild", "delete", 30, ids=[stool])
+            visitor_tp(bx + 4, by + 6, g + 1.5)
+
         # an ordinary walk, the visitor's offer taken part way: it ends there
         go_tp(run, "(the tester at the foot of a long walk north)", bx - 10, by - 6, g + 1.5)
         n0 = {nn["id"] for nn in api("LLNotifications", "listChannelNotifications", channel="Visible").get("notifications") or []}
