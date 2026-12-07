@@ -31,6 +31,8 @@ public sealed partial class MusicStream : IDisposable
 
     public string State { get; private set; } = "off";
     public string? Title { get; private set; }
+    /// <summary>The sound decoded ahead while it plays, ms, or null: how long our threads can stand still unheard.</summary>
+    public int? AheadMs => State == "playing" && AudioNative.sv_music_queued_ms() is >= 0 and var ms ? ms : null;
     public string? Url => _playing.Length > 0 ? _playing : null;
     public string? Format { get; private set; }
     /// <summary>The status changed (a title, playing, an error): for the menu.</summary>

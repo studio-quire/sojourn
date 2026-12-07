@@ -41,6 +41,12 @@ sealed class WindowWatch
     readonly nint _thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, GetCurrentThreadId());   // (the same)
     long _stamp = Environment.TickCount64;
     int _asked, _stacks;
+    static long _heldAt = long.MinValue / 2;
+    static int _reading;
+
+    /// <summary>The window's thread held a second or more in the last half minute, or the stack of a hold still being read
+    /// (a copy of the process: what's written meanwhile is copied page by page, and a compaction takes 2.5-4.5 times as long).</summary>
+    public static bool HeldLately => Volatile.Read(ref _reading) > 0 || Environment.TickCount64 - Interlocked.Read(ref _heldAt) < 30_000;
 
     /// <param name="say">Said through the reader, from the watch's thread.</param>
     /// <param name="log">Into the session's log, from the watch's thread.</param>
@@ -65,14 +71,17 @@ sealed class WindowWatch
     {
         long last = Environment.TickCount64, heldFrom = 0, offerAt = 0;
         bool said = false, hotKey = false;
-        int stacksThisTime = 0;
+        int stacksThisTime = 0, heapHolds = 0;
         var quiet = Read(last);   // the times when the thread last answered promptly, to measure a hold from
         while (true)
         {
             Thread.Sleep(Poll);
             long now = Environment.TickCount64;
-            // the watch itself didn't run for a while (the PC asleep, or everything starved): that says nothing of the window
-            if (now - last > 3000) Interlocked.Exchange(ref _stamp, now);
+            // the watch itself didn't run for a while (the PC asleep, or everything starved): that says nothing of the window;
+            // nor does a hold of every thread by HeapReturn, whose own line has it, unless the window's was held already: a
+            // stack read then (a copy of the whole process) would take the memory it had just given back
+            if (now - last > 3000 || heldFrom == 0 && (HeapReturn.Holding || HeapReturn.Holds != heapHolds)) Interlocked.Exchange(ref _stamp, now);
+            heapHolds = HeapReturn.Holds;
             last = now;
             if (Interlocked.CompareExchange(ref _asked, 1, 0) == 0)
             {
@@ -96,6 +105,7 @@ sealed class WindowWatch
                 continue;
             }
             if (heldFrom == 0) heldFrom = stamp;
+            Interlocked.Exchange(ref _heldAt, now);
             if (Debugger.IsAttached) continue;
             // (the last few of a session's stacks kept for holds of 3 s or more: a dozen short ones mustn't leave the long one
             // that matters unexplained)
@@ -140,6 +150,7 @@ sealed class WindowWatch
     /// a second, and the watch must go on).</summary>
     void LogStack(long held) => new Thread(() =>
     {
+        Interlocked.Increment(ref _reading);
         try
         {
             var took = Stopwatch.StartNew();
@@ -175,6 +186,7 @@ sealed class WindowWatch
                 + string.Join(" < ", frames.Take(32)) + (frames.Count > 32 ? $" < ... {frames.Count - 32} more" : ""));
         }
         catch (Exception e) { _log($"window: held {Secs(held)} s; its stack couldn't be read ({e.GetType().Name}: {e.Message})"); }
+        finally { Interlocked.Decrement(ref _reading); }
     }) { IsBackground = true, Name = "window watch stack" }.Start();
 
     static string? Frame(ClrStackFrame f)
