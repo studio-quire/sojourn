@@ -453,7 +453,9 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
                     except ApiError as e:
                         return error(f"not an object, person in view or landmark: {e}")
         else:
-            m = re.fullmatch(r"\s*(-?[\d.]+)\s*[, ]\s*(-?[\d.]+)\s*(?:[, ]\s*(-?[\d.]+))?\s*", to)
+            # (in brackets too: "[80, 224]" from the quick model was taken for a region's name, and the grid's "Unable to
+            # resolve simulator named: [80, 224]" read out to a tester's friend, twice, 2026-12-07)
+            m = re.fullmatch(r"\s*[\[(<]?\s*(-?[\d.]+)\s*[, ]\s*(-?[\d.]+)\s*(?:[, ]\s*(-?[\d.]+))?\s*[\])>]?\s*", to)
             if m:
                 target = (float(m[1]), float(m[2]), float(m[3]) if m[3] else region[2])
             elif (found := await by_name(to)) is not None:

@@ -2222,6 +2222,30 @@ guess wrong (#583). Read (Claude Opus 5.5, with `tools/ridelog.py` for its two r
 - The two rides (a rollercoaster, 3 min; a bumper car she drove by the arrows, 2 min) had nothing wrong in the log.
   The parcel's music stream refused connections all evening, tried about twice a minute, logged only.
 
+### Up the steps into a jazz club (her friend, 0.1.0.1396, 2026-12-07 evening)
+
+On the line (#64): there should be a way to walk up steps; she couldn't get into a jazz club by herself. Log
+`tester-friend-3-20261208T024248-3bb19c`, her note: the assistant isn't helping, so she doesn't know how to climb the
+stairs. Read (Claude Opus 5.5): an event's teleport landed her on the club's red carpet outside (feet 20.8 m). Seven
+requests to the assistant in six minutes (the quick model, Haiku 5.5: nearby, look, go). Its first walk was to a
+welcome-gift object outside, "out of reach, 2 metres short"; the rest to spots it judged from its pictures (80, 224;
+86, 219; 88, 215; 92, 211), saying each time that the arched doorway was up steps behind a low stone wall and that it
+couldn't find a way onto them. The app's walks went where they were sent, two of them up onto a floor a metre
+higher (feet 21.9; "2 stretches", her floor 20.77, the end's 21.80), where she stood at the end; whether that's
+inside the log can't say. One other person was 30 to 35 m off, past the building, and nothing inside was ever walked
+to. Twice the grid's "Teleport failed. Unable to resolve simulator named: [80, 224]" was read to her: the assistant's
+go with its place in brackets, which the tool took for a region's name (it now reads brackets as a place).
+- Told her (#65): walks do climb steps; the way in is to walk to someone or something inside (People nearby, Enter,
+  Walk to; `//go` and a name, `//go tp` beside them; Objects' filter for a dance floor, tip jar or stage), and the
+  assistant asked the same way.
+- Built: `prompt-access.md` says so to the assistant: into a building, through a door or up steps, go to a person or
+  a named thing inside by its id from nearby, not to an x,y,z judged from a look, with why (the app's walk finds its
+  own way to a person or thing; a spot off a picture is short of the door or behind a wall), a teleport beside
+  someone inside when a walk finds no way, and to ask for a name rather than try spot after spot. On a made-up scene
+  of this one (a landing point, a wall, steps, a tip jar and a dance ball inside, one person 31 m off; the quick
+  model as an agent, two runs each): with the old prompt both went to the doorway's judged 86, 219, 22; with the new,
+  to a thing inside by its id. Not run in the app. `go` takes "[x, y]" and "(x, y, z)" as a place.
+
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
 An independent review (Claude Opus 5.5, reading the code beside Radegast's source and NVDA's, JAWS's and Microsoft's
