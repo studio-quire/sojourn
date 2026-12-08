@@ -71,7 +71,7 @@ SW = {
     "throwing": re.compile(rf"^throwing {PART}( to \w+)?(, across the border)?: was (.*?); touching .*?guide rails within 60 m: (\d+){TAIL}"),
 }
 AFTER = re.compile(r'^after (\d+) ms: (\S+)(?: \("(.*?)"\))?; guide rails (changed|unchanged)')
-GUIDES_LATER = re.compile(r"^guide rails (changed|still unchanged) 3 s after")
+GUIDES_LATER = re.compile(r"^guide rails (changed|still unchanged) ([\d.]+) s after")
 PASSED = re.compile(r"^passed the (facing|trailing) switch at (-?[\d.]+),(-?[\d.]+) said (\w+), other (\w+): now (.*?) "
                     r"\((-?[\d.]+) m from this line, (-?[\d.]+) from the other\) at (\d+) m/s, at (.*?) (-?[\d.]+),(-?[\d.]+)$")
 TRACK = re.compile(r"^track from (.*?) ?(-?[\d.]+), (-?[\d.]+), (-?[\d.]+) heading (\d+) at (\d+) m/s")
@@ -354,7 +354,10 @@ class Log:
                                 ("faults", r"([\d,]+) hard faults? \(pages read back from disk\) in the last"),
                                 ("free", r"the PC ([\d.]+) GB free of"), ("of", r"GB free of ([\d.]+)"),
                                 ("pc_committed", r"([\d.]+) GB committed of [\d.]+"), ("pc_limit", r"GB committed of ([\d.]+)"),
-                                ("pc_faults", r"its programs' hard faults ([\d,]+)")):
+                                ("pc_faults", r"its programs' hard faults ([\d,]+)"),
+                                # (from the build after 0.1.0.1400: what of the world the app holds, and the reach asked)
+                                ("regions", r"(\d+) regions? with [\d,]+ prims known"), ("prims", r"regions? with ([\d,]+) prims known"),
+                                ("reach", r"the region sending what's within (\d+) m")):
                     if g := re.search(rx, x):
                         d[key] = float(g[1].replace(",", ""))
                 self.memory.append((ev.t, d))
@@ -618,7 +621,7 @@ def switch_events(log, seat, evs):
             elif (m := AFTER.match(s)) and last_throw:
                 last_throw.update(ms=int(m[1]), became=m[2], guides=m[4])
             elif (m := GUIDES_LATER.match(s)) and last_throw:
-                last_throw["guides"] = "changed 3 s after" if m[1] == "changed" else "still unchanged 3 s after"
+                last_throw["guides"] = f"{m[1]} {m[2]} s after"
             elif m := PASSED.match(s):
                 want = (m[1], m[4], m[5])
                 point = (float(m[2]), float(m[3]))
@@ -826,6 +829,8 @@ def pc_section(log, t0, t1):
             line += f"; the PC's free memory {rng('free')}{f' of {total:g}' if total else ''}, lowest at {hms(low[1])}"
         if faults:
             line += f"; the app's hard faults a minute a median {med(faults):.0f}, {max(faults):.0f} at most"
+        if any("prims" in d for _, d in mem):
+            line += f"; {rng('prims', ' prims')} of {rng('regions', ' regions')} known, the region asked for what's within {rng('reach', ' m')}"
         out.append(line)
     else:
         out.append("no memory lines" + ("" if log.has["memory lines"] else f" in this log ({FIRST_SEEN['memory lines']})"))
