@@ -19,6 +19,7 @@ grid unless the script says so).
 - `publish.py`, `publish/`: the public snapshot (docs/publishing.md).
 - Languages: `lang.py` (the catalogs: `check` every entry in every language, `scan` for strings no catalog has, `missing`/`merge` for a translator's batch; docs/languages.md).
 - `relay.py`, `relay/`: Studio Quire's relay for the assistant (deploy, tokens, spending, the logs testers send, their messages to us and our replies; `relay/README.md`). `logcheck/`: the filter for those logs on a synthetic log (`dotnet run`).
+- `ridelog.py`: the rides in a tester's session log, read out of it (`local/relay-logs`, the newest by default): each seat that moved with its regions, how it was driven, its crossings (the clean ones as medians and worst, each one that wasn't with its numbers and the app's words), the vehicle's stops and lost tracks beside the crossing or switch they followed, each rail switch met (said, W, throws, refusals, the line taken; FLAG on a throw tried that didn't happen), and the PC's memory and window holds meanwhile; `--timeline` for a ride's or a time window's lines in order. Run it before reading a ride by grep.
 - `dev_time.py`: when the evening's Access dev session starts (`docs/dev-session.md`), from when testers were active on the line; written to `local/dev-session.json` for Scry.
 
 ## Headset and performance
