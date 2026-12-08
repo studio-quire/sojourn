@@ -2116,7 +2116,8 @@ marked jump taken as recorded.
 - The trains before it (11:59 to 12:54, her partner asking her to check them): the Christmas Rusher (81 crossings), the
   Fylingdale Flyer (13), the Gryphon Express (13) and the Yule Flyer (11): 118 crossings, no start-over, the keys never
   let go at a border; the region's reply a median 82 ms (118 at most), the pool's longest wait 2 ms, the seat a median
-  447 ms after (954 at most), not sent by the line's writing at 16. Which of them have his one-line change isn't known.
+  238 ms after (2257 at most, six over a second), not sent by the line's writing at 16 (the seat's figures corrected
+  2026-12-07 by `tools/ridelog.py`: 447 and 954 had come of sorting the signed values as text). Which of them have his one-line change isn't known.
   Her "Stopped"s are hers, or the track's end (12:32, 12:53). Tenera's switch took her three tries (12:38-12:42): called right each time, the throw a moment after she'd passed it at 10 m/s, then thrown at 5.
 - Tenera's switch, read again by the evening's dev session (Claude Opus 5.5, 2026-12-07): its stand (Tenera 191, 240,
   the Crumbi Junction wye) is 65 m past the border from Webworm. Each time it was said at 60 m, a second before the
@@ -2131,7 +2132,27 @@ marked jump taken as recorded.
   instead of throwing it, the same again throwing that. On the local grid (the rail switches step, 67 of 67): a switch
   10 m inside Atelier East thrown from Atelier in a second, heard set by the visitor; backing past the second switch,
   Shift+W said the first, threw nothing, and threw it at the second press. Not seen on Second Life: whether its region
-  acts on a touch from the region beside it (the viewer sends its clicks there the same way).
+  acts on a touch from the region beside it (the viewer sends its clicks there the same way). In 0.1.0.1396 (package
+  check 55 of 55), sent to her with what happened at the wye (#576), a log asked for if a throw near a border doesn't
+  take.
+- Found the same evening by the agent that wrote `tools/ridelog.py` (the rides in a log read out of it: crossings,
+  the vehicle's stops, each switch met, the PC; The builders' line, above), reading her two logs of
+  12-06 with it:
+  - Her trains read still between updates: 19 of 425 looks along the track in the morning's log say "at 0 m/s" at 10,
+    one in the second of her refused Shift+W. A throw's two checks (none ahead, one just passed) went by the speed
+    at that moment, so on such a read a late press would have thrown the next stand, now that a border doesn't refuse
+    it. The switch code goes by the seat's motion as last seen moving, for 2.5 s (`docs/access-app.md` > Rail switches,
+    Throwing). On the local grid with a seat that hops 6 m every 2 s: three presses past a switch each say none is
+    ahead; with the hold off, the second threw the switch behind her.
+  - Bear Pause, 18:21:35 that evening: her throw went Branch to Main in a second and the app then said the stand might
+    be out of order, its 26 rails "unchanged" 3 s on, all of them phantom, so only their names could have changed and
+    the log doesn't say whether any had answered. Now said only when every rail was read again since the throw, and
+    the log counts them.
+  - Gramsby, 18:17: a join with no stand, set for the other line, said at 14 m at 5 m/s (held until near, as such
+    joins spring); W twice and Shift+W just past it got "No switch within 60 metres", where a stand just passed is
+    said as behind her. Nothing went wrong after it. Left.
+  - At five of that evening's crossings the view's loading waited 0.4 to 1.4 s on its own four threads, `//ride`
+    recording; the pool 0 ms at each. Not the crossing's.
 - `tester-20261206T152109-fadf71` (10:04 to 10:21), her note: following her partner seemed to stop, though she hadn't told it
   to. Following from 10:19:42; at 10:19:46 "Walking 4 metres to" a rug in the hall, not from the objects list (its
   actions are logged), so a `//go` most likely, and a walk ended a follow without a word. She doesn't recall it (#567).
@@ -2150,9 +2171,11 @@ short, saying it was walking her into it. By walk mode she did it (18:52).
   trims; now trimmed. One slash for two has said eight of her commands aloud since 11-01 ("/touch ...", "/follow
   ...", "/links", "/sendlog"): now it runs the command, unless a gesture has those words.
 - The ride before it (#570: derailed lots), the Yule Flyer on Bellisseria's line from Campwich Forest, 18:05 to 18:41, 54
-  crossings: the track lost eight times (Deermoor, Epsom Quarry, Bentwhistle, Gully Wash, Moose Lodge, Naughty Pine, Idlewood,
-  Bearadise), six within 7 s of a border, most on curves of rails 2 to 4 m long, at 5 m/s three times, 10 four, 20 once; the
-  morning's 118 crossings had none so. And one start-over, into Bearadise at 18:38:16, the region's reply 4263 ms (80-95
+  crossings: the track lost nine times at eight places (Deermoor, Epsom Quarry, Bentwhistle, Gully Wash, Moose Lodge twice, the
+  second a start at 1 m/s 78 s after the first, Naughty Pine, Idlewood, Bearadise; nine by `tools/ridelog.py`, 2026-12-07,
+  where the first read had eight), six within 7 s of a border (Epsom Quarry's and Bentwhistle's are one spot, 3 m from the
+  border between them, met from each side; Moose Lodge's first 4 m from The Brambles' edge), most on curves of rails 2 to 4 m long, at 5 m/s three times, 10 four, 20 once; the
+  morning's 118 crossings had none so. And one start-over, into Bearadise at 18:38:16, the region's reply 4263 ms (71-113
   elsewhere), release and take at +4999 ms. Ours not slow: the pool 0 ms, `//ride` recording meanwhile. Told her, with the
   places for her partner (#571).
 

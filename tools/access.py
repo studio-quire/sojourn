@@ -14793,6 +14793,52 @@ def rail_switches(run):
         run.check("Shift+W again throws the one it said", got and got["text"] == "Switch set to the branch, East Yard.",
                   (got or {}).get("text") or " | ".join(e.get("text") or "" for e in said_since(m)))
         run.heard_by_visitor("(the stand set by it)", lambda d: d["msg"] == "switch Branch", n, 8, "switch Branch")
+
+        # a seat its script moves in steps reads still between them (her trains: 19 of 425 looks along the track on
+        # 2026-12-06 read 0 m/s at 10, one in the second of a Shift+W), and a throw's checks go by whether she's riding
+        # on. The visitor's cart hopping 6 m every 2 s (moving, by how it moved, for 0.8 s after each hop; still for
+        # the 1.2 s after) from 8 m short of the second switch on a line of its own; past it, none ahead, Shift+W three
+        # times 0.7 s apart, so at least one lands on a still read: none throws the switch behind her
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
+        say_in_app("//stand")
+        time.sleep(1.5)
+        try:
+            v("derez Walk Kart", timeout=15)
+        except Exception:
+            pass
+        visitor_tp(b - 10, y - 9, g(b) + 1.5)
+        time.sleep(1.5)
+        cart = v(f"cart {b - 8} {y - 3} {g(b) + 0.4} hop 6 2", timeout=60)
+        if run.check("(the visitor's hopping cart is out)", cart.startswith("cart"), cart):
+            visitor_tp(a + 15, y + 9, g(a) + 1.5)   # back in chat range of both stands
+            go_tp(run, "the tester beside the cart", b - 9, y - 5, g(b) + 1.5)
+            m = mark()
+            say_in_app("//sit Walk Cart")
+            run.expect("//sit sits on the cart, which sets off", ["Sitting on Walk Cart"], m, 10)
+            key("f3")
+            wait_focus(lambda d: d["id"] == "walkPad", 5)
+            past = wait(lambda: (lambda x: x if x > b + 3 else None)(walk_pos()[0]), 20, 0.2)
+            n = visitor_n()
+            m = mark()
+            for _ in range(3):
+                key("shift+w")
+                time.sleep(0.7)
+            time.sleep(1.5)
+            said = [e.get("text") or "" for e in said_since(m)]
+            refused = [t for t in said if t.startswith("No switch ahead to throw")]
+            run.check("on a seat that reads still between its steps, Shift+W past the switch says none is ahead, each of three times",
+                      past and len(refused) == 3, " | ".join(t for t in said if "witch" in t) + f" (past it at {past}, now at {walk_pos()[0]:.1f})")
+            sets = [l for l in (v(f"heard 50 since {n}") or "").splitlines() if '"switch Main"' in l or '"switch Branch"' in l]
+            run.check("(and throws nothing behind her)", not sets, " | ".join(sets))
+            key("esc")
+            wait_focus(lambda d: d["id"] == "chatInput", 5)
+            say_in_app("//stand")
+            time.sleep(1)
+            try:
+                v("derez Walk Cart", timeout=15)
+            except Exception:
+                pass
         key("esc")
         wait_focus(lambda d: d["id"] == "chatInput", 5)
         logs = sorted((OUT / "app" / "logs").glob("*.log"), key=lambda p: p.stat().st_mtime)
@@ -14837,6 +14883,30 @@ def switch_across(run):
             break
     if not run.check("(ground for a switch by Atelier East's west edge)", y is not None, ""):
         return
+    # first, a stand out of order: it changes and says so, its rails never told. Said after the setting, since every
+    # rail's name was read again and none had changed (rails that don't answer are said nothing of: at Bear Pause on
+    # 2026-12-06 a working stand was called perhaps out of order)
+    gs = api("TesselAgent", "ground", points=[[60, y]])["heights"][0]
+    if gs is not None:
+        visitor_tp(64, y + 8, gs + 1.5)
+        time.sleep(1.5)
+        stuck = v(f"switch 60 {y} {gs} 136 stuck", timeout=90)
+        if run.check("(the visitor's stuck switch is out)", stuck.startswith("switch"), stuck):
+            go_tp(run, "the tester beside it", 54, y - 2, gs + 1.5)
+            m = mark()
+            say_in_app("//switch")
+            run.expect("//switch says it", ["Switch", "set to the main line"], m, 10)
+            m = mark()
+            say_in_app("//switch flip")
+            run.expect("//switch flip throws its stand", ["Switch set to the branch, East Yard."], m, 10)
+            run.expect("and says its guide rails didn't follow", ["Its guide rails didn't change", "may be out of order"], m, 10)
+            logs = sorted((OUT / "app" / "logs").glob("*.log"), key=lambda p: p.stat().st_mtime)
+            log = logs[-1].read_text(encoding="utf-8", errors="replace") if logs else ""
+            line = re.findall(r"switch: guide rails still unchanged 3 s after, (\d+) of (\d+) read again since the throw", log)
+            run.check("(the log says every rail was read again since the throw)", line and line[-1][0] == line[-1][1] and int(line[-1][1]) >= 2,
+                      str(line[-1]) if line else "no such line")
+        clear_owned(COURSE_REGION, visitor_id())
+        time.sleep(2)
     visitor_tp(14, y + 8, h + 1.5)
     time.sleep(1.5)
     made = v(f"switch 10 {y} {h} 135", timeout=90)
@@ -16098,6 +16168,9 @@ def replay_drive(run, name, pts, end, y, gz, what, jump=False):
         run.check("over the ramp the seat was in the air, by the session log", re.search(r"air: the seat .* in the air", tail),
                   " | ".join(re.findall(r"air: .*", tail)[:3]) or "no air lines")
     return bool(finished)
+
+
+def vehicle_stop(run):
     """Stopping a vehicle by its controls (Walk/WalkMode.Stop.cs; the blind tester's freight train ran off the end of its
     track, 2026-11-01). On a flat stretch of Atelier East: the visitor's kart as a car, driven by a held Up, stopped by
     Space with Up still held (the back control held, let go as it's nearly still: it never backs); then its kart as a

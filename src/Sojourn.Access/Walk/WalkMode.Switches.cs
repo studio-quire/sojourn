@@ -80,8 +80,9 @@ public sealed partial class WalkMode
     /// said as it comes into the way ahead, and the next one ahead read again now and then in case it changed.</summary>
     void SwitchTick(Body b, long now)
     {
+        if (b.Sitting && Speed(b) > 1f) (_rideVel, _rideVelAt) = (new Vector2(b.Vel.X, b.Vel.Y), now);
         if (!b.Sitting || _set.WalkMode("switch") == "off") { _switchPending.Clear(); _railTrack = null; return; }
-        float speed = Speed(b);
+        float speed = RideSpeed(b);
         if (speed > 1f) _switchMovedAt = now;
         _switchAhead = AheadFor(speed);
         _switchLook = _switchAhead + 30;
@@ -149,7 +150,7 @@ public sealed partial class WalkMode
             }
             // a join set for the other line usually springs for the train as it nears (Sinica and Euclidia on 903, within
             // seconds of being said): held until it's close enough for that to have happened
-            if (fresh.Junction is { Kind: RailTrack.Kind.Trailing, Verdict: RailTrack.Verdict.Against } && along > MathF.Max(20f, Speed(now) * 2.5f))
+            if (fresh.Junction is { Kind: RailTrack.Kind.Trailing, Verdict: RailTrack.Verdict.Against } && along > MathF.Max(20f, RideSpeed(now) * 2.5f))
             {
                 _switchHeldTill[s.Id] = Environment.TickCount64 + 1000;
                 _switchPending.Add(s.Id);
@@ -158,7 +159,7 @@ public sealed partial class WalkMode
             _switchSaidAt = Environment.TickCount64;
             Told(fresh);
             // under a second and a half away it's said as just ahead: too near to throw, but which way it takes you
-            var line = Sentence(fresh, along < Speed(now) * 1.5f ? "just ahead" : $"in {SwitchMetres(along)}");
+            var line = Sentence(fresh, along < RideSpeed(now) * 1.5f ? "just ahead" : $"in {SwitchMetres(along)}");
             SwitchLog($"said \"{line}\" of {PartWords(fresh)}{JunctionLogWords(fresh)}");
             Cue("switch", CueSounds.Cue.Switch, line, now, MathF.Atan2(fresh.Pos.Y - now.Pos.Y, fresh.Pos.X - now.Pos.X));
         }
@@ -468,7 +469,27 @@ public sealed partial class WalkMode
     static float Flat(Vector3 a, Vector3 b) => Vector2.Distance(new(a.X, a.Y), new(b.X, b.Y));
 
     /// <summary>The way the person goes: seated and moving, the seat's way; seated and still, its facing; else theirs.</summary>
-    float Way(Body b) => b.Sitting ? (Speed(b) > 0.5f ? MathF.Atan2(b.Vel.Y, b.Vel.X) : b.Yaw) : Facing(b);
+    float Way(Body b) => !b.Sitting ? Facing(b)
+        : Speed(b) > 0.5f ? MathF.Atan2(b.Vel.Y, b.Vel.X)
+        : RideHeld ? MathF.Atan2(_rideVel.Y, _rideVel.X) : b.Yaw;
+
+    // The seat's motion as last seen moving. A seat its script moves has no velocity of its own, and Me()'s estimate
+    // from how it moved lasts 0.8 s after its last change of place, so between a train's updates it reads still: 19 of
+    // 425 looks along the track on the blind tester's trains read 0 m/s at 10 (her log of 2026-12-06), one of them in
+    // the second of a Shift+W. Whether she's riding on, how fast and which way go by this for 2.5 s after the last
+    // moving read, so a throw's checks (one behind her, one just passed) don't lapse on such a read. After a real
+    // stop she counts as riding on for that long.
+    Vector2 _rideVel;
+    long _rideVelAt = -1_000_000;
+
+    bool RideHeld => Environment.TickCount64 - _rideVelAt < 2500;
+
+    /// <summary>The seat's speed now, or seated and reading still, its last moving speed within the last 2.5 s.</summary>
+    float RideSpeed(Body b)
+    {
+        float now = Speed(b);
+        return now > 1f || !b.Sitting || !RideHeld ? now : _rideVel.Length();
+    }
 
     /// <summary>In the way ahead: on the track, up to <paramref name="range"/> along it from where the seat is now; with no
     /// track known, the straight band (InWayAhead).</summary>
@@ -557,7 +578,7 @@ public sealed partial class WalkMode
         if (key == _railLogged && (now - _railLoggedAt < 15_000 || Speed(b) < 1f)) return;
         _railLogged = key;
         _railLoggedAt = now;
-        SwitchLog($"track from {S.Region?.Name} {b.Pos.X:0.0}, {b.Pos.Y:0.0}, {b.Pos.Z:0.0} heading {Deg(yaw):0} at {Speed(b):0} m/s,"
+        SwitchLog($"track from {S.Region?.Name} {b.Pos.X:0.0}, {b.Pos.Y:0.0}, {b.Pos.Z:0.0} heading {Deg(yaw):0} at {Speed(b):0} m/s{(Speed(b) <= 1f && RideSpeed(b) > 1f ? $" (reading still between updates: {RideSpeed(b):0} m/s a moment ago)" : "")},"
             + $" {track.StartOffset:0.0} m off its rail: {track.Rails.Count} rails, {track.Length:0} m, ends: {track.Ends};"
             + $" {named} named rails around, {railShapedUnnamed} rail-shaped not named yet; rails: {string.Join(" > ", track.Rails.Select(RailWords))}"
             + (track.Junctions.Count == 0 ? "" : "; " + string.Join("; ", track.Junctions.Select(j =>
@@ -789,7 +810,7 @@ public sealed partial class WalkMode
         if (await TheSwitchAsync(b) is not { } s) { Line($"No switch within {Bearings.Metres(SwitchAsk)} to throw."); return; }
         // riding on, one behind her is passed: W says it, a throw would only change it behind her. (Only one behind: a
         // stand ahead that isn't placed on the track, a rail's names not come yet, is thrown as before)
-        if (b.Sitting && Speed(b) > 1f && !WayAhead(b, Way(b), s, _switchLook, out _) && Behind(b, s))
+        if (b.Sitting && RideSpeed(b) > 1f && !WayAhead(b, Way(b), s, _switchLook, out _) && Behind(b, s))
         { Line($"No switch ahead to throw: the nearest is {WhereWords(b, s)}."); return; }
         if (!s.Stand) { Line("That switch has no switch stand to throw it by."); return; }
         // a press meant for the switch she was just told of, a moment after passing it, doesn't throw the next one (her
@@ -821,6 +842,7 @@ public sealed partial class WalkMode
             var part = TouchPartOf(here, s.LocalId);
             if (part == null) { Line("The switch isn't here any more."); return; }
             long t0 = Environment.TickCount64;
+            var thrownAt = DateTime.UtcNow;
             SwitchLog($"throwing {PartWords(s)}{(to != null ? " to " + to : "")}{(across ? ", across the border" : "")}: was {was ?? "unknown"}; touching "
                 + $"{(part.LocalID == s.LocalId ? "the root" : $"{part.Properties?.Name?.Trim() ?? "a part"} (local {part.LocalID})")}, "
                 + $"{part.Scale.X:0.#}x{part.Scale.Y:0.#}x{part.Scale.Z:0.#}; guide rails within 60 m: {guides.Count}{JunctionLogWords(s)}");
@@ -864,7 +886,7 @@ public sealed partial class WalkMode
                 Cue("switch", CueSounds.Cue.SwitchThrown, line, pos, yaw);
                 // the Pawpaw Wye report (SL feedback, 2025-12): a stand that changed while its guides didn't. Watched
                 // after the throw is done, so neither the setting nor a throw straight back waits for it
-                if (guides.Count >= 2 && !guidesMoved) _ = GuidesAfterAsync(here, guides);
+                if (guides.Count >= 2 && !guidesMoved) _ = GuidesAfterAsync(here, guides, thrownAt);
             }
             else if (was == null && guidesMoved) Cue("switch", CueSounds.Cue.SwitchThrown, "Switch thrown: its guide rails changed, but its stand doesn't say which way.", pos, yaw);
             else Written(was == null ? "Touched the switch stand; no change seen." : $"The switch didn't change: still {SettingWords(now)}.");
@@ -894,9 +916,9 @@ public sealed partial class WalkMode
     /// go to and she passed it within the last 3 s of travel (15 m at least); else null.</summary>
     RailSwitch? JustPassed(Body b, RailSwitch target)
     {
-        if (!b.Sitting || Speed(b) <= 1f || _switchLastTold.Id == target.Id || Environment.TickCount64 - _switchLastTold.At > 60_000) return null;
+        if (!b.Sitting || RideSpeed(b) <= 1f || _switchLastTold.Id == target.Id || Environment.TickCount64 - _switchLastTold.At > 60_000) return null;
         if (_switches.FirstOrDefault(x => x.Id == _switchLastTold.Id) is not { } last) return null;
-        return !WayAhead(b, Way(b), last, _switchLook, out _) && Behind(b, last) && Flat(last.Pos, b.Pos) < MathF.Max(15f, Speed(b) * 3f) ? last : null;
+        return !WayAhead(b, Way(b), last, _switchLook, out _) && Behind(b, last) && Flat(last.Pos, b.Pos) < MathF.Max(15f, RideSpeed(b) * 3f) ? last : null;
     }
 
     (UUID Id, long At) _switchLastTold;
@@ -908,8 +930,12 @@ public sealed partial class WalkMode
         return (s.Pos.X - b.Pos.X) * MathF.Cos(yaw) + (s.Pos.Y - b.Pos.Y) * MathF.Sin(yaw) < -2f;
     }
 
-    /// <summary>A thrown stand's guide rails, watched for 3 s: unchanged, said, as switch lines are (written in the history too).</summary>
-    async Task GuidesAfterAsync(RegionWorld here, Dictionary<uint, (bool Phantom, string Name)> guides)
+    /// <summary>A thrown stand's guide rails, watched for 3 s: unchanged, said, as switch lines are (written in the history
+    /// too), but only if every one's name was read again since the throw. A rail's new name comes only when asked for,
+    /// and where both rails are phantom the name is all that changes, so rails that didn't answer look unchanged: at
+    /// Bear Pause (the blind tester's ride of 2026-12-06) a stand that went to Main in a second was called perhaps out
+    /// of order, its 26 rails "unchanged", with nothing in the log to say whether any had answered.</summary>
+    async Task GuidesAfterAsync(RegionWorld here, Dictionary<uint, (bool Phantom, string Name)> guides, DateTime thrownAt)
     {
         bool moved = false;
         Task? ask = null;
@@ -919,8 +945,10 @@ public sealed partial class WalkMode
             if (ask is null or { IsCompleted: true }) ask = RenewGuidesAsync(here, guides);
             moved = GuidesMoved(here, guides);
         }
-        SwitchLog($"guide rails {(moved ? "changed" : "still unchanged")} 3 s after: {GuidesWords(here, guides)}");
-        if (moved || !_set.WalkText("switch")) return;
+        int read = guides.Keys.Count(id => !here.Prims.TryGetValue(id, out var gp) || Sojourn.Core.Agents.ObjectViews.FetchedAt(here, gp) >= thrownAt);
+        SwitchLog($"guide rails {(moved ? "changed" : "still unchanged")} 3 s after, {read} of {guides.Count} read again since the throw"
+            + $"{(!moved && read < guides.Count ? " (not all: nothing said of it)" : "")}: {GuidesWords(here, guides)}");
+        if (moved || read < guides.Count || !_set.WalkText("switch")) return;
         const string line = "Its guide rails didn't change, though: the stand may be out of order.";
         History(line);
         Line(line, history: false);

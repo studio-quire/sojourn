@@ -1059,20 +1059,38 @@ static class Program
 
     /// <summary>A cart to drive (Sojourn Access's walk mode, seated): a box with a sit target whose script takes the
     /// sitter's movement keys and moves itself 0.3 m along its facing for each forward or back control event, turns 6
-    /// degrees for each left or right, and says the first press of each ("cart: forward", "cart: left").</summary>
+    /// degrees for each left or right, and says the first press of each ("cart: forward", "cart: left"). With hop METRES
+    /// SECONDS, while sat on it also moves itself that far along its facing every so many seconds: a seat its script
+    /// moves in steps, as a train on rails is, which reads as still between them.</summary>
     static async Task<string> Cart(string rest)
     {
-        if (NameAndPos(rest, "Walk Cart") is not var (name, pos)) return "ERR cart [NAME] X Y Z";
+        const string usage = "ERR cart [NAME] X Y Z [hop METRES SECONDS]";
+        float hop = 0, every = 0;
+        var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        int at = words.IndexOf("hop");
+        if (at >= 0)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (at + 2 >= words.Count || !float.TryParse(words[at + 1], System.Globalization.NumberStyles.Float, inv, out hop)
+                || !float.TryParse(words[at + 2], System.Globalization.NumberStyles.Float, inv, out every) || hop <= 0 || hop > 10 || every <= 0) return usage;
+            words.RemoveRange(at, 3);
+            rest = string.Join(" ", words);
+        }
+        if (NameAndPos(rest, "Walk Cart") is not var (name, pos)) return usage;
         var sim = client.Network.CurrentSim;
         var box = await RezBox(pos, new Vector3(1.6f, 1.0f, 0.4f));
         if (box == null) return "ERR no object came back";
         Named(box.LocalID, name);
         var script = await UploadScript("Walk cart",
-            "integer K; default { state_entry() { llSitTarget(<0, 0, 0.7>, ZERO_ROTATION); "
+            "integer K; float HOP = " + hop.ToString(System.Globalization.CultureInfo.InvariantCulture) + "; float EVERY = "
+            + every.ToString(System.Globalization.CultureInfo.InvariantCulture) + "; "
+            + "default { state_entry() { llSitTarget(<0, 0, 0.7>, ZERO_ROTATION); "
             + "K = CONTROL_FWD | CONTROL_BACK | CONTROL_ROT_LEFT | CONTROL_ROT_RIGHT | CONTROL_LEFT | CONTROL_RIGHT | CONTROL_UP | CONTROL_DOWN | CONTROL_LBUTTON; "
             + "llSay(0, llGetObjectName() + \" ready\"); } "
             + "changed(integer c) { if (c & CHANGED_LINK) { key who = llAvatarOnSitTarget(); "
-            + "if (who != NULL_KEY) llRequestPermissions(who, PERMISSION_TAKE_CONTROLS); else llSay(0, \"cart empty\"); } } "
+            + "if (who != NULL_KEY) { llRequestPermissions(who, PERMISSION_TAKE_CONTROLS); if (HOP > 0) llSetTimerEvent(EVERY); } "
+            + "else { llSetTimerEvent(0); llSay(0, \"cart empty\"); } } } "
+            + "timer() { llSetPos(llGetPos() + <HOP, 0, 0> * llGetRot()); } "
             + "run_time_permissions(integer p) { if (p & PERMISSION_TAKE_CONTROLS) { llTakeControls(K, TRUE, FALSE); llSay(0, \"cart controls taken\"); } } "
             + "control(key id, integer level, integer edge) { vector f = <1, 0, 0> * llGetRot(); "
             + "if (level & CONTROL_FWD) llSetPos(llGetPos() + f * 0.3); if (level & CONTROL_BACK) llSetPos(llGetPos() - f * 0.3); "
@@ -1211,10 +1229,12 @@ static class Program
         bool lengthy = w.Remove("long");
         // slow: the stand takes 1.5 s to answer a touch, as on a busy region
         bool slow = w.Remove("slow");
+        // stuck: the stand changes and says so, its rails never told (a stand out of order)
+        bool stuck = w.Remove("stuck");
         int channel = 133;
         if (w.Count < 3 || !float.TryParse(w[0], out var x) || !float.TryParse(w[1], out var y) || !float.TryParse(w[2], out var z)
             || (w.Count > 3 && !int.TryParse(w[3], out channel)))
-            return "ERR switch X Y Z [CHANNEL] [long] [slow]";
+            return "ERR switch X Y Z [CHANNEL] [long] [slow] [stuck]";
         var sim = client.Network.CurrentSim;
         var stand = await RezBox(new Vector3(x, y + 1.8f, z + 0.6f), new Vector3(0.3f, 0.3f, 1.2f));
         var touch = await RezBox(new Vector3(x, y + 1.8f, z + 0.8f), new Vector3(0.8f, 0.8f, 1.6f));
@@ -1248,9 +1268,9 @@ static class Program
             "default { touch_start(integer n) { llMessageLinked(LINK_ROOT, 0, \"toggle\", llDetectedKey(0)); } }");
         client.Inventory.CopyScriptToTask(touch.LocalID, toucher, true);
         var script = await UploadScript("Walk switch stand",
-            "string status = \"Main\"; integer CH = " + channel + "; integer SLOW = " + (slow ? 1 : 0) + "; "
+            "string status = \"Main\"; integer CH = " + channel + "; integer SLOW = " + (slow ? 1 : 0) + "; integer STUCK = " + (stuck ? 1 : 0) + "; "
             + "set(string s) { status = s; list f = llParseStringKeepNulls(llGetObjectDesc(), [\"~\"], []); "
-            + "llSetObjectDesc(llDumpList2String(llListReplaceList(f, [s], 1, 1), \"~\")); llRegionSay(-7133 - CH, s); llSay(0, \"switch \" + s); } "
+            + "llSetObjectDesc(llDumpList2String(llListReplaceList(f, [s], 1, 1), \"~\")); if (!STUCK) llRegionSay(-7133 - CH, s); llSay(0, \"switch \" + s); } "
             + "default { state_entry() { llSetPrimitiveParams([PRIM_PHANTOM, TRUE]); llListen(CH, \"\", NULL_KEY, \"\"); llSay(0, \"switch ready\"); } "
             + "link_message(integer l, integer n, string m, key id) { if (m == \"toggle\") { if (SLOW) llSleep(1.5); if (status == \"Main\") set(\"Branch\"); else set(\"Main\"); } } "
             + "listen(integer c, string n, key id, string m) { if (llToLower(m) == \"main\") set(\"Main\"); else if (llToLower(m) == \"branch\") set(\"Branch\"); } }");

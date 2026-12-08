@@ -36,11 +36,16 @@ focus elsewhere), so a new step hasn't met the others until a full run has had i
 meets: a list's first fill of the session, held back 3 s (auto-sit's walk down Objects started under it and failed 2 of
 2 alone, having passed in every full run; `select_in` now waits for the fill).
 
-Last full run 2026-11-27, 03:36, on main at `73f3147` (Claude Opus 5.5; after 1240: a seat letting go of the keys
-said, lines the app's own late answers cut said again): all 107 steps in one session, 65 minutes, 2866 of 2867; the
-miss, inventory's unboxing ("the folder has both things that were inside": one of the crate's two listed), passed
-alone after, 76 of 76. The one before, 2026-11-15 at `3b638bd` (build 0.1.0.1139): 2586 of 2587, About Land's "Left
-turns it back" missed once, passed alone. Older full runs are in git's history of this file.
+Last full run 2026-12-07, 19:18, on main at `14dca0a` (build 0.1.0.1396; Claude Opus 5.5, the evening's dev session,
+ten days and some 150 commits after the one before): all 119 steps in one session, 78 minutes, 3145 of 3151. The
+misses: **stopping a vehicle hadn't run since `9f4eeb3`** (2026-12-05), which put the drive-recording step's functions
+in the place of its `def` line and left its body unreachable after `replay_drive`'s return (the run's NameError;
+restored, 46 of 46 alone after); her own deletes' "half a second on is too soon" heard the other refusal ("That changed
+just as you pressed", still not a delete), 35 of 35 alone after; the scripts step's second Space didn't start the
+script again and three checks fell with it, 66 of 66 alone after. A step the list names with no function behind it
+would show only when that step runs: checked now by reading (121 names, none missing). The one before, 2026-11-27 at
+`73f3147` (after 1240): 2866 of 2867, inventory's unboxing missed once, passed alone. Older full runs are in git's
+history of this file.
 
 **The test client's references.** Every element QuireUia's managed UI Automation client (System.Windows.Automation)
 hands out stays a reference in the app's UIA server for as long as QuireUia is connected: GC and finalizers don't let it
@@ -197,9 +202,9 @@ answers no, so the test paces as it did).
 A bot (`tools/visitor`, Access Visitor) talks, IMs, and owns scripted fixtures: a box sending menus, llTextBox,
 permission requests and offers; `dancer` (a dance machine, or worn as a HUD with `hud`, asking an avatar and dancing them
 with its own looping dances, LoopA and LoopB, on `dancetell`) and `danceball` (sitting on it dances you); `facebox` (says each touch's face and surface coordinates); `treasure` (a chest whose
-unnamed lid alone has a script); `sofa` (renames itself while sat on or on a touch); `kart` (a physical LSL car; with `throttle`, a throttle train that says its track ends past `endx`, and with `hover 1` shows its throttle and speed as floating text; `lose N`, `start P` and `quiet 1` for the stop's trials) and `cart` (its script takes the sitter's keys);
+unnamed lid alone has a script); `sofa` (renames itself while sat on or on a touch); `kart` (a physical LSL car; with `throttle`, a throttle train that says its track ends past `endx`, and with `hover 1` shows its throttle and speed as floating text; `lose N`, `start P` and `quiet 1` for the stop's trials) and `cart` (its script takes the sitter's keys; with `hop METRES SECONDS` it also moves itself in steps while sat on, a seat that reads still between them);
 `switch` (a rail switch as the SLRR standard has one: a "Switch Stand" whose description says Main or Branch, a touch
-part, two guide rails that swap their names and phantom; a touch or Main and Branch on its channel set it); `rails`
+part, two guide rails that swap their names and phantom; a touch or Main and Branch on its channel set it; `stuck`, its rails never told); `rails`
 (guide rails laid as given, "Guide" solid and "Alternate Guide" phantom, no scripts) and `stand` (a scriptless "Switch
 Stand" with a description), for a track to follow. Menus
 open on the Applications key's press (`MenuOn`), not by WinForms' ContextMenuStrip, which opens on WM_CONTEXTMENU and
@@ -730,10 +735,16 @@ docstring with its checks in full):
   `track from` and `lines part`/`lines join` lines. `RailTrack.Follow` itself can be run offline on a log's rails
   (with a slack for their rounding). In the first part, after passing both: backing west past the second (the last one
   said), Shift+W a few metres past it says the first instead of throwing it ("You've passed the switch you heard: not
-  thrown. ... Again throws this one."), nothing heard by the visitor, and Shift+W again throws it. Last, across a
-  border (`switch_across`): the visitor's switch 10 m inside Atelier East, the tester on foot in Atelier 6 m short of
-  the border; `//switch` says it, `//switch flip` throws it from there (the visitor hears the stand set; the log's
-  `throwing ..., across the border` line names the part touched), `//switch main` sets it back.
+  thrown. ... Again throws this one."), nothing heard by the visitor, and Shift+W again throws it. Then a seat that
+  reads still between its steps, as her trains do (the visitor's `cart ... hop 6 2`: 6 m every 2 s by its script,
+  moving by the app's estimate for 0.8 s after each hop and still for 1.2): past the second switch, none ahead,
+  Shift+W three times 0.7 s apart, so one at least lands on a still read; each says "No switch ahead to throw" and the
+  visitor hears nothing set (with the hold off, `RideHeld` false, the check fails: run so once, 2026-12-07). Last
+  (`switch_across`), a stand out of order (`switch ... stuck`: it changes and says so, its rails never told): thrown,
+  then "Its guide rails didn't change, though: the stand may be out of order.", the log saying every rail was read
+  again since the throw; and across a border: the visitor's switch 10 m inside Atelier East, the tester on foot in
+  Atelier 6 m short of the border; `//switch` says it, `//switch flip` throws it from there (the visitor hears the
+  stand set; the log's `throwing ..., across the border` line names the part touched), `//switch main` sets it back.
 - `package --check`'s three provider checks fail on a PC with a key in `%LOCALAPPDATA%\Sojourn\secretsssistant` (the
   main PC's since 2026-11-04, from the installed VR app): the saved "claude" gives way to it, while the check's sidecar has
   a LOCALAPPDATA of its own and finds none. Not the build's fault.

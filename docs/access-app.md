@@ -1486,7 +1486,11 @@ Rail Consortium's free tools follow), and first met on real track on 2026-11-02 
   comes up, and the next one again every 4 s) is waited for, up to 3 s, rather than refused. The guide rails within
   60 m of the stand are watched too: if the stand changed and they hadn't 3 s on, it's said after the setting, the throw
   done by then ("Its guide rails didn't change, though: the stand may be out of order", written in the history as switch
-  lines are); a stand without a Status, if they changed,
+  lines are), but only when every one of them was read again since the throw (2026-12-07): a rail's new name comes only
+  when asked for, and where both rails are phantom the name is all that changes, so rails that hadn't answered looked
+  unchanged (at Bear Pause on 2026-12-06 a stand that went to Main in a second was called perhaps out of order, its
+  26 rails "unchanged", and whether any had answered isn't in that log; the line now says "N of M read again since the
+  throw"); a stand without a Status, if they changed,
   "Switch thrown: its guide rails changed, but its stand doesn't say which way." The channel
   commands aren't used: neighbouring stands may share a channel, and a shout would throw them all. A switch across a
   border is thrown from where she is (2026-12-07): the touch goes to the stand's own region, as the viewer's click on
@@ -1501,6 +1505,13 @@ Rail Consortium's free tools follow), and first met on real track on 2026-11-02 
   "You've passed the switch you heard: not thrown. Switch 75 metres ahead, set to the main line, Crumbi Junction.
   Again throws this one." (written in the history; the same press again throws it). Her second try at Tenera's was
   that press, a second late, and went to the junction beyond.
+  Whether she's riding on, for these two checks and the rest of the switch code (how far ahead to look, "just ahead",
+  the way she's going), goes by the seat's motion as last seen moving, for 2.5 s after (`RideSpeed`, `Way`): a seat
+  its script moves has no velocity of its own, and the estimate from how it moved lasts 0.8 s after its last change of
+  place, so a train reads still between updates (19 of 425 looks along the track in her log of 2026-12-06, one in the
+  second of a Shift+W; found by the agent that wrote `tools/ridelog.py`). On such a read a throw would have skipped
+  both checks. After a real stop she counts as riding on for those 2.5 s. The `track from` line says when a look was
+  one ("at 0 m/s (reading still between updates: 10 m/s a moment ago)").
 - Checked offline against the third log's rails (the same code, `RailTrack.Follow` with a slack for the rounding):
   Neumoegen's stand at 101, 135 came out consistent all three ways (its stand said Main, the main line's rails Guides,
   the branch's alternates; she only left northward there, so none of it was ridden through): southbound from the
