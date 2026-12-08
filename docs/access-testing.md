@@ -733,7 +733,13 @@ docstring with its checks in full):
   with "it takes you left; the branch, East Yard, goes right", not the decoy; the status op has the track; a held Up
   holds back the trailing one from far off (set for the other line) and never says the decoy; the log has the
   `track from` and `lines part`/`lines join` lines. `RailTrack.Follow` itself can be run offline on a log's rails
-  (with a slack for their rounding). In the first part, after passing both: backing west past the second (the last one
+  (with a slack for their rounding). Last on that track (`rails_follow_late`): the facing switch's stand scripted
+  (`standscript`) and its own rails renamed 2.5 s after it, all phantom (`rails ... switch 139 2.5`), as the Linden
+  railroad's follow theirs; from a throttle kart at 3 m/s, the stand set to the branch on its channel (`chan`):
+  "The switch ahead now takes you right." within 2.5 s of the rails, the switch still ahead; Shift+W back: "Switch
+  set to the main line, Hill Line.", then "now takes you left" the same; then, within 30 m of it, set to the branch
+  again: said within 3 s (its stand asked each look when near), its side as its rails follow; and nothing of a stand
+  out of order. In the first part, after passing both: backing west past the second (the last one
   said), Shift+W a few metres past it says the first instead of throwing it ("You've passed the switch you heard: not
   thrown. ... Again throws this one."), nothing heard by the visitor, and Shift+W again throws it. Then a seat that
   reads still between its steps, as her trains do (the visitor's `cart ... hop 6 2`: 6 m every 2 s by its script,

@@ -1442,7 +1442,20 @@ Rail Consortium's free tools follow), and first met on real track on 2026-11-02 
   usually springs for the train as it nears (Sinica and Euclidia, 0.1.0.903). Where the rails don't say (two Guides, no other line found, the side too close to
   call), it's the stand's words alone, as before: she can't check, and a wrong side is worse than none. W says the same,
   with both names. The next switch ahead is read again every 4 s, its rails too: if what they do changes, "The switch
-  ahead now takes you right." / "The switch ahead is now set for your line."
+  ahead now takes you right." / "The switch ahead is now set for your line."; if only its stand has, "The switch
+  ahead is now set to the branch, East Yard.", and it's then read again each second for 5 s, so the side is said as
+  soon as its rails follow (`Follow`; the same after a throw). On the Linden track the rails are renamed 1 to 3 s
+  after the stand's description changes, both often phantom, so only names asked for again say it: at Tenera
+  (2026-11-28, the stand changed 32 m ahead) and Crumbi (11-29, 37 m ahead at 10 m/s) the look that saw the stand saw
+  the old rails and the next, 4 s on, came with her train past the switch, on the other line than last said. The log,
+  when they hadn't followed by then: "its rails read 4 times more, the same in the 5 s after the stand changed".
+  Two more things bring the reading forward (2026-12-08). Each look's own scan is held against what was last said,
+  and a difference is read and said at once, not at the next 4 s: a rail's phantom flag comes by itself and its name
+  is then asked again, so the track just followed can already show the change (at Velox on 2026-12-03 the switch
+  went back to the main line a second after it was said, 39 m ahead, as set to the branch and taking her left: the
+  next look's track had its rails the other way, and nothing more was said before the points, 3 s on). And within
+  5 s of travel (30 m at least) the stand's description is asked again each look, one ask, so a stand that changes as
+  the train comes shows in the look after.
 - Names: the region sends a new name only to whoever has the object selected, so a rail renamed by a throw keeps its
   old name here until asked again. Rails with scripts near a switch are asked again each time it's said or read again,
   and any rail whose phantom flag flips (that does come by itself) is asked again at once. Rail-shaped roots (one prim,
@@ -1485,7 +1498,8 @@ Rail Consortium's free tools follow), and first met on real track on 2026-11-02 
   not placed on the track is thrown as before). While a stand with a Status is watched its guide rails aren't asked
   (theirs, some twenty, would queue before the stand's next ask). A switch being read meanwhile (each is read as it
   comes up, and the next one again every 4 s) is waited for, up to 3 s, rather than refused. The guide rails within
-  60 m of the stand are watched too: if the stand changed and they hadn't 3 s on, it's said after the setting, the throw
+  60 m of the stand are watched too: if the stand changed and they hadn't 4.5 s on (3 until 2026-12-08: rails that
+  follow 3 s late could be asked last just before they changed), it's said after the setting, the throw
   done by then ("Its guide rails didn't change, though: the stand may be out of order", written in the history as switch
   lines are), but only when every one of them was read again since the throw (2026-12-07): a rail's new name comes only
   when asked for, and where both rails are phantom the name is all that changes, so rails that hadn't answered looked

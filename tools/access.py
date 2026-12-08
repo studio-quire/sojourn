@@ -14941,7 +14941,7 @@ def switch_across(run):
             run.expect("and says its guide rails didn't follow", ["Its guide rails didn't change", "may be out of order"], m, 10)
             logs = sorted((OUT / "app" / "logs").glob("*.log"), key=lambda p: p.stat().st_mtime)
             log = logs[-1].read_text(encoding="utf-8", errors="replace") if logs else ""
-            line = re.findall(r"switch: guide rails still unchanged 3 s after, (\d+) of (\d+) read again since the throw", log)
+            line = re.findall(r"switch: guide rails still unchanged [\d.]+ s after, (\d+) of (\d+) read again since the throw", log)
             run.check("(the log says every rail was read again since the throw)", line and line[-1][0] == line[-1][1] and int(line[-1][1]) >= 2,
                       str(line[-1]) if line else "no such line")
         clear_owned(COURSE_REGION, visitor_id())
@@ -14998,8 +14998,14 @@ def rail_track(run, y1):
     south, in the old straight band ahead and nearer than either. Seated, stopped, W says the facing switch by its
     distance along the track (60 m), that it takes you left and the branch goes right, not the decoy; a held Up doesn't
     say the trailing one from far off, nor ever the decoy; W's line goes in the chat history; the session log has the
-    track followed and its two places where lines part and join. Called by rail_switches, its kart taken away first."""
+    track followed and its two places where lines part and join. Then the facing switch changing ahead of her, its
+    rails following 2.5 s after its stand as the Linden railroad's do (`rails ... switch`, `standscript`: all phantom,
+    only their names changing; at Tenera and Crumbi on 2026-11-28 and 29 the blind tester's train was past the switch
+    before the next look, 4 s on, and which side it took her was never said): from a throttle kart at 3 m/s, set to
+    the branch on its channel, "The switch ahead now takes you right." within 2.5 s of the rails; and thrown back by
+    Shift+W, "now takes you left" the same. Called by rail_switches, its kart taken away first."""
     import math
+    LAG = 2.5
     xs = list(range(35, 96, 10))
     y2 = ground = None
     for yy in range(46, 200, 4):
@@ -15049,10 +15055,12 @@ def rail_track(run, y1):
     made.append(v(f"stand 80 {y2 - 14} {ground:.2f} Walk Siding.137~Main~Walk Halt~South Siding~South Yard~137", timeout=30))
     visitor_tp(105, y2 + 15, ground + 1.5)
     time.sleep(1.5)
-    made.append(v(f"rails {zr:.2f} {spec(curve + on_north + branch + joining)}", timeout=120))
+    # (the facing switch's own rails, the curve's two after the points and the branch's, follow its stand: LAG s late)
+    made.append(v(f"rails {zr:.2f} {spec(curve[:1] + curve[3:] + on_north + joining)}", timeout=120))
+    made.append(v(f"rails {zr:.2f} {spec(curve[1:3] + branch)} switch 139 {LAG}", timeout=120))
     right = (c[1], -c[0])
-    made.append(v(f"stand {p1[0] + 2.5 * right[0]:.2f} {p1[1] + 2.5 * right[1]:.2f} {ground:.2f} "
-                  "Walk Curve.135~Main~Walk Halt~Hill Line~East Yard~135", timeout=30))
+    made.append(v(f"standscript {p1[0] + 2.5 * right[0]:.2f} {p1[1] + 2.5 * right[1]:.2f} {ground:.2f} "
+                  "Walk Curve.139~Main~Walk Halt~Hill Line~East Yard~139", timeout=40))
     made.append(v(f"stand {p4[0] + 2.5:.2f} {p4[1]:.2f} {ground:.2f} Walk Merge.136~Branch~Walk Hill~Walk Curve~Walk Spur~136", timeout=30))
     if not run.check("the visitor's track is laid: a straight, a curve, a facing and a trailing switch, a decoy beside it",
                      all(not m_.startswith("ERR") for m_ in made), " | ".join(made)):
@@ -15117,12 +15125,91 @@ def rail_track(run, y1):
     run.expect("and puts a beacon on them instead", ["Beacon on " + VNAME], m, 8)
     say_in_app("//beacon off")
     time.sleep(0.5)
+    rails_follow_late(run, y2, ground, LAG)
     logs = sorted((OUT / "app" / "logs").glob("*.log"), key=lambda p_: p_.stat().st_mtime)
     log = logs[-1].read_text(encoding="utf-8", errors="replace") if logs else ""
     tracks = re.findall(r"switch: track from .*", log)
     places = re.findall(r"switch: lines (part|join) ", log)
     run.check("the log has the track followed and the places its lines part and join",
               tracks and "part" in places and "join" in places, (tracks[-1][:300] if tracks else "no track line") + f" | {places}")
+
+
+def rails_follow_late(run, y2, ground, lag):
+    """rail_track's last part: its facing switch, 60 m along from x 40, changed ahead of a throttle kart at 3 m/s, by
+    its channel and then by Shift+W, its rails following `lag` s after its stand each time. Which side it now takes
+    her is to be said within 2.5 s of the rails, the switch still ahead."""
+    say_in_app("//stand")
+    time.sleep(1)
+    try:
+        v("derez Walk Kart", timeout=15)
+    except Exception:
+        pass
+    visitor_tp(40, y2 - 5, ground + 1.5)
+    time.sleep(1.5)
+    kart = v(f"kart 40 {y2} {ground + 0.4:.2f} facing 0 throttle 10", timeout=60)
+    if not run.check("(a throttle kart on the curved track's straight)", kart.startswith("kart"), kart):
+        return
+    go_tp(run, "(the tester beside it)", 39, y2 - 2, ground + 1.5)
+    m = mark()
+    say_in_app("//sit Walk Kart")
+    run.expect("(sitting in it)", ["Sitting on Walk Kart"], m, 10)
+    if not run.expect("(its script takes the keys)", ["kart controls taken"], m, 15):
+        return
+    key("f3")
+    wait_focus(lambda d: d["id"] == "walkPad", 5)
+    time.sleep(3)
+    try:
+        m = mark()
+        for _ in range(3):
+            key("up")
+            time.sleep(0.45)
+        run.expect("(its throttle opened to 30)", ["throttle 30"], m, 6)
+        # (past the switch's own line as it comes into the way ahead, said again if a minute has gone by)
+        if not run.check("(the kart under way toward the switch)", wait(lambda: walk_pos()[0] > 50, 12, 0.2), f"at {walk_pos()[0]:.1f}"):
+            return
+
+        def ahead_lines(since):
+            return [e.get("text") or "" for e in said_since(since) if "switch" in (e.get("text") or "").lower()]
+
+        m = mark()
+        v("chan 139 Branch", timeout=10)
+        t0 = time.time()
+        got = walk_said(m, ["switch ahead now takes you right"], lag + 7)
+        took, at = time.time() - t0, walk_pos()
+        run.check("a stand that changes ahead of her, its rails following later: which side it now takes her, said within 2.5 s of the rails",
+                  got and took <= lag + 2.5 and at[0] < 96, f"{took:.1f} s after the stand changed (its rails {lag} s after), at x {at[0]:.1f}: {ahead_lines(m)}")
+        time.sleep(1)
+        m = m_throw = mark()
+        t0 = time.time()
+        key("shift+w")
+        set_ = walk_said(m, ["Switch set to the main line, Hill Line."], 8)
+        got = walk_said(m, ["switch ahead now takes you left"], lag + 7)
+        took, at = time.time() - t0, walk_pos()
+        run.check("Shift+W throws it back, saying its new setting", set_, " | ".join(ahead_lines(m)) or "nothing said")
+        run.check("and which side it now takes her as its rails follow, within 2.5 s of them",
+                  got and took <= lag + 3 and at[0] < 96, f"{took:.1f} s after Shift+W (its rails {lag} s after the stand), at x {at[0]:.1f}: {ahead_lines(m)}")
+        # within 5 s of travel (30 m at least) its stand is asked again each look: one that changes as the train comes
+        # is said by the look after, not up to 4 s on (Crumbi's and Velox's flip as her train nears)
+        x_near = walk_pos()[0]
+        m = mark()
+        v("chan 139 Branch", timeout=10)
+        t0 = time.time()
+        seen = wait(lambda: next((l_ for l_ in ahead_lines(m) if "now set to the branch" in l_ or "now takes you right" in l_), None), 8, 0.1)
+        took = time.time() - t0
+        run.check("near the switch, its stand changing again is said within 3 s", seen and took <= 3 and x_near >= 68,
+                  f"{took:.1f} s after the stand changed, from x {x_near:.1f}: {ahead_lines(m)}")
+        got = walk_said(m, ["switch ahead now takes you right"], lag + 7)
+        took, at = time.time() - t0, walk_pos()
+        run.check("and its side as its rails follow, the switch still ahead", got and took <= lag + 2.5 and at[0] < 97,
+                  f"{took:.1f} s after the stand changed, at x {at[0]:.1f}: {ahead_lines(m)}")
+        time.sleep(1.5)
+        run.check("and nothing of a stand out of order, its rails having followed each time",
+                  not any("out of order" in l_ for l_ in ahead_lines(m_throw)), " | ".join(ahead_lines(m_throw)))
+    finally:
+        key("space")
+        time.sleep(1.5)
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
 
 
 def links(run):

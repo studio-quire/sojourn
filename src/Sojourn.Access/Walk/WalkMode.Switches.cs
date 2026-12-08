@@ -56,6 +56,14 @@ public sealed partial class WalkMode
     readonly Dictionary<UUID, string> _switchLogged = new();    // what the log last said of each part found
     bool _switchBusy;
 
+    // A stand that just changed, by itself or thrown, with its rails still to follow: on the Linden track a stand's
+    // rails are renamed 1 to 3 s after its description changes, so the look that sees the stand change sees the old
+    // rails, and the next came 4 s on, with her train past it (the blind tester's rides of 2026-11-28 and 29: Tenera's
+    // changed 32 m ahead, Crumbi's 37 m ahead at 10 m/s, "now set to ..." said and which side never, each passed on
+    // the other line than last said). Read again each look for this long, and its side said as soon as they follow.
+    const long SwitchFollow = 5000;
+    (UUID Id, long Till, int Looks, string Way) _switchFollow;
+
     /// <summary>A rail the track is followed by, as found: index-aligned with the rails given to RailTrack.</summary>
     sealed record RailPrim(UUID Id, uint LocalId, ulong Region, string RegionName, Vector3 Local, bool Phantom, bool Scripted);
 
@@ -127,10 +135,32 @@ public sealed partial class WalkMode
         }
         // the next one ahead, already said: read again every few seconds, said when it changed (another train sprang it,
         // or it went back to the main line by itself)
-        if (next != null && (next.Stand || next.Junction != null) && _switchToldAs.ContainsKey(next.Id) && now - _switchWatchAt > 4000)
+        if (_switchFollow.Id != default && now >= _switchFollow.Till)
         {
-            _switchWatchAt = now;
-            _ = WatchAsync(next);
+            if (_switchToldWay.GetValueOrDefault(_switchFollow.Id, "") == _switchFollow.Way)
+                SwitchLog($"its rails {(_switchFollow.Looks == 0 ? "not read again (passed, or no longer the next ahead)" : $"read {_switchFollow.Looks} time{(_switchFollow.Looks == 1 ? "" : "s")} more, the same")}"
+                    + $" in the {SwitchFollow / 1000} s after the stand changed ({(_switchFollow.Way == "" ? "unclear" : _switchFollow.Way)})");
+            _switchFollow = default;
+        }
+        if (next != null && (next.Stand || next.Junction != null) && _switchToldAs.TryGetValue(next.Id, out var toldAs))
+        {
+            // What this look's own scan has of it against what was last said: a rail's phantom flag comes by itself
+            // and its name is asked again at once (RenewFlipped), so the track just followed can show a change the
+            // 4 s would say too late. At Velox on 2026-12-03 the switch changed a second after it was said, 39 m
+            // ahead, as taking her left: the next look's track had its rails the other way, and nothing more was
+            // said in the 3 s to the points.
+            string status = next.Setting?.Status ?? "", way = WayKey(next);
+            bool moved = status != "" && status != toldAs || way != "" && _switchToldWay.TryGetValue(next.Id, out var toldWay) && way != toldWay;
+            bool quick = moved || next.Id == _switchFollow.Id;
+            if (now - _switchWatchAt > (quick ? 800 : 4000))
+            {
+                _switchWatchAt = now;
+                _ = WatchAsync(next, quick);
+            }
+            // Within 5 s of travel its stand is asked again each look (one ask: a description comes only when asked
+            // for), so a stand that changes as the train comes (Crumbi's, Tenera's, Velox's) shows in the next look
+            else if (next.Stand && nextAlong <= MathF.Max(30f, speed * 5f) && RegionOf(next) is { } rw)
+                _ = RenewQuietly(rw, next.LocalId, TimeSpan.FromSeconds(1));
         }
     }
 
@@ -166,12 +196,15 @@ public sealed partial class WalkMode
         finally { _switchBusy = false; }
     }
 
-    async Task WatchAsync(RailSwitch s)
+    async Task WatchAsync(RailSwitch s, bool quick = false)
     {
         _switchBusy = true;
         try
         {
-            var fresh = await ReadSwitchAsync(s, rails: true);
+            // (quick, a change seen or a stand's just said: the asks wait less, as these come a look apart, and a throw
+            // pressed meanwhile waits for this)
+            var fresh = await ReadSwitchAsync(s, rails: true, wait: quick ? TimeSpan.FromMilliseconds(700) : null);
+            if (_switchFollow.Id == s.Id) _switchFollow.Looks++;
             var status = fresh.Setting?.Status ?? "";
             var way = WayKey(fresh);
             bool statusChanged = _switchToldAs.TryGetValue(s.Id, out var was) && was != status && status != "";
@@ -180,6 +213,7 @@ public sealed partial class WalkMode
             // change (0.1.0.903 said "now set for you" of it as she went by)
             if (wayChanged && wasWay is { Length: > 0 } && wasWay.Split(' ')[0] != way.Split(' ')[0]) { wayChanged = false; _switchToldWay[s.Id] = way; }
             if (!statusChanged && !wayChanged) return;
+            if (statusChanged && !wayChanged) Follow(fresh);
             if (Me() is not { } b) return;
             SwitchLog($"{PartWords(fresh)} changed by itself: {(was is null or "" ? "unknown" : was)} to {(status == "" ? "unknown" : status)}"
                 + $", its rails {(wasWay is null or "" ? "unclear" : wasWay)} to {(way == "" ? "unclear" : way)}{JunctionLogWords(fresh)}");
@@ -190,6 +224,15 @@ public sealed partial class WalkMode
             Cue("switch", CueSounds.Cue.Switch, line, b, MathF.Atan2(fresh.Pos.Y - b.Pos.Y, fresh.Pos.X - b.Pos.X));
         }
         finally { _switchBusy = false; }
+    }
+
+    /// <summary>Its stand changed and its rails haven't yet: looked at again each look for a few seconds (SwitchFollow).
+    /// Only where it has rails to read, a place on the track where lines part or join.</summary>
+    void Follow(RailSwitch s)
+    {
+        if (s.Junction == null) return;
+        _switchFollow = (s.Id, Environment.TickCount64 + SwitchFollow, 0, WayKey(s));
+        _switchWatchAt = Environment.TickCount64;
     }
 
     // --- what's said ------------------------------------------------------------------------------------------------
@@ -455,13 +498,13 @@ public sealed partial class WalkMode
         if (flipped.Count > 0) _ = RenewRailsAsync(flipped);
     }
 
-    async Task RenewRailsAsync(IEnumerable<RailPrim> rails)
+    async Task RenewRailsAsync(IEnumerable<RailPrim> rails, TimeSpan? wait = null)
     {
         foreach (var g in rails.GroupBy(r => r.Region))
         {
             if (S.VisibleRegions().FirstOrDefault(w => w.Handle == g.Key) is not { } w) continue;
             var prims = g.Select(r => w.Prims.TryGetValue(r.LocalId, out var p) ? p : null).OfType<Primitive>().ToList();
-            try { await S.Objects.RenewAsync(w, prims, TimeSpan.FromSeconds(2), CancellationToken.None, w.Simulator); }
+            try { await S.Objects.RenewAsync(w, prims, wait ?? TimeSpan.FromSeconds(2), CancellationToken.None, w.Simulator); }
             catch (Exception) { }
         }
     }
@@ -697,19 +740,19 @@ public sealed partial class WalkMode
     /// <summary>The stand's description asked again (the region sends a changed one only to whoever has it selected);
     /// with rails, the names of the rails where its lines part or join too (a script renames them on a throw), and the
     /// track followed again with them, so what's said is what they say now.</summary>
-    async Task<RailSwitch> ReadSwitchAsync(RailSwitch s, bool rails = false)
+    async Task<RailSwitch> ReadSwitchAsync(RailSwitch s, bool rails = false, TimeSpan? wait = null)
     {
         if (rails && s.Junction is { } j && _railTrack != null)
         {
             var ids = new[] { j.OwnRail, j.OtherRail }.Concat(_railTrack.Rails.Where(i => i < _railPrims.Count
                     && Vector3.Distance(Local(i), j.At) < 30)).Distinct()
                 .Where(i => i >= 0 && i < _railPrims.Count && _railPrims[i].Scripted).Select(i => _railPrims[i]).ToList();
-            if (ids.Count > 0) await RenewRailsAsync(ids);
+            if (ids.Count > 0) await RenewRailsAsync(ids, wait);
         }
         RailSwitch fresh = s with { Pos = PosNow(s) ?? s.Pos };
         if (s.Stand && RegionOf(s) is { } w && w.Prims.TryGetValue(s.LocalId, out var p))
         {
-            try { await S.Objects.RenewAsync(w, new[] { p }, TimeSpan.FromSeconds(2), CancellationToken.None, w.Simulator); }
+            try { await S.Objects.RenewAsync(w, new[] { p }, wait ?? TimeSpan.FromSeconds(2), CancellationToken.None, w.Simulator); }
             catch (Exception) { return s; }
             // and where it is now: the person's frame moves at a crossing
             var off = S.FrameOffset(w);
@@ -877,6 +920,9 @@ public sealed partial class WalkMode
                 + $" (\"{(RegionOf(s) is { } rw && rw.Prims.TryGetValue(s.LocalId, out var sp) ? sp.Properties?.Description : null)}\")"
                 + $"; guide rails {(guidesMoved ? "changed" : "unchanged")}: {GuidesWords(here, guides)}");
             Told(now);
+            // which side it now takes her comes as its rails follow (the next looks say it: "The switch ahead now takes
+            // you right.")
+            if (status != was || guidesMoved) Follow(now);
             var pos = Me() is { } me ? me : b;
             float yaw = MathF.Atan2(s.Pos.Y - pos.Pos.Y, s.Pos.X - pos.Pos.X);
             if (status != null && status != was)
@@ -930,8 +976,9 @@ public sealed partial class WalkMode
         return (s.Pos.X - b.Pos.X) * MathF.Cos(yaw) + (s.Pos.Y - b.Pos.Y) * MathF.Sin(yaw) < -2f;
     }
 
-    /// <summary>A thrown stand's guide rails, watched for 3 s: unchanged, said, as switch lines are (written in the history
-    /// too), but only if every one's name was read again since the throw. A rail's new name comes only when asked for,
+    /// <summary>A thrown stand's guide rails, watched for 4.5 s (the Linden railroad's follow their stand by 1 to 3 s, and
+    /// a name comes only when asked for, so 3 s could end on an ask from before the change): unchanged, said, as switch
+    /// lines are (written in the history too), but only if every one's name was read again since the throw. A rail's new name comes only when asked for,
     /// and where both rails are phantom the name is all that changes, so rails that didn't answer look unchanged: at
     /// Bear Pause (the blind tester's ride of 2026-12-06) a stand that went to Main in a second was called perhaps out
     /// of order, its 26 rails "unchanged", with nothing in the log to say whether any had answered.</summary>
@@ -939,14 +986,15 @@ public sealed partial class WalkMode
     {
         bool moved = false;
         Task? ask = null;
-        for (int i = 0; i < 10 && !moved; i++)
+        long t0 = Environment.TickCount64;
+        for (int i = 0; i < 15 && !moved; i++)
         {
             await Task.Delay(300);
             if (ask is null or { IsCompleted: true }) ask = RenewGuidesAsync(here, guides);
             moved = GuidesMoved(here, guides);
         }
         int read = guides.Keys.Count(id => !here.Prims.TryGetValue(id, out var gp) || Sojourn.Core.Agents.ObjectViews.FetchedAt(here, gp) >= thrownAt);
-        SwitchLog($"guide rails {(moved ? "changed" : "still unchanged")} 3 s after, {read} of {guides.Count} read again since the throw"
+        SwitchLog($"guide rails {(moved ? "changed" : "still unchanged")} {(Environment.TickCount64 - t0) / 1000.0:0.#} s after, {read} of {guides.Count} read again since the throw"
             + $"{(!moved && read < guides.Count ? " (not all: nothing said of it)" : "")}: {GuidesWords(here, guides)}");
         if (moved || read < guides.Count || !_set.WalkText("switch")) return;
         const string line = "Its guide rails didn't change, though: the stand may be out of order.";

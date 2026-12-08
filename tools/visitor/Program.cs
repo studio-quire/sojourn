@@ -87,8 +87,17 @@
 //                                                         (Sojourn Access's rail switches followed along the track):
 //                                                         each a 0.5 m square box LEN long along its x axis, facing DEG
 //                                                         (0 east, 90 north); KIND G a "Guide", solid, A an "Alternate
-//                                                         Guide", phantom (no scripts: they don't change)
+//                                                         Guide", phantom (no scripts: they don't change); with
+//                                                         " switch CH LAG" after them, a switch's own: all phantom,
+//                                                         each with a script that swaps its name LAG seconds after
+//                                                         the stand on CH changes (G the main line's, A the branch's),
+//                                                         as the Linden railroad's follow their stand by 1 to 3 s
 //   stand X Y Z DESC                                      a phantom "Switch Stand" with that description and no script
+//   standscript X Y Z DESC                                the same with the switch's script: a touch flips it, "Main" or
+//                                                         "Branch" on its channel (DESC's last field) sets it, its
+//                                                         rails told (rails ... switch); says "switch Main" / "switch
+//                                                         Branch", and "switch ready" once running
+//   chan N TEXT                                           TEXT shouted on channel N (a switch's channel, from afar)
 //   cleanup                                               take every object it rezzed in this run to its trash
 //   derez NAME                                            take every object it rezzed with that name to its trash
 //   land show X Y | land divide W S E N | land sell X Y PRICE BUYER_UUID | land pass X Y PRICE HOURS | land tidy
@@ -283,6 +292,13 @@ static class Program
         {
             case "say": client.Self.Chat(rest, 0, ChatType.Normal); return "ok";
             case "shout": client.Self.Chat(rest, 0, ChatType.Shout); return "ok";
+            case "chan":
+            {
+                var cw = rest.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+                if (cw.Length < 2 || !int.TryParse(cw[0], out var ch)) return "ERR chan N TEXT";
+                client.Self.Chat(cw[1], ch, ChatType.Shout);
+                return "ok";
+            }
             case "whisper": client.Self.Chat(rest, 0, ChatType.Whisper); return "ok";
             case "emote": client.Self.Chat("/me " + rest, 0, ChatType.Normal); return "ok";
             // a line on a channel (a script's listen): "sayon 7134 release"
@@ -393,6 +409,7 @@ static class Program
             case "switch": return await Switch(rest);
             case "rails": return await Rails(rest);
             case "stand": return await Stand(rest);
+            case "standscript": return await Stand(rest, scripted: true);
             case "fmenu": return Tell("menu", rest);
             case "fmenu12": return Tell("menu12", rest);
             case "fmenu5": return Tell("menu5", rest);
@@ -1258,22 +1275,12 @@ static class Program
             client.Objects.SetDescription(sim, r.LocalID, isMain ? "main" : "branch");
         }
         await Task.Delay(1000);
-        var guide = await UploadScript("Walk guide",
-            "string track; integer CH = " + channel + "; set(string s) { integer mine = llToLower(s) == track; "
-            + "if (mine) llSetObjectName(\"Guide\"); else llSetObjectName(\"Alternate Guide\"); llSetPrimitiveParams([PRIM_PHANTOM, !mine]); } "
-            + "default { state_entry() { track = llGetObjectDesc(); set(\"main\"); llListen(-7133 - CH, \"\", NULL_KEY, \"\"); } "
-            + "listen(integer c, string n, key id, string m) { if (llGetOwnerKey(id) == llGetOwner()) set(m); } }");
+        var guide = await UploadScript("Walk guide", GuideScript(channel));
         foreach (var (r, _) in rails) client.Inventory.CopyScriptToTask(r.LocalID, guide, true);
         var toucher = await UploadScript("Walk switch touch",
             "default { touch_start(integer n) { llMessageLinked(LINK_ROOT, 0, \"toggle\", llDetectedKey(0)); } }");
         client.Inventory.CopyScriptToTask(touch.LocalID, toucher, true);
-        var script = await UploadScript("Walk switch stand",
-            "string status = \"Main\"; integer CH = " + channel + "; integer SLOW = " + (slow ? 1 : 0) + "; integer STUCK = " + (stuck ? 1 : 0) + "; "
-            + "set(string s) { status = s; list f = llParseStringKeepNulls(llGetObjectDesc(), [\"~\"], []); "
-            + "llSetObjectDesc(llDumpList2String(llListReplaceList(f, [s], 1, 1), \"~\")); if (!STUCK) llRegionSay(-7133 - CH, s); llSay(0, \"switch \" + s); } "
-            + "default { state_entry() { llSetPrimitiveParams([PRIM_PHANTOM, TRUE]); llListen(CH, \"\", NULL_KEY, \"\"); llSay(0, \"switch ready\"); } "
-            + "link_message(integer l, integer n, string m, key id) { if (m == \"toggle\") { if (SLOW) llSleep(1.5); if (status == \"Main\") set(\"Branch\"); else set(\"Main\"); } } "
-            + "listen(integer c, string n, key id, string m) { if (llToLower(m) == \"main\") set(\"Main\"); else if (llToLower(m) == \"branch\") set(\"Branch\"); } }");
+        var script = await UploadScript("Walk switch stand", StandScript(channel, slow, stuck));
         int mark = counter;
         client.Inventory.CopyScriptToTask(stand.LocalID, script, true);
         await Task.Delay(1500);
@@ -1291,15 +1298,48 @@ static class Program
         return $"ERR switch (stand {stand.ID}) rezzed but its script didn't say it was ready";
     }
 
+    /// <summary>A switch's guide rail: named by whether its stand's setting is its own line's (its description, "main" or
+    /// "branch"), told by the stand on a private channel. As the fixture's own rails, solid in use and phantom not, at
+    /// once; with a lag, always phantom, renamed that many seconds after the stand says (the Linden railroad's: at
+    /// Tenera both rails are phantom and follow their stand by 1 to 3 s, so only the name says, and late).</summary>
+    static string GuideScript(int channel, float lag = 0) =>
+        "string track; integer CH = " + channel + "; float LAG = " + lag.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture) + "; "
+        + "set(string s) { integer mine = llToLower(s) == track; "
+        + "if (mine) llSetObjectName(\"Guide\"); else llSetObjectName(\"Alternate Guide\"); "
+        + "if (LAG > 0.0) llSetPrimitiveParams([PRIM_PHANTOM, TRUE]); else llSetPrimitiveParams([PRIM_PHANTOM, !mine]); } "
+        + "default { state_entry() { track = llGetObjectDesc(); set(\"main\"); llListen(-7133 - CH, \"\", NULL_KEY, \"\"); } "
+        + "listen(integer c, string n, key id, string m) { if (llGetOwnerKey(id) == llGetOwner()) { if (LAG > 0.0) llSleep(LAG); set(m); } } }";
+
+    /// <summary>A switch stand's script: its description's Status set by a toggle from a linked touch part, by a touch
+    /// on itself (touch: a stand with no such part), or by "Main" or "Branch" on its channel; its rails told, unless
+    /// stuck; each change said on channel 0.</summary>
+    static string StandScript(int channel, bool slow = false, bool stuck = false, bool touch = false) =>
+        "string status = \"Main\"; integer CH = " + channel + "; integer SLOW = " + (slow ? 1 : 0) + "; integer STUCK = " + (stuck ? 1 : 0) + "; "
+        + "set(string s) { status = s; list f = llParseStringKeepNulls(llGetObjectDesc(), [\"~\"], []); "
+        + "llSetObjectDesc(llDumpList2String(llListReplaceList(f, [s], 1, 1), \"~\")); if (!STUCK) llRegionSay(-7133 - CH, s); llSay(0, \"switch \" + s); } "
+        + "toggle() { if (SLOW) llSleep(1.5); if (status == \"Main\") set(\"Branch\"); else set(\"Main\"); } "
+        + "default { state_entry() { llSetPrimitiveParams([PRIM_PHANTOM, TRUE]); "
+        + "status = llList2String(llParseStringKeepNulls(llGetObjectDesc(), [\"~\"], []), 1); if (status != \"Branch\") status = \"Main\"; "
+        + "llListen(CH, \"\", NULL_KEY, \"\"); llSay(0, \"switch ready\"); } "
+        + (touch ? "touch_start(integer n) { toggle(); } " : "")
+        + "link_message(integer l, integer n, string m, key id) { if (m == \"toggle\") toggle(); } "
+        + "listen(integer c, string n, key id, string m) { if (llToLower(m) == \"main\") set(\"Main\"); else if (llToLower(m) == \"branch\") set(\"Branch\"); } }";
+
     /// <summary>Guide rails laid as given, for a track to follow (Sojourn Access's rail switches, 2026-11-03): each a
     /// box 0.5 m square and LEN long along its x axis, turned to DEG, named "Guide" and solid or "Alternate Guide" and
     /// phantom, as the SLRR standard has the rails in use and not.</summary>
     static async Task<string> Rails(string rest)
     {
-        const string usage = "ERR rails Z KIND,X,Y,DEG,LEN;...";
-        var w = rest.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        const string usage = "ERR rails Z KIND,X,Y,DEG,LEN;... [switch CH LAG]";
+        var w = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (w.Length < 2 || !float.TryParse(w[0], out var z)) return usage;
+        int channel = 0;
+        float lag = 0;
+        bool scripted = w.Length > 2;
+        if (scripted && (w.Length != 5 || w[2] != "switch" || !int.TryParse(w[3], out channel)
+            || !float.TryParse(w[4], System.Globalization.CultureInfo.InvariantCulture, out lag) || lag <= 0)) return usage;
         var sim = client.Network.CurrentSim;
+        var laid = new List<uint>();
         int n = 0;
         foreach (var spec in w[1].Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -1310,25 +1350,59 @@ static class Program
             if (box == null) return $"ERR rail {n} didn't come back";
             Named(box.LocalID, f[0] == "G" ? "Guide" : "Alternate Guide");
             if (deg != 0) client.Objects.SetRotation(sim, box.LocalID, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, deg * MathF.PI / 180));
-            if (f[0] == "A") client.Objects.SetFlags(sim, box.LocalID, false, false, true, false);
-            client.Objects.DeselectObject(sim, box.LocalID);
+            if (f[0] == "A" || scripted) client.Objects.SetFlags(sim, box.LocalID, false, false, true, false);
+            if (scripted)
+            {
+                client.Objects.SetDescription(sim, box.LocalID, f[0] == "G" ? "main" : "branch");
+                laid.Add(box.LocalID);
+            }
+            else client.Objects.DeselectObject(sim, box.LocalID);
             n++;
+        }
+        if (scripted)
+        {
+            await Task.Delay(1000);
+            var guide = await UploadScript("Walk guide lagging", GuideScript(channel, lag));
+            foreach (var id in laid) client.Inventory.CopyScriptToTask(id, guide, true);
+            await Task.Delay(1500);
+            client.Objects.DeselectObjects(sim, laid.ToArray());
         }
         return $"rails {n}";
     }
 
-    /// <summary>A switch stand with no script: a phantom "Switch Stand" whose description is as given.</summary>
-    static async Task<string> Stand(string rest)
+    /// <summary>A switch stand: a phantom "Switch Stand" whose description is as given, with no script, or scripted, with
+    /// the switch's (StandScript: touched, or told on the channel its description ends with; its rails are `rails ...
+    /// switch`).</summary>
+    static async Task<string> Stand(string rest, bool scripted = false)
     {
         var w = rest.Split(' ', 4, StringSplitOptions.RemoveEmptyEntries);
-        if (w.Length < 4 || !float.TryParse(w[0], out var x) || !float.TryParse(w[1], out var y) || !float.TryParse(w[2], out var z))
-            return "ERR stand X Y Z DESC";
+        int channel = 0;
+        if (w.Length < 4 || !float.TryParse(w[0], out var x) || !float.TryParse(w[1], out var y) || !float.TryParse(w[2], out var z)
+            || (scripted && !int.TryParse(w[3].Split('~')[^1], out channel)))
+            return $"ERR {(scripted ? "standscript X Y Z DESC (ending ~CHANNEL)" : "stand X Y Z DESC")}";
         var sim = client.Network.CurrentSim;
         var box = await RezBox(new Vector3(x, y, z + 0.6f), new Vector3(0.3f, 0.3f, 1.2f));
         if (box == null) return "ERR no object came back";
         Named(box.LocalID, "Switch Stand");
         client.Objects.SetDescription(sim, box.LocalID, w[3]);
         client.Objects.SetFlags(sim, box.LocalID, false, false, true, false);
+        if (scripted)
+        {
+            await Task.Delay(1000);
+            var script = await UploadScript("Walk switch stand touched", StandScript(channel, touch: true));
+            int mark = counter;
+            client.Inventory.CopyScriptToTask(box.LocalID, script, true);
+            await Task.Delay(1500);
+            client.Objects.DeselectObject(sim, box.LocalID);
+            for (int i = 0; i < 40; i++)
+            {
+                lock (heard)
+                    if (heard.Any(l => l.Contains("switch ready") && int.Parse(Regex.Match(l, "\"n\":(\\d+)").Groups[1].Value) > mark))
+                        return $"stand {box.ID} local {box.LocalID}";
+                await Task.Delay(250);
+            }
+            return $"ERR stand {box.ID} rezzed but its script didn't say it was ready";
+        }
         client.Objects.DeselectObject(sim, box.LocalID);
         return $"stand {box.ID} local {box.LocalID}";
     }

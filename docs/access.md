@@ -2219,6 +2219,10 @@ guess wrong (#583). Read (Claude Opus 5.5, with `tools/ridelog.py` for its two r
   a minute on the rollercoaster (6680 in one), the window held four times, 2.1 s the longest. A reach of 512 m in a
   place that full is most of it, by the prims known; told her 128 is lighter for train rides (#583). Whether she
   rides trains at 512 isn't known: the memory line will say.
+- She found the wheel meanwhile (#585; by the filter, most likely) and couldn't work out how to start it, as someone
+  else had done for her before: told her the usual way (a seat, then the part that takes touches: Tab for its parts,
+  or the assistant asked to look), a log asked for if she tries again (#587). In 0.1.0.1405 with the assistant's way
+  into a building (package check 55 of 55), sent to her (#586).
 - The two rides (a rollercoaster, 3 min; a bumper car she drove by the arrows, 2 min) had nothing wrong in the log.
   The parcel's music stream refused connections all evening, tried about twice a minute, logged only.
 
@@ -2244,7 +2248,8 @@ go with its place in brackets, which the tool took for a region's name (it now r
   someone inside when a walk finds no way, and to ask for a name rather than try spot after spot. On a made-up scene
   of this one (a landing point, a wall, steps, a tip jar and a dance ball inside, one person 31 m off; the quick
   model as an agent, two runs each): with the old prompt both went to the doorway's judged 86, 219, 22; with the new,
-  to a thing inside by its id. Not run in the app. `go` takes "[x, y]" and "(x, y, z)" as a place.
+  to a thing inside by its id. Not run in the app. `go` takes "[x, y]" and "(x, y, z)" as a place. In 0.1.0.1405
+  (package check 55 of 55), sent to her (#67), a log from her next visit asked for.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -2408,13 +2413,23 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   read with it, Claude Opus 5.5, 2026-12-07): four places in some 500 switches met, all on builds before 1383. Two
   came after the stand changed as she neared, which was said ("The switch ahead is now set to ..."), but its rails
   read the same as before, so which way it now took her wasn't (Tenera 191, 240 on 11-28; Crumbi 97, 216 on 11-29,
-  a stand that flips as a train comes: it did again on 12-06). At Tenera the rails follow their stand by 1 to 3 s
-  (her throw of 12-06), so a look just after a change sees the old names; whether the next looks caught up isn't in
-  those logs. Two had no change in the log between the call and the pass: Sinica 183, 4 on 11-29 (said only 16 m
-  out, "it takes you left", on the right-hand line 4 s on) and Velox 207, 169 on 12-03 (39 m out, the same, 6 s on).
-  A throw of her own by her train's channel, the stand's own timer inside the 4 s between looks, or a wrong call:
-  those logs can't say. Logs from 1389 have what she typed, so the next one can; if one shows a stand changed and the
-  side not said by the pass, reading the rails again until they follow (as a throw's own watch does) is the step.
+  a stand that flips as a train comes: it did again on 12-06). Those two read again (2026-12-08): the stand changed
+  32 and 37 m ahead, the rails follow their stand by 1 to 3 s (her throw at Tenera of 12-06), and the next look came
+  4 s on, with her past the switch. Built that evening: after a stand's change, by itself or thrown, the switch is
+  read again each second for 5 s and its side said as its rails follow (`docs/access-app.md` > Rail switches > What's
+  said; staged on the local grid with rails 2.5 s late, said 1 s after them both ways). Not seen on Second Life: her
+  next ride past Crumbi's stand says (its `changed by itself: X to X, its rails ... to ...` line a second or two
+  after the stand's, or `its rails read N times more, the same`). Two had no change in the log between the call and
+  the pass. Velox 207, 169 on 12-03, read again: said 39 m out as "set to the branch ...: it takes you left", as on
+  six other days, and a second later the track had its rails the other way (the log's `lines part` line, other line
+  left; most likely the stand's own return to the main line), which only the 4 s look would have said, and she was
+  past it; now a look's own scan differing from what was said is read and said at once, and a near stand is asked
+  again each look. Sinica 183, 4 on 11-29: said only 16 m out, just across a border, "set to the main
+  line ...: it takes you left", which is how that stand is said on other days (main left, branch right), and on the
+  right-hand line 4 s on: a stand that changed in those 1.6 s, or names that came stale over the border; that log
+  can't say. Across her logs 37 stands were said with a side 151 times, one of them both ways for one setting
+  (Unttan 241, 65 on 11-17: "main line ... right" in one ride, "branch ... right" four times in the next; the way she
+  came isn't in those lines).
 - A join with no stand, once passed, isn't found by W or a throw ("No switch within 60 metres"), where a stand just
   passed is said as behind her (Gramsby, her ride of 2026-12-06 evening). Nothing followed from it.
 - A recorded drive's false air marks (a review, 2026-12-05): live, "in the air" by the seat's height counts for 1.5 s at
