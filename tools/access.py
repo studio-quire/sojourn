@@ -1697,6 +1697,10 @@ def session(run, procs):
     import grid
     fresh_at = time.time()
     steps = [(name, step) for name, step in step_list(run, nonce, tester_id, procs) if step_wanted(name)]
+    # a step whose function is gone shows only when that step runs: stopping a vehicle lost its def line to an edit
+    # (9f4eeb3) and nobody ran it until a full run two days on. Every run looks, whichever steps it has
+    lost = sorted({f for f in re.findall(r'\("[^"\n]+", lambda: (\w+)\(', Path(__file__).read_text(encoding="utf-8")) if f not in globals()})
+    check("(every step in the list has its function)", not lost, ", ".join(lost))
     for i, (name, step) in enumerate(steps):
         if FRESH_SERVER_SECS > 0 and time.time() - fresh_at > FRESH_SERVER_SECS:
             fresh_server(procs)
@@ -6202,6 +6206,22 @@ def settings_rows(run, nonce):
             u("set id=answer | 0")
             key("enter")
             wait(lambda: abs(float(get("hover_height"))) < 0.01, 4)
+    # Objects nearby's reach set past how far the region sends things: its row says so, and so does changing it (the
+    # blind tester set it to 512 m and looked for a Ferris wheel the region, at 128, wasn't sending: 2026-12-07)
+    was_range, was_reach = get("access_objects_range"), get("draw_distance")
+    api("SojournSettings", "set", access_objects_range="192", draw_distance="128")
+    if run.check("(the row: How far Objects nearby lists)", row("General", "How far Objects nearby lists"), selected_text("id=settings")):
+        run.check("set past how far the region sends, the row says the region sends only that far",
+                  "192, but the region sends only what's within 128 metres" in selected_text("id=settings"), selected_text("id=settings"))
+        m = mark()
+        key("enter")
+        run.expect("stepped further, it's said again with the new reach", ["How far Objects nearby lists, metres: 256, but the region sends only what's within 128 metres", "the next row"], m, 5)
+        key("shift+enter")
+        key("shift+enter")
+        m = mark()
+        key("shift+enter")
+        run.expect("stepped back within it, only the number", ["How far Objects nearby lists, metres: 100."], m, 5)
+    api("SojournSettings", "set", access_objects_range=str(was_range), draw_distance=str(was_reach))
     if run.check("(the row: Keywords)", row("Chat", "Keywords that count"), selected_text("id=settings")):
         key("enter")
         wait_focus(lambda d: d["id"] == "answer", 4)
@@ -10666,7 +10686,26 @@ def going_and_blocking(run, nonce):
         walked(f"//go {post}", "//go NAME alone: an object, when no one's called that", ["Walking", post])
         m = mark()
         say_in_app("//go nobody by this name")
-        run.expect("//go a name nothing has: says so", ["No object called nobody by this name"], m, 8)
+        run.expect("//go a name nothing has: says so, and how far it looked", ["No object called nobody by this name within 96 metres"], m, 8)
+        # further off than the nearest: a name's command looks as far as Objects nearby lists, 96 m at least, and says
+        # how far it looked (the blind tester's list at 512 m at a fair: "No object called ferris wheel nearby", when
+        # it had looked only within 96 m, 2026-12-07)
+        wheel = f"Far Wheel {nonce}"
+        hx, hy, hz, _ = tester_where()
+        made = v(f"rez {wheel} {hx + (112 if hx < 128 else -112):.1f} {hy:.1f} {hz + 1:.1f}", timeout=30)
+        if run.check("(a box 112 m off is out)", " id " in made, made):
+            time.sleep(1.5)
+            was = api("SojournSettings", "get", name="access_objects_range")["settings"]["access_objects_range"]["value"]
+            api("SojournSettings", "set", access_objects_range="30")
+            m = mark()
+            say_in_app(f"//find object {wheel}")
+            run.expect("//find a thing 112 m off, the list at 30 m: none within 96 metres", [f"No object called {wheel} within 96 metres"], m, 10)
+            api("SojournSettings", "set", access_objects_range="192")
+            m = mark()
+            say_in_app(f"//find object {wheel}")
+            run.expect("the list at 192 m: found, and where it is", [f"{wheel} is", "metres"], m, 10)
+            api("SojournSettings", "set", access_objects_range=str(was))
+            print(f"     ({v(f'derez {wheel}')})")
         # a person is looked for before an object: a post named as the visitor's first name
         print(f"     ({v(f'rez {vfirst} {px + 3:.1f} {py:.1f} {z:.1f}')})")
         time.sleep(1.5)

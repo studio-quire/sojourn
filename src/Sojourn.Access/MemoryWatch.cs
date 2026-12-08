@@ -70,6 +70,15 @@ sealed class MemoryWatch
         if (GlobalMemoryStatusEx(ref m))
             parts.Add($"the PC {Gb((long)m.AvailPhys)} GB free of {Gb((long)m.TotalPhys)}, {Gb((long)(m.TotalPageFile - m.AvailPageFile))} GB committed of {Gb((long)m.TotalPageFile)}" +
                       (last is { } c ? $", its programs' hard faults {N(p.PcHardFaults - c.PcHardFaults)}" : ""));
+        // what of the world it holds, and how far the region is asked to send it: a reach of 512 m at a fair had it
+        // holding 31,000 prims of six regions at 2.8 GB (the blind tester's log of 2026-12-07), and nothing in the log
+        // said what her reach was
+        if (_host()?.Session is { } session)
+        {
+            var regions = session.VisibleRegions().ToList();
+            parts.Add($"{regions.Count} region{(regions.Count == 1 ? "" : "s")} with {N(regions.Sum(r => (long)r.Prims.Count))} prims known, "
+                      + $"the region sending what's within {session.Camera.FarClip:0} m");
+        }
         return string.Join("; ", parts);
     }
 

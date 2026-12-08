@@ -602,7 +602,7 @@ public sealed partial class MainForm
         if (PersonOps.Error(r) is { } e) { Reader?.Answer($"Not changed: {e}"); return; }
         await RefreshSettings();
         var label = Shown.FirstOrDefault(s => s.Name == name).Label ?? name;
-        Reader?.Answer($"{label}: {ValueWords(name, next)}.");
+        Reader?.Answer($"{label}: {(name == "access_objects_range" && ObjectsRangePastReach() is { } past ? past : ValueWords(name, next))}.");
         _earcons?.Preview(name);
     }
 
@@ -631,7 +631,7 @@ public sealed partial class MainForm
         var status = await _ops.ReadAsync("SojournPeople", "status");
         var rejects = await _ops.ReadAsync("SojournPeople", "rejects");
         var words = (keywords["keywords"]?["words"] as JsonArray)?.Select(w => w?.ToString() ?? "").ToList() ?? new();
-        return new()
+        var rows = new Dictionary<string, string>
         {
             ["@keywords"] = words.Count == 0 ? "none" : string.Join(", ", words),
             ["@dnd"] = status.Str("dnd_response") ?? "",
@@ -640,6 +640,21 @@ public sealed partial class MainForm
             ["@friendships"] = rejects.Str("friendships_response") ?? "",
             ["access_autosit_seats"] = AutoSitSeatsRow(),
         };
+        if (ObjectsRangePastReach() is { } past) rows["access_objects_range"] = past;
+        return rows;
+    }
+
+    /// <summary>Objects nearby's reach when it's set past how far the region sends what's around her: said with that, on
+    /// its row and as it's changed, since nothing further away is known whatever the list is set to. The two are rows
+    /// one after the other; the blind tester set the list to 512 m and looked for a Ferris wheel the region, at its
+    /// 128, wasn't sending (2026-12-07). Null when the list's reach is within it.</summary>
+    string? ObjectsRangePastReach()
+    {
+        if (Host?.Session.Camera.FarClip is not { } far) return null;
+        int reach = (int)MathF.Round(far);
+        return _set.ObjectsRange > reach
+            ? $"{_set.ObjectsRange}, but the region sends only what's within {reach} metres of you: the next row, how far the region sends what's around you, sets that"
+            : null;
     }
 
     bool WordRowKey(string row, KeyEventArgs e)

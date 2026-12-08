@@ -832,6 +832,7 @@ Radegast's syntax, so blind residents' notecard routes run as they are; typed in
 | `//go into NAME` | walk right into a thing, not stop beside it (Walk into, below) |
 | `//go [tp] person NAME` / `object NAME` / `NAME` | to the nearest person whose name starts with NAME / object whose name has it; a name alone is a person, else an object; a teleport to a person lands beside them, facing them (below); someone by that name further than 512 m (another region, a sky platform far above or below) is said with how far, too far to walk, and Request teleport suggested, not "Nobody called NAME nearby." (the blind tester, 2026-12-04) |
 | `//find person NAME` / `object NAME` (or just `//find NAME`) | "Kestrel is 4 m away, two o'clock, to the northeast, at your level.": everyone and everything that matches, the nearest first, the first eight and how many more |
+| (a thing by name in `//go`, `//find`, `//face`, `//beacon`) | found among the nearest within 96 m at once; none there, everything as far as Objects nearby lists (96 m at least) is looked through, names asked for up to 3 s as the list's filter does (`Commands.NamedThingsAsync`). None: "No object called ferris wheel within 512 metres.", and with things in range still unnamed, "... 7400 things in range have no name from Second Life yet, so it may be among them: the same again asks for more, and Control+F in Objects nearby goes on asking by itself." Until 2026-12-07 it looked only within 96 m, among the nearest 200, and said "nearby" (the blind tester, her list at 512 m at a fair with 8,000 things in reach, looking for a Ferris wheel) |
 | `//face DEG` / `DIR` / `left`/`right`/`around` / `person NAME` / `object NAME` | turn; degrees are SL's (0 east, counter-clockwise), as Radegast's |
 | `//sit NAME` / `//sit ground`, `//stand` (`//unsit`) | sit on the nearest thing with that name, on the ground; stand |
 | `//profile` / `//profile NAME`, `//notes NAME` | your own profile to change (Your profile and notes, below), or anyone's, by name; your notes on someone |
@@ -1541,7 +1542,12 @@ Rail Consortium's free tools follow), and first met on real track on 2026-11-02 
 the nearest 200 past 30 m). Beyond the draw distance the region sends nothing: General's "How far the region sends what's
 around you" (`draw_distance`, as the VR client's row: 64 to 512 m, 128 as the viewers start; the session's far clip,
 kept with the session's own settings), whose row says a farther reach costs memory and network, so on a small PC it's
-raised when needed (the blind tester wanted more than 125 m, 2026-11-28; her PC had about half a gigabyte free).
+raised when needed (the blind tester wanted more than 125 m, 2026-11-28; her PC had about half a gigabyte free). The
+two are rows one after the other, and with the list's reach set past the region's the list's row says so, there and
+as it's changed: "How far Objects nearby lists, metres: 512, but the region sends only what's within 128 metres of
+you: the next row, how far the region sends what's around you, sets that" (2026-12-07). What a far reach costs is in
+her log of that evening: at a fair, 31,000 prims of six regions known and the app at 2.8 GB of her PC's 6.3; the
+memory line now says the regions, prims and reach.
 
 **Links** (`MainForm.Links.cs`; Claude Opus 5.5, 2026-11-04, the blind tester's ask): Control+K in a notecard or script opens the first link on the caret's line (Enter makes a new line there). Enter on a line of a history opens
 the first link on it; Control+Shift+K (`//links`, the Read-out menu) lists the last 50 seen in chat, IMs and notices, newest
@@ -3979,7 +3985,9 @@ it).
   this app 1.81 GB committed (the managed heap 0.68, the view's drawing memory on the processor 0.40, the rest 0.73,
   the view's pipelines among it, 21 made, 30 not needed yet), 1.10 GB in RAM (0.95 of it its own); 1,234 hard faults
   (pages read back from disk) in the last 60 s; the 3 programs it started (the assistant's) 0.45 GB committed, 0.30 GB
-  in RAM, 12 hard faults; the PC 0.90 GB free of 6.30, 5.20 GB committed of 7.00, its programs' hard faults 23,456".
+  in RAM, 12 hard faults; the PC 0.90 GB free of 6.30, 5.20 GB committed of 7.00, its programs' hard faults 23,456;
+  6 regions with 31,133 prims known, the region sending what's within 512 m" (the last since 2026-12-07: what of the
+  world it holds, and the reach asked of the region).
   Committed is private bytes, paged out or not; in RAM the working set (DLLs' shared pages in it), its own the private
   part; the view's drawing memory is our allocator's device memory, the process's own on the processor (none on a
   GPU); the rest is the runtime, the software driver's own (each pipeline's shaders: On the processor > pipelines made

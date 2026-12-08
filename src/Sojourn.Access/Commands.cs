@@ -339,8 +339,8 @@ public sealed partial class Commands
         else if (kind == "object")
         {
             var name = string.Join(" ", a.Skip(1));
-            var things = await _ops.ObjectsAsync(96, 5, name);
-            if (things.FirstOrDefault() is not { } t) { _say($"No object called {name} nearby."); return false; }
+            var (things, within, unnamed) = await NamedThingsAsync(name, 5);
+            if (things.FirstOrDefault() is not { } t) { _say(NoneCalled("object", name, within, unnamed)); return false; }
             target = t.Pos;
             what = t.Name;
             thing = t.Id;
@@ -1737,9 +1737,36 @@ public sealed partial class Commands
         bool person = kind == "person", obj = kind == "object";
         var name = string.Join(" ", (person || obj) ? a.Skip(1) : a);
         if (!obj && await _ops.FindPersonAsync(name) is { } p) { walk.BeaconOn(p.Name, p.Id); return; }
-        if (!person && (await _ops.ObjectsAsync(96, 5, name)).FirstOrDefault() is { } t) { walk.BeaconOn(t.Name, t.Id); return; }
-        _say($"No {(person ? "one" : obj ? "object" : "one or nothing")} called {name} nearby.");
+        var (things, within, unnamed) = person ? (new List<PersonOps.Thing>(), 0, 0) : await NamedThingsAsync(name, 5);
+        if (things.FirstOrDefault() is { } t) { walk.BeaconOn(t.Name, t.Id); return; }
+        _say(NoneCalled(person ? "one" : obj ? "object" : "one or nothing", name, within, unnamed));
     }
+
+    /// <summary>How far Objects nearby lists (the person's setting): a command that names a thing looks that far too.</summary>
+    public Func<int> ObjectsRange { get; set; } = () => 96;
+
+    /// <summary>Things by words in their name, for a command that names one (//go, //beacon, //face, //find): among the
+    /// nearest within 96 m first, which answers at once; none there, everything as far as Objects nearby lists (96 m at
+    /// least), names asked for up to 3 s as the list's filter does. With what it found: how far it looked, and how
+    /// many things in range had no name yet. It looked only within 96 m, among the nearest 200, whatever the list was
+    /// set to: the blind tester, her list at 512 m at a fair with 8,000 things in reach, was told there was no Ferris
+    /// wheel nearby (2026-12-07).</summary>
+    async Task<(List<PersonOps.Thing> Things, int Within, int Unnamed)> NamedThingsAsync(string name, int limit)
+    {
+        var near = await _ops.ObjectsAsync(96, limit, name);
+        if (near.Count > 0) return (near, 96, 0);
+        int far = Math.Max(96, ObjectsRange());
+        var wide = await _ops.NearbyAsync(far, limit, name, scan: true);
+        return (wide.Things, far, wide.Things.Count > 0 ? 0 : wide.Unnamed);
+    }
+
+    /// <summary>"No object called X within 512 metres.", and when things in range have no name yet, that it may be
+    /// among them and what goes on asking. A person alone is "nearby", as before.</summary>
+    static string NoneCalled(string what, string name, int within, int unnamed) =>
+        what == "one" ? $"No one called {name} nearby."
+        : $"No {what} called {name} within {within} metres."
+            + (unnamed > 0 ? $" {unnamed} thing{(unnamed == 1 ? "" : "s")} in range {(unnamed == 1 ? "has" : "have")} no name from Second Life yet, so it may be among them:"
+                + " the same again asks for more, and Control+F in Objects nearby goes on asking by itself." : "");
 
     // --- find, face -----------------------------------------------------------------------------------------------
 
@@ -1751,8 +1778,9 @@ public sealed partial class Commands
         var name = string.Join(" ", (person || obj) ? a.Skip(1) : a);
         if (name.Length == 0) { Help(verb); return null; }
         if (!obj && await _ops.FindPersonAsync(name) is { } p) return (p.Name, p.Pos);
-        if (!person && (await _ops.ObjectsAsync(96, 5, name)).FirstOrDefault() is { } t) return (t.Name, t.Pos);
-        _say($"No {(person ? "one" : obj ? "object" : "one or nothing")} called {name} nearby.");
+        var (things, within, unnamed) = person ? (new List<PersonOps.Thing>(), 0, 0) : await NamedThingsAsync(name, 5);
+        if (things.FirstOrDefault() is { } t) return (t.Name, t.Pos);
+        _say(NoneCalled(person ? "one" : obj ? "object" : "one or nothing", name, within, unnamed));
         return null;
     }
 
@@ -1766,8 +1794,15 @@ public sealed partial class Commands
         if (name.Length == 0) { Help("find"); return; }
         var hits = new List<(string Name, Vector3 Pos, double Dist)>();
         if (!obj) hits.AddRange((await _ops.FindPeopleAsync(name)).Select(p => (p.Name, p.Pos, p.Dist)));
-        if (!person) hits.AddRange((await _ops.ObjectsAsync(96, 40, name)).Select(t => (t.Name, t.Pos, t.Dist)));
-        if (hits.Count == 0) { _say($"No {(person ? "one" : obj ? "object" : "one or nothing")} called {name} nearby."); return; }
+        int within = 0, unnamed = 0;
+        if (!person)
+        {
+            // (people found: things only as near as before, so a name said for someone isn't held 3 s for things far off)
+            var (things, w, u) = hits.Count > 0 ? (await _ops.ObjectsAsync(96, 40, name), 96, 0) : await NamedThingsAsync(name, 40);
+            hits.AddRange(things.Select(t => (t.Name, t.Pos, t.Dist)));
+            (within, unnamed) = (w, u);
+        }
+        if (hits.Count == 0) { _say(NoneCalled(person ? "one" : obj ? "object" : "one or nothing", name, within, unnamed)); return; }
         const int Most = 8;
         var said = hits.OrderBy(h => h.Dist).Take(Most).Select(h => $"{h.Name} is {_ops.Where(h.Pos, full: true) ?? "somewhere"}.").ToList();
         if (hits.Count > Most) said.Add($"And {hits.Count - Most} more.");

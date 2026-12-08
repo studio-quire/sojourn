@@ -158,6 +158,7 @@ public sealed partial class MainForm : Form
         // a seated crossing (a train, a car) is a line in nearby chat's history, as a walked one is (Announce)
         _walk.ForHistory += line => { if (InvokeRequired) BeginInvoke(() => AppendChat(line)); else AppendChat(line); };
         _cmd.FeetZ = () => _walk.Me()?.Feet;
+        _cmd.ObjectsRange = () => _set.ObjectsRange;
         _walk.SatDown = () => _ = _cmd.SatDownAsync();
         _cmd.After = line => { if (InvokeRequired) BeginInvoke(() => Announce(line)); else Announce(line); };
         _cmd.Describe = words => (Task)Invoke(() => DescribeWordsAsync(words));

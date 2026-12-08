@@ -2153,6 +2153,7 @@ marked jump taken as recorded.
     said as behind her. Nothing went wrong after it. Left.
   - At five of that evening's crossings the view's loading waited 0.4 to 1.4 s on its own four threads, `//ride`
     recording; the pool 0 ms at each. Not the crossing's.
+  The first two in 0.1.0.1400 (package check 55 of 55), sent to her (#579) with the two spots for her partner.
 - `tester-20261206T152109-fadf71` (10:04 to 10:21), her note: following her partner seemed to stop, though she hadn't told it
   to. Following from 10:19:42; at 10:19:46 "Walking 4 metres to" a rug in the hall, not from the objects list (its
   actions are logged), so a `//go` most likely, and a walk ended a follow without a word. She doesn't recall it (#567).
@@ -2196,6 +2197,30 @@ said so, with describe at hand and the 40 cm known.
   balls excepted. On the local grid: said with the visitor on the stool, nothing with the visitor 5 m off. Not seen on Second Life, where how
   often a couple's furniture in two parts sets it off is the thing to watch. In 0.1.0.1394 with the heap's free space given back (package
   check 55 of 55), sent to them (#63) and the blind tester (#575).
+
+### A Ferris wheel not found at a fair (0.1.0.1383, the blind tester, 2026-12-07 evening)
+
+On the line (#581): her Objects list set to 512 m, and still no Ferris wheel she was sure was there. Answered first by
+a guess (#582: the other row, how far the region sends things, 128 m to begin with), then her log
+`tester-20261208T023258-ef7b66` (16:51 to 21:32, her note: bumper cars, nothing of note; then the wheel) showed the
+guess wrong (#583). Read (Claude Opus 5.5, with `tools/ridelog.py` for its two rides):
+- At a fair in Agrius the region was sending plenty: F5 in Objects said 199 and 200 objects with 7928 and 6748 more
+  further on, the collision model 31,000 to 34,000 prims of five and six regions (her reach itself isn't in the log).
+  Her one look for it in the log, "No object called ferris wheel nearby." at 21:31:06, was a name's command, which
+  looked only within 96 m among the nearest 200 whatever the list was set to; the list itself shows the nearest 200,
+  and its filter, which looks through everything in range, wasn't used. Told her both, the filter and the assistant
+  for tonight (#583).
+- Built: a thing named in `//go`, `//find`, `//face` or `//beacon` and not among the nearest is looked for as far as
+  Objects nearby lists, names asked for 3 s, and "No object called NAME within N metres" says how far it looked and
+  how many things in range have no name yet (`docs/access-app.md` > `//` commands). The Objects list's row says when
+  its reach is past the region's (the first guess: not her case, a real confusion all the same, the rows being one
+  after the other). The memory line says the regions and prims known and the reach asked of the region.
+- Her PC there: the app 2.1 to 2.8 GB committed, the PC 0.33 GB free at its lowest, the app's hard faults a median 120
+  a minute on the rollercoaster (6680 in one), the window held four times, 2.1 s the longest. A reach of 512 m in a
+  place that full is most of it, by the prims known; told her 128 is lighter for train rides (#583). Whether she
+  rides trains at 512 isn't known: the memory line will say.
+- The two rides (a rollercoaster, 3 min; a bumper car she drove by the arrows, 2 min) had nothing wrong in the log.
+  The parcel's music stream refused connections all evening, tried about twice a minute, logged only.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -2355,6 +2380,19 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   Voice is panned by the server from the heading we send (`VoiceClient.SetListener`: ahead, left and up in Second Life's
   frame, as the viewer sends the camera's), not heard on Second Life by us. Her ears with walk mode's sonar and in voice
   are the real check.
+- A facing switch passed on the other line than the app said (`tools/ridelog.py` flags them; her last thirty logs
+  read with it, Claude Opus 5.5, 2026-12-07): four places in some 500 switches met, all on builds before 1383. Two
+  came after the stand changed as she neared, which was said ("The switch ahead is now set to ..."), but its rails
+  read the same as before, so which way it now took her wasn't (Tenera 191, 240 on 11-28; Crumbi 97, 216 on 11-29,
+  a stand that flips as a train comes: it did again on 12-06). At Tenera the rails follow their stand by 1 to 3 s
+  (her throw of 12-06), so a look just after a change sees the old names; whether the next looks caught up isn't in
+  those logs. Two had no change in the log between the call and the pass: Sinica 183, 4 on 11-29 (said only 16 m
+  out, "it takes you left", on the right-hand line 4 s on) and Velox 207, 169 on 12-03 (39 m out, the same, 6 s on).
+  A throw of her own by her train's channel, the stand's own timer inside the 4 s between looks, or a wrong call:
+  those logs can't say. Logs from 1389 have what she typed, so the next one can; if one shows a stand changed and the
+  side not said by the pass, reading the rails again until they follow (as a throw's own watch does) is the step.
+- A join with no stand, once passed, isn't found by W or a throw ("No switch within 60 metres"), where a stand just
+  passed is said as behind her (Gramsby, her ride of 2026-12-06 evening). Nothing followed from it.
 - A recorded drive's false air marks (a review, 2026-12-05): live, "in the air" by the seat's height counts for 1.5 s at
   most, and since 2026-12-06 a mark alone for 0.6 s, so a false one on a bend holds the wheel straight for that long
   at most (1.5 s where the live look is fooled too, 25 m at her bike's pace). Not seen yet.
