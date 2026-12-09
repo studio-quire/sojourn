@@ -264,6 +264,7 @@ public sealed partial class MainForm : Form
         _areas.SelectedTab = _chatPage;
         _chatInput.Focus();
         OutfitMoving(login: true);
+        LogOutfitLater(150_000);
         FriendsWindowOpens();
         UpdateWhere();
         // no earcons, footsteps or world sounds at all is worth hearing once, before wondering at the silence

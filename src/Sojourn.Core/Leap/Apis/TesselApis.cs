@@ -498,9 +498,9 @@ public sealed class TesselBuild : SessionApi
             (a, ct) => Wrap(S.Contents.AddAsync(a, ct)));
         Op("copyFromContents", "sojourn: {id, item_id | name, folder_id?} -> item, with folder (its name) and moved: true when it was no-copy and left the prim: "
             + "copy an item from a prim into my inventory, into the folder for its type unless folder_id says", (a, ct) => Wrap(S.Contents.CopyOutAsync(a, ct)));
-        Op("copyAllFromContents", "sojourn: {id, name?, folder_id?, move?: false, timeout?: 10} -> {folder_id, folder, count, copied, moved, left, refused, missing?, "
+        Op("copyAllFromContents", "sojourn: {id, name?, folder_id?, parent_id?, move?: false, timeout?: 10} -> {folder_id, folder, count, copied, moved, left, refused, missing?, "
             + "others_called_that?}: everything in a prim copied into my inventory at once, as the viewer's Copy to Inventory: a new folder at the top "
-            + "named for the prim (or name, or into folder_id). left: no-copy items, which stay inside unless move: true moves them out; refused: what "
+            + "named for the prim (or name; inside parent_id rather than at the top; or straight into folder_id). left: no-copy items, which stay inside unless move: true moves them out; refused: what "
             + "I may not take, with why; missing: sent but not in the folder once nothing more came for timeout seconds. Nothing to copy: no folder",
             (a, ct) => Wrap(S.Contents.CopyAllOutAsync(a, ct)));
         Op("removeFromContents", "sojourn: {id, item_id | name}", (a, ct) => Wrap(S.Contents.RemoveAsync(a, ct)));
