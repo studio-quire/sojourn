@@ -557,7 +557,9 @@ docstring with its checks in full):
   offered it); a folder of 43 folders refused before any confirmation, saying 42; a folder deleted from the tree itself
   (not a search) gone from the tree at once, its move sent to `AisStandIn` and waited for; one the stand-in refuses
   (409) said plainly and left where it was, in the inventory and the tree; Paste as link making a link in another
-  folder, the card staying; `//saveoutfit` making a folder in My Outfits with a link per thing worn; a landmark's About
+  folder, the card staying; `//saveoutfit` making a folder in My Outfits with a link per thing worn; a calling card
+  the visitor made and gave (`callingcard`): its menu's Their profile on Enter and Their actions..., Enter opening the
+  visitor's profile, Their actions a person's (Send IM, Offer teleport); a landmark's About
   the place (its parcel's rating, owner and size, where it lands, her notes). With the stand-in serving, every move,
   rename and item change in the run goes to it first and then to OpenSim by UDP; the real service's answers to them are
   only seen on Second Life.

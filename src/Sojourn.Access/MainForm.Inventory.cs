@@ -860,6 +860,19 @@ public sealed partial class MainForm
     /// <summary>Enter on an item: wear it, open it, or teleport by it.</summary>
     InvAction? DefaultAction(InvPane p, InventoryItem item) => ItemActions(p, new() { item }).TakeWhile(a => a.Text != "-").FirstOrDefault();
 
+    ContextMenuStrip? _cardMenu;
+    (UUID Id, string Name)? _cardPerson;
+
+    /// <summary>A calling card's person's actions, the same list as anywhere their name is, at the card in the tree.</summary>
+    void ShowCardPersonMenu(InvPane p, UUID id, string name)
+    {
+        _cardPerson = (id, name);
+        _cardMenu ??= PersonMenu("cardPersonMenu", () => _cardPerson);
+        var r = p.Tree.SelectedNode?.Bounds ?? Rectangle.Empty;
+        _cardMenu.Show(p.Tree, new Point(r.Left + 10, r.Bottom));
+        Mnemonics.Fix(_cardMenu);
+    }
+
     void ShowInventoryMenu(InvPane p)
     {
         if (!FillInventoryMenu(p)) return;
@@ -905,6 +918,17 @@ public sealed partial class MainForm
         // (each menu's letters its own: Cu&t below has T)
         if (one && target!.AssetType == AssetType.Landmark) list.Add(new("Teleport the&re", () => _ = _cmd.TeleportLandmarkAsync(target.UUID, target.Name)));
         if (one && target!.AssetType == AssetType.Landmark) list.Add(new("&About the place", () => _ = LandmarkAboutAsync(target)));
+        // a calling card is for a person, its creator (as the viewer reads it): Enter opens their profile, as the viewer's
+        // open does, and their actions are a person's anywhere (her friend's ask, 2026-12-09: nothing on one did more
+        // than any item's)
+        if (one && target!.AssetType == AssetType.CallingCard && target.CreatorID != UUID.Zero)
+        {
+            // (named as the app names them where it knows them: a card can be renamed)
+            var who = target.CreatorID;
+            var name = Host?.Session.Names.Complete(who, target.Name).Split(" (")[0] ?? target.Name;
+            list.Add(new("Their &profile", () => _ = ProfileAsync(who, name)));
+            list.Add(new("Their actio&ns...", () => BeginInvoke(() => ShowCardPersonMenu(p, who, name))));
+        }
         if (one && target!.AssetType == AssetType.Sound) list.Add(new("Pla&y", () => _ = PlaySoundAsync(target)));
         if (one && target!.AssetType == AssetType.Animation)
         {

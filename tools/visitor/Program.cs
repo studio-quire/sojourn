@@ -11,6 +11,8 @@
 //   group create NAME | invite GROUP UUID | accept GROUP (its invitation) | chat GROUP TEXT | notice GROUP SUBJECT | TEXT
 //   tplure UUID TEXT | friend UUID                        teleport offer / friendship offer
 //   offer UUID                                            offer it the notecard "Access Card" from the visitor's inventory
+//   callingcard NAME UUID                                 a calling card named NAME, the visitor its creator (so the card
+//                                                         is the visitor's, as a viewer reads one), offered to UUID
 //   rez NAME X Y Z                                        a 0.5 m box with that name at region coordinates
 //   chest NAME X Y Z                                      a linked set with a touch script in a part "Latch"
 //   treasure [NAME] X Y Z                                 a chest (default "Treasure Chest") whose root does nothing on a
@@ -322,6 +324,17 @@ static class Program
                     var item = await Card();
                     client.Inventory.GiveItem(item.UUID, item.Name, AssetType.Notecard, UUID.Parse(rest), false);
                     return "offered " + item.Name;
+                }
+            case "callingcard":
+                {
+                    var cw = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (cw.Length < 2 || !UUID.TryParse(cw[^1], out var to)) return "ERR callingcard NAME UUID";
+                    var cname = string.Join(' ', cw[..^1]);
+                    var cc = await client.Inventory.CreateItemAsync(client.Inventory.FindFolderForType(FolderType.CallingCard), cname, "",
+                        AssetType.CallingCard, UUID.Zero, InventoryType.CallingCard, PermissionMask.All);
+                    if (cc == null) return "ERR couldn't create the calling card";
+                    client.Inventory.GiveItem(cc.UUID, cc.Name, AssetType.CallingCard, to, false);
+                    return $"offered {cc.Name} created by {cc.CreatorID}";
                 }
             case "embedcard": return await EmbedCard(rest);
             case "nocopycard": return await NoCopyCard(rest);

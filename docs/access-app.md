@@ -104,6 +104,19 @@ about 730 MB each; a released build's zip is on the front door).
   static; checked with objdump).
 - **Not signed**: SmartScreen warns on first start; the README walks through it and the zip's Unblock. Signing is the
   user's call.
+- **Releasing one to testers, in order** (written out 2026-12-08, Claude Opus 5.5; about 12 minutes, most of it the
+  two checks and the upload): everything committed, and the steps a change could break run (`docs/access-testing.md` >
+  Which steps to run). `python tools/publish.py --check`, then `python tools/publish.py` ("committed" names the public
+  commit), then `git -C ../sojourn-public push public main` (`docs/publishing.md`). `python tools/access.py package`
+  (the build is 0.1.0.N of that HEAD, and its last line names the public commit for the notes), then
+  `python tools/access.py package --check --relay access-check` (55 of 55). `gh release create v0.1.0.N
+  local/dist/SojournAccess-0.1.0.N-win-x64.zip -R studio-quire/sojourn-access --title "Sojourn Access 0.1.0.N (test
+  build)" --notes-file FILE`, the notes as the last release's are (`gh release view`; `tools/publish/access/RELEASES.md`):
+  the download line, what's new in a few plain words, what earlier builds it includes, the source commit and the
+  disclaimer. Then the link to each tester it matters to on the builders' line, with what changed for them
+  (`docs/access.md` > The builders' line), and a commit of this repo's CLAUDE.md (the newest build), `board.json` and
+  `docs/access.md` (which message told whom). A tester about to download an earlier build is told another is coming
+  before it's built, so they download once.
 
 ## Using it
 
@@ -326,7 +339,9 @@ key lost the rest.) Walk mode's F1 does the same with its own keys.
   lacks, so it keeps the first name too. The test's check is the visitor's `sofa`, renamed by a touch. Objects
   nearby's Applications menu has Refresh (F5) too, so the key can be found.
 - In the inventory (Alt+4): arrows walk the tree (Right opens a folder); Enter wears an object, clothing or body part
-  (takes it off if worn), opens a notecard or script, teleports by a landmark, opens or closes a folder; Space marks
+  (takes it off if worn), opens a notecard or script, teleports by a landmark, opens the profile of the person a
+  calling card is for (its creator, as the viewer reads one; its menu's Their actions... has that person's actions,
+  `MainForm.PersonActions.cs`; 2026-12-09, her friend's ask), opens or closes a folder; Space marks
   or unmarks ("3 marked"; the item's words end "marked": no check boxes, which NVDA read on every item and a sighted
   tester took for worn or not), and what's marked is what every action takes, else the selected one; an item's words
   follow a wear or take-off as it lands ("worn" comes and goes within a second). The Applications key (or Shift+F10)

@@ -6606,7 +6606,8 @@ def folders_and_links(run, nonce):
     before she's asked, saying why; a folder deleted from the tree (not a search) gone from it at once, since the tree
     had refreshed where the folder now was, not where it had been; a move the inventory service refuses (the stand-in,
     standing in for Second Life's) said and nothing moved; Paste as link; Save your outfit (//saveoutfit); a landmark's
-    About."""
+    About; a calling card the visitor gives (her friend's ask, 2026-12-09): its menu has Their profile on Enter and
+    Their actions..., Enter opens the visitor's profile, and Their actions are a person's (Send IM, Offer teleport)."""
     back_to_chat()
     root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
 
@@ -6744,6 +6745,41 @@ def folders_and_links(run, nonce):
         run.check("holding a link to each thing worn", items and all(i.get("is_link") for i in items) and len(items) == worn,
                   f"{len(items)} links, {worn} worn")
         delete_by_search(run, outfit)
+
+    # ---- a calling card: the person it's for (its creator) by Enter and on its menu
+    cc = f"Access Calling Card {nonce}"
+    m = mark()
+    got = v(f"callingcard {cc} {api('LLAgent', 'getID')['id']}", timeout=30)
+    if run.expect(f"(the visitor offers a calling card: {got})", [cc], m, NOTICE_SECS) and open_newest_notice(run, [cc]):
+        key("1")
+        time.sleep(1.5)
+        key("alt+4")
+        wait_focus(lambda d: d["id"] == "inventory", 4)
+        if run.check("(kept, found in the inventory)", inv_search(cc, cc), focus_label()):
+            key("apps")
+            if run.check("a calling card's menu has Their profile, on Enter", menu_open("Their profile") and menu_keys("type=MenuItem;name=Their profile").endswith("Enter"),
+                         "; ".join(menu_names())):
+                run.check("and Their actions...", menu_open("Their actions..."), "; ".join(menu_names()))
+                key("esc")
+                time.sleep(0.5)
+            key("enter")
+            prof = wait_focus(lambda d: d["id"] == "profileText", 10)
+            if run.check("Enter on it opens the profile of the person it's for", prof and VNAME in value_of("id=profileText"),
+                         (value_of("id=profileText")[:120] if prof else focus_label())):
+                key("esc")
+                wait_focus(lambda d: d["id"] == "inventory" or d["type"] == "TreeItem", 5)
+            key("apps")
+            if menu_open("Their actions...") and menu_pick("Their actions..."):
+                run.check("Their actions are a person's: Send IM, Offer teleport, named as the app names them",
+                          menu_open("Send IM") and menu_open("Offer teleport") and menu_open(f"IM sound for {VNAME}..."),
+                          "; ".join(menu_names()))
+                key("esc")
+                time.sleep(0.5)
+            else:
+                run.check("Their actions... opens from the card's menu", False, "; ".join(menu_names()))
+                key("esc")
+        clear_search()
+        delete_by_search(run, cc)
 
     # ---- a landmark's About
     lm = f"Access Place {nonce}"

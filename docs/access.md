@@ -2251,6 +2251,16 @@ go with its place in brackets, which the tool took for a region's name (it now r
   to a thing inside by its id. Not run in the app. `go` takes "[x, y]" and "(x, y, z)" as a place. In 0.1.0.1405
   (package check 55 of 55), sent to her (#67), a log from her next visit asked for.
 
+### Calling cards (her friend, 2026-12-09)
+
+On the line (#70-#72): how to use calling cards, and a wish to open them. Nothing on one did more than any item's
+actions. Told her the way by name meanwhile (Alt+5's people, or `//profile NAME`) and that it was being built (#73).
+- Built: Enter on a calling card opens the profile of the person it's for (its creator), and its menu has Their
+  profile and Their actions..., the second the same list of a person's actions as People and Friends
+  (`docs/access-app.md` > Using it, the inventory). On the local grid with a card the visitor made and gave
+  (`callingcard`), in the step for folders given. Not seen on Second Life, where a card's creator is the person it's
+  for, as the official viewer reads it.
+
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
 An independent review (Claude Opus 5.5, reading the code beside Radegast's source and NVDA's, JAWS's and Microsoft's
@@ -2303,10 +2313,14 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   `//` commands, after the table). Her next route with a short step, or a short corner from a standstill, says whether
   that was it (`go: a corner 0.88 m from her, ...: the region's autopilot sent 1.4 m out along the stretch`). A
   narrower body's way has short stretches through its squeezes, now sent the same way; a trusted walk on by the region
-  still sends its point as it is.
+  still sends its point as it is. Seen once on Second Life (her log of 2026-12-04, `d3d9f2`, 16:10:10 at Vabel, found
+  2026-12-08): mid-walk, "a corner 0.83 m from her ...: the region's autopilot sent 1.4 m out along the stretch", and
+  she walked on and arrived a second later. From a standstill, not yet.
 - A narrower body's way passes gaps of 0.25 to 0.75 m where the planner's own needs 0.75 to 1.25 (Second Life's avatar
   is 0.6 m wide, 0.45 deep), so some of it she won't fit; how often on Second Life isn't known (stuck, the spot is
-  marked and gone round). Following and the assistant's walks keep the planner's body: following has their trail, and
+  marked and gone round). The first one seen there got her through (the same walk of 2026-12-04, 16:10:06 to 16:10:11:
+  11 m to a seat the assistant picked, onto a floor a metre up, "planned for a narrower body, the planner's own
+  having no way onto the goal's floor", arrived under a metre from it). Following and the assistant's walks keep the planner's body: following has their trail, and
   the assistant's walk has no guard for coming off a narrow way.
 - From where the floors meet (`Plan.AtMeeting`), straight on still aims at the person, which from a corner of steps'
   foot runs along their side (1212). Now only where a narrower body has no way either; if a log shows it again, aiming
@@ -2422,7 +2436,9 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   only where they're flagged as scripted, as every build before it, and Tenera's and Velox's aren't (22 of 33 pairs
   of rails seen to swap in her logs never were; `docs/access-app.md` > Rail switches > Names): at Crumbi (flagged)
   and where the phantom flag swaps with the name (most) it says the side, at Tenera (both phantom, only names
-  change) it can't. The build after asks them whatever the flag. Not seen on Second Life: that ride
+  change) it can't. Told her so (#596); she hadn't installed 1410 and didn't mind another download (#597), so
+  0.1.0.1414 an hour after it asks them whatever the flag (package check 55 of 55; sent to her, #603, a log from a
+  ride through Crumbi and Tenera asked for). Not seen on Second Life: that ride
   says (its `changed by itself: X to X, its rails ... to ...` line a second or two
   after the stand's, or `its rails read N times more, the same`). Two had no change in the log between the call and
   the pass. Velox 207, 169 on 12-03, read again: said 39 m out as "set to the branch ...: it takes you left", as on
@@ -2436,7 +2452,15 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   settings: Unttan 241, 65 on 11-17, one evening, "main line ... right" once and "branch ... right" four times after
   her throws, the same pair of rails at its points each time (G local 1757 solid, A local 1741 phantom, 0.1 m
   apart). Names gone stale (they weren't asked again then, not being flagged) or rails that don't change there with
-  the ones that do further on: not known; a ride there on the build after 1410 says, its rails asked at each read.
+  the ones that do further on: not known; a ride there on 1414 says, its rails asked at each read.
+- The scripted flag on things that rename themselves (Claude Opus 5.5, 2026-12-08): of 33 pairs of the Linden
+  railroad's rails seen to swap names in her logs, 22 were never flagged as scripted in what the region sent us
+  (single prims; Crumbi's are flagged, Tenera's and Velox's not). Why isn't known: scripts we aren't told of, or a
+  flag lost somewhere on our side (it comes with full and compressed updates, `AgentSession.Events.cs`). The switch
+  code no longer goes by it. The Objects list's refresh of names still does (`ScriptedRoots`: F5 and `renew` ask again
+  only for roots flagged scripted, `TesselApis.cs`), so a thing that renames itself and isn't flagged would keep its
+  old name there; not seen. A check when it matters: on Second Life, the flags of a thing known to hold a script
+  (her train, a stand) as `ObjectViews.Describe` gives them ("scripted" among them).
 - A join with no stand, once passed, isn't found by W or a throw ("No switch within 60 metres"), where a stand just
   passed is said as behind her (Gramsby, her ride of 2026-12-06 evening). Nothing followed from it.
 - A recorded drive's false air marks (a review, 2026-12-05): live, "in the air" by the seat's height counts for 1.5 s at
