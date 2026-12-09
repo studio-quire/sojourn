@@ -2258,8 +2258,52 @@ actions. Told her the way by name meanwhile (Alt+5's people, or `//profile NAME`
 - Built: Enter on a calling card opens the profile of the person it's for (its creator), and its menu has Their
   profile and Their actions..., the second the same list of a person's actions as People and Friends
   (`docs/access-app.md` > Using it, the inventory). On the local grid with a card the visitor made and gave
-  (`callingcard`), in the step for folders given. Not seen on Second Life, where a card's creator is the person it's
-  for, as the official viewer reads it.
+  (`callingcard`), in the step for folders given. In 0.1.0.1421 (package check 55 of 55), sent to her (#75), the
+  afternoon of 12-09 by the evening session of 12-08 still open; the blind tester not told of 1421 (nothing in it for
+  her trains beyond 1414).
+- On Second Life (#78, log `tester-friend-3-20261209T223022-904b69`, 1421): her Calling Cards folder said "(Loading...)"
+  for every card, and Enter on two of them opened her own profile, so their creator was her. Read (Claude Opus 5.5,
+  the viewer's source): cards a viewer makes itself, one for each friend, are made by her with the friend's key as the
+  description, named as the viewer knew them then ("(Loading...)" before it knew), and the viewer reads the key as the
+  card's creator and renames it to their username (`docs/access-app.md` > A calling card's person). Told her (#80).
+  Built that evening: the key in a card's description is its person, the lists name, sort and search such a card by
+  them, Details says Made by them. Staged on the local grid with a "(Loading...)" card the visitor made with her key
+  as its description: named by her, Enter her own profile (the creator's would have been the visitor's). That her
+  cards' descriptions hold the keys is the viewer's code, not seen in her log: her next look at the folder says.
+
+### Two pairs of shoes (her friend, 0.1.0.1414, 2026-12-09 morning)
+
+`tester-friend-3-20261209T212016-c37950` (11:01 to 11:20), her note: wearing two pairs of shoes and her outfit gone,
+told by a friend in IM, so she replaced her outfits. Read (Claude Opus 5.5): the log starts after it happened (26
+things worn at login, the grid's outfit from before, nothing changed until her friend's IM at 11:17); she put on
+two outfits by Replace outfit, "there we go" after the second. The log says only how many things were worn, so which
+shoes, and on which points, can't be told. Built: what's worn goes into the log as `outfit: ...` 2.5 minutes after
+login and 20 s after a wear, take-off or outfit change (`docs/access-app.md` > Ctrl+Shift+W). Told her Control+Shift+W
+says what she's wearing and where, and that Wear on shoes takes off only what's on the same points.
+- Her PC: Intel UHD Graphics, the view on it rather than lavapipe; 34 GB with 17 GB free. The app went from 0.9 to 7.6
+  GB committed in six minutes at a festival in Centauria (52,000 prims known in four regions; the heap 1.3, the rest
+  6.3, most of it likely the view's memory, which an integrated GPU's driver takes from RAM), and the view lost its
+  device (ErrorDeviceLost) at 11:02:10, 11:19:30 and 11:19:34, starting again each time; her calling-card log of the
+  afternoon had it once too. Harmless on her PC (descriptions wait a few seconds); worth a look if a smaller PC with
+  an Intel GPU shows up.
+
+### Unboxing sounds by hand, and copies the region refused (the blind tester, 0.1.0.1414, 2026-12-09)
+
+`tester-20261209T224554-6c0c75` (13:46 to 17:45), her note: no trains (unwell), an afternoon tidying her inventory and
+buying sounds; her partner can click a rezzed object and have its contents copied into his inventory: could that be
+added? Read (Claude Opus 5.5): she unboxed some twenty boxes of sounds by hand, each by Rez on the ground, Objects'
+Contents, Copy all, Delete, then Cut and the second pane to move the new folder into Sounds, a minute or two a box.
+Unbox (the box's inventory menu, U) does the first four at once and was in her menu each time. Told her (#606).
+- Built: with the second pane open, the box's menu has Unbox into FOLDER, in the other pane (X), the new folder made
+  inside that pane's folder (`docs/access-app.md` > Unbox).
+- Three of her copies (14:01:29, 15:14:53, 15:37:41) brought the region's CantCreateRequestedInv at once and nothing
+  came; each went through when she copied again 20 to 30 s later, into a second folder of the same name, the first
+  left empty. The other seventeen came at once. Why the region refuses isn't known (the folder had been made and
+  listed by the inventory service first, as always). Built: on that notice, what hasn't come is sent again into the
+  same folder, 3, 10 and 20 s after each refusal (`ContentsOps.CopyAllOutAsync`, logged "the region refused it
+  (CantCreateRequestedInv), N of M sent again"). The local grid never refuses, so it's unseen: her next log with one
+  says whether a second try goes through.
+- Her PC: 0.34 GB free at its lowest, eight window holds; nothing new.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 

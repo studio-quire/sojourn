@@ -432,7 +432,11 @@ public sealed class ContentsOps
         }
         else
         {
-            var root = _s.Inventory.FolderFor(FolderType.Root);
+            // (a new folder at the top, as the viewer's, or inside parent_id: Sojourn Access's Unbox into the other pane)
+            var root = a.Uuid("parent_id") is { } parent
+                ? _s.Inventory.Node(parent) is InventoryFolder ? parent : throw new LeapError("parent_id isn't a folder of mine")
+                : _s.Inventory.FolderFor(FolderType.Root);
+            if (root != _s.Inventory.FolderFor(FolderType.Root)) await _s.Inventory.EnsureLoadedAsync(root, ct);
             var sameName = c.Inventory.Store!.GetContents(root).OfType<InventoryFolder>().Count(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase));
             if (sameName > 0) o["others_called_that"] = sameName;
             folder = c.Inventory.CreateFolder(root, name);
@@ -450,21 +454,49 @@ public sealed class ContentsOps
         }
         void OnItem(object? _, ItemReceivedEventArgs e) => Got(e.Item.UUID, e.Item.ParentUUID);
         void OnTask(object? _, TaskItemReceivedEventArgs e) => Got(e.ItemID, e.FolderID);
+        // the region refusing the copy: its CantCreateRequestedInv at once and nothing coming. The blind tester's log of
+        // 2026-12-09 had it on three of twenty copies, each into its folder just made, each going through when she copied
+        // again 20 to 30 s later (into another folder, the first left empty); so what hasn't come is sent again, after 3,
+        // 10 and 20 s, as long as each try is refused
+        int refusals = 0;
+        void OnAlert(object? _, AlertMessageEventArgs e)
+        {
+            if (e.NotificationId != "CantCreateRequestedInv" && !(e.Message ?? "").Contains("CantCreateRequestedInv")) return;
+            Interlocked.Increment(ref refusals);
+            came.Release();
+        }
         c.Inventory.ItemReceived += OnItem;
         c.Inventory.TaskItemReceived += OnTask;
+        c.Self.AlertMessage += OnAlert;
+        int sentAgain = 0;
         try
         {
             var sim = c.Network.CurrentSim!;
             foreach (var (it, _) in send) c.Inventory.MoveTaskInventory(prim.LocalID, it.UUID, folder, sim);
             var quiet = TimeSpan.FromSeconds(a.Num("timeout", 10));
-            var end = DateTime.UtcNow + TimeSpan.FromSeconds(60) + TimeSpan.FromMilliseconds(100 * send.Count);
+            var end = DateTime.UtcNow + TimeSpan.FromSeconds(90) + TimeSpan.FromMilliseconds(100 * send.Count);
+            int refusalsSeen = 0;
             while (arrived.Count < send.Count && DateTime.UtcNow < end)
+            {
                 if (!await came.WaitAsync(quiet, ct)) break;
+                if (Volatile.Read(ref refusals) == refusalsSeen) continue;
+                if (sentAgain == RetryAfter.Length) break;
+                // (also a moment for replies already on their way, so only what truly didn't come goes again)
+                await Task.Delay(TimeSpan.FromSeconds(RetryAfter[sentAgain]), ct);
+                refusalsSeen = Volatile.Read(ref refusals);
+                var notYet = Unmatched(send, arrived.Keys);
+                if (notYet.Count == 0) break;
+                sentAgain++;
+                _s.Log.LogInformation("copy out of {Name}: the region refused it (CantCreateRequestedInv), {N} of {Of} sent again (time {Time})",
+                    name, notYet.Count, send.Count, sentAgain);
+                foreach (var (it, _) in notYet) c.Inventory.MoveTaskInventory(prim.LocalID, it.UUID, folder, sim);
+            }
         }
         finally
         {
             c.Inventory.ItemReceived -= OnItem;
             c.Inventory.TaskItemReceived -= OnTask;
+            c.Self.AlertMessage -= OnAlert;
         }
         // replies that slipped past the events: the folder as the grid has it
         if (arrived.Count < send.Count)
@@ -477,12 +509,8 @@ public sealed class ContentsOps
         var moved = new JsonArray();
         foreach (var id in arrived.Keys)
         {
-            if (_s.Inventory.Node(id) is not InventoryItem got) continue;
-            int at = waiting.FindIndex(w => w.It.AssetType == got.AssetType && w.It.Name == got.Name);
-            if (at < 0) at = waiting.FindIndex(w => w.It.AssetType == got.AssetType);
-            if (at < 0) continue;
-            var (from, how) = waiting[at];
-            waiting.RemoveAt(at);
+            if (Match(waiting, id) is not { } m) continue;
+            var (from, how) = m;
             var j = Brief(from);
             j["item_id"] = id.ToString();
             j["from"] = from.UUID.ToString();
@@ -493,9 +521,33 @@ public sealed class ContentsOps
         o["made"] = a.Uuid("folder_id") is null;
         o["copied"] = copied;
         o["moved"] = moved;
+        if (sentAgain > 0) o["sent_again"] = sentAgain;
         if (waiting.Count > 0)
             o["missing"] = new JsonArray(waiting.Select(w => (JsonNode)Brief(w.It)).ToArray());
         return o;
+    }
+
+    static readonly int[] RetryAfter = { 3, 10, 20 };
+
+    /// <summary>What was sent that the arrived haven't matched yet, by type and name (the copy keeps both).</summary>
+    List<(InventoryItem It, CopyOut How)> Unmatched(List<(InventoryItem It, CopyOut How)> send, IEnumerable<UUID> arrived)
+    {
+        var waiting = send.ToList();
+        foreach (var id in arrived) Match(waiting, id);
+        return waiting;
+    }
+
+    /// <summary>The sent item an arrived one is the copy of, taken off the waiting list: the same type and name, else the
+    /// same type.</summary>
+    (InventoryItem It, CopyOut How)? Match(List<(InventoryItem It, CopyOut How)> waiting, UUID id)
+    {
+        if (_s.Inventory.Node(id) is not InventoryItem got) return null;
+        int at = waiting.FindIndex(w => w.It.AssetType == got.AssetType && w.It.Name == got.Name);
+        if (at < 0) at = waiting.FindIndex(w => w.It.AssetType == got.AssetType);
+        if (at < 0) return null;
+        var m = waiting[at];
+        waiting.RemoveAt(at);
+        return m;
     }
 
     static JsonObject Brief(InventoryItem it, string? why = null)

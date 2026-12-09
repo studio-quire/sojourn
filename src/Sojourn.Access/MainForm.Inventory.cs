@@ -348,7 +348,7 @@ public sealed partial class MainForm
         var unknown = new HashSet<UUID>();
         Walk(a.Store, a.Root, "", UUID.Zero, ct, (n, _) =>
         {
-            if (n is InventoryItem it && Target(a.Store, it).CreatorID is var cr && cr != UUID.Zero && !a.Names.Has(cr)) unknown.Add(cr);
+            if (n is InventoryItem it && CreatorOf(Target(a.Store, it)) is var cr && cr != UUID.Zero && !a.Names.Has(cr)) unknown.Add(cr);
             return true;
         });
         if (unknown.Count > 0) await a.Resolve(unknown.ToList(), ct);
@@ -384,9 +384,11 @@ public sealed partial class MainForm
         bool MadeBy(UUID id) => id != UUID.Zero && a.Names.Forms(id).Any(f => f.Contains(a.Words, StringComparison.OrdinalIgnoreCase));
         bool Words(InventoryBase n) => a.By switch
         {
-            ByCreator => n is InventoryItem ci && MadeBy(Target(store, ci).CreatorID),
+            ByCreator => n is InventoryItem ci && MadeBy(CreatorOf(Target(store, ci))),
             ByDescription => n is InventoryItem di && (Target(store, di).Description ?? "").Contains(a.Words, StringComparison.OrdinalIgnoreCase),
-            _ => n.Name.Contains(a.Words, StringComparison.OrdinalIgnoreCase),
+            // (a calling card by its person's name too: a viewer's own card is often still called "(Loading...)")
+            _ => n.Name.Contains(a.Words, StringComparison.OrdinalIgnoreCase)
+                 || n is InventoryItem { AssetType: AssetType.CallingCard } card && CardKey(card) is var k && k != UUID.Zero && MadeBy(k),
         };
         bool Hit(InventoryBase n) => a.Mode switch
         {
@@ -624,7 +626,13 @@ public sealed partial class MainForm
     List<InventoryBase> InTreeOrder(IEnumerable<InventoryBase> nodes) => nodes
         .OrderBy(n => n is InventoryFolder ? 0 : 1)
         .ThenByDescending(n => _set.InventoryByDate && n is InventoryItem it ? it.CreationDate : DateTime.MinValue)
-        .ThenBy(n => n.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        .ThenBy(ShownName, StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>An item's name as the lists show it: a calling card's person's where its description holds their key and
+    /// their name is known (CardName), else its own.</summary>
+    string ShownName(InventoryBase n) =>
+        n is InventoryItem { AssetType: AssetType.CallingCard } card && CardKey(card) is var k && k != UUID.Zero
+        && Host?.Session.Names is { } names && names.Has(k) ? names.Complete(k, card.Name) : n.Name;
 
     static IEnumerable<TreeNode> Descendants(TreeNodeCollection nodes)
     {
@@ -702,7 +710,7 @@ public sealed partial class MainForm
         if (n is InventoryFolder f) return p.Mode == "" ? FolderWords(f) : $"{FolderWords(f)}, folder";
         var it = (InventoryItem)n;
         var target = Target(it);
-        var words = $"{it.Name}, {TypeWord(target)}";
+        var words = $"{(target.AssetType == AssetType.CallingCard ? CardName(target) : it.Name)}, {TypeWord(target)}";
         if (worn.Ids.Contains(target.UUID))
             words += worn.Points.TryGetValue(target.UUID, out var at) ? $", worn on {at}"
                 // in the outfit (its link in Current Outfit) and not on the avatar yet: arriving, or not attached
@@ -738,6 +746,50 @@ public sealed partial class MainForm
         AssetType.LinkFolder => "folder link",
         _ => "item",
     };
+
+    /// <summary>The key a calling card's description holds, else zero. A card a viewer makes itself (one for each friend
+    /// in Calling Cards' Friends folder, or Add to contacts) is made by her, with the person's key as its description and
+    /// their name as the viewer knew it then, "(Loading...)" when it didn't yet (llviewerinventory.cpp's
+    /// create_inventory_callingcard); the viewer takes that key as the card's creator and names the card by them
+    /// (LLInventoryModel::updateItem).</summary>
+    static UUID CardKey(InventoryItem card) => UUID.TryParse(card.Description?.Trim() ?? "", out var id) ? id : UUID.Zero;
+
+    /// <summary>An item's creator as the viewer reads it: a calling card's person (CardKey) where its description holds
+    /// them, else the creator. The person a card is for is its creator, either way.</summary>
+    static UUID CreatorOf(InventoryItem it) =>
+        it.AssetType == AssetType.CallingCard && CardKey(it) is var k && k != UUID.Zero ? k : it.CreatorID;
+
+    /// <summary>A calling card's name in the lists: its person's, as the app names people, where its description holds
+    /// their key (the viewer shows their username); its own until that name comes, asked for then.</summary>
+    string CardName(InventoryItem card)
+    {
+        var key = CardKey(card);
+        if (key == UUID.Zero || Host?.Session.Names is not { } names) return card.Name;
+        if (names.Has(key)) return names.Complete(key, card.Name);
+        AskCardName(key);
+        return card.Name;
+    }
+
+    readonly HashSet<UUID> _cardNamesAsked = new();
+    List<UUID>? _cardNamesWaiting;
+
+    /// <summary>Cards' people not known by name yet, asked once each, those met while a list is drawn together; every
+    /// list's words follow once they're in. Window's thread.</summary>
+    void AskCardName(UUID id)
+    {
+        if (!_cardNamesAsked.Add(id) || _ops.Client is not { } c || Host is not { } h) return;
+        if (_cardNamesWaiting != null) { _cardNamesWaiting.Add(id); return; }
+        _cardNamesWaiting = new() { id };
+        BeginInvoke(async () =>
+        {
+            var ids = _cardNamesWaiting!;
+            _cardNamesWaiting = null;
+            try { await ResolveCreatorsAsync(c, h.Session.Names, ids, CancellationToken.None); }
+            catch (Exception) { /* a name that doesn't come keeps the card's own */ }
+            if (IsDisposed) return;
+            foreach (var p in Panes) Relabel(p);
+        });
+    }
 
     /// <summary>What's worn: items attached now (by the region's word, with their points) and the outfit's links.</summary>
     (HashSet<UUID> Ids, Dictionary<UUID, string> Points) Worn()
@@ -806,7 +858,7 @@ public sealed partial class MainForm
         Reader?.Answer(n == 0 ? "Nothing marked." : $"{n} marked.", keep: false);
     }
 
-    static string Named(List<InventoryBase> nodes) => nodes.Count == 1 ? nodes[0].Name : $"{nodes.Count} items";
+    string Named(List<InventoryBase> nodes) => nodes.Count == 1 ? ShownName(nodes[0]) : $"{nodes.Count} items";
 
     /// <summary>The folder a pane points at: the folder selected, or the one the selected item is in (else the top).</summary>
     InventoryFolder? FolderAt(InvPane p)
@@ -918,16 +970,18 @@ public sealed partial class MainForm
         // (each menu's letters its own: Cu&t below has T)
         if (one && target!.AssetType == AssetType.Landmark) list.Add(new("Teleport the&re", () => _ = _cmd.TeleportLandmarkAsync(target.UUID, target.Name)));
         if (one && target!.AssetType == AssetType.Landmark) list.Add(new("&About the place", () => _ = LandmarkAboutAsync(target)));
-        // a calling card is for a person, its creator (as the viewer reads it): Enter opens their profile, as the viewer's
-        // open does, and their actions are a person's anywhere (her friend's ask, 2026-12-09: nothing on one did more
-        // than any item's)
-        if (one && target!.AssetType == AssetType.CallingCard && target.CreatorID != UUID.Zero)
+        // a calling card is for a person, its creator as the viewer reads it (CreatorOf: the key in a viewer's own card's
+        // description, which her friend's Friends folder is full of, 2026-12-09, else the creator): Enter opens their
+        // profile, as the viewer's open does, and their actions are a person's anywhere (her friend's ask, 2026-12-09:
+        // nothing on one did more than any item's)
+        if (one && target!.AssetType == AssetType.CallingCard && CreatorOf(target) is var who && who != UUID.Zero)
         {
-            // (named as the app names them where it knows them: a card can be renamed)
-            var who = target.CreatorID;
+            // (named as the app names them where it knows them: a card can be renamed, or still be "(Loading...)")
             var name = Host?.Session.Names.Complete(who, target.Name).Split(" (")[0] ?? target.Name;
             list.Add(new("Their &profile", () => _ = ProfileAsync(who, name)));
-            list.Add(new("Their actio&ns...", () => BeginInvoke(() => ShowCardPersonMenu(p, who, name))));
+            // (her own card is her: her profile, and no actions on herself)
+            if (who != _ops.Client?.Self.AgentID)
+                list.Add(new("Their actio&ns...", () => BeginInvoke(() => ShowCardPersonMenu(p, who, name))));
         }
         if (one && target!.AssetType == AssetType.Sound) list.Add(new("Pla&y", () => _ = PlaySoundAsync(target)));
         if (one && target!.AssetType == AssetType.Animation)
@@ -952,6 +1006,10 @@ public sealed partial class MainForm
             list.Add(new("Rez where you &say...", () => _ = RezAtAsync(target)));
             list.Add(new("Attach t&o...", () => _ = AttachToAsync(p, target)));   // (H is Copy to's, with the second pane open)
             list.Add(new("&Unbox", () => _ = UnboxAsync(target)));
+            // (the new folder straight into the other pane's, where the blind tester moved each one by hand after unboxing
+            // a dozen boxes of sounds, 2026-12-09)
+            if (SecondOpen && FolderAt(Other(p)) is { } into)
+                list.Add(new($"Unbo&x into {into.Name.Replace("&", "&&")}, in the other pane", () => _ = UnboxAsync(target, into)));
         }
         list.Add(new("-", () => { }));
         // (not Enter's, which takes what's above the line)
@@ -1096,6 +1154,7 @@ public sealed partial class MainForm
             else done.Add(it.Name);
         }
         if (done.Count > 0) Answer($"{(replace ? "Wearing" : "Added")} {Join(done)}.");
+        if (done.Count > 0) LogOutfitLater(20_000);
         Unmark(p);
         await Task.Delay(1500);
         RefreshInventory(shown);
@@ -1112,6 +1171,7 @@ public sealed partial class MainForm
             else done.Add(it.Name);
         }
         if (done.Count > 0) Answer($"Took off {Join(done)}.");
+        if (done.Count > 0) LogOutfitLater(20_000);
         Unmark(p);
         await Task.Delay(1500);
         RefreshInventory(shown);
@@ -1130,6 +1190,7 @@ public sealed partial class MainForm
         Answer(append ? $"Adding {f.Name} to the outfit." : $"Changing into {f.Name}.");
         var r = await _ops.DoAsync("LLAppearance", "wearOutfit", new JsonObject { ["folder_id"] = f.UUID.ToString(), ["append"] = append });
         Answer(PersonOps.Error(r) is { } e ? $"Didn't change: {e}" : append ? $"Added {f.Name}." : $"Wearing {f.Name}.");
+        LogOutfitLater(20_000);
         await Task.Delay(1500);
         RefreshInventory(f.ParentUUID, f.UUID);
     }
@@ -1141,6 +1202,7 @@ public sealed partial class MainForm
         if (items.Count == 0) { Answer($"Nothing in {f.Name} is worn (body parts stay on)."); return; }
         var r = await _ops.DoAsync("LLAppearance", "detachItems", new JsonObject { ["items_id"] = new JsonArray(items.Select(i => (JsonNode)i.UUID.ToString()).ToArray()) });
         Answer(PersonOps.Error(r) is { } e ? $"Didn't take them off: {e}" : $"Took off {Join(items.Select(i => i.Name).ToList())}.");
+        LogOutfitLater(20_000);
         await Task.Delay(1500);
         RefreshInventory(f.UUID);
     }
@@ -1207,10 +1269,10 @@ public sealed partial class MainForm
     }
 
     /// <summary>Unboxing: the box rezzed in front, its contents copied into a new folder named after it at the top of the
-    /// inventory, then the box put away (deleted when the inventory still has it, taken back when it was no-copy). The
+    /// inventory (or in <paramref name="into"/>, the other pane's folder), then the box put away (deleted when the inventory still has it, taken back when it was no-copy). The
     /// copy is copyAllFromContents: the folder waited for until the inventory service lists it (what's moved into a folder
     /// it doesn't have yet is lost), then everything sent at once, a no-copy item moved out as one at a time did.</summary>
-    async Task UnboxAsync(InventoryItem box)
+    async Task UnboxAsync(InventoryItem box, InventoryFolder? into = null)
     {
         Answer($"Unboxing {box.Name}.");
         if (await RezOnGroundAsync(box, unboxing: true) is not { } id) return;
@@ -1225,7 +1287,9 @@ public sealed partial class MainForm
         string? folderName = null, failed = null;
         if (items.Count > 0)
         {
-            var r = await _ops.DoAsync("TesselBuild", "copyAllFromContents", new JsonObject { ["id"] = id.ToString(), ["name"] = box.Name, ["move"] = true });
+            var ask = new JsonObject { ["id"] = id.ToString(), ["name"] = box.Name, ["move"] = true };
+            if (into != null) ask["parent_id"] = into.UUID.ToString();
+            var r = await _ops.DoAsync("TesselBuild", "copyAllFromContents", ask);
             if (PersonOps.Error(r) is { } e) failed = e;
             else
             {
@@ -1246,9 +1310,9 @@ public sealed partial class MainForm
         var left = PersonOps.Error(away) is { } ae ? $" The box is still out, 2 metres ahead ({ae})." : "";
         Answer(items.Count == 0 ? $"Nothing inside {box.Name}.{left}"
             : failed != null ? $"Couldn't unbox {box.Name}: {failed}.{left}"
-            : $"Unboxed {box.Name}: {copied} of {count} {(count == 1 ? "item" : "items")} into the folder {folderName}, at the top of your inventory.{left}");
+            : $"Unboxed {box.Name}: {copied} of {count} {(count == 1 ? "item" : "items")} into the folder {folderName}, {(into != null ? $"in {into.Name}" : "at the top of your inventory")}.{left}");
         await Task.Delay(1000);
-        RefreshInventory(Store?.RootFolder?.UUID ?? UUID.Zero, box.ParentUUID);
+        RefreshInventory(into?.UUID ?? Store?.RootFolder?.UUID ?? UUID.Zero, box.ParentUUID);
     }
 
     /// <param name="from">The window to go back to on closing it (a card opened from another's list), else the tree.</param>
@@ -1549,11 +1613,13 @@ public sealed partial class MainForm
             return r.Count == 0 ? "none" : string.Join(", ", r);
         }
         string creator = "someone";
-        var names = await _ops.ReadAsync("TesselAgent", "names", new JsonObject { ["ids"] = new JsonArray(t.CreatorID.ToString()), ["timeout"] = 3 });
-        if (names["names"] is JsonObject nm && nm[t.CreatorID.ToString()] is { } cn)
+        var made = CreatorOf(t);
+        var names = await _ops.ReadAsync("TesselAgent", "names", new JsonObject { ["ids"] = new JsonArray(made.ToString()), ["timeout"] = 3 });
+        if (names["names"] is JsonObject nm && nm[made.ToString()] is { } cn)
             creator = cn is JsonObject co ? PersonOps.SaidName(co, creator) : cn.ToString();
-        var desc = string.IsNullOrWhiteSpace(t.Description) || t.Description == "(No Description)" ? "" : $" Description: {t.Description}.";
-        Answer($"{t.Name}, {TypeWord(t)}. Yours to {Rights(p)}; the next owner may {Rights(t.Permissions.NextOwnerMask)}. "
+        // (a card's key in its description is its person, said as Made by, as the viewer reads it)
+        var desc = string.IsNullOrWhiteSpace(t.Description) || t.Description == "(No Description)" || made != t.CreatorID ? "" : $" Description: {t.Description}.";
+        Answer($"{(t.AssetType == AssetType.CallingCard ? CardName(t) : t.Name)}, {TypeWord(t)}. Yours to {Rights(p)}; the next owner may {Rights(t.Permissions.NextOwnerMask)}. "
                + $"Made by {creator}; in your inventory since {Utc(item.CreationDate).ToLocalTime().ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}.{desc}");
     }
 

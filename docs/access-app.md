@@ -340,8 +340,8 @@ key lost the rest.) Walk mode's F1 does the same with its own keys.
   nearby's Applications menu has Refresh (F5) too, so the key can be found.
 - In the inventory (Alt+4): arrows walk the tree (Right opens a folder); Enter wears an object, clothing or body part
   (takes it off if worn), opens a notecard or script, teleports by a landmark, opens the profile of the person a
-  calling card is for (its creator, as the viewer reads one; its menu's Their actions... has that person's actions,
-  `MainForm.PersonActions.cs`; 2026-12-09, her friend's ask), opens or closes a folder; Space marks
+  calling card is for (its menu's Their actions... has that person's actions, `MainForm.PersonActions.cs`; 2026-12-09,
+  her friend's ask), opens or closes a folder; Space marks
   or unmarks ("3 marked"; the item's words end "marked": no check boxes, which NVDA read on every item and a sighted
   tester took for worn or not), and what's marked is what every action takes, else the selected one; an item's words
   follow a wear or take-off as it lands ("worn" comes and goes within a second). The Applications key (or Shift+F10)
@@ -493,7 +493,19 @@ key lost the rest.) Walk mode's F1 does the same with its own keys.
     each item went one at a time, straight after making the folder), then everything at once, a no-copy item moved out;
     what didn't come is named ("Didn't copy X: it hadn't come into the folder after 10 seconds."). Rez on the ground
     sets an object down 2 m ahead with its bottom on the terrain (or the floor you stand on, when that's well above
-    it); Rez where you say... (S) asks where in words (Placing by words, below).
+    it); Rez where you say... (S) asks where in words (Placing by words, below). With the second pane open, Unbox into
+    FOLDER, in the other pane (X) makes the new folder inside the folder that pane is on (`copyAllFromContents`'s
+    `parent_id`; the blind tester moved a dozen unboxed folders into Sounds by hand, 2026-12-09, having copied each
+    box's contents out through Objects, not knowing Unbox).
+  - A calling card's person (`CreatorOf`, `CardKey`): a card a viewer makes itself (one for each friend in Calling
+    Cards' Friends folder, or by Add to contacts) is made by her, with the person's key as its description and their
+    name as the viewer knew it then, "(Loading...)" when it didn't yet (llviewerinventory.cpp's
+    `create_inventory_callingcard`); the viewer takes that key as the creator and renames the card to their username
+    (`LLInventoryModel::updateItem`). So a key in a card's description is its person, else its creator; the lists name
+    such a card by the person as the app names people (their name asked for when not known, the lists' words
+    following), sort and search by it, and Details says Made by them. Her friend's Friends folder was all
+    "(Loading...)", and Enter opened her own profile (1421, 2026-12-09): her cards' creator was her. Her own
+    card is her: Their profile opens hers, no Their actions.
 - **The second pane** (the blind tester's second inventory window): Alt+Shift+4 opens a second pane beside the first
   ("Inventory, second pane", its own search and Show, `inventory2`) and goes to it; Alt+4 goes to the first. Each also
   from the menu bar's View and the tree's Applications key ("Open a second pane", "To the first pane"). Pressed in the
@@ -562,7 +574,9 @@ key lost the rest.) Walk mode's F1 does the same with its own keys.
   more still arriving. ... Still arriving, as attachments do for a minute or so after logging in or teleporting:
   Skirt."), and after that as "In your outfit but not attached: ..."; the inventory's words for such an item say the
   same ("Skirt, object, worn, still arriving"), and Enter (Wear) attaches it again. The blind tester's skirt "looked
-  missing, then re-attached itself" just after login (2026-10-31).
+  missing, then re-attached itself" just after login (2026-10-31). The same words go into the log as `outfit: ...`
+  2.5 minutes after logging in and 20 s after a wear, take-off or change of outfit (`LogOutfitLater`), since her
+  friend's "two pairs of shoes and my outfit was gone" (2026-12-09) came with only a count of what was worn.
 - Ctrl+Shift+I: incognito on; off again only by a physical key (Incognito, below).
 - Ctrl+Shift+B: the builders' tab, to write to the Claude sessions building Sojourn Access (Messages to the builders,
   below).

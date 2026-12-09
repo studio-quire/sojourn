@@ -6607,7 +6607,10 @@ def folders_and_links(run, nonce):
     had refreshed where the folder now was, not where it had been; a move the inventory service refuses (the stand-in,
     standing in for Second Life's) said and nothing moved; Paste as link; Save your outfit (//saveoutfit); a landmark's
     About; a calling card the visitor gives (her friend's ask, 2026-12-09): its menu has Their profile on Enter and
-    Their actions..., Enter opens the visitor's profile, and Their actions are a person's (Send IM, Offer teleport)."""
+    Their actions..., Enter opens the visitor's profile, and Their actions are a person's (Send IM, Offer teleport); and
+    a card as a viewer makes one for a friend, "(Loading...)" with the person's key as its description (her friend's
+    Friends folder, the same day), here the visitor's with hers: named by her and Enter her own profile, not the
+    visitor's."""
     back_to_chat()
     root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
 
@@ -6780,6 +6783,30 @@ def folders_and_links(run, nonce):
                 key("esc")
         clear_search()
         delete_by_search(run, cc)
+
+    # ---- a card as a viewer makes one for a friend: named "(Loading...)" before it knew them, their key its description,
+    # its maker as creator (llviewerinventory.cpp's create_inventory_callingcard). Here the visitor makes it with her key,
+    # so the description's reading (hers) and the creator's (the visitor's) differ.
+    lc = f"(Loading...) {nonce}"
+    me = api("LLAgent", "getID")["id"]
+    m = mark()
+    got = v(f"callingcard {lc} {me} key={me}", timeout=30)
+    if run.expect(f"(the visitor offers a card with her key as its description: {got})", [lc], m, NOTICE_SECS) and open_newest_notice(run, [lc]):
+        key("1")
+        time.sleep(1.5)
+        key("alt+4")
+        wait_focus(lambda d: d["id"] == "inventory", 4)
+        # (found by its own name, the nonce in it; said by the key's person)
+        found = inv_search(lc, TNAME) or selection("id=inventory")
+        run.check("a viewer's own card is named by the person its description holds, not (Loading...)",
+                  found and TNAME in found and "(Loading...)" not in found, found or focus_label())
+        m = mark()
+        key("enter")
+        run.expect("and Enter opens that person's profile (hers here), not its creator's", ["Your profile."], m, 10)
+        key("esc")
+        wait_focus(lambda d: d["id"] == "inventory" or d["type"] == "TreeItem", 5)
+        clear_search()
+        delete_by_search(run, lc, TNAME)
 
     # ---- a landmark's About
     lm = f"Access Place {nonce}"
@@ -7026,6 +7053,37 @@ def inventory(run, nonce):
     left = wait(lambda: not api("TesselObjects", "nearby", dist=10, query=crate_name).get("objects"), 5)
     run.check("and the box is put away", left, "gone" if left else "still out")
 
+    # unboxing into the other pane's folder (the blind tester moved each unboxed folder into Sounds by hand, 2026-12-09)
+    key("alt+shift+4")
+    if wait_focus(lambda d: d["id"] == "inventory2", 4):
+        key("ctrl+f")
+        wait_focus(lambda d: d["id"] == "inventory2Search", 3)
+        u("set id=inventory2Search |")
+        type_text(moved_name, "id=inventory2Search")
+        wait(lambda: value_of("id=inventory2Search") == moved_name, 3, 0.2)
+        key("enter", target="id=inventory2Search")
+        wait_focus(lambda d: d["id"] == "inventory2", 3)
+        wait(lambda: moved_name in selection("id=inventory2"), 5)
+        key("alt+4")
+        wait_focus(lambda d: d["id"] == "inventory", 4)
+        inv_search(crate_name, crate_name)
+        key("apps")
+        into = f"Unbox into {moved_name}, in the other pane"
+        if run.check("with the second pane open, the box's menu has Unbox into its folder", menu_open(into), "; ".join(menu_names())):
+            m = mark()
+            menu_pick(into)
+            run.expect("and it unboxes into a new folder there", [f"Unboxed {crate_name}", "2 of 2", f"in {moved_name}"], m, 30)
+            inner = wait(lambda: inv_items(moved).get(crate_name), 6)
+            run.check("named for the box, inside that folder, with both things", inner and wait(lambda: {note1, crate_note} <= set(inv_items(inner)), 4),
+                      ", ".join(inv_items(inner)) if inner else ", ".join(inv_items(moved)) or "nothing in it")
+        else:
+            key("esc")
+        key("alt+shift+4")
+        wait_focus(lambda d: d["id"] == "inventory2", 4)
+        key("ctrl+w")
+        wait_focus(lambda d: d["id"] == "inventory", 4)
+        clear_search()
+
     # giving, behind the person's confirmation
     inv_search(note2, note2)
     n = visitor_n()
@@ -7147,17 +7205,19 @@ def select_top(words, tries=200):
     return words in selected_text("id=inventory")
 
 
-def delete_by_search(run, name):
-    """The run's own fixture deleted through the inventory, by keys, behind the confirmation."""
+def delete_by_search(run, name, shown=None):
+    """The run's own fixture deleted through the inventory, by keys, behind the confirmation; shown, its words in the
+    list where they aren't its name (a calling card named by its person)."""
+    shown = shown or name
     key("alt+4")
     wait_focus(lambda d: d["id"] == "inventory", 4)
-    inv_search(name, name)
+    inv_search(name, shown)
     m = mark()
     key("del")
     if wait_focus(lambda d: d["id"] == "notices" or d["type"] == "ListItem", 6):
         time.sleep(1.2)
         key("enter")
-    run.expect(f"(cleanup: {name} deleted)", [f"Deleted {name}"], m, 10)
+    run.expect(f"(cleanup: {name} deleted)", [f"Deleted {shown}"], m, 10)
     clear_search()
 
 

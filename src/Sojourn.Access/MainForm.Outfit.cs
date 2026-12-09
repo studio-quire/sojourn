@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using LibreMetaverse;
+using Microsoft.Extensions.Logging;
 using Sojourn.Core;
 using Sojourn.Core.Agents;
 
@@ -30,11 +31,41 @@ public sealed partial class MainForm
 
     Task OutfitListAsync()
     {
-        if (_ops?.Client is not { } c || Host?.Session.Region is not { } w || w.AvatarById(c.Self.AgentID) is not { } me)
+        if (OutfitLines() is not { } lines)
         {
             Answer("Not in a region yet.");
             return Task.CompletedTask;
         }
+        if (lines.Any(l => l.StartsWith("Attached: ") || l.StartsWith("HUDs: "))) lines.Add("Alt+Shift+7 lists them to touch.");
+        Answer(string.Join(" ", lines));
+        return Task.CompletedTask;
+    }
+
+    CancellationTokenSource? _outfitLog;
+
+    /// <summary>What's worn, as Control+Shift+W says it, in the session's log a while after logging in and after a wear,
+    /// take-off or change of outfit: a report of something wrong with an outfit ("two pairs of shoes and my outfit was
+    /// gone", her friend, 2026-12-09) otherwise came with only how many things were worn.</summary>
+    void LogOutfitLater(int ms)
+    {
+        _outfitLog?.Cancel();
+        var cts = _outfitLog = new();
+        _ = Task.Delay(ms, cts.Token).ContinueWith(t =>
+        {
+            if (t.IsCanceled || IsDisposed) return;
+            BeginInvoke(() =>
+            {
+                if (OutfitLines() is { } lines) _ops.Session.Log.LogInformation("outfit: {Words}", string.Join(" ", lines));
+            });
+        }, TaskScheduler.Default);
+    }
+
+    /// <summary>What's worn, in sentences: clothing with each layer's kind, attachments and where, HUDs, the outfit's
+    /// things not attached, the body parts. Null when not in a region.</summary>
+    List<string>? OutfitLines()
+    {
+        if (_ops?.Client is not { } c || Host?.Session.Region is not { } w || w.AvatarById(c.Self.AgentID) is not { } me)
+            return null;
         var store = Store;
         var clothing = new List<string>();
         var body = new List<string>();
@@ -84,9 +115,7 @@ public sealed partial class MainForm
                 ? $"Still arriving, as attachments do for a minute or so after logging in or teleporting: {Sorted(outfitObjects.Values)}."
                 : $"In your outfit but not attached: {Sorted(outfitObjects.Values)}.");
         if (body.Count > 0) lines.Add($"Body: {Sorted(body)}.");
-        if (attached.Count + huds.Count > 0) lines.Add("Alt+Shift+7 lists them to touch.");
-        Answer(string.Join(" ", lines));
-        return Task.CompletedTask;
+        return lines;
     }
 
     /// <summary>`//saveoutfit NAME` and World's Save your outfit...: what's worn now as a folder of links in My Outfits, as
