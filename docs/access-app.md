@@ -1457,8 +1457,13 @@ Rail Consortium's free tools follow), and first met on real track on 2026-11-02 
   5 s of travel (30 m at least) the stand's description is asked again each look, one ask, so a stand that changes as
   the train comes shows in the look after.
 - Names: the region sends a new name only to whoever has the object selected, so a rail renamed by a throw keeps its
-  old name here until asked again. Rails with scripts near a switch are asked again each time it's said or read again,
-  and any rail whose phantom flag flips (that does come by itself) is asked again at once. Rail-shaped roots (one prim,
+  old name here until asked again. The two rails where a switch's lines part or join, and the track's nearest it
+  (within 30 m, eight in all), are asked again each time it's said or read again, and any rail whose phantom flag
+  flips (that does come by itself) is asked again at once. Until 2026-12-08 only rails flagged as scripted were asked
+  at a read, and most of the Linden railroad's that change aren't flagged so in what the region sends us (of 33 pairs
+  seen to swap in the blind tester's logs, 22 never, by their `lines part` lines; why isn't known): the 23 whose
+  phantom flag swaps too were caught by that, late; the ones where both rails are phantom (Tenera's) change only
+  their names, which nothing asked for but a throw. Rail-shaped roots (one prim,
   one axis 1.5-20 m, the others a metre or less) have their names asked first, twelve a look, so the track is known
   before the switches on it.
 - So: the setting is read from the stand's description (asked again each time it's said: the region sends a changed

@@ -744,9 +744,14 @@ public sealed partial class WalkMode
     {
         if (rails && s.Junction is { } j && _railTrack != null)
         {
-            var ids = new[] { j.OwnRail, j.OtherRail }.Concat(_railTrack.Rails.Where(i => i < _railPrims.Count
-                    && Vector3.Distance(Local(i), j.At) < 30)).Distinct()
-                .Where(i => i >= 0 && i < _railPrims.Count && _railPrims[i].Scripted).Select(i => _railPrims[i]).ToList();
+            // The two rails where the lines part or join, then the track's nearest it, eight at most, whether or not
+            // they're flagged as scripted: until 2026-12-08 only those flagged were asked, and of 33 pairs of rails
+            // seen to swap in the blind tester's logs 22 never were (Tenera's and Velox's among them). Most of those
+            // swap their phantom flag too, which comes by itself and has the name asked again (RenewFlipped); where
+            // both rails are phantom, as at Tenera, only the name changes, and it was never asked for.
+            var ids = new[] { j.OwnRail, j.OtherRail }.Concat(_railTrack.Rails.Where(i => i >= 0 && i < _railPrims.Count
+                    && Vector3.Distance(Local(i), j.At) < 30).OrderBy(i => Vector3.Distance(Local(i), j.At))).Distinct()
+                .Where(i => i >= 0 && i < _railPrims.Count).Take(8).Select(i => _railPrims[i]).ToList();
             if (ids.Count > 0) await RenewRailsAsync(ids, wait);
         }
         RailSwitch fresh = s with { Pos = PosNow(s) ?? s.Pos };

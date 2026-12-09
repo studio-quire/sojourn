@@ -2417,8 +2417,13 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   32 and 37 m ahead, the rails follow their stand by 1 to 3 s (her throw at Tenera of 12-06), and the next look came
   4 s on, with her past the switch. Built that evening: after a stand's change, by itself or thrown, the switch is
   read again each second for 5 s and its side said as its rails follow (`docs/access-app.md` > Rail switches > What's
-  said; staged on the local grid with rails 2.5 s late, said 1 s after them both ways). Not seen on Second Life: her
-  next ride past Crumbi's stand says (its `changed by itself: X to X, its rails ... to ...` line a second or two
+  said; staged on the local grid with rails 2.5 s late, said 1 s after them both ways). In 0.1.0.1410 (package check
+  55 of 55), sent to her (#595), a log from her next ride past Crumbi asked for. 1410 asks a switch's rails again
+  only where they're flagged as scripted, as every build before it, and Tenera's and Velox's aren't (22 of 33 pairs
+  of rails seen to swap in her logs never were; `docs/access-app.md` > Rail switches > Names): at Crumbi (flagged)
+  and where the phantom flag swaps with the name (most) it says the side, at Tenera (both phantom, only names
+  change) it can't. The build after asks them whatever the flag. Not seen on Second Life: that ride
+  says (its `changed by itself: X to X, its rails ... to ...` line a second or two
   after the stand's, or `its rails read N times more, the same`). Two had no change in the log between the call and
   the pass. Velox 207, 169 on 12-03, read again: said 39 m out as "set to the branch ...: it takes you left", as on
   six other days, and a second later the track had its rails the other way (the log's `lines part` line, other line
@@ -2427,9 +2432,11 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   again each look. Sinica 183, 4 on 11-29: said only 16 m out, just across a border, "set to the main
   line ...: it takes you left", which is how that stand is said on other days (main left, branch right), and on the
   right-hand line 4 s on: a stand that changed in those 1.6 s, or names that came stale over the border; that log
-  can't say. Across her logs 37 stands were said with a side 151 times, one of them both ways for one setting
-  (Unttan 241, 65 on 11-17: "main line ... right" in one ride, "branch ... right" four times in the next; the way she
-  came isn't in those lines).
+  can't say. Across her logs 37 stands were said with a side 151 times, one of them the same side for both
+  settings: Unttan 241, 65 on 11-17, one evening, "main line ... right" once and "branch ... right" four times after
+  her throws, the same pair of rails at its points each time (G local 1757 solid, A local 1741 phantom, 0.1 m
+  apart). Names gone stale (they weren't asked again then, not being flagged) or rails that don't change there with
+  the ones that do further on: not known; a ride there on the build after 1410 says, its rails asked at each read.
 - A join with no stand, once passed, isn't found by W or a throw ("No switch within 60 metres"), where a stand just
   passed is said as behind her (Gramsby, her ride of 2026-12-06 evening). Nothing followed from it.
 - A recorded drive's false air marks (a review, 2026-12-05): live, "in the air" by the seat's height counts for 1.5 s at
