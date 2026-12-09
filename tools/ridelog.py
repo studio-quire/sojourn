@@ -72,6 +72,8 @@ SW = {
 }
 AFTER = re.compile(r'^after (\d+) ms: (\S+)(?: \("(.*?)"\))?; guide rails (changed|unchanged)')
 GUIDES_LATER = re.compile(r"^guide rails (changed|still unchanged) ([\d.]+) s after")
+# (from 0.1.0.1410: a stand changed, by itself or thrown, and its rails hadn't followed in the looks after)
+RAILS_SAME = re.compile(r"^its rails (not read again.*?|read \d+ times? more, the same) in the (\d+) s after the stand changed")
 PASSED = re.compile(r"^passed the (facing|trailing) switch at (-?[\d.]+),(-?[\d.]+) said (\w+), other (\w+): now (.*?) "
                     r"\((-?[\d.]+) m from this line, (-?[\d.]+) from the other\) at (\d+) m/s, at (.*?) (-?[\d.]+),(-?[\d.]+)$")
 TRACK = re.compile(r"^track from (.*?) ?(-?[\d.]+), (-?[\d.]+), (-?[\d.]+) heading (\d+) at (\d+) m/s")
@@ -567,7 +569,7 @@ def switch_events(log, seat, evs):
     """A ride's switch lines as events, grouped into encounters (one switch met once)."""
     encounters, loose = [], []
     current = {}          # switch key -> its open encounter
-    last_throw = None
+    last_throw = last_change = None
     recent = None         # the encounter last touched
 
     def add(key, name, region, pos, ev, kind, **more):
@@ -614,9 +616,11 @@ def switch_events(log, seat, evs):
                                               words="not thrown: just past it, the press said the next switch instead"))
                 add((m[7], m[8]), m[6], m[8], m[9], e, "said", words=m[5], tail=m[10], after_press=True)
             elif m := SW["changed"].match(s):
-                add((m[2], m[3]), m[1], m[3], m[4], e, "changed", was=m[5], now=m[6], rails=f"{m[7]} to {m[8]}", tail=m[9])
+                last_change = add((m[2], m[3]), m[1], m[3], m[4], e, "changed", was=m[5], now=m[6], rails=f"{m[7]} to {m[8]}", tail=m[9])
+            elif (m := RAILS_SAME.match(s)) and last_change and e.t - last_change["t"] < 30:
+                last_change["same"] = f"{m[1]} in the {m[2]} s after"
             elif m := SW["throwing"].match(s):
-                last_throw = add((m[2], m[3]), m[1], m[3], m[4], e, "thrown", to=(m[5] or "").replace(" to ", ""), logged_across=bool(m[6]),
+                last_change = last_throw = add((m[2], m[3]), m[1], m[3], m[4], e, "thrown", to=(m[5] or "").replace(" to ", ""), logged_across=bool(m[6]),
                                  was=m[7], tail=m[9], ms=None, became=None, guides=None)
             elif (m := AFTER.match(s)) and last_throw:
                 last_throw.update(ms=int(m[1]), became=m[2], guides=m[4])
@@ -716,10 +720,12 @@ def switches_section(log, seat, evs, every):
                 line = f"not said: {i['words']}"
             elif kind == "changed":
                 line = f"changed by itself{where}: {i['was']} to {i['now']}, its rails {i['rails']}"
+                if i.get("same"):
+                    line += f"; RAILS {i['same']}"
             elif kind == "thrown":
                 became = "no answer line" if i["ms"] is None else f"{i['became']} after {i['ms']} ms" + ("" if i["became"] != i["was"] else " (no change)")
                 line = (f"THROW{' to ' + i['to'] if i['to'] else ''}{where}{border or (', across the border' if i['logged_across'] else '')}: was {i['was']}, "
-                        f"{became}{'; guide rails ' + i['guides'] if i['guides'] else ''}")
+                        f"{became}{'; guide rails ' + i['guides'] if i['guides'] else ''}{'; RAILS ' + i['same'] if i.get('same') else ''}")
             else:
                 line = ("THROW " if kind == "throw" else "") + i["words"]
                 stated = i.get("stated")
