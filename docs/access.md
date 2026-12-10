@@ -2269,7 +2269,8 @@ actions. Told her the way by name meanwhile (Alt+5's people, or `//profile NAME`
   Built that evening: the key in a card's description is its person, the lists name, sort and search such a card by
   them, Details says Made by them. Staged on the local grid with a "(Loading...)" card the visitor made with her key
   as its description: named by her, Enter her own profile (the creator's would have been the visitor's). That her
-  cards' descriptions hold the keys is the viewer's code, not seen in her log: her next look at the folder says.
+  cards' descriptions hold the keys is the viewer's code, not seen in her log: her next look at the folder says. In
+  0.1.0.1423 (package check 55 of 55), sent to her (#82) with the shoes' answer below.
 
 ### Two pairs of shoes (her friend, 0.1.0.1414, 2026-12-09 morning)
 
@@ -2279,7 +2280,7 @@ things worn at login, the grid's outfit from before, nothing changed until her f
 two outfits by Replace outfit, "there we go" after the second. The log says only how many things were worn, so which
 shoes, and on which points, can't be told. Built: what's worn goes into the log as `outfit: ...` 2.5 minutes after
 login and 20 s after a wear, take-off or outfit change (`docs/access-app.md` > Ctrl+Shift+W). Told her Control+Shift+W
-says what she's wearing and where, and that Wear on shoes takes off only what's on the same points.
+says what she's wearing and where, and that Wear on shoes takes off only what's on the same points (#82, with 1423).
 - Her PC: Intel UHD Graphics, the view on it rather than lavapipe; 34 GB with 17 GB free. The app went from 0.9 to 7.6
   GB committed in six minutes at a festival in Centauria (52,000 prims known in four regions; the heap 1.3, the rest
   6.3, most of it likely the view's memory, which an integrated GPU's driver takes from RAM), and the view lost its
@@ -2302,8 +2303,49 @@ Unbox (the box's inventory menu, U) does the first four at once and was in her m
   listed by the inventory service first, as always). Built: on that notice, what hasn't come is sent again into the
   same folder, 3, 10 and 20 s after each refusal (`ContentsOps.CopyAllOutAsync`, logged "the region refused it
   (CantCreateRequestedInv), N of M sent again"). The local grid never refuses, so it's unseen: her next log with one
-  says whether a second try goes through.
+  says whether a second try goes through. Both in 0.1.0.1423 (package check 55 of 55), sent to her (#607), a log
+  asked for from the next slow copy or unbox.
 - Her PC: 0.34 GB free at its lowest, eight window holds; nothing new.
+
+### An igloo's light (the blind tester, 0.1.0.1414, 2026-12-09 evening)
+
+`tester-20261210T001201-7b37d7` (the same session, 17:45 to 19:12), her note: building an invisible ball to make her
+igloo glow, she couldn't work out how to set the colours' intensity and some other things, so Tessel gave her a script
+(its notecard to come through Tessel). Read (Claude Opus 5.5): `//new` and `//newsphere` weren't commands; a box made
+by `//build new box`, named igloo glow, sized, made a sphere through the settings list after typing `sphere` alone
+three times ("Did you mean where?"); `light on` worked; then `red` alone twice ("Did you mean redo?"), a value
+`colour` refused (the face colour's help, not the light's), `red` twice more; then Tessel's script (one syntax error,
+fixed), put in through the confirmation, and the ball linked into the igloo by keys. The light's colour, intensity and
+radius were each a setting she never met: they show only once the light is on, and the help named only `light on`.
+What she typed in the build box isn't in the log, only the answers. Told her the settings in order (#608).
+- Built: a value alone for the setting just named or refused, a shape's name alone, a colour alone said, the light's
+  settings said on `light on`, `//new SHAPE`, the help's Light line, and the build box's words in the log
+  (`docs/access-app.md` > Typed commands). Not yet in a build.
+
+### Fishing and butterflies (her friend, 2026-12-09 evening)
+
+On the line (#83): can she fish with LGH and catch Celestial Butterflies in Access? Neither game seen here yet. Told
+her (#84) how such games usually come across (a worn rod or HUD, menus in Notices, a HUD's parts under Alt+Shift+7,
+the assistant for a HUD that's one picture; butterflies by `//touch butterfly` or Objects' filter), and asked for a log
+from a try either way.
+
+### A performer's stream soft at music volume 2 (her friend, 0.1.0.1421, 2026-12-09 afternoon)
+
+On the line (#86, #87) with log `tester-friend-3-20261210T010630-6bc198` (14:52 to 15:00), her note: a performer's stream
+is soft to her even at music volume 2. Read (Claude Opus 5.5): at a speakeasy in xFire, music stepped 0.15 to 2 by
+Alt+0 at 14:54; Windows' volume for her speakers 68%. Access's music gain is 0.3 (the viewer's AudioLevelMusic) times
+the setting, so 2 is 0.6 of the stream's own level, where the viewer's slider runs to 1. Built: `music_volume` to 3.3,
+the viewer's loudest (Alt+0 steps 2.5 and 3.3; `docs/access-app.md` > Volumes). Told her (#88), with Alt+0's Volume and
+Windows' as the other two levels. How loud the stream itself was isn't in the log. Her second log
+(`tester-friend-3-20261210T010838-5cc47e`, the same session, her note: she is talking now and it sounds soft): voice
+off in that region, so the performer's talk comes through the stream too (#90).
+- The same log: asked to seat her away from the crowd, the assistant (Haiku 5.5) chose a chair 9 m up on another floor,
+  its go found no way and said so to her ("No way to walk to Bayside Atrium Chair found, and a teleport wouldn't land
+  there: the parcel there sends teleports to its landing point."), and the assistant told her it had started the walk,
+  twice; then it sat her there by `sit` from where she stood, which worked. Its go answered before the walk's plan.
+  Built: the go waits for the walk's first line, up to 6 s, and hands it back (`docs/access-app.md` > The assistant's
+  walking). Not yet in a build.
+- Her PC: the view's device lost again (14:56:57), as in her logs of the morning.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -2507,6 +2549,14 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   (her train, a stand) as `ObjectViews.Describe` gives them ("scripted" among them).
 - A join with no stand, once passed, isn't found by W or a throw ("No switch within 60 metres"), where a stand just
   passed is said as behind her (Gramsby, her ride of 2026-12-06 evening). Nothing followed from it.
+- The inventory step's "the folder has both things that were inside" (after Unbox, the test's `getDirectDescendants` on
+  the new folder): failed in two of three runs on 2026-12-09 (Claude Opus 5.5), each time one of the crate's two
+  notecards missing (a different one each time), while the app's own answer said "2 of 2" (both arrived, by
+  ItemReceived or TaskItemReceived into that folder, and both in the store by id); passed on 12-07 and once on 12-09,
+  and Unbox into the other pane, a moment later in the same step, found both every time. Not explained: LibreMetaverse
+  3.5.0 adds the new folder to its store at once and its store's updates lock each folder's children; nothing in that
+  day's change to `CopyAllOutAsync` touches the path where nothing is refused. What's in the folder on the grid when
+  it happens, and what the store has under the folder then, is the next look (the step's own detail on a failure).
 - A recorded drive's false air marks (a review, 2026-12-05): live, "in the air" by the seat's height counts for 1.5 s at
   most, and since 2026-12-06 a mark alone for 0.6 s, so a false one on a bend holds the wheel straight for that long
   at most (1.5 s where the live look is fooled too, 25 m at her bike's pace). Not seen yet.

@@ -845,7 +845,8 @@ is menus and groups) and no "bell pair" (the usual IM sound is one).
 **Volumes**: each cue and earcon its own; `access_sounds_volume` (25-200%) all of Access's own sounds together, apart
 from the world's (`sounds_volume`) and the music (`music_volume`), so a loud club can be turned down without losing the
 cues; `volume` everything. All in Alt+0 (the numeric ones step 0, 0.15, 0.25, 0.5 ... 2, up with Enter, down with
-Shift+Enter). The screen reader is the person's main channel, so Access starts the parcel's music at 0.15 and the
+Shift+Enter; the music on to 2.5 and 3.3, the viewer's loudest, as its slider runs to 1 from a default of 0.3: at 2 a
+performer's stream stayed soft for her friend, 2026-12-09). The screen reader is the person's main channel, so Access starts the parcel's music at 0.15 and the
 world's sounds at 0.5 of the viewer's levels (the VR client keeps 1 and 1; at Firestorm Social Island the music drowned
 NVDA until 0.15): put in the session's vr-settings.json once (`AccessSettings.SessionDefaults`), and only where the
 value was still the VR client's default, so a person's own choice stays theirs.
@@ -3116,7 +3117,13 @@ words are the local grid's until she's tried them.
   shows it in the list; a setting's name and a value changes it (`name Table top`, `hollow 50`, `phantom on`, `material
   glass`, `colour red`, `transparency 50`, `shininess 2`, `bump bricks`, `fullbright on`, `light on`, `light radius 5`,
   `position z 25`, `rotation z 90`, `path cut 0 0.5`, `twist 0 90`, `next owner copy off`, `for sale 10 copy`); a
-  setting's name alone says it. Besides: `face top` (or bottom, front, far, left, right, inside, north, `plusx` as that design
+  setting's name alone says it, and a value alone in the two minutes after that (or after a value the setting didn't
+  take) is for that setting: `colour`, then `red` (the blind tester's igloo light, 2026-12-09: she typed red alone after
+  colour and heard "Did you mean redo?"; only a value the setting takes, so `sphere` after `colour` is still a shape). A
+  shape's name alone (`sphere`) is `type sphere`; a colour name alone says what `colour` and, with the light on, `light
+  colour` would do with it; `light on` says the light's own settings (`light colour`, `intensity`, `light radius`,
+  `falloff`), which show only once it's on; `//new sphere` from Say is `//build new sphere`. What's typed in the box goes
+  into the log (`build box: ...`). Besides: `face top` (or bottom, front, far, left, right, inside, north, `plusx` as that design
   wrote it, a number) and `all sides`; `new box` / `new cylinder 2 metres ahead` (any of box, cylinder, prism, sphere,
   torus, tube, ring, cone, pyramid; where in Placing by words' terms, 2 metres ahead unless said); `move a metre to my
   left`, `move by 20 cm up`, `move to 128 64 25`; `size 1 1 0.2` or `size 0.5`; `scale 2`; `turn 90` (left,
@@ -4108,7 +4115,10 @@ it).
   sidecar's hello that it's in Sojourn Access (`kit.app`, jobs' too), calls `SojournGo go` (`Walk/GoApi.cs`,
   `Commands.GoForAssistantAsync`) with the person's or thing's id or the point, and the walk is `//go person`,
   `//go object` or `//go xyz`'s, round things and people, ending beside a person, each line said to her as her own
-  walks' are; it answers at once with `{walking, distance}`. Its in-region teleports (in the headset, or 40 m and over)
+  walks' are; it answers once the walk's first line is said (it sets out, or no way), up to 6 s, with `{walking,
+  distance, said, ended?, arrived?}` (an `AsyncLocal` hook on what's said in the walk's flow, `_overhear`): answered at
+  once until 2026-12-09, it told her friend twice it had started a walk to a chair the app had found no way to. Its
+  in-region teleports (in the headset, or 40 m and over)
   are `//go tp`'s, landing beside a person clear of others (among the audience for someone up on a stage: `//go` >
   At a show), answered with the line said. RLV holds it as it holds
   `startAutoPilot` (`RlvOps`: standing up), the teleports lower down; incognito refuses it, as it does the autopilot.

@@ -35,7 +35,11 @@ public sealed partial class Commands
     {
         _ops = ops;
         // (a line the flow it's said in holds back is kept from her: a portal's approach's own end, IntoAsync)
-        _say = line => { if (_hold.Value?.Invoke(line) != true) say(line); };
+        _say = line =>
+        {
+            _overhear.Value?.Invoke(line);
+            if (_hold.Value?.Invoke(line) != true) say(line);
+        };
         _s = ops.Session;
     }
 
@@ -134,6 +138,8 @@ public sealed partial class Commands
                 case "import": if (Import != null) await Import(AfterVerb(line)); return true;
                 case "autosit": if (AutoSit != null) await AutoSit(string.Join(" ", rest)); return true;
                 case "build": if (Build != null) await Build(AfterVerb(line)); return true;
+                // (//new sphere: the build box's new, from anywhere; the blind tester's first try, 2026-12-09)
+                case "new" when Build != null && AfterVerb(line).Length > 0: await Build("new " + AfterVerb(line)); return true;
                 case "land": if (Land != null) await Land(AfterVerb(line)); return true;
                 case "voice": if (Voice != null) await Voice(string.Join(" ", rest)); return true;
                 case "imsound": if (ImSound != null) await ImSound(string.Join(" ", rest)); return true;
@@ -421,11 +427,34 @@ public sealed partial class Commands
         }
         if (into && (thing == UUID.Zero || PortalOf(thing, what, asked: true) == null))
             throw new Sojourn.Core.Leap.LeapError(thing == UUID.Zero ? "how into: only a thing, by its id or name" : $"{what} is too big to walk into as one thing (over 12 m across): walk to it, or to a point in it");
-        _ = WalkAsync(target, what, stop, hint, toPerson, thing, into);
+        // the walk's first line (it sets out, or there's no way) waited for, up to 6 s, and handed back: answered at once,
+        // the assistant twice told her friend it had started a walk to a chair the app had just said it found no way to
+        // (2026-12-09)
+        var said = new List<string>();
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var was = _overhear.Value;
+        _overhear.Value = line =>
+        {
+            lock (said) said.Add(line);
+            if (!line.StartsWith("Standing up to walk", StringComparison.Ordinal)) first.TrySetResult();
+        };
+        Task<bool> walking;
+        try { walking = WalkAsync(target, what, stop, hint, toPerson, thing, into); }
+        finally { _overhear.Value = was; }
+        await Task.WhenAny(walking, first.Task, Task.Delay(6000));
         var going = new JsonObject { ["walking"] = what, ["distance"] = distance };
+        lock (said) if (said.Count > 0) going["said"] = new JsonArray(said.Select(l => (JsonNode)l).ToArray());
+        if (walking.IsCompleted)
+        {
+            going["ended"] = true;
+            going["arrived"] = walking.IsCompletedSuccessfully && walking.Result;
+        }
         if (thing != UUID.Zero && PortalOf(thing, what, asked: into) != null) going["into"] = true;   // (a portal: it ends by stepping in)
         return going;
     }
+
+    /// <summary>Lines said within one flow, heard as they're said (the assistant's go: its walk's first line).</summary>
+    readonly AsyncLocal<Action<string>?> _overhear = new();
 
     /// <summary>Where the last walk to a point ended, the point, and whether it was given with its height: for a route,
     /// whose step to a point is done only near it (PointMissed).</summary>

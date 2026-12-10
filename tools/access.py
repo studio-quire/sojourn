@@ -4093,6 +4093,12 @@ def settings(run):
             m = mark()
             key(how)
             run.expect(f"{how.title()} on it: {want}", [f"Music volume: {want}."], m, 5)
+        # past 2 to the viewer's loudest (a performer's stream soft at 2 for her friend, 2026-12-09)
+        setting("music_volume", 2)
+        for want in ("2.5", "3.3"):
+            m = mark()
+            key("enter")
+            run.expect(f"Enter on it from 2: {want}, as far as the viewer's slider goes", [f"Music volume: {want}."], m, 5)
         setting("music_volume", 0.15)
 
     # the answers-without-a-key row in plain words (the blind tester asked what "answers without a physical key:
@@ -7048,8 +7054,18 @@ def inventory(run, nonce):
     # (copyAllFromContents: the folder waited for until the inventory service lists it, then both sent at once)
     run.expect("Applications key, U: unboxed into a folder", [f"Unboxed {crate_name}", "2 of 2"], m, 30)
     box_folder = wait(lambda: inv_items(root).get(crate_name), 4)
-    run.check("the folder has both things that were inside", box_folder and wait(lambda: {note1, crate_note} <= set(inv_items(box_folder)), 4),
-              ", ".join(inv_items(box_folder)) if box_folder else "no folder named for the crate at the top")
+
+    def where_notes():
+        """Each of the crate's notecards wherever the store has them (the check below fails now and then, one missing:
+        docs/access.md > Open threads)."""
+        out = []
+        for nm in (note1, crate_note):
+            got = api("LLInventory", "collectDescendantsIf", folder_id=root, name=nm).get("items") or {}
+            out.append(f"{nm}: " + ("; ".join(f"{k[:8]} in {v.get('parent_id', '?')[:8]}" for k, v in got.items()) or "nowhere"))
+        return f"the folder {box_folder[:8] if box_folder else '?'}: " + " | ".join(out)
+    both = box_folder and wait(lambda: {note1, crate_note} <= set(inv_items(box_folder)), 4)
+    run.check("the folder has both things that were inside", both,
+              (", ".join(inv_items(box_folder)) + "; " + where_notes()) if box_folder else "no folder named for the crate at the top")
     left = wait(lambda: not api("TesselObjects", "nearby", dist=10, query=crate_name).get("objects"), 5)
     run.check("and the box is put away", left, "gone" if left else "still out")
 
@@ -10449,7 +10465,18 @@ def building_rows(run, nonce):
         run.expect("(rigid again)", ["Flexible path: off"], m, 12)
         m = mark()
         build_cmd("light on")
-        run.expect("(a light)", ["Light: on"], m, 12)
+        run.expect("(a light), its own settings said with it", ["Light: on", "light colour, intensity, light radius and falloff"], m, 12)
+        # a value alone for the setting just named (the blind tester's igloo light, 2026-12-09: intensity, then 0.5)
+        m = mark()
+        build_cmd("intensity")
+        run.expect("(intensity alone says it)", ["Light intensity:"], m, 8)
+        m = mark()
+        build_cmd("0.5")
+        # (said back once the region's update shows it, as every setting is)
+        run.expect("then a value alone sets it", ["Light intensity: 0.5"], m, 12)
+        m = mark()
+        build_cmd("orange")
+        run.expect("a colour alone says what it would colour, the light among them", ["orange is a colour", "colour orange", "light colour orange"], m, 6)
         m = mark()
         build_cmd("light off")
         run.expect("light off: said back", ["Light: off"], m, 12)
@@ -10471,6 +10498,10 @@ def building_rows(run, nonce):
         m = mark()
         build_cmd("light off")
         run.expect("(no light)", ["Light: off"], m, 12)
+        # a shape's name alone (she typed sphere three times, 2026-12-09)
+        m = mark()
+        build_cmd("sphere")
+        run.expect("a shape's name alone makes it that shape", ["Building block type", "sphere"], m, 12)
     finally:
         build_leftovers()
 
@@ -17095,8 +17126,10 @@ def walking_round_dancers(run):
         settle(bx - 6, lane, "standing on the line")
         go_tp(run, "(the tester at the lane's west end for the assistant's walks)", *start, g + 1.5)
         said, nearest, got = go(call=lambda: api("SojournGo", "go", to=[to[0], to[1]]))
-        run.check("the assistant's walk to a point (SojournGo go): answered at once, said to her as her own walks are",
-                  got and got.get("walking") and re.fullmatch(r"Walking \d+ metres to \d+, \d+\.", first(said, "Walking")),
+        run.check("the assistant's walk to a point (SojournGo go): said to her as her own walks are, and answered once it set out, "
+                  "with that line (it once claimed a walk the app had found no way for, 2026-12-09)",
+                  got and got.get("walking") and re.fullmatch(r"Walking \d+ metres to \d+, \d+\.", first(said, "Walking"))
+                  and any(l.startswith("Walking ") for l in got.get("said") or []),
                   f"{got}; " + " | ".join(said))
         run.check("and round the visitor on its line, never nearer than 0.7 m, arriving",
                   nearest > 0.7 and first(said, "Finished walking") and off(to) < 1,

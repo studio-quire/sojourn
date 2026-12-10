@@ -172,8 +172,10 @@ public sealed class AudioWiring : IDisposable
             () => N(_st.SoundsVolume), SettingsApi.Number("sounds_volume", 0, 2, "", f => { _st.SoundsVolume = f; Apply(); })));
         api.Add("music", new("sound", "the parcel's music stream", "on, off",
             () => JsonValue.Create(_st.Music ? "on" : "off"), SettingsApi.Switch("music", on => { _st.Music = on; Apply(); })));
-        api.Add("music_volume", new("sound", "the parcel's music (1: the viewer's own level)", "0-2",
-            () => N(_st.MusicVolume), SettingsApi.Number("music_volume", 0, 2, "", f => { _st.MusicVolume = f; Apply(); })));
+        // (up to the viewer's loudest: its music slider runs to 1, 3.3 times its default of 0.3; at 2, a performer's quiet
+        // stream stayed soft for her friend, 2026-12-09)
+        api.Add("music_volume", new("sound", "the parcel's music (1: the viewer's own level; 3.3: its loudest)", "0-3.3",
+            () => N(_st.MusicVolume), SettingsApi.Number("music_volume", 0, 3.3f, "", f => { _st.MusicVolume = f; Apply(); })));
         api.Add("speakers", new("sound", "where everything is heard, for the desktop or the headset (whichever is in use): auto (the system's default, "
             + "the headset's own in the headset) or a device by its name (part of it will do; SojournAudio devices lists them)", "auto, a device's name",
             () => JsonValue.Create(Device(false) ?? "auto"), v => SetDeviceByWords(false, v.ToString()))

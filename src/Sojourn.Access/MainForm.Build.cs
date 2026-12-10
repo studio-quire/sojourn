@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using LibreMetaverse;
+using Microsoft.Extensions.Logging;
 using Sojourn.Core;
 using Sojourn.Render.World;
 
@@ -779,7 +780,13 @@ public sealed partial class MainForm
         if (BuildLook() is not { } l) { Answer(NothingToEdit); return; }
         var face = BuildRows.TabOf(key) == "Texture" ? _buildFace : null;
         var (args, error) = BuildRows.Change(l, key, value, face, TextureFor);
-        if (args == null) { Answer(error ?? "Not changed."); return; }
+        if (args == null)
+        {
+            if (BuildRows.WordsFor(key) is { } words) _buildAsked = (words, Environment.TickCount64);
+            Answer(error ?? "Not changed.");
+            return;
+        }
+        _buildAsked = null;
         // what keeps it safe, whichever part is being edited: every part of the object, as the Locked box on all of it
         if (key == "locked" && l.Count > 1)
         {
@@ -793,8 +800,10 @@ public sealed partial class MainForm
         if (placed) await BuildWhereAsync();
         await ShowBuildRowsAsync();
         if (key.StartsWith("size.") || key.StartsWith("rot.") || key == "type") await ShowBuildFacesAsync();
+        // (the light's own settings show only once it's on, so where they are is said then)
+        var lightNext = key == "light" && BuildLook() is { LightOn: true } ? " Set it with light colour, intensity, light radius and falloff." : "";
         Answer(after == null ? $"Sent; Second Life hasn't shown the change yet. F5 reads the settings again."
-            : $"{after}.{ScopeWords(l, key)}{(placed ? WhereAfter(l) : "")}");
+            : $"{after}.{ScopeWords(l, key)}{(placed ? WhereAfter(l) : "")}{lightNext}");
     }
 
     /// <summary>Whether a change just said went to this part or all of it, where the setting's own words don't say.</summary>
@@ -899,10 +908,12 @@ public sealed partial class MainForm
         Build commands
         Tabs: general, object, features, texture, content. A tab's name lists its settings
         A setting and a value changes it: name Table top (or rename Table top), hollow 50, phantom on, material glass
-        More settings: colour red, transparency 50, shininess 2, bump bricks, fullbright on, light on
+        More settings: colour red, transparency 50, shininess 2, bump bricks, fullbright on, glow 0.3
+        Light: light on, then light colour orange, intensity 0.8, light radius 5, falloff 0.75. transparency 100 makes the thing itself unseen, its light still shining
+        A value alone sets the setting you just named: colour, then red
         Size 1 1 0.2, position z 25, rotation z 90. A setting's name alone says how it is
         Making one: new box, or new cylinder 2 metres ahead. It's set down on what's there, and you edit it
-        Shapes: box, cylinder, prism, sphere, torus, tube, ring, cone, pyramid. type sphere changes the one you're editing; shapes lists them
+        Shapes: box, cylinder, prism, sphere, torus, tube, ring, cone, pyramid. type sphere, or sphere alone, changes the one you're editing; shapes lists them
         Faces: face top, face 2, face north. all sides: every face
         Moving: move a metre to my left, move by 20 cm up, move to 128 64 25
         Turning: turn 90 left, turn 45 around x. Sizing: scale 2 doubles every side
@@ -958,9 +969,15 @@ public sealed partial class MainForm
         "features", "texture", "content", "type", "size", "position", "rotation", "unlock", "all parts", "edit linked", "export", "import",
     };
 
+    /// <summary>The setting she named alone, or gave a value it didn't take, and when: a value alone in the next two minutes
+    /// is for it (the blind tester asked for colour, then typed red, and heard "Did you mean redo?", 2026-12-09).</summary>
+    (string Words, long At)? _buildAsked;
+
     async Task BuildCommandCoreAsync(string text)
     {
         var t = text.Trim();
+        // (what she types here, as the Say box's typed lines: her log of 2026-12-09 had only the answers)
+        _ops.Session.Log.LogInformation("build box: {Words}", t);
         // a // command runs from here as from any box (the blind tester's //help here met "No build command", 2026-11-15)
         if (Commands.IsCommand(t)) { await _cmd.RunAsync(t); return; }
         // "rename Table top": the inventory's word for it, as she typed it (2026-11-03)
@@ -1051,6 +1068,21 @@ public sealed partial class MainForm
         }
         if (BuildRows.Match(t) is not { } m)
         {
+            // (only a value that setting takes: sphere after colour is still a shape)
+            if (_buildAsked is { } asked && Environment.TickCount64 - asked.At < 120_000
+                && BuildRows.Match($"{asked.Words} {t}") is { Value.Length: > 0 } forAsked
+                && BuildRows.Change(l, forAsked.Key, forAsked.Value, BuildRows.TabOf(forAsked.Key) == "Texture" ? _buildFace : null, TextureFor).Item1 != null)
+            {
+                await ApplyBuildAsync(forAsked.Key, forAsked.Value);
+                return;
+            }
+            // a shape's name alone is the type of what's edited (she typed sphere three times, 2026-12-09)
+            if (BuildRows.Types.Contains(lower)) { await ApplyBuildAsync("type", lower); return; }
+            if (BuildRows.ParseColour(t) is not null)
+            {
+                Answer($"{t} is a colour: colour {t} colours its faces{(l.LightOn ? $", light colour {t} its light" : "")}.");
+                return;
+            }
             // what she typed back in the box to fix, rather than typed again
             if (_buildCommand.Text.Length == 0) { _buildCommand.Text = text.Trim(); _buildCommand.SelectionStart = _buildCommand.Text.Length; }
             var guess = Typos.Closest(verb, BuildVerbs.Concat(BuildRows.Words));
@@ -1063,6 +1095,7 @@ public sealed partial class MainForm
             if (l.Whole && BuildRows.OnesOwn(m.Key)) { Answer(BuildRows.OwnWords(l, m.Key)); return; }
             var face = BuildRows.TabOf(m.Key) == "Texture" ? _buildFace : null;
             if (m.Key == "where") await BuildWhereAsync();
+            _buildAsked = (t, Environment.TickCount64);
             Answer((BuildRows.Row(BuildLook() ?? l, m.Key, face)?.Words ?? m.Key) + ".");
             return;
         }

@@ -571,8 +571,10 @@ public sealed partial class MainForm
         // rows only ever said "changed by asking the assistant")
         double was = 0;
         bool isNumber = one["value"] is JsonValue num && double.TryParse(num.ToJsonString(), System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out was) && (one.Str("values") ?? "") == "0-2";
-        if (isNumber) values = new[] { "0", "0.15", "0.25", "0.5", "0.75", "1", "1.5", "2" };
+            System.Globalization.CultureInfo.InvariantCulture, out was) && (one.Str("values") ?? "") is "0-2" or "0-3.3";
+        if (isNumber) values = (one.Str("values") ?? "") == "0-3.3"
+            ? new[] { "0", "0.15", "0.25", "0.5", "0.75", "1", "1.5", "2", "2.5", "3.3" }
+            : new[] { "0", "0.15", "0.25", "0.5", "0.75", "1", "1.5", "2" };
         if (values.Length < 2)
         {
             if (typing) await TypedValueAsync(name, one, now);
