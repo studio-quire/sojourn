@@ -35,6 +35,16 @@ Sizes as in viewer-gaps: S a day or less, M a few days, L a week or more, for on
   Voice. Chosen, but "familiar where Radegast works" is only partly so, and there's no key to Groups. A question for her
   (`docs/access.md` > Questions waiting for her), not a change until she answers.
 
+### 25. Media on a prim and parcel video: hearing a film with others (asked for, beyond Radegast)
+Her friend, 2026-12-09 (`docs/access.md` > Watching films): she'd love to watch films with others, at Seanchai Cinema,
+whose screen is a web page on a face ("click the screen ... Click Here to Launch ... the shared screen desktop with the
+video"). Access plays only the parcel's music stream; Radegast plays no web or video media either. The VR client has
+it all (`docs/media.md`: CEF pages and libVLC video on faces, their sound in world audio's mix, clicks on a page);
+Access's package leaves CEF and libVLC out (`docs/access-app.md` > Packaging: 309 MB as it is), and the blind tester's
+PC has 6.3 GB, so a page's browser is weighed against her memory. What she'd need is the sound, in time with the
+others, and a way through the page's own buttons (a launch prompt, play) without seeing them: the page's text and
+controls read out, or the assistant pressing them. Size L. Not started.
+
 ## The sighted-helper list, what isn't closed
 
 - **Checking an outfit:** by names without the assistant, by picture with it. A box worn by mistake shows only by its name.

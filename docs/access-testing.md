@@ -36,8 +36,12 @@ focus elsewhere), so a new step hasn't met the others until a full run has had i
 meets: a list's first fill of the session, held back 3 s (auto-sit's walk down Objects started under it and failed 2 of
 2 alone, having passed in every full run; `select_in` now waits for the fill).
 
-Last full run 2026-12-07, 19:18, on main at `14dca0a` (build 0.1.0.1396; Claude Opus 5.5, the evening's dev session,
-ten days and some 150 commits after the one before): all 119 steps in one session, 78 minutes, 3145 of 3151. The
+Last full run 2026-12-09, 18:56, on main at `996c13c` (build 0.1.0.1423; Claude Opus 5.5, the evening's dev session,
+24 commits after the one before): 119 steps, 82 minutes, 3240 of 3245. The misses: the scripts step's second Space and
+the three checks after it, as on 12-07 (66 of 66 alone after, both times: a full run's own, not the step's); and
+inventory's unboxing folder listing one of its two notecards, as on 11-27 (`docs/access.md` > Open threads; 67 of 67
+alone after). The one before, 2026-12-07, 19:18, on main at `14dca0a` (build 0.1.0.1396; Claude Opus 5.5, the evening's
+dev session, ten days and some 150 commits after the one before): all 119 steps in one session, 78 minutes, 3145 of 3151. The
 misses: **stopping a vehicle hadn't run since `9f4eeb3`** (2026-12-05), which put the drive-recording step's functions
 in the place of its `def` line and left its body unreachable after `replay_drive`'s return (the run's NameError;
 restored, 46 of 46 alone after); her own deletes' "half a second on is too soon" heard the other refusal ("That changed

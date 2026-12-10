@@ -2320,7 +2320,8 @@ radius were each a setting she never met: they show only once the light is on, a
 What she typed in the build box isn't in the log, only the answers. Told her the settings in order (#608).
 - Built: a value alone for the setting just named or refused, a shape's name alone, a colour alone said, the light's
   settings said on `light on`, `//new SHAPE`, the help's Light line, and the build box's words in the log
-  (`docs/access-app.md` > Typed commands). Not yet in a build.
+  (`docs/access-app.md` > Typed commands). She asked `//new` for every shape (#610): it takes them all (#611). In
+  0.1.0.1425 (package check 55 of 55), sent to her (#614).
 
 ### Fishing and butterflies (her friend, 2026-12-09 evening)
 
@@ -2344,8 +2345,47 @@ off in that region, so the performer's talk comes through the stream too (#90).
   there: the parcel there sends teleports to its landing point."), and the assistant told her it had started the walk,
   twice; then it sat her there by `sit` from where she stood, which worked. Its go answered before the walk's plan.
   Built: the go waits for the walk's first line, up to 6 s, and hands it back (`docs/access-app.md` > The assistant's
-  walking). Not yet in a build.
+  walking). Both in 0.1.0.1425 (package check 55 of 55), sent to her (#92).
 - Her PC: the view's device lost again (14:56:57), as in her logs of the morning.
+
+### The Dickens Project's other places (her friend, 2026-12-09 evening)
+
+On the line (#93): working with a landmark to the Dickens Project, she wasn't sure how to get to its other places, and
+asked how to send it to us. Told her (#94) we can't receive things in Second Life, a log after going there and looking
+round is the way, how such places' teleporters are usually found (Objects' filter: teleport, tp, map; a teleporter's
+menu in Notices), and a notecard's landmarks by its list. Her log from there (`tester-friend-3-20261210T021603-7dd044`,
+1425, her note: no teleporting there, only a script in the objects): at its welcome area she touched the greeter,
+which gave her its Mini-Map Instructions notecard (auto-accepted), and its MiniMap ("will show you clickable
+landmarks ... keep it attached") spoke; the map rug and map mat on the floor take no touches; an environment script's
+experience invitation came first and went unanswered. Whether the MiniMap was on her isn't in the log. Told her (#97):
+the notecard first, then the MiniMap in Alt+Shift+7, its parts by name or, as one picture, its buttons read by the
+assistant (`docs/access-app.md` at "buttons painted on it"); a log after, the first map HUD of its kind here. Her log
+of it (`tester-friend-3-20261210T025308-76f3ab`, 1425, her note: at the theatre, wanting to watch A Christmas Carol with
+everyone): its parts are landmark18 to landmark26 and goto_btn, and a landmark part then goto_btn teleported her
+within the region, three times; read by the assistant, its 31 buttons were green and pink dots by position, the four
+place names it saw (Past Park, Scrooge & Marley's, Present Town, Past Island) only as what it shows. Built: the
+button reader names a spot by the place written beside it (`docs/access-app.md` at "buttons painted on it"); not run
+on a real map. She reached the opera house by a notecard's link, sat, and found its screen was Seanchai Cinema's
+(below, Watching films). Told her (#108). The log also had someone called "t" in it, which made every "can't" and
+"didn't" "can'person 1": fixed (`LogShare`, `tools/logcheck` 113 of 113). Both in the next build.
+
+### Back to chat from a script (the blind tester, 0.1.0.1425, 2026-12-09 night)
+
+`tester-20261210T025838-2b5e62` (21:03 to 21:58), her note: editing scripts, is there a way to switch between that and
+the chat window? Read (Claude Opus 5.5): she edited the Chat-range alert script inside her Watch (one syntax error at
+line 10, column 705, then saved clean) and told friends she couldn't move back to chat, and wished the compiler said
+more than "syntax error". The editor isn't modal: Alt+Tab switches, but nothing said so. Told her (#616): Alt+Tab, and
+that F8 puts her on an error, the mistake usually just before it. Built: Alt and a number in the editor goes to that
+area of the main window, the editor staying open, and its F1 says so (`docs/access-app.md` > the inventory). Not yet in
+a build. The window was held 1 to 2 s at login, keys handled 1 to 2 s late, with 1,049 hard faults: her PC paging, as
+before.
+
+### Watching films (her friend, 2026-12-09 night)
+
+On the line (#101, #102): she'd love to watch films with others, not knowing how to turn media on; her assistant had
+read the screen at Seanchai Cinema (its instructions: turn on media, click the screen, wait for white then dark,
+"Click Here to Launch", a shared screen desktop with the video). Told her (#103, #104) the app plays no video or web
+media yet, only a place's music (Radegast neither), and that it's to be built: `docs/access-gaps.md` > 25.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -2551,7 +2591,8 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   passed is said as behind her (Gramsby, her ride of 2026-12-06 evening). Nothing followed from it.
 - The inventory step's "the folder has both things that were inside" (after Unbox, the test's `getDirectDescendants` on
   the new folder): failed in two of three runs on 2026-12-09 (Claude Opus 5.5), each time one of the crate's two
-  notecards missing (a different one each time), while the app's own answer said "2 of 2" (both arrived, by
+  notecards missing (a different one each time; the full run of 11-27 had it once too, `docs/access-testing.md`), while
+  the app's own answer said "2 of 2" (both arrived, by
   ItemReceived or TaskItemReceived into that folder, and both in the store by id); passed on 12-07 and once on 12-09,
   and Unbox into the other pane, a moment later in the same step, found both every time. Not explained: LibreMetaverse
   3.5.0 adds the new folder to its store at once and its store's updates lock each folder's children; nothing in that

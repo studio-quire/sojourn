@@ -453,7 +453,9 @@ key lost the rest.) Walk mode's F1 does the same with its own keys.
     Said as it starts ("Backing up Outfits: a list of the 340 items in it, and the text of 12 notecards and scripts you made,
     into ...") and when done; one at a time, the item saying how far it's got if pressed again. Pictures aren't saved.
   - A notecard or script opens in its own window, an edit control: Ctrl+S saves ("Saved.", or a script's compile
-    errors read out and listed under the text), Escape closes (asking first if changed). Find, go to a line, go to an error and
+    errors read out and listed under the text), Escape closes (asking first if changed). Alt and a number there goes
+    to that area of the main window, the editor staying open behind it, Alt+Tab coming back (`MainForm.AreaKey`; the
+    blind tester, editing a script, couldn't get back to chat, 2026-12-09); F1 says so. Find, go to a line, go to an error and
     the rest: Scripts, below.
   - **What a notecard holds** (`MainForm.Notecards.cs`, Core's `NotecardFile`; Radegast's Attachments, and SL's welcome
     cards carry landmarks and gifts this way). Opening one says so ("It holds 2 things: Harbour, landmark; Rules,
@@ -2651,7 +2653,9 @@ from guided testing of Radegast, and no list changes while you're in it):
   place; it says what it found ("A train's driver panel. 9 buttons on Driver HUD: Brake, Horn, ... They're listed after
   its parts. It shows: Speed 0."), and the parts list then has them after the parts, in reading order: "Brake, button
   1 of 9, at the top left" (where among the buttons). Enter presses one in its middle, as a click there would (its
-  script gets that face and ST); the line becomes "Read its buttons again". They're kept for that look of the HUD, not
+  script gets that face and ST); the line becomes "Read its buttons again". On a map, a spot is named by the place
+  written right beside it, else by its colour and where it is (her friend's Dickens Project MiniMap, 2026-12-09: 31
+  "buttons" as green and pink dots, four place names seen but kept only as what it shows; `describer.BUTTONS_SYSTEM`). They're kept for that look of the HUD, not
   asked again: every time it's worn, and across sessions (`hud-buttons.json`); a HUD showing another page (its texture
   or the texture's offset changed) is another look, read when asked. Why words over pixels: she can't check a guessed
   position, so the model names what's there once, the app keeps the numbers, and each press after costs nothing and is
@@ -3786,7 +3790,9 @@ marked `me`). The console shows chat as before, but it's no longer in the file a
 other people's lines and anything not placed become "(words left out)"; names and keys of everyone the log names
 become "person N" (the order they come up) and the person's own "me", except that a name of one word that's a common
 English word (a display name's first word "Grey", a display name "Amber"; `common-words.txt`, SCOWL's commonest) is
-replaced only where it's capitalised as a name, so "a light grey top" stays (a log once read "light person 29 top");
+replaced only where it's capitalised as a name, so "a light grey top" stays (a log once read "light person 29 top"),
+and no name is matched right after an apostrophe inside a word (someone called "t" made every "can't" in her friend's
+log of 2026-12-09 "can'person 1"; `tools/logcheck` has it);
 an object's line relaying someone ("person 2:
 ...") and any line repeating five words in a row of someone's left-out words (or a whole short line) are left out,
 except words that are an object's name (someone saying "Operator HUD" had every line naming her GTFO! Operator HUD

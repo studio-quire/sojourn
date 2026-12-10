@@ -421,12 +421,14 @@ public static class LogShare
             var names = _by.Keys.Where(k => k.Length > 0 && !Punctuation(k)).OrderByDescending(k => k.Length).ToList();
             var words = names.Where(IsCommon).ToList();
             var rest = names.Except(words, StringComparer.OrdinalIgnoreCase).ToList();
+            // (never just after an apostrophe in a word: someone called "t" took the end of every "can't" and "didn't" in
+            // her friend's log of 2026-12-09, "can'person 1"; a name starting with one, O'Brien, still matches whole)
             if (rest.Count > 0)
-                _re = new Regex(@"(?<![\p{L}\p{N}_])(?:" + string.Join("|", rest.Select(Regex.Escape)) + @")(?![\p{L}\p{N}_])",
+                _re = new Regex(@"(?<![\p{L}\p{N}_]|[\p{L}\p{N}]['’])(?:" + string.Join("|", rest.Select(Regex.Escape)) + @")(?![\p{L}\p{N}_])",
                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             // its first letter a capital, the rest in any case
             if (words.Count > 0)
-                _capitalised = new Regex(@"(?<![\p{L}\p{N}_])(?:"
+                _capitalised = new Regex(@"(?<![\p{L}\p{N}_]|[\p{L}\p{N}]['’])(?:"
                     + string.Join("|", words.Select(w => Regex.Escape(char.ToUpperInvariant(w[0]).ToString()) + "(?i:" + Regex.Escape(w[1..]) + ")"))
                     + @")(?![\p{L}\p{N}_])", RegexOptions.CultureInvariant);
         }

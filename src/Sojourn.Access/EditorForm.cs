@@ -148,6 +148,12 @@ public sealed partial class EditorForm : Form
             case Keys.Alt | Keys.E when _reset != null: _ = ResetAsync(); return true;
             case Keys.F1: _say(Help()); return true;
         }
+        // Alt and a number: the main window on that area, this staying open (Alt+Tab comes back)
+        if ((keyData & Keys.Alt) != 0 && (keyData & Keys.KeyCode) is >= Keys.D0 and <= Keys.D9 && Owner is MainForm main)
+        {
+            main.Activate();
+            if (main.AreaKey(keyData)) return true;
+        }
         if (keyData == (Keys.Control | Keys.Back) && ActiveControl == _text && TextKeys.DeleteWordBack(_text)) return true;
         return base.ProcessCmdKey(ref msg, keyData);
     }
@@ -155,7 +161,7 @@ public sealed partial class EditorForm : Form
     string Help()
     {
         const string moving = "Control+F finds, F3 the next, Shift+F3 the one before. Control+G goes to a line. Control+L says the line and column. Control+K opens the link on the line.";
-        if (_readOnly) return $"Escape closes. {moving} Control+Shift+S saves a copy to a file.";
+        if (_readOnly) return $"Escape closes. {moving} Control+Shift+S saves a copy to a file. Alt and a number goes to that area of the main window, this staying open; Alt+Tab comes back.";
         var words = new List<string> { "Control+S saves, Escape closes.", moving, "Control+H replaces." };
         if (_what == "Script") words.Add("F8 goes to the next error from the last save, Shift+F8 the one before.");
         if (_running != null)
@@ -163,6 +169,7 @@ public sealed partial class EditorForm : Form
         if (PutIn != null) words.Add("Control+Shift+V puts what you copied in your inventory into the card, at the caret.");
         words.Add("Control+O puts a file's text in place of this, Control+Shift+S saves a copy to a file.");
         words.Add(_held != null ? "Tab: the errors, then what it holds, then the buttons." : "Tab: the errors, then the buttons.");
+        words.Add("Alt and a number goes to that area of the main window, this staying open; Alt+Tab comes back.");
         return string.Join(" ", words);
     }
 

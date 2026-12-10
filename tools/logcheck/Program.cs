@@ -79,6 +79,8 @@ info: sojourn[0] a line whose time stamp went to the record before it
 10:00:50 ~words {"kind":"nearby","from":"people","id":"{{Kestrel}}","name":"Kestrel Tester","style":"say","text":"see 10:00:51 ~dingo {here"}
 10:00:52 ~name {"id":"eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee","legacy":"to Resident","display":"Tolliver"}
 10:00:53 ~words {"kind":"nearby","from":"me","id":"{{Me}}","name":"Juniper Tester","style":"say","text":"set it to whisper to make sure, To"}
+10:00:54 ~name {"id":"dddddddd-dddd-dddd-dddd-dddddddddddd","legacy":"t Resident"}
+10:00:54 ~heard {"from":"app","how":"answer","via":"NVDA","text":"I can't see it and didn't look, said t"}
 10:00:55 ~words {"kind":"im","from":"objects","name":"Kestrel Tester","style":"object","text":"Ah, okapi!"}
 10:00:55 ~heard {"from":"objects","how":"arrival","via":"NVDA","text":"Kestrel Tester, IM: Ah, okapi!"}
 10:00:56 ~words {"kind":"im","from":"objects","name":"Wren Visitor","style":"object","text":"/me gavottes"}
@@ -138,6 +140,8 @@ foreach (var w in new[]
              "me, nearby: hi person 6, the amber lamp is lit",
              // a username of a word under three letters ("to"): the same
              "me, nearby: set it to whisper to make sure, person 10", "longest wait from a second before to then 0 ms",
+             // a one-letter name ("t"): never the end of a word after its apostrophe (her friend's log, 2026-12-09)
+             "I can't see it and didn't look, said person ",
          })
     Check($"keeps \"{w}\"", text.Contains(w));
 

@@ -868,12 +868,11 @@ public sealed partial class MainForm : Form
     /// that came with a modifier nobody asked for (one held on the real keyboard) can be told from the app's doing.</summary>
     static readonly bool LogKeys = Environment.GetEnvironmentVariable("SOJOURN_TEST_INPUT") is { Length: > 0 };
 
-    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    /// <summary>Alt and a number: that area. Also from the app's other windows (the script and notecard editor), the main
+    /// window coming forward and the other staying open behind it (the blind tester, editing a script, couldn't get back
+    /// to chat, 2026-12-09).</summary>
+    public bool AreaKey(Keys keyData)
     {
-        if (LogKeys && (keyData & Keys.KeyCode) is Keys.Tab or Keys.Enter or Keys.F5 or Keys.Escape or (>= Keys.Left and <= Keys.Down)
-            || LogKeys && (keyData & Keys.Modifiers) != 0)
-            Host?.Log.LogInformation("key {Key}", keyData);
-        if (TalkDown(keyData)) return true;
         switch (keyData)
         {
             case Keys.Alt | Keys.D1: GoArea(_chatPage); return true;
@@ -888,6 +887,19 @@ public sealed partial class MainForm : Form
             case Keys.Alt | Keys.D8: GoArea(_noticesPage); return true;
             case Keys.Alt | Keys.D9: GoArea(_assistantPage); return true;
             case Keys.Alt | Keys.D0: GoSettings(); return true;
+            default: return false;
+        }
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (LogKeys && (keyData & Keys.KeyCode) is Keys.Tab or Keys.Enter or Keys.F5 or Keys.Escape or (>= Keys.Left and <= Keys.Down)
+            || LogKeys && (keyData & Keys.Modifiers) != 0)
+            Host?.Log.LogInformation("key {Key}", keyData);
+        if (TalkDown(keyData)) return true;
+        if (AreaKey(keyData)) return true;
+        switch (keyData)
+        {
             case Keys.Control | Keys.Tab: Ring(+1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: Ring(-1); return true;
             // the same ring (a tab control would switch only the strip it's in, and not from everywhere)

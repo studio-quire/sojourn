@@ -8851,6 +8851,13 @@ def scripts_editing(run, nonce):
                     key("f8")
                     run.expect("F8 with no errors says so", ["No errors from the last save."], m, 4)
                     replace_and_files(run, name)
+                    # Alt and a number from the editor: that area of the main window, the editor staying open (the blind
+                    # tester, editing a script, couldn't get back to chat, 2026-12-09); then back to it, as Alt+Tab would
+                    key("alt+1")
+                    d = wait_focus(lambda d: d["id"] == "chatInput", 5)
+                    run.check("Alt+1 in the editor goes to Say in the main window, the editor staying open",
+                              d and find("id=editorText"), focus_label())
+                    focus_on("editorText", tabs=0)
                     key("esc")
                     wait(lambda: not find("id=editor"), 6)
         back_to_chat()
