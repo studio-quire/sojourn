@@ -23,8 +23,9 @@ public sealed class GoApi : LeapApi
     {
         _cmd = cmd;
         Op("go", "{to: a person's or a thing's id (in view) | [x, y] or [x, y, z] in this region, how?: walk (the default) | into (a thing walked into, not stopped beside: what breaks, opens or sends you on when bumped) | teleport} -> "
-            + "{walking, distance} at once (the walk goes on, round things and people, ending beside a person; the app says it to the "
-            + "person as it goes and when it ends) | {teleported, said} once it's landed (beside a person, clear of others)",
+            + "{walking, distance, said: the walk's first lines, as the person heard them, ended?, arrived?} once it has set out or found no way "
+            + "(up to 6 s; the walk goes on, round things and people, ending beside a person; the app says it to the person as it goes and "
+            + "when it ends; said starting \"No way\" means it didn't set out) | {teleported, said} once it's landed (beside a person, clear of others)",
             async (a, ct) =>
             {
                 var how = a.Str("how") ?? "walk";

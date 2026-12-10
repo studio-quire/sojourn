@@ -191,6 +191,9 @@ public static class BuildRows
     static readonly (string Alias, Def Def)[] ByAlias = Defs.SelectMany(d => d.Aliases.Select(a => (a, d)))
         .OrderByDescending(x => x.a.Length).ToArray();
 
+    /// <summary>The words that name a setting, by its key (its first alias).</summary>
+    public static string? WordsFor(string key) => Defs.FirstOrDefault(d => d.Key == key)?.Aliases.FirstOrDefault();
+
     /// <summary>The tab a setting is on, by its key.</summary>
     public static string TabOf(string key) => Defs.FirstOrDefault(d => d.Key == key)?.Tab ?? "Object";
 

@@ -488,7 +488,10 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
                                    how="into" if how == "into" else "walk" if walk else "teleport")
             except ApiError as e:
                 return error(str(e))
-            return text({**r, "note": "the app tells the person how it goes and where they end up; no need to repeat that"})
+            # (said: the walk's first lines as the person heard them; the assistant once said it had started a walk the
+            # app had just found no way for, as it answered before the plan, 2026-12-09)
+            return text({**r, "note": "the app tells the person how it goes and where they end up; no need to repeat that. "
+                         "said is what they've heard so far: a line starting 'No way' means it didn't set out, so don't say it did"})
         if walk:
             kit.did(f"walking {dist:.0f} m")
             await kit.call("LLAgent", "startAutoPilot", target_global=[gx + target[0], gy + target[1], target[2]],
