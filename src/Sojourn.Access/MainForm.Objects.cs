@@ -22,7 +22,7 @@ public sealed partial class MainForm
     string? _objectsRegion;
     int? _objectsLand;   // the row to arrive on once a More has filled
 
-    string? ObjectsFilter => _objectsFilterBox.Text.Trim() is { Length: > 0 } f ? f : null;
+    string? ObjectsFilter => Typed.Name(_objectsFilterBox.Text) is { Length: > 0 } f ? f : null;
 
     int ObjectsPage => _set.ObjectsRange > 30 ? 200 : 60;
 
