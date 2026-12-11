@@ -2768,8 +2768,9 @@ systems, and couldn't tell whether a dance was playing on her: a description, a 
   and its owner's come ("from Sharkrista's Couples Dance HUD"; Core's `SelfAnimations.Asked`, which the agent API's list
   gives too), else "something not in view, most likely someone else's HUD". The signs of a dance: one of Second Life's
   own dances, or a name saying so (the thing's; for Control+Shift+N the animation's too, where she has it), by the words walks use to tell
-  dancers (`Commands.DanceWords`: danc, dans, tanz, ballroom, waltz, tango, salsa, foxtrot...). A dance machine named
-  for nothing in particular is said as animating her, not as a dance.
+  dancers (`Commands.DanceWords`: danc, dans, tanz, ballroom, waltz, tango, salsa, foxtrot..., and mover, a club's group
+  dance system people sit on, her friend's "unplugged group mover", 2026-12-10). A dance machine named for nothing in
+  particular is said as animating her, not as a dance.
 - **Said as it changes** (`access_animated_by`, on; Alt+0's My avatar and Reading out, `//animations on` and `off`): when
   something not hers starts animating her, "Dancing, from Kestrel's Dance Machine." (or "Animated by Kestrel's Hug HUD."
   where nothing says it's a dance); another thing taking over, "Now dancing, from Sharkrista's Couples Dance HUD."; the
@@ -2782,6 +2783,10 @@ systems, and couldn't tell whether a dance was playing on her: a description, a 
   sitting on.", "Dancing, from Sync Dance HUD, which you wear.", for a group's dance system driving a HUD of hers). What
   the seat she sat on last leaves playing a moment after she stands is still the seat's, not something new.
   Turned off, nothing's said; turned on again, what animates her then is.
+- **In the log**, whatever the setting, for reading her logs: what she sits on and stands from ("sitting: on Unplugged
+  Group Mover (3 parts, 2 others seated on it)"), and what her seat plays on her once a change has held 2.5 s, by name
+  where known ("sitting: ... plays 1 animation: 1 not named here"); a vehicle's crossing that has her standing a second
+  makes no lines.
 - **Stop all animations** says what was dancing her in the same words, and the line as it changes isn't said after it:
   "Stopped 3 animations. Not dancing now: Sharkrista's Couples Dance HUD can't start one again without asking." (its
   permission taken back, as before; with nothing of anyone else's playing, as before: "Stopped 2 animations, and what
@@ -4041,7 +4046,9 @@ it).
   `SOJOURN_WINDOW_WATCH=LOG_MS,STACK_MS` watches finely, for finding on this PC what holds the window seconds on a slower
   one: holds logged from LOG_MS and a stack at STACK_MS, looked at every 50 ms, up to 400 stacks, the lines in hundredths.
   `python tools/windowholds.py LOGS...` groups the holds in session logs (a tester's or the test's) by the frames of
-  ours in their stacks.
+  ours in their stacks. The snapshot code is `ThreadStacks`, shared since 2026-12-10 with `PoolWatch` (work waiting
+  half a second in the thread pool: every pool thread's stack in one `pool:` line, `docs/performance.md` > Threads >
+  The pool's threads when work waits); one read at a time, the window's waiting up to 15 s for the pool's.
 - **Memory, a line a minute** (`MemoryWatch`, started by `Program`, logging once a session is up; 2026-12-04): "memory:
   this app 1.81 GB committed (the managed heap 0.68, the view's drawing memory on the processor 0.40, the rest 0.73,
   the view's pipelines among it, 21 made, 30 not needed yet), 1.10 GB in RAM (0.95 of it its own); 1,234 hard faults

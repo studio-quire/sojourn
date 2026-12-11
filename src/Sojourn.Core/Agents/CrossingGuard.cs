@@ -131,6 +131,7 @@ public sealed class CrossingGuard
         c.Network.RegisterEventCallback("", (name, msg, _) =>
         {
             if (name != "TeleportFinish" || msg is not TeleportFinishMessage tf) return;
+            g.NoteGrant(c.Network.CurrentSim);
             g._superseded.Clear();   // (a teleport's reply is never a stale crossing's)
             g.Release(new IPEndPoint(tf.IP, tf.Port), "teleport");
         });
@@ -210,6 +211,7 @@ public sealed class CrossingGuard
             {
                 if (msg is CrossedRegionMessage m)
                 {
+                    NoteGrant(_c.Network.CurrentSim);   // (the region she's leaving, granted to her as its agent)
                     var ep = new IPEndPoint(m.IP, m.Port);
                     var circuit = _c.Network.FindSimulator(ep);
                     var slowWhy = SlowWhy(circuit);
@@ -291,7 +293,7 @@ public sealed class CrossingGuard
             : "capabilities started again";
         string name = sim.Name is { Length: > 0 } n ? n : t.Ep.ToString();
         _log.LogInformation("crossing into {Region}: {Way}; {Caps}", name, way, caps);
-        if (kept) _ = SecondGrantAsync(sim, t.CapsThen!, name);
+        if (kept) _ = SecondGrantAsync(sim, t.CapsThen!, name, t);
     }
 
     // ---------- the event queues' polls, and the seat's arrival ----------
@@ -406,50 +408,124 @@ public sealed class CrossingGuard
     string? _lastAdded;
     static readonly string[] TestChildLacks = (Environment.GetEnvironmentVariable("SOJOURN_TEST_CHILD_CAPS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
+    // capabilities regions have granted her as their agent this session (each noted as she leaves it), so a kept
+    // neighbour's grant that lacks some is known to be short
+    readonly ConcurrentDictionary<string, byte> _granted = new();
+
+    void NoteGrant(Simulator? sim)
+    {
+        if (CapsMap == null || sim?.Caps is not { } caps || CapsMap.GetValue(caps) is not Dictionary<string, Uri> map) return;
+        try { foreach (var k in map.Keys.ToArray()) _granted.TryAdd(k, 0); }
+        catch (InvalidOperationException) { }   // (being filled as its seed answers)
+    }
+
+    /// <summary>What <paramref name="caps"/> lacks of what regions have granted her as their agent this session.</summary>
+    List<string> Lacking(Caps caps)
+    {
+        if (CapsMap?.GetValue(caps) is not Dictionary<string, Uri> had) return [];
+        return _granted.Keys.Where(k => !had.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
+    }
+
     /// <summary>A crossing that kept the region's capabilities asks its seed for them again and takes the second grant
     /// if it's bigger, as the viewer's setSeedCapability does on a duplicate seed (requestBaseCapabilitiesCompleteCoro,
     /// "most likely content": Second Life grants an agent in a neighbour fewer, the inventory service among them, SH-3895).
     /// Without it, from the first crossing on 1275 the region said it had no inventory service and Access's favourites
-    /// told the blind tester the grid didn't have them (2026-11-28). The new set is swapped in whole, so a reader on
-    /// another thread keeps the one it had.</summary>
-    async Task SecondGrantAsync(Simulator sim, Caps caps, string name)
+    /// told the blind tester the grid didn't have them (2026-11-28). It waits for the region's reply to the crossing
+    /// (up to 4 s) and asks again 2 and 6 s on while the grant lacks what regions granted her as their agent: asked at
+    /// once, beside CompleteAgentMovement, it could reach the region before it had taken her in and get the neighbour's
+    /// grant again (the viewer sends CompleteAgentMovement first), and on 1432 Favorites said "aren't on this grid" in
+    /// Tuliptree after a crossing whose second grant had added nothing (the blind tester, 2026-12-10).</summary>
+    async Task SecondGrantAsync(Simulator sim, Caps caps, string name, Target t)
     {
-        if (CapsMap == null || caps.SeedCapsURI is not { } seed) return;
+        if (CapsMap == null || caps.SeedCapsURI is null) return;
         try
         {
-            var (resp, data) = await _c.HttpCapsClient.PostAsync(seed, OSDFormat.Xml, Caps.AllCapabilities, CancellationToken.None).ConfigureAwait(false);
-            if (resp is not { IsSuccessStatusCode: true } || data is not { Length: > 0 } || OSDParser.Deserialize(data) is not OSDMap m)
+            for (int i = 0; i < 40 && t.ReplyTs == 0; i++) await Task.Delay(100).ConfigureAwait(false);
+            if (TestChildLacks.Length > 0 && CapsMap.GetValue(caps) is Dictionary<string, Uri> full)
             {
-                _log.LogInformation("crossing into {Region}: its seed asked again answered {Status}; capabilities as they were",
-                    name, resp == null ? "nothing" : (int)resp.StatusCode);
-                return;
+                // (test) a neighbour's grant as Second Life's, short of these; and the first answer short of them too, as
+                // one that reaches the region before it has taken her in
+                foreach (var k in full.Keys) _granted.TryAdd(k, 0);
+                CapsMap.SetValue(caps, full.Where(kv => !TestChildLacks.Contains(kv.Key)).ToDictionary());
             }
-            if (!ReferenceEquals(sim.Caps, caps) || CapsMap.GetValue(caps) is not Dictionary<string, Uri> had) return;
-            if (TestChildLacks.Length > 0)
+            int[] waits = [0, 2000, 4000];
+            for (int round = 0; round < waits.Length; round++)
             {
-                // (test) a neighbour's grant as Second Life's, short of these, before the second grant is weighed
-                had = had.Where(kv => !TestChildLacks.Contains(kv.Key)).ToDictionary();
-                CapsMap.SetValue(caps, had);
+                if (!ReferenceEquals(sim.Caps, caps)) return;
+                if (round > 0 && Lacking(caps).Count == 0) return;
+                await Task.Delay(waits[round]).ConfigureAwait(false);
+                var answer = await AskSeedAsync(sim, caps, name, round == 0 && TestChildLacks.Length > 0).ConfigureAwait(false);
+                if (answer is { Added.Count: > 0 } a)
+                {
+                    // on Second Life every crossing does this: said whole when what it adds changes, else only in debug
+                    string what = string.Join(", ", a.Added);
+                    var level = round > 0 || Interlocked.Exchange(ref _lastAdded, what) != what ? LogLevel.Information : LogLevel.Debug;
+                    _log.Log(level, "crossing into {Region}: its second grant has {Got} capabilities where the neighbour's had {Had}, taken as the viewer does (added {Added}){Try}",
+                        name, a.Got, a.Had, what, round > 0 ? $"; asked {round + 1} times" : "");
+                }
+                else if (answer is null) return;
             }
-            var got = new Dictionary<string, Uri>();
-            foreach (var k in m.Keys)
-                if (m[k]?.AsUri() is { } u) got[k] = u;
-            if (got.Count <= had.Count)
-            {
-                _log.LogDebug("crossing into {Region}: the second grant has {Got} capabilities, as many as before or fewer; kept", name, got.Count);
-                return;
-            }
-            var added = got.Keys.Where(k => !had.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
-            foreach (var k in added) _c.CapsRateLimiter.RegisterCapUri(k, got[k]);
-            CapsMap.SetValue(caps, got);
-            // on Second Life every crossing does this: said whole when what it adds changes, else only in debug
-            string what = string.Join(", ", added);
-            var level = Interlocked.Exchange(ref _lastAdded, what) == what ? LogLevel.Debug : LogLevel.Information;
-            _log.Log(level, "crossing into {Region}: its second grant has {Got} capabilities where the neighbour's had {Had}, taken as the viewer does (added {Added})",
-                name, got.Count, had.Count, what);
+            if (ReferenceEquals(sim.Caps, caps) && Lacking(caps) is { Count: > 0 } still)
+                _log.LogInformation("crossing into {Region}: asked its seed 3 times and its grant still lacks {Lacking}; asked again when they're needed",
+                    name, string.Join(", ", still));
         }
         catch (Exception e) { _log.LogInformation("crossing into {Region}: its seed asked again failed ({Msg}); capabilities as they were", name, e.Message); }
     }
+
+    /// <summary>The region's seed asked for its capabilities again, the grant taken if it's bigger (swapped in whole, so a
+    /// reader on another thread keeps the one it had). Null when the seed didn't answer.</summary>
+    async Task<(int Got, int Had, List<string> Added)?> AskSeedAsync(Simulator sim, Caps caps, string name, bool testShort = false)
+    {
+        if (CapsMap == null || caps.SeedCapsURI is not { } seed) return null;
+        var (resp, data) = await _c.HttpCapsClient.PostAsync(seed, OSDFormat.Xml, Caps.AllCapabilities, CancellationToken.None).ConfigureAwait(false);
+        if (resp is not { IsSuccessStatusCode: true } || data is not { Length: > 0 } || OSDParser.Deserialize(data) is not OSDMap m)
+        {
+            _log.LogInformation("{Region}: its seed asked again answered {Status}; capabilities as they were",
+                name, resp == null ? "nothing" : (int)resp.StatusCode);
+            return null;
+        }
+        if (!ReferenceEquals(sim.Caps, caps) || CapsMap.GetValue(caps) is not Dictionary<string, Uri> had) return null;
+        var got = new Dictionary<string, Uri>();
+        foreach (var k in m.Keys)
+            if (m[k]?.AsUri() is { } u && !(testShort && TestChildLacks.Contains(k))) got[k] = u;
+        if (got.Count <= had.Count)
+        {
+            _log.LogDebug("{Region}: the second grant has {Got} capabilities, as many as before or fewer; kept", name, got.Count);
+            return (got.Count, had.Count, []);
+        }
+        var added = got.Keys.Where(k => !had.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
+        foreach (var k in added) _c.CapsRateLimiter.RegisterCapUri(k, got[k]);
+        CapsMap.SetValue(caps, got);
+        return (got.Count, had.Count, added);
+    }
+
+    /// <summary>For a capability needed now (the inventory service, say) that the region she's in hasn't granted though
+    /// one before it did: its seed asked again, as after a crossing (<see cref="SecondGrantAsync"/>), for when those
+    /// tries all came too soon. True when the region has it now.</summary>
+    public static async Task<bool> AskAgainForAsync(GridClient c, string capability)
+    {
+        if (c.Network.CurrentSim is not { Caps: { } caps } sim) return false;
+        if (caps.CapabilityURI(capability) != null) return true;
+        if (!Guards.TryGetValue(c, out var g) || !g._granted.ContainsKey(capability)) return false;
+        string name = sim.Name is { Length: > 0 } n ? n : sim.IPEndPoint.ToString();
+        try
+        {
+            var answer = await g.AskSeedAsync(sim, caps, name).ConfigureAwait(false);
+            bool has = caps.CapabilityURI(capability) != null;
+            g._log.LogInformation("{Region}: {Capability} wanted and not granted; its seed asked again: {Outcome}", name, capability,
+                has ? $"granted ({answer?.Added.Count ?? 0} added)" : "still not granted");
+            return has;
+        }
+        catch (Exception e)
+        {
+            g._log.LogInformation("{Region}: {Capability} wanted and not granted; its seed asked again failed ({Msg})", name, capability, e.Message);
+            return false;
+        }
+    }
+
+    /// <summary>Whether a region has granted her <paramref name="capability"/> as its agent this session (the grid has
+    /// it, whatever the region she's in has granted so far).</summary>
+    public static bool GrantedBefore(GridClient c, string capability) => Guards.TryGetValue(c, out var g) && g._granted.ContainsKey(capability);
 
     /// <summary>3: while Network.Connect waits for UseCircuitCode's acknowledgement on a circuit already up to the
     /// region at <paramref name="ep"/> (a teleport into a neighbour, or a crossing the slow way), the wait is let go

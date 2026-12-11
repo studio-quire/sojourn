@@ -39,19 +39,34 @@ public sealed class InventoryMeta
     Uri? CapOrNull() => C.Network.CurrentSim?.Caps?.CapabilityURI(InventoryAISClient.INVENTORY_CAP_NAME)
                         ?? (TestService != null ? new Uri(TestService) : null);
 
-    Uri Cap() => CapOrNull() ?? throw new LeapError("this grid has no inventory service for thumbnails and favourites (InventoryAPIv3: Second Life has it)");
-
-    /// <summary>The inventory service's base URL, or null on a grid without one; standIn: it's a test's stand-in (the
-    /// region has none), whose answers decide as the real one's would but which holds no inventory.</summary>
-    public Uri? Service(out bool standIn)
+    /// <summary>The service's URL; where the region she's in hasn't granted it though one before did (a crossing's
+    /// neighbour grant, CrossingGuard.SecondGrantAsync), its seed is asked again first.</summary>
+    async Task<Uri> CapAsync()
     {
-        var real = _s.Client?.Network.CurrentSim?.Caps?.CapabilityURI(InventoryAISClient.INVENTORY_CAP_NAME);
-        standIn = real is null && TestService != null;
-        return real ?? (standIn ? new Uri(TestService!) : null);
+        if (CapOrNull() is { } cap) return cap;
+        if (_s.Client is { } c && CrossingGuard.GrantedBefore(c, InventoryAISClient.INVENTORY_CAP_NAME))
+            return await CrossingGuard.AskAgainForAsync(c, InventoryAISClient.INVENTORY_CAP_NAME) && CapOrNull() is { } now ? now
+                : throw new LeapError("this region hasn't given the viewer Second Life's inventory service yet; try again in a moment");
+        throw new LeapError("this grid has no inventory service for thumbnails and favourites (InventoryAPIv3: Second Life has it)");
     }
 
-    /// <summary>Whether this grid's region offers the inventory service (Second Life does; OpenSim doesn't).</summary>
-    public bool Available => _s.Client is not null && CapOrNull() is not null;
+    /// <summary>The inventory service's base URL, or null on a grid without one (or a region that hasn't granted it
+    /// after a second ask); standIn: it's a test's stand-in (the region has none), whose answers decide as the real
+    /// one's would but which holds no inventory.</summary>
+    public async Task<(Uri? Url, bool StandIn)> ServiceAsync()
+    {
+        var c = _s.Client;
+        var real = c?.Network.CurrentSim?.Caps?.CapabilityURI(InventoryAISClient.INVENTORY_CAP_NAME);
+        if (real is null && c != null && CrossingGuard.GrantedBefore(c, InventoryAISClient.INVENTORY_CAP_NAME)
+            && await CrossingGuard.AskAgainForAsync(c, InventoryAISClient.INVENTORY_CAP_NAME))
+            real = c.Network.CurrentSim?.Caps?.CapabilityURI(InventoryAISClient.INVENTORY_CAP_NAME);
+        bool standIn = real is null && TestService != null;
+        return (real ?? (standIn ? new Uri(TestService!) : null), standIn);
+    }
+
+    /// <summary>Whether this grid has the inventory service (Second Life does; OpenSim doesn't): the region she's in
+    /// offers it, or one did this session (a region she has just crossed into may not have granted it yet).</summary>
+    public bool Available => _s.Client is { } c && (CapOrNull() is not null || CrossingGuard.GrantedBefore(c, InventoryAISClient.INVENTORY_CAP_NAME));
 
     /// <summary>Whether the whole inventory's favourites have been read this session (FavoritesAsync).</summary>
     public bool Swept => _swept;
@@ -92,7 +107,7 @@ public sealed class InventoryMeta
 
     async Task<(int Status, OSDMap? Body)> GetAsync(string path, CancellationToken ct)
     {
-        var uri = new Uri($"{Cap()}/{path}");
+        var uri = new Uri($"{await CapAsync()}/{path}");
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(30));
         var (resp, data) = await C.HttpCapsClient.GetAsync(uri, cts.Token);
@@ -211,10 +226,10 @@ public sealed class InventoryMeta
     // ---------- changing ----------
 
     /// <summary>A partial update (AIS PATCH), as LibreMetaverse's UpdateItemAsync/UpdateCategoryAsync send it, but to
-    /// Cap(), so a test's stand-in gets the same request.</summary>
+    /// CapAsync(), so a test's stand-in gets the same request.</summary>
     async Task PatchAsync(UUID id, OSDMap updates, CancellationToken ct)
     {
-        var cap = Cap();
+        var cap = await CapAsync();
         bool folder = _s.Inventory.Node(id) is InventoryFolder;
         if (!folder && _s.Inventory.Node(id) is null && await _s.Inventory.ItemAsync(id, ct) is null) throw new LeapError($"no item or folder {id} in my inventory");
         using var request = new HttpRequestMessage(HttpMethod.Patch, new Uri($"{cap}/{(folder ? "category" : "item")}/{id}"));
@@ -275,7 +290,7 @@ public sealed class InventoryMeta
         tex.Encode();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(60));
-        if (C.Network.CurrentSim?.Caps?.CapabilityURI("InventoryThumbnailUpload") is null)
+        if (C.Network.CurrentSim?.Caps?.CapabilityURI("InventoryThumbnailUpload") is null && !await CrossingGuard.AskAgainForAsync(C, "InventoryThumbnailUpload"))
             throw new LeapError("this grid can't take thumbnails (no InventoryThumbnailUpload: Second Life has it)");
         var asset = await C.Inventory.UploadThumbnailAsync(id, UUID.Zero, tex.AssetData, cts.Token)
                     ?? throw new LeapError("the thumbnail upload didn't complete");

@@ -121,8 +121,9 @@ public sealed partial class Commands
         Animations.DANCE5, Animations.DANCE6, Animations.DANCE7, Animations.DANCE8,
     }.ToHashSet();
 
-    /// <summary>A seat named for dancing: a couples' dance ball, a ballroom's dancers.</summary>
-    internal static readonly System.Text.RegularExpressions.Regex DanceWords = new(@"danc|dans[ea]|tanz|ballroom|waltz|tango|salsa|foxtrot|\bbaile\b|\bballo\b",
+    /// <summary>A seat named for dancing: a couples' dance ball, a ballroom's dancers, a club's group mover (Second Life's
+    /// word for a dance system people sit on: her friend's "unplugged group mover" at a club, 2026-12-09).</summary>
+    internal static readonly System.Text.RegularExpressions.Regex DanceWords = new(@"danc|dans[ea]|tanz|ballroom|waltz|tango|salsa|foxtrot|\bbaile\b|\bballo\b|\bmovers?\b",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>Whether someone looks to be dancing, so a way keeps further off them (PathPlanner.DancerR): playing one of

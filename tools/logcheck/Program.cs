@@ -81,6 +81,8 @@ info: sojourn[0] a line whose time stamp went to the record before it
 10:00:53 ~words {"kind":"nearby","from":"me","id":"{{Me}}","name":"Juniper Tester","style":"say","text":"set it to whisper to make sure, To"}
 10:00:54 ~name {"id":"dddddddd-dddd-dddd-dddd-dddddddddddd","legacy":"t Resident"}
 10:00:54 ~heard {"from":"app","how":"answer","via":"NVDA","text":"I can't see it and didn't look, said t"}
+10:00:54 ~name {"id":"abababab-abab-abab-abab-abababababab","legacy":"haven Resident"}
+10:00:54 ~heard {"from":"assistant","how":"arrival","via":"NVDA","text":"I haven't moved you, and Haven's chair is free"}
 10:00:55 ~words {"kind":"im","from":"objects","name":"Kestrel Tester","style":"object","text":"Ah, okapi!"}
 10:00:55 ~heard {"from":"objects","how":"arrival","via":"NVDA","text":"Kestrel Tester, IM: Ah, okapi!"}
 10:00:56 ~words {"kind":"im","from":"objects","name":"Wren Visitor","style":"object","text":"/me gavottes"}
@@ -142,6 +144,9 @@ foreach (var w in new[]
              "me, nearby: set it to whisper to make sure, person 10", "longest wait from a second before to then 0 ms",
              // a one-letter name ("t"): never the end of a word after its apostrophe (her friend's log, 2026-12-09)
              "I can't see it and didn't look, said person ",
+             // a name before a contraction's apostrophe ("haven"): not the start of "haven't", still a name's "Haven's"
+             // (her friend's log of 2026-12-09 had "I person 61'person 1 moved you")
+             "I haven't moved you, and person ",
          })
     Check($"keeps \"{w}\"", text.Contains(w));
 
@@ -161,7 +166,7 @@ Check("a display name never looked up, written before a known name in brackets, 
 Check("a display name of punctuation is no stand-in: full stops stay", text.Contains("Heading ENE.. or left, would like to:.."));
 Check("one of symbols is still a name", text.Contains("person 8 is here"));
 Check("a display name in decorative letters, as it's said in plain ones, is replaced", text.Contains("person 9 is 3 metres away, ten o'clock."));
-Check("ten people counted", res?.People == 10);
+Check("eleven people counted", res?.People == 11);
 // the console logger writes a line in pieces, and a record from another thread landing between them took its time stamp
 Check("a record behind another line's time stamp is still a record", text.Contains("10:00:47 person 1, nearby: (words left out)")
     && text.Contains("10:00:48 read out (arrival, NVDA): (someone else's words, left out)"));

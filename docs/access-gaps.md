@@ -43,7 +43,8 @@ it all (`docs/media.md`: CEF pages and libVLC video on faces, their sound in wor
 Access's package leaves CEF and libVLC out (`docs/access-app.md` > Packaging: 309 MB as it is), and the blind tester's
 PC has 6.3 GB, so a page's browser is weighed against her memory. What she'd need is the sound, in time with the
 others, and a way through the page's own buttons (a launch prompt, play) without seeing them: the page's text and
-controls read out, or the assistant pressing them. Size L. Not started.
+controls read out, or the assistant pressing them. Her friend asked again (#117, 2026-12-10), naming the Leopard Lounge
+as another club with films (#120). Size L. Not started.
 
 ## The sighted-helper list, what isn't closed
 

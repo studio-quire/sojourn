@@ -2367,7 +2367,8 @@ place names it saw (Past Park, Scrooge & Marley's, Present Town, Past Island) on
 button reader names a spot by the place written beside it (`docs/access-app.md` at "buttons painted on it"); not run
 on a real map. She reached the opera house by a notecard's link, sat, and found its screen was Seanchai Cinema's
 (below, Watching films). Told her (#108). The log also had someone called "t" in it, which made every "can't" and
-"didn't" "can'person 1": fixed (`LogShare`, `tools/logcheck` 113 of 113). Both in the next build.
+"didn't" "can'person 1": fixed (`LogShare`, `tools/logcheck` 113 of 113). Both in 0.1.0.1432 (package check 55 of 55),
+sent to her (#109).
 
 ### Back to chat from a script (the blind tester, 0.1.0.1425, 2026-12-09 night)
 
@@ -2376,9 +2377,55 @@ the chat window? Read (Claude Opus 5.5): she edited the Chat-range alert script 
 line 10, column 705, then saved clean) and told friends she couldn't move back to chat, and wished the compiler said
 more than "syntax error". The editor isn't modal: Alt+Tab switches, but nothing said so. Told her (#616): Alt+Tab, and
 that F8 puts her on an error, the mistake usually just before it. Built: Alt and a number in the editor goes to that
-area of the main window, the editor staying open, and its F1 says so (`docs/access-app.md` > the inventory). Not yet in
-a build. The window was held 1 to 2 s at login, keys handled 1 to 2 s late, with 1,049 hard faults: her PC paging, as
+area of the main window, the editor staying open, and its F1 says so (`docs/access-app.md` > the inventory). In
+0.1.0.1432 (package check 55 of 55), sent to her (#619) for tomorrow, when she means to ride trains (#617, #618). The window was held 1 to 2 s at login, keys handled 1 to 2 s late, with 1,049 hard faults: her PC paging, as
 before.
+
+### A Christmas Rusher ride, and Favorites gone after it (the blind tester, 0.1.0.1432, 2026-12-10 afternoon)
+
+`tester-20261210T215221-40723f` (her note: one issue, not the switches), `tester-20261210T215331-773037` (Favorites is
+broken, not showing them) and `tester-20261210T222726-3c5420` (the whole session again), 16:17 to 17:27. Read with
+`tools/ridelog.py` (Claude Opus 5.5): one ride on the Christmas Rusher (58 prims), Tuliptree to Bhaga and back, 32
+minutes, 118 seated crossings, 117 clean (the region's reply median 81 ms, pool waits at most 1 ms).
+- **Nessus** (16:33:40), her one issue: the train's script started over ("as if you'd just sat on it"), with the pool's
+  longest wait 1012 ms (22 threads, 57 waiting, 217 items a second), the region's reply +1539 ms, the seat first sent
+  +535 ms, and this app 0 hard faults: not paging this time, and not the meshes (bursts of 200 to 500 downloads a span
+  ran all ride with no wait). What held the pool isn't in the log; an agent of this session added a readout of the pool
+  threads' stacks when it stalls (below, once committed). Told her (#620).
+- **Tenera's stand at 20,153** (local 1354), thrown twice (Main to Branch across the border, back to Main in Tenera): its
+  setting changed each time, but none of the 15 rails within 60 m changed name or phantom flag in 4.6 s, so "the stand
+  may be out of order" was said, fairly. Not the stand at 191,240 whose rails follow (her ride of 12-06).
+- **Sinica 183,4**: W said 1 m ahead at 15 m/s and her throw came 2 s later, past it ("none ahead, the nearest 25
+  metres behind you"). As built.
+- **Favorites**: read at login (14 in 9 s), then at 16:52:28, back in Tuliptree after the ride, "Favorites aren't on
+  this grid". The list asked whether the region she was in had granted the inventory service, and Tuliptree's grant
+  was a neighbour's: the crossing back into it had kept it ("capabilities kept"), and its second grant (asked at once
+  beside CompleteAgentMovement since 1281) hadn't added it, most likely asked before the region had taken her in (the
+  viewer sends CompleteAgentMovement first; the one second grant logged, Sweetbay's at the first crossing, did add it).
+  Built (1a12987): the second grant waits for the region's reply and is asked again 2 and 6 s on while the grant lacks
+  what regions granted her as their agent this session (said once if still short); the inventory service and thumbnail
+  upload ask the seed again when they're needed and the region hasn't granted them; Favorites and the favourite marks
+  count the grid as having the service once any region granted it. Staged on the local grid (`SOJOURN_TEST_CHILD_CAPS`
+  now shortens the first answer too): "its second grant has 55 capabilities where the neighbour's had 53 ... asked 2
+  times". Told her (#620); she was glad (#621).
+- Her PC: the app 1.46 to 2.2 GB committed, the PC's free memory 0.53 GB at its lowest, one window hold of 2.7 s at login.
+
+### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
+
+`tester-friend-3-20261210T031316-8c19d3` (sent 22:13, after the session had closed), her note: not sure how to get the
+group mover to work, nor whether she's dancing on it or just sitting. Read (Claude Opus 5.5, 2026-12-10): a friend was to
+send her "a hud invite" (17:01); the assistant (Haiku 5.5) sat her on the mover (17:06, a seat for two, others on it),
+she stood by `//stand` three times and was back on it twice without a sit in the log, the assistant touched its
+controller twice (each confirmed), and its `animations` answers were "not dancing", once "I stopped your animation"
+(17:07:59) and "its own animation has stopped". No ScriptDialog, ScriptQuestion or permission request came from 17:00
+to the end, and no "animating her" line: a seat's animations not named for dancing are neither said nor logged
+(`MainForm.MyAnimations.cs`), and nothing logged what she sat on. So what the mover is called and what it played can't
+be told. Told her (#114): no menu or request reached the app, movers' dances are usually started by the club's host,
+Control+Shift+N says what plays on her and from what, and asked its name or club. Built: the log says what she sits on
+("sitting: on X (N parts, M others seated on it)"), stands from, and what her seat plays on her by name where known
+(`sitting: X plays ...`), held 2.5 s so a vehicle's crossing doesn't make lines. The same log had "I haven't moved you"
+as "I person 61'person 1 moved you": someone called haven; fixed (a name not matched just before a contraction's 't;
+`tools/logcheck` 114 of 114).
 
 ### Watching films (her friend, 2026-12-09 night)
 
@@ -2387,6 +2434,12 @@ read the screen at Seanchai Cinema (its instructions: turn on media, click the s
 "Click Here to Launch", a shared screen desktop with the video). Told her (#103, #104) the app plays no video or web
 media yet, only a place's music (Radegast neither), and that it's to be built: `docs/access-gaps.md` > 25.
 
+- Asked again (#117, 2026-12-10), naming the Leopard Lounge as another club with films (#120), then a log from there
+  (`tester-friend-3-20261211T000940-686ed4`, 1432, her note: the screen is there): The Leopard Prowl, landed at
+  55,199,716 (the parcel "A Leopard Lounge VIPS Social Hangout", no scripts, no voice; music a stream). Access looks
+  at no media yet, so the log has nothing of the screen. Told her (#119, #123): not built yet, the next large piece,
+  and the log will name screens near her first. Her Intel UHD lost its device three times in ten minutes there and the
+  view went to the processor for good, as built.
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
 An independent review (Claude Opus 5.5, reading the code beside Radegast's source and NVDA's, JAWS's and Microsoft's

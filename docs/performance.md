@@ -715,6 +715,54 @@ sixteen or more, unmeasured.
 For comparing: `SOJOURN_OWN_THREADS=0` sends both sets' work to the shared pool as before (the crossing line then says
 what they had there); `SOJOURN_TEST_SLOW_WORK_MS=N` holds each item of theirs N ms before it runs.
 
+### The pool's threads when work waits
+
+Since 2026-12-10 (Claude Opus 5.5). One crossing of 118 on the blind tester's ride that day had the pool waiting 1012 ms
+(22 threads, 57 items waiting, 217 run a second, no hard faults) as her train's script started over, and nothing said
+what held the threads. Now work still waiting in the pool after half a second (`PoolLag.Stalled`) has Access read every
+thread from a snapshot of the process (`PoolWatch`, on the snapshot code it shares with the window watch,
+`ThreadStacks`: one read at a time, none without room for the copy), at most once every two minutes and 15 times a
+session, and log one `pool:` line. A staged stall (`SOJOURN_TEST_HOLD_POOL=8,100,1500`: 8 s after start, 100 items more
+than the pool has threads, the first holding a lock 1.5 s and the rest waiting for it):
+
+```
+pool: work waited 548 ms so far (44 threads, 79 items waiting as it was queued); 0 items run a second since; collections
+paused every thread 0 ms of it; from a second before, this app 9,066 page faults (118 hard), in RAM 0.27 -> 0.28 GB, over
+2.5 s; the pool's threads read 550 ms in (in 128 ms; the processors 9% busy by its count): 44 workers, 0 idle, 44 busy:
+43 in Monitor.Enter_Slowpath < Monitor.Enter < PoolWatch.PassTheGate < PoolWatch+<>.<Stage>b__2 (waiting UserRequest);
+1 in Thread.SleepInternal < Thread.Sleep < PoolWatch.HoldTheGate < PoolWatch+<>.<Stage>b__1 (waiting DelayExecution);
+locks waited for: a PoolWatch+TestGate (43 waiting) held by a pool worker in Thread.SleepInternal < Thread.Sleep <
+PoolWatch.HoldTheGate < PoolWatch+<>.<Stage>b__1
+```
+
+Reading it:
+- Busy workers are grouped by stack, innermost first: the runtime's innermost frames (what the thread is in: a lock, a
+  wait, a read), then ours and LibreMetaverse's; the pool's dispatch and async plumbing are left out. Idle workers are
+  only counted. Many threads in one place is that place holding them; each in a place of its own points away from our
+  code.
+- In brackets, what Windows' scheduler had those threads doing as they were read: `running`; `ready` (wanting a
+  processor: starved by other work, ours or other programs'); or `waiting` with the kernel's reason: `UserRequest` (a
+  handle: a contended `lock`, an event, a task waited on), `DelayExecution` (asleep), `WrQueue` (a completion port: an
+  idle pool thread's), `PageIn`/`WrPageIn` (a page read back from disk), `WrPushLock`, `WrResource` or
+  `WrGuardedMutex` (a lock inside the kernel, the memory manager's among them), `WrAlertByThreadId` (a slim
+  reader/writer lock or WaitOnAddress, the runtime's own locks among them).
+- `locks waited for`: monitors (`lock`) with threads waiting, and the stack of the thread holding each, wherever it runs.
+- Around it: few items run a second means the threads were held, many a backlog of quick work; the collections'
+  pauses taking most of the wait is the runtime (its threads aren't read then); a working set falling by hundreds of MB
+  with many page faults but few hard ones is Windows trimming the app, whose pages then fault back from memory; the
+  pool's own count of the processors' load is what it goes by in deciding whether to add threads.
+
+Her crossing into Nessus fits a trim, unproven: in the 10 s around it the app's working set fell 394 MB while its
+private bytes fell 93 MB (the render line's memory), the minute's memory line had the app's RAM 1.76 -> 1.25 GB and the
+PC's free memory 0.70 -> 1.26 GB, and it's the only such fall in that log; the other big falls came with the private
+bytes falling as far (memory given back). Trimming takes the process's working-set lock, which a page fault needs too,
+so a big trim may hold threads that fault meanwhile; whether that's what held these, the line will say next time.
+
+A snapshot shares the process's pages with its copy, so the private part of the working set reads low afterwards until
+the pages are written again (0.16 GB to 0.03 here): the line gives the whole working set, read before its snapshot, and
+a memory line just after any stack read (the window's too) understates "its own". The runtime's reader loaded for a
+read also shows as a hundred or so hard faults just after.
+
 ## Busy places: the CPU
 
 The first main-grid sessions (2026-10-25) were CPU-bound: the render thread's scene phase took 12-58 ms and probe

@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using Microsoft.Diagnostics.Runtime;
 using Sojourn.Core;
 
 namespace Sojourn.Access;
@@ -42,11 +41,10 @@ sealed class WindowWatch
     long _stamp = Environment.TickCount64;
     int _asked, _stacks;
     static long _heldAt = long.MinValue / 2;
-    static int _reading;
 
-    /// <summary>The window's thread held a second or more in the last half minute, or the stack of a hold still being read
-    /// (a copy of the process: what's written meanwhile is copied page by page, and a compaction takes 2.5-4.5 times as long).</summary>
-    public static bool HeldLately => Volatile.Read(ref _reading) > 0 || Environment.TickCount64 - Interlocked.Read(ref _heldAt) < 30_000;
+    /// <summary>The window's thread held a second or more in the last half minute (a read of its stack under way is
+    /// <see cref="ThreadStacks.Reading"/>).</summary>
+    public static bool HeldLately => Environment.TickCount64 - Interlocked.Read(ref _heldAt) < 30_000;
 
     /// <param name="say">Said through the reader, from the watch's thread.</param>
     /// <param name="log">Into the session's log, from the watch's thread.</param>
@@ -147,70 +145,31 @@ sealed class WindowWatch
     string Secs(long ms) => (ms / 1000.0).ToString(_fine ? "0.00" : "0.0", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The window's thread's stack into the log, innermost first, from a thread of its own (a snapshot can take
-    /// a second, and the watch must go on).</summary>
+    /// a second, and the watch must go on). A read of the pool's threads under way is waited for (one copy of the
+    /// process at a time).</summary>
     void LogStack(long held) => new Thread(() =>
     {
-        Interlocked.Increment(ref _reading);
         try
         {
             var took = Stopwatch.StartNew();
-            // the runtime's reader of its state: the package's own copy beside the exe (a single file leaves it out); from
-            // source, the installed runtime's. Never fetched from Microsoft's symbol server, ClrMD's last resort
-            var dac = Path.Combine(AppContext.BaseDirectory, "mscordaccore.dll");
-            bool single = string.IsNullOrEmpty(typeof(WindowWatch).Assembly.Location);
-            if (single && !File.Exists(dac)) { _log($"window: held {Secs(held)} s; no mscordaccore.dll beside the app to read its stack"); return; }
-            // the snapshot is a copy of the process that Windows charges as if all of it could be written: on a PC near
-            // its commit limit it fails (the blind tester's, 2026-11-18: "Error 1455", the app at 2.1 GB), and where it
-            // just fits it takes what other programs, NVDA among them, would need meanwhile. Skipped unless there's room
-            var m = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
-            long mine;
-            try { using var p = Process.GetCurrentProcess(); mine = p.PrivateMemorySize64; }
-            catch (Exception) { mine = Environment.WorkingSet; }
-            if (GlobalMemoryStatusEx(ref m) && (long)m.AvailPageFile < mine + (1L << 30))
+            using var snapshot = ThreadStacks.Take(15_000, out var whyNot);
+            if (snapshot == null)
             {
-                _log($"window: held {Secs(held)} s; its stack not read: a copy of the app ({mine / 1e9:0.0} GB) would take most of the "
-                    + $"{m.AvailPageFile / 1e9:0.0} GB Windows has left to give");
+                _log($"window: held {Secs(held)} s; its stack not read: {whyNot}");
                 return;
             }
-            using var target = DataTarget.CreateSnapshotAndAttach(Environment.ProcessId);
-            using var runtime = File.Exists(dac) ? target.ClrVersions[0].CreateRuntime(dac) : target.ClrVersions[0].CreateRuntime();
-            if (runtime.Threads.FirstOrDefault(t => t.ManagedThreadId == _windowThread) is not { } thread)
+            if (snapshot.Runtime.Threads.FirstOrDefault(t => t.ManagedThreadId == _windowThread) is not { } thread)
             {
                 _log($"window: held {Secs(held)} s; its thread not found in the snapshot");
                 return;
             }
-            var frames = new List<string>();
-            foreach (var f in thread.EnumerateStackTrace())
-                if (Frame(f) is { } name && (frames.Count == 0 || frames[^1] != name)) frames.Add(name);
-            _log($"window: held {Secs(held)} s, its thread in (innermost first; read in {took.ElapsedMilliseconds} ms): "
+            var frames = ThreadStacks.Names(thread);
+            _log($"window: held {Secs(held)} s, its thread in (innermost first; read in {took.ElapsedMilliseconds - snapshot.WaitedMs} ms"
+                + (snapshot.WaitedMs >= 100 ? $", after {snapshot.WaitedMs} ms waiting for a read of the pool's threads" : "") + "): "
                 + string.Join(" < ", frames.Take(32)) + (frames.Count > 32 ? $" < ... {frames.Count - 32} more" : ""));
         }
         catch (Exception e) { _log($"window: held {Secs(held)} s; its stack couldn't be read ({e.GetType().Name}: {e.Message})"); }
-        finally { Interlocked.Decrement(ref _reading); }
     }) { IsBackground = true, Name = "window watch stack" }.Start();
-
-    static string? Frame(ClrStackFrame f)
-    {
-        if (f.Method is { } m) return $"{Short(m.Type?.Name)}.{Plain(m.Name)}";
-        return f.FrameName is { Length: > 0 } n ? $"[{n}]" : null;
-
-        // "Sojourn.Access.Commands+<RunAsync>d__10" as "Commands+<RunAsync>": an async method's or lambda's own name kept
-        static string Short(string? type)
-        {
-            if (type == null) return "?";
-            var nested = type.IndexOf("+<", StringComparison.Ordinal);
-            if (nested > 0 && type.IndexOf('>', nested) is var end and > 0) return Short(type[..nested]) + type[(nested)..(end + 1)];
-            var plain = Plain(type);
-            return plain[(plain.LastIndexOf('.') + 1)..];
-        }
-
-        static string Plain(string? name)   // generic arguments left out
-        {
-            if (name == null) return "?";
-            var generic = name.IndexOfAny(new[] { '[', '`' });
-            return generic > 0 ? name[..generic] : name;
-        }
-    }
 
     /// <summary>The window's thread's processor time and the PC's (100 ns units; the kernel's time includes idle time),
     /// and a Stopwatch timestamp for the hard faults meanwhile (Paging).</summary>

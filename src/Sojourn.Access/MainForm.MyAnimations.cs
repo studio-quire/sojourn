@@ -162,6 +162,7 @@ public sealed partial class MainForm
         long t = Environment.TickCount64;
         if (t - _animWatchedAt < 500) return;
         _animWatchedAt = t;
+        if (Host?.Session is { } ls && ls.Client is { } lc && ls.Region is { } lw) LogSeat(ls, lc, lw, t);
         if (!_set.AnimatedBy) { _animSaid.Clear(); _animSeen = null; return; }   // (turned on again: what animates her then is new)
         if (Host?.Session is not { } s || s.Client is not { } c || s.Region is not { } w) return;
         if (c.Self.SittingOn != 0 && w.Prims.TryGetValue(c.Self.SittingOn, out var seat)) _lastSeat = s.Objects.RootOf(w, seat).ID;
@@ -187,6 +188,61 @@ public sealed partial class MainForm
         _animSeen = null;
         foreach (var k in _animKnown.Keys.Where(k => !keys.Contains(k)).ToList()) _animKnown.Remove(k);
         Announce(line, LineFrom.People);
+    }
+
+    // what the log last said she sat on, and what it played on her; the seat's animations as they've been since when
+    UUID _seatLogged, _seatChange;
+    long _seatChangeAt;
+    string _seatLoggedName = "";
+    HashSet<UUID> _seatAnimsLogged = new(), _seatAnimsSeen = new();
+    long _seatAnimsSeenAt;
+
+    /// <summary>For reading her logs (her friend's group dance mover, 2026-12-09, where the log said neither what she sat on
+    /// nor whether it danced her): a line when she sits on something or stands from it, and when what her seat plays on her
+    /// has changed and held <see cref="AnimSettleMs"/>, by name where known. Whatever access_animated_by is.</summary>
+    void LogSeat(AgentSession s, GridClient c, RegionWorld w, long t)
+    {
+        UUID root = UUID.Zero;
+        Primitive? rootPrim = null;
+        if (c.Self.SittingOn != 0 && w.Prims.TryGetValue(c.Self.SittingOn, out var seat))
+        {
+            rootPrim = s.Objects.RootOf(w, seat);
+            root = rootPrim.ID;
+        }
+        else if (c.Self.SittingOn != 0) return;   // (a seat not in view yet: said once it is)
+        // (held a moment first: a vehicle's crossing can have her standing for a second, then seated again)
+        if (root != _seatChange) { _seatChange = root; _seatChangeAt = t; }
+        if (root != _seatLogged && t - _seatChangeAt >= AnimSettleMs)
+        {
+            if (_seatLogged != UUID.Zero) Host!.Log.LogInformation("sitting: stood up from {Seat}", _seatLoggedName);
+            _seatLogged = root;
+            _seatAnimsLogged.Clear();
+            _seatAnimsSeen.Clear();
+            if (rootPrim == null) return;
+            _seatLoggedName = rootPrim.Properties?.Name is { Length: > 0 } n ? n : "something unnamed";
+            var parts = w.Prims.Values.Count(p => p.ParentID == rootPrim.LocalID) + 1;
+            var others = w.Avatars.Values.Count(a => a.ID != c.Self.AgentID && a.ParentID != 0
+                && w.Prims.TryGetValue(a.ParentID, out var on) && s.Objects.RootOf(w, on).ID == root);
+            Host!.Log.LogInformation("sitting: on {Seat} ({Parts} parts, {Others} others seated on it){Dance}", _seatLoggedName, parts, others,
+                Commands.DanceWords.IsMatch(_seatLoggedName) ? ", named for dancing" : "");
+        }
+        if (root == UUID.Zero || w.AvatarById(c.Self.AgentID) is not { } me) return;
+        List<Animation>? list;
+        lock (me) list = me.Animations?.ToList();
+        if (list == null) return;
+        var fromSeat = list.Where(a => a.AnimationSourceObjectID != UUID.Zero && w.PrimById(a.AnimationSourceObjectID) is { } p
+            && s.Objects.RootOf(w, p).ID == root).Select(a => a.AnimationID).ToHashSet();
+        if (!fromSeat.SetEquals(_seatAnimsSeen)) { _seatAnimsSeen = fromSeat; _seatAnimsSeenAt = t; return; }
+        if (t - _seatAnimsSeenAt < AnimSettleMs || fromSeat.SetEquals(_seatAnimsLogged)) return;
+        _seatAnimsLogged = fromSeat;
+        var named = fromSeat.Select(a => GestureOps.BuiltInName(a) is { } b ? b.Replace('_', ' ') : s.Anims.NameOf(a)).ToList();
+        int unnamed = named.Count(n => n == null);
+        var words = named.OfType<string>().Select(n => $"\"{n}\"").ToList();
+        if (unnamed > 0) words.Add($"{unnamed} not named here");
+        bool dance = fromSeat.Any(Commands.BuiltInDances.Contains) || named.Any(n => n != null && Commands.DanceWords.IsMatch(n));
+        Host!.Log.LogInformation("sitting: {Seat} plays {Count} on her{List}{Dance}", _seatLoggedName,
+            fromSeat.Count == 0 ? "nothing" : fromSeat.Count == 1 ? "1 animation" : $"{fromSeat.Count} animations",
+            words.Count > 0 ? ": " + string.Join(", ", words) : "", dance ? " (a dance among them)" : "");
     }
 
     /// <summary>"Dancing, from Kestrel's Dance Machine.", "Now animated by Kestrel's Hug HUD.", "Not dancing now: Sharkrista's

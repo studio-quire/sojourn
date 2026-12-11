@@ -14,7 +14,8 @@ namespace Sojourn.Core;
 /// its own and a crossing's work waited a second in the thread pool as her train's script lost her (2026-12-03): whether
 /// that was paging is read from these counts rather than guessed (Access's WindowWatch and memory line, CrossingGuard).
 /// <see cref="Start"/> reads it once a second on a thread of its own (a read lists every process and thread on the PC:
-/// about a millisecond), keeping the last two minutes for <see cref="Between"/>. Windows only; null elsewhere or if the
+/// about a millisecond), keeping the last two minutes for <see cref="Between"/>. The same list has each thread's state
+/// and what it waits for (<see cref="Threads"/>, for Access's PoolWatch). Windows only; null elsewhere or if the
 /// list can't be read. Claude Opus 5.5, 2026-12-04.
 /// </summary>
 public static class Paging
@@ -29,8 +30,15 @@ public static class Paging
     /// <param name="ChildCommitted">their private bytes</param>
     /// <param name="ChildWs">their working sets</param>
     /// <param name="ChildHardFaults">their hard faults since they started</param>
+    /// <param name="Faults">this process's page faults of every kind since it started, hard ones among them (the rest
+    /// find the page still in memory: put back from the lists a trimmed working set goes to, or new)</param>
     public readonly record struct Snapshot(long At, long HardFaults, long PcHardFaults, long Committed, long Ws, long PrivateWs,
-        int Children, long ChildCommitted, long ChildWs, long ChildHardFaults);
+        int Children, long ChildCommitted, long ChildWs, long ChildHardFaults, long Faults = 0);
+
+    /// <summary>A thread of this process as Windows' scheduler had it at a read: <paramref name="State"/> (KTHREAD_STATE:
+    /// 1 ready, 2 running, 5 waiting...) and, waiting, <paramref name="WaitReason"/> (KWAIT_REASON); its processor time
+    /// so far in 100 ns units.</summary>
+    public readonly record struct OsThread(int State, int WaitReason, long Cpu);
 
     static readonly object Gate = new();
     static nint _buf;
@@ -43,9 +51,10 @@ public static class Paging
     static readonly Dictionary<long, (long Created, long Faults)> _seen = new();   // each program at the last read (Gate)
     static long _pcFaults;
 
-    // SYSTEM_PROCESS_INFORMATION (x64), as phnt has it
-    const int OffNext = 0x00, OffPrivateWs = 0x08, OffHardFaults = 0x10, OffCreate = 0x20, OffPid = 0x50, OffParent = 0x58,
-        OffWs = 0x90, OffCommit = 0xB8;
+    // SYSTEM_PROCESS_INFORMATION (x64), as phnt has it, and the SYSTEM_THREAD_INFORMATION entries after it
+    const int OffNext = 0x00, OffThreads = 0x04, OffPrivateWs = 0x08, OffHardFaults = 0x10, OffCreate = 0x20, OffPid = 0x50,
+        OffParent = 0x58, OffFaults = 0x80, OffWs = 0x90, OffCommit = 0xB8, ProcessSize = 0x100;
+    const int ThreadSize = 0x50, OffKernel = 0x00, OffUser = 0x08, OffTid = 0x30, OffState = 0x44, OffWaitReason = 0x48;
     const int SystemProcessInformation = 5;
     const uint StatusInfoLengthMismatch = 0xC0000004;
 
@@ -68,6 +77,14 @@ public static class Paging
     /// the span they cover in seconds; null without reads around both.</summary>
     public static (long Mine, long Pc, double Seconds)? Between(long from, long to)
     {
+        if (Around(from, to) is not var (x, y)) return null;
+        return (Math.Max(0, y.HardFaults - x.HardFaults), Math.Max(0, y.PcHardFaults - x.PcHardFaults), (y.At - x.At) / (double)Stopwatch.Frequency);
+    }
+
+    /// <summary>The last read at or before <paramref name="from"/> and the first at or after <paramref name="to"/>
+    /// (Stopwatch timestamps; a read is taken now if none is that late yet); null without reads around both.</summary>
+    public static (Snapshot Before, Snapshot After)? Around(long from, long to)
+    {
         Snapshot? a = null, b = null;
         lock (Ring)
             foreach (var s in Ring)
@@ -77,8 +94,44 @@ public static class Paging
                 if (s.At >= to && (b == null || s.At < b.Value.At)) b = s;
             }
         b ??= Stopwatch.GetTimestamp() >= to ? Read() : null;
-        if (a is not { } x || b is not { } y) return null;
-        return (Math.Max(0, y.HardFaults - x.HardFaults), Math.Max(0, y.PcHardFaults - x.PcHardFaults), (y.At - x.At) / (double)Stopwatch.Frequency);
+        return a is { } x && b is { } y ? (x, y) : null;
+    }
+
+    /// <summary>This process's threads by their Windows ids, as the scheduler has them now; null on another OS or if the
+    /// list can't be read.</summary>
+    public static Dictionary<int, OsThread>? Threads()
+    {
+        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _broken) return null;
+        lock (Gate)
+        {
+            try
+            {
+                if (!Query()) return null;
+                long me = Environment.ProcessId;
+                for (int off = 0; off < _size;)
+                {
+                    nint e = _buf + off;
+                    if (Marshal.ReadIntPtr(e, OffPid) == me)
+                    {
+                        int n = Marshal.ReadInt32(e, OffThreads);
+                        var threads = new Dictionary<int, OsThread>(n);
+                        for (int i = 0; i < n; i++)
+                        {
+                            nint t = e + ProcessSize + i * ThreadSize;
+                            threads[(int)Marshal.ReadIntPtr(t, OffTid)] = new OsThread(Marshal.ReadInt32(t, OffState),
+                                Marshal.ReadInt32(t, OffWaitReason), Marshal.ReadInt64(t, OffKernel) + Marshal.ReadInt64(t, OffUser));
+                        }
+                        // (a layout that doesn't fit wouldn't have this thread, running as it reads)
+                        return threads.TryGetValue(GetCurrentThreadId(), out var self) && self.State == 2 ? threads : null;
+                    }
+                    int next = Marshal.ReadInt32(e, OffNext);
+                    if (next <= 0) break;
+                    off += next;
+                }
+                return null;
+            }
+            catch (Exception) { return null; }
+        }
     }
 
     /// <summary>"this app 1,234 hard faults (pages read back from disk), the PC's programs 5,678, over 3.1 s" over
@@ -95,27 +148,32 @@ public static class Paging
         {
             try
             {
-                for (int tries = 0; ; tries++)
-                {
-                    if (_buf == 0)
-                    {
-                        _size = Math.Max(_size, 1 << 20);
-                        _buf = Marshal.AllocHGlobal(_size);
-                    }
-                    uint status = NtQuerySystemInformation(SystemProcessInformation, _buf, _size, out int needed);
-                    if (status == 0) break;
-                    if (status != StatusInfoLengthMismatch || tries >= 3) return null;
-                    Marshal.FreeHGlobal(_buf);
-                    _buf = 0;
-                    _size = Math.Max(needed, _size) + (256 << 10);
-                }
-                return Walk(Stopwatch.GetTimestamp());
+                return Query() ? Walk(Stopwatch.GetTimestamp()) : null;
             }
             catch (Exception)
             {
                 _broken = true;   // (an entry point missing or a layout that doesn't fit: not tried again)
                 return null;
             }
+        }
+    }
+
+    /// <summary>Windows' list of processes and their threads into the buffer (under Gate).</summary>
+    static bool Query()
+    {
+        for (int tries = 0; ; tries++)
+        {
+            if (_buf == 0)
+            {
+                _size = Math.Max(_size, 1 << 20);
+                _buf = Marshal.AllocHGlobal(_size);
+            }
+            uint status = NtQuerySystemInformation(SystemProcessInformation, _buf, _size, out int needed);
+            if (status == 0) return true;
+            if (status != StatusInfoLengthMismatch || tries >= 3) return false;
+            Marshal.FreeHGlobal(_buf);
+            _buf = 0;
+            _size = Math.Max(needed, _size) + (256 << 10);
         }
     }
 
@@ -131,7 +189,7 @@ public static class Paging
             long faults = (uint)Marshal.ReadInt32(e, OffHardFaults);
             long ws = Marshal.ReadIntPtr(e, OffWs), commit = Marshal.ReadIntPtr(e, OffCommit);
             if (pid != 0) all[pid] = (Marshal.ReadIntPtr(e, OffParent), Marshal.ReadInt64(e, OffCreate), faults, commit, ws);
-            if (pid == me) mine = new Snapshot(at, faults, 0, commit, ws, Marshal.ReadInt64(e, OffPrivateWs), 0, 0, 0, 0);
+            if (pid == me) mine = new Snapshot(at, faults, 0, commit, ws, Marshal.ReadInt64(e, OffPrivateWs), 0, 0, 0, 0, (uint)Marshal.ReadInt32(e, OffFaults));
             int next = Marshal.ReadInt32(e, OffNext);
             if (next <= 0) break;
             off += next;
@@ -172,4 +230,6 @@ public static class Paging
 
     [DllImport("ntdll.dll")]
     static extern uint NtQuerySystemInformation(int infoClass, nint info, int length, out int returnLength);
+    [DllImport("kernel32.dll")]
+    static extern int GetCurrentThreadId();
 }
