@@ -2486,6 +2486,11 @@ media yet, only a place's music (Radegast neither), and that it's to be built: `
   its neighbour, at YouTube, opened. Built: such a page goes by the web page it holds, or its words are read
   (`docs/access-app.md` > Screens and web pages); staged both ways, percent-encoded and base64. What's in hers isn't
   known: a page that builds its address by script would still have none to find. Told her (#136).
+- A folder she couldn't find (#138, `tester-friend-3-20261211T033722-b65a0e`): her assistant (Haiku 5.5) named a
+  folder of landmarks, in quotation marks, and her inventory searches began with the mark ("The Dickens Project, five
+  times), looked for as typed. Told her (#140). Built: the marks round a name typed are passed over, in the
+  inventory's search, Objects' filter and the commands that name a thing (`Typed.Name`); the blind tester had sent a
+  `//touch` with a stray apostrophe the same evening.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 

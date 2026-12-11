@@ -231,7 +231,7 @@ public sealed partial class MainForm
             if (focus) tree.Focus();
             return;
         }
-        var words = p.Search.Text.Trim();
+        var words = Typed.Name(p.Search.Text);
         var show = p.Show.SelectedIndex;
         var mode = words.Length > 0 ? "search" : show == 1 ? "worn" : show == 2 ? "recent" : show == 3 ? "trash" : show == ShowFavorites ? "favorites" : show == ShowOnlyGestures ? "gestures" : "";
         if (show == ShowFavorites && FavoritesNotReady(p, said, focus)) return;

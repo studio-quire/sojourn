@@ -366,7 +366,7 @@ public sealed partial class MainForm
     /// part named so of the object named first ("//touch chest lid"); on a face by direction or number.</summary>
     async Task TouchWordsAsync(string words)
     {
-        var w = words.Trim();
+        var w = Typed.Name(words);
         string? faceWords = null;
         int at = w.LastIndexOf(" face ", StringComparison.OrdinalIgnoreCase);
         if (at >= 0) { faceWords = w[(at + 6)..].Trim(); w = w[..at].Trim(); }

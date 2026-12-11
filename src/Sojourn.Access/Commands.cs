@@ -1788,6 +1788,7 @@ public sealed partial class Commands
     /// wheel nearby (2026-12-07).</summary>
     internal async Task<(List<PersonOps.Thing> Things, int Within, int Unnamed)> NamedThingsAsync(string name, int limit)
     {
+        name = Typed.Name(name);
         var near = await _ops.ObjectsAsync(96, limit, name);
         if (near.Count > 0) return (near, 96, 0);
         int far = Math.Max(96, ObjectsRange());

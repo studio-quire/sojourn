@@ -5132,6 +5132,10 @@ def housekeeping(run, nonce):
     time.sleep(1)
     clear_search()
     run.check("(by name, its description's word finds nothing)", inv_search(word, "Nothing called"), selection("id=inventory"))
+    clear_search()
+    run.check("a quotation mark before the name is passed over", inv_search(f'"{described}', described), selection("id=inventory"))
+    clear_search()
+    inv_search(word, "Nothing called")
     u("setfocus id=inventoryBy")
     if run.check("Search by is a Tab stop after Show", wait_focus(lambda d: d["id"] == "inventoryBy", 3), focus_label()):
         m = mark()
