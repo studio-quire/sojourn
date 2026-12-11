@@ -32,6 +32,8 @@ public sealed partial class MainForm
         MediaPermission Uses, Vector3 Pos, float Dist)
     {
         public bool OfParcel => Thing == UUID.Zero;
+        /// <summary>Its page is kept in the object itself (a data: address); Url is the web page that holds, if it does.</summary>
+        public bool Kept { get; init; }
         /// <summary>"Cinema Screen"; a part's own name, or that it's a part, when the screen isn't the whole object.</summary>
         public string Called => OfParcel ? "This parcel's media"
             : PartName is { Length: > 0 } part ? $"{part}, part of {Name ?? "an object"}"
@@ -89,13 +91,14 @@ public sealed partial class MainForm
         _mediaLookedAt = now;
         var items = m.Locked(() => m.ItemsUnlocked
             .Where(i => i.Url.Length > 0 && !i.Url.StartsWith("about:") && !i.OnOthers && i.Kind != MediaItemKind.Page && i.Region == sim.Handle)
-            .Select(i => (i.Key, i.Kind, i.PrimId, i.Face, i.Url, Auto: i.AutoPlayFlag, i.Mine, i.Interact, i.Owner)).ToList());
+            // (a page kept in the object itself goes by the web page it holds, where it holds one)
+            .Select(i => (i.Key, i.Kind, i.PrimId, i.Face, Url: KeptPage.Look(i.Url).Link ?? i.Url, Kept: KeptPage.Is(i.Url), Auto: i.AutoPlayFlag, i.Mine, i.Interact, i.Owner)).ToList());
         var list = new List<Screen>();
         foreach (var i in items)
         {
             if (i.Kind == MediaItemKind.Parcel)
             {
-                list.Add(new Screen(i.Key, UUID.Zero, UUID.Zero, -1, null, null, i.Url, i.Auto, false, i.Mine, i.Interact, default, 0));
+                list.Add(new Screen(i.Key, UUID.Zero, UUID.Zero, -1, null, null, i.Url, i.Auto, false, i.Mine, i.Interact, default, 0) { Kept = i.Kept });
                 continue;
             }
             if (w.PrimById(i.PrimId) is not { } prim || s.Mutes.IsMuted(prim.ID, null, i.Owner)) continue;
@@ -104,7 +107,7 @@ public sealed partial class MainForm
             var at = w.RegionPosition(prim);
             var own = part && prim.Properties?.Name is { Length: > 0 } n && n is not ("Object" or "Primitive") && n != root.Properties?.Name ? n : null;
             list.Add(new Screen(i.Key, root.ID, prim.ID, i.Face, root.Properties?.Name is { Length: > 0 } rn ? rn : null, own, i.Url, i.Auto,
-                root.ParentID != 0 && root.ParentID == _ops.Client.Self.LocalID, i.Mine, i.Interact, at, Vector3.Distance(at, me.Pos)));
+                root.ParentID != 0 && root.ParentID == _ops.Client.Self.LocalID, i.Mine, i.Interact, at, Vector3.Distance(at, me.Pos)) { Kept = i.Kept });
         }
         _screens = list.OrderBy(x => x.OfParcel ? 0 : 1).ThenBy(x => x.Dist).ToList();
         NoteScreens(now);
@@ -131,9 +134,13 @@ public sealed partial class MainForm
             _screensNoted[s.Key] = (site, now);
             Host?.Log.LogInformation("media nearby: {Name}{Where}: {Site} ({Shape}){Auto}{Uses}", s.Called,
                 s.OfParcel ? "" : string.Create(System.Globalization.CultureInfo.InvariantCulture, $", {s.Dist:0} m off at {s.Pos.X:0},{s.Pos.Y:0},{s.Pos.Z:0}, face {s.Face}"),
-                site, LinkShape(s.Url), s.AutoPlay ? ", plays by itself" : "", s.OfParcel || (s.Uses & MediaPermission.Anyone) != 0 ? "" : $", used by {s.Uses} only");
+                site, LinkShape(s.Url) + (IsVideo(s.Url) ? VideoEnding(s.Url) : "") + (s.Kept ? ", in a page kept in the object" : ""), s.AutoPlay ? ", plays by itself" : "", s.OfParcel || (s.Uses & MediaPermission.Anyone) != 0 ? "" : $", used by {s.Uses} only");
         }
     }
+
+    /// <summary>", .mp4": a film's file (each viewer plays it from the start) or a stream (.m3u8: everyone at the same moment).</summary>
+    static string VideoEnding(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && Path.GetExtension(u.AbsolutePath) is { Length: > 1 and < 7 } ext ? $", {ext}" : "";
 
     readonly Dictionary<string, (string? Site, long Since)> _screensNoted = new();
 
@@ -253,7 +260,14 @@ public sealed partial class MainForm
         if (why == "private address") { Answer($"{s.Called} is at an address on a private network, so it isn't opened."); return; }
         if (scheme is not ("http" or "https") || !Uri.TryCreate(BrowserUrl(s.Url), UriKind.Absolute, out var u))
         {
-            Answer(scheme is "data" or "about" ? $"{s.Called} shows a page kept in the object itself, which a browser can't open."
+            if (scheme == "data")
+            {
+                var words = KeptPage.Look(s.Url).Words;
+                Answer($"{s.Called} shows a page kept in the object itself, with no web page in it to open. {(words.Length > 0 ? $"It says: {words}" : "It has no words: a picture, most likely.")}",
+                    LineFrom.People);
+                return;
+            }
+            Answer(scheme == "about" ? $"{s.Called} shows nothing a browser can open."
                 : $"{s.Called} shows a kind of video a browser doesn't play ({scheme}), and Sojourn Access can't play it yet.");
             return;
         }
