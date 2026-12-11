@@ -108,6 +108,8 @@ client (Sojourn.Client/Media)                                   helpers (src/Soj
 
 MediaManager and MediaPlayer (with MediaHelper, MediaUrls, MimeProbe) are `src/Sojourn.Session/Media/`, for any app;
 MediaWiring, MediaInput, PageView, MediaApi and MediaFaceSettings stay the VR client's (`src/Sojourn.Client/Media/`).
+Sojourn Access runs the manager with `Enabled` off, to list what's showing, and opens pages in the person's browser
+(`docs/access-app.md` > Screens and web pages).
 
 - Engine choice: CEF (minimal distribution, BSD) in our own helper, run through CEF's `bootstrap.exe` (renamed
   `sojourn_web.exe`) so Chromium's sandbox holds every renderer, GPU and utility process. Not WebView2: no off-screen

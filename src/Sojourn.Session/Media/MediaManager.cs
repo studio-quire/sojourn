@@ -125,6 +125,10 @@ public sealed partial class MediaManager : IDisposable
     public volatile bool Placed = true;
     /// <summary>Media on: off unloads everything and nothing loads (the viewer's AudioStreamingMedia).</summary>
     public volatile bool Enabled = true;
+    /// <summary>How far off a prim's media is looked at, metres from the ears, and how often (Sojourn Access, which only lists
+    /// it: none asked of the region for a screen too far to matter, and none before it knows where the person is).</summary>
+    public volatile float Within = float.PositiveInfinity;
+    public volatile int LookEveryMs = 1000;
     /// <summary>Sound can be mixed (world audio or voice opened the engine).</summary>
     public bool SoundOn { get; set; }
 
@@ -179,6 +183,9 @@ public sealed partial class MediaManager : IDisposable
 
     public IReadOnlyCollection<MediaItem> ItemsUnlocked => _items.Values;
 
+    /// <summary>Prims known to have media whose entries haven't come from the region yet (one is asked for a second).</summary>
+    public int UnfetchedUnlocked => _prims.Values.Count(p => p.Version > p.Fetched);
+
     public MediaItem? Item(string key) => _items.TryGetValue(key, out var i) ? i : null;
 
     public static string PrimKey(ulong region, uint localId, int face) => $"prim:{region}:{localId}:{face}";
@@ -191,10 +198,10 @@ public sealed partial class MediaManager : IDisposable
     {
         while (!_stop)
         {
-            _wake.WaitOne(50);
+            _wake.WaitOne(Enabled ? 50 : 250);
             if (_stop) break;
             List<Found>? found = null;
-            if (Environment.TickCount64 - _lastScan >= 1000)
+            if (Environment.TickCount64 - _lastScan >= LookEveryMs)
             {
                 _lastScan = Environment.TickCount64;
                 try { found = Gather(); }
