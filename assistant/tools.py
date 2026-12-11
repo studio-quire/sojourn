@@ -675,6 +675,25 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
         except ApiError as e:
             return error(str(e))
 
+    @tool("media", "What the screens around the person show: web pages and video on objects (a cinema's or a club's screen, a TV, "
+          "a board) and the parcel's media. Their app draws and plays none of it (a screen looks blank in your pictures): it "
+          "opens a screen's page in their own web browser, where they hear it and their screen reader reads its buttons; a film "
+          "shown to a room is the same page for everyone there. action: list (what's showing, nearest first, and the site); open "
+          "(media: the object's id or words for its name or site; none: the nearest), which waits for the person's confirmation. "
+          "They can do it themselves: Alt+Shift+8 lists them, Enter on one. You can't see or press what's in their browser.",
+          {"type": "object", "properties": {"action": {"type": "string", "enum": ["list", "open"]}, "media": {"type": "string"}}, "required": ["action"]})
+    async def screens(args):
+        try:
+            if args["action"] == "list":
+                return text(await kit.call("SojournMedia", "list", 10))
+            which = args.get("media") or ""
+            if which in ("that", "this", "it") and kit.target and kit.target.get("id"):
+                which = kit.target["id"]
+            kit.did("opening it in your browser")
+            return text(await kit.call("SojournMedia", "open", GATED_TIMEOUT, media=which))
+        except ApiError as e:
+            return error(str(e))
+
     @tool("pay", "Pay L$ to a resident (name, id or 'that') or to an object by id. The person confirms on the panel; "
           "the call waits for them and returns refused if they don't. An object that sets its pay buttons may take only those "
           "amounts (SojournPeople payPrices lists them); another amount is refused before they're asked.", S(["to", "amount"], to=str, amount=int, note=str))
@@ -1139,6 +1158,8 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
     from describe import build_describe
     # describing (SojournDescribe) is Sojourn Access's for now: the VR client has no aimed pictures and keeps look
     extra = [build_describe(kit)] if getattr(kit, "app", None) == "access" else []
+    if getattr(kit, "app", None) == "access":
+        media = screens   # Sojourn Access opens screens in the person's browser, and has only that
     tools = [look, *extra, capture, animations, nearby, inspect, find_items, wear, take_off, say, message, recent_chat, go, sit, stand, touch, hud, media, search, pay, report,
              give, buy, remove_objects, dialogs, answer_dialog, ask_choice, point, confirm_text, show, reader, assistant_settings, panel_look, bring_panel, draw_distance, settings,
              *build_more(kit), client_api]

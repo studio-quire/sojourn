@@ -34,7 +34,7 @@ public sealed partial class MainForm
         _parts = List("parts", "Parts");
         _faces = List("faces", "Faces");
         _objectsShow = new ComboBox { Name = "objectsShow", AccessibleName = "Show", DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
-        _objectsShow.Items.AddRange(new object[] { "Things nearby", "What you wear, HUDs first", "What people nearby wear" });
+        _objectsShow.Items.AddRange(new object[] { "Things nearby", "What you wear, HUDs first", "What people nearby wear", "Media: screens and web pages" });
         _objectsShow.SelectedIndex = 0;
         _objectsShow.SelectedIndexChanged += (_, _) =>
         {
@@ -297,10 +297,11 @@ public sealed partial class MainForm
         if (face is { } f) args["face"] = f.Face;
         if (keyHeld) args["until_key_up"] = true;
         else if (holdFor > 0) args["hold"] = holdFor;
+        var screen = TouchedScreen(p.Id, p.Root);
         var r = await _ops.DoAsync("LLAgent", "requestTouch", args);
         var what = face is { } ff ? $"{PartName(p)}, {Linkset.FaceWords(ff, Eye()).Split(", face")[0].ToLowerInvariant()}" : PartName(p);
         var error = PersonOps.Error(r);
-        Answer(error is { } e ? $"Didn't touch {what}: {e}" : Touched(what, r) + after);
+        Answer(error is { } e ? $"Didn't touch {what}: {e}" : Touched(what, r) + after + screen);
         return error is null;
     }
 

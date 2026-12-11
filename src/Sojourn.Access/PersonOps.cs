@@ -256,6 +256,12 @@ public sealed class PersonOps
         public UUID WornBy { get; init; }
         public string? WornByName { get; init; }
         public string? Point { get; init; }
+        /// <summary>A line of Media nearby (MainForm.Media.cs): the address it shows, what the screen is called (it may be a
+        /// part), and which of the thing's lines it is.</summary>
+        public string? Page { get; init; }
+        public string? Called { get; init; }
+        public int Row { get; init; }
+        public string Key => Row == 0 ? Id.ToString() : $"{Id} {Row}";
     }
 
     /// <summary>A page of Objects nearby: what's listed, how many more past it, how many in range have no name yet.</summary>
@@ -284,12 +290,16 @@ public sealed class PersonOps
     }
 
     /// <summary>One object by its id (its root's, for a part), as the list has it; null when it isn't in view.</summary>
-    public async Task<Thing?> ThingAsync(UUID id)
+    public async Task<Thing?> ThingAsync(UUID id) => (await ThingsAsync(new[] { id })).FirstOrDefault();
+
+    /// <summary>Objects by their ids, as the list has them: those in view.</summary>
+    public async Task<List<Thing>> ThingsAsync(IEnumerable<UUID> ids)
     {
-        var r = await ReadAsync("TesselObjects", "get", new JsonObject { ["ids"] = new JsonArray(id.ToString()), ["timeout"] = 3 });
-        if (Things(r["objects"] as JsonArray).FirstOrDefault() is not { } t) return null;
+        var want = ids.Select(i => (JsonNode)i.ToString()).ToArray();
+        if (want.Length == 0) return new();
+        var r = await ReadAsync("TesselObjects", "get", new JsonObject { ["ids"] = new JsonArray(want), ["timeout"] = 3 });
         // (get gives no distance: the list's words and order need one)
-        return Me() is { } me ? t with { Dist = Vector3.Distance(t.Pos, me.Pos) } : t;
+        return Things(r["objects"] as JsonArray).Select(t => Me() is { } me ? t with { Dist = Vector3.Distance(t.Pos, me.Pos) } : t).ToList();
     }
 
     /// <summary>Objects as the ops describe them (TesselObjects nearby and get), as the lists' things.</summary>

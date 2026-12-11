@@ -1854,6 +1854,7 @@ def step_list(run, nonce, tester_id, procs):
         ("objects: a friend's thing, taken, deleted, returned", lambda: objects_rights(run, nonce, tester_id)),
         ("what a friend points at", lambda: pointing(run, nonce, tester_id)),
         ("pointing at something herself", lambda: own_pointing(run, nonce, tester_id)),
+        ("media nearby: screens and web pages", lambda: media_nearby(run, nonce)),
         ("one person's worn things and animations", lambda: their_things(run, nonce)),
         ("her own animations and what dances her", lambda: own_animations(run, nonce, tester_id)),
         ("groups: a title, its notices", lambda: groups_menu(run, nonce, tester_id)),
@@ -7747,6 +7748,174 @@ def pointing(run, nonce, tester_id):
         back_to_chat()
         v(f"derez {box}", timeout=20)
         v(f"derez {chest}", timeout=30)
+
+
+def media_nearby(run, nonce):
+    """Media nearby (docs/access-app.md > Screens and web pages): the visitor's screens showing pages (media on a prim), one of
+    them two. The log names each site once, without the address's key; Alt+Shift+8 lists a line for each page, nearest
+    first; Enter's menu leads with Open its web page, which opens it (said; no browser comes up, SOJOURN_NO_BROWSER); the
+    visitor's screen showing another page then is said, and //media open opens that; //media says them; Alt+7's line for
+    it has "web page"; a first Touch says where its page is, a second doesn't; the assistant's list and its open, confirmed
+    by her key; YouTube's embedded player opened as its watch page (seen in the log's site). Then, where the grid has the
+    media fixtures (python tools/media.py fixtures), the parcel's media said, listed first and opened, and screens more
+    than 100 m off not listed."""
+    import threading
+    near_visitor()
+    x, y, z, _ = tester_where()
+    one, two = f"Access Screen {nonce}", f"Access Wall {nonce}"
+    key_ = f"s3cret{nonce}"
+
+    def applog():
+        return "".join(p.read_text(encoding="utf-8", errors="replace") for p in (OUT / "app" / "logs").glob("*.log"))
+    made = v(f"media {one} {x + 2:.1f} {y:.1f} {z:.1f} https://cinema.example.com/room/{key_}?key={key_}", timeout=40)
+    v(f"media {two} {x + 4:.1f} {y:.1f} {z:.1f} https://youtube.com/embed/dQw4w9WgXcQ?start=30 https://films.example.org/a.mp4", timeout=40)
+    got = re.search(r" id ([0-9a-f-]{36})", made)
+    if not run.check("(the visitor's screens are out)", got, made):
+        return
+    try:
+        noted = wait(lambda: f"media nearby: {one}" in applog() and applog().count(f"media nearby: {two}") == 2, 30, 1)
+        lines = [l for l in applog().splitlines() if "media nearby: " in l and nonce in l]
+        run.check("the log names each screen's site", noted and any("web page at cinema.example.com" in l for l in lines)
+                  and any("video at films.example.org" in l for l in lines), " | ".join(lines))
+        run.check("but not the address's key", not any(key_ in l for l in lines), " | ".join(lines))
+        back_to_chat()
+        m = mark()
+        key("alt+shift+8")
+        wait_focus(lambda d: d["id"] == "objects" or d["type"] == "ListItem", 5)
+        def pages():   # the list's lines (not the parts' below it)
+            return [d["name"] for d in find("type=ListItem") if re.search(r"(web page|video) at ", d["name"])]
+        rows = wait(lambda: (lambda r: r if sum(nonce in t for t in r) >= 3 else None)(pages()), 12) or pages()
+        mine = [t for t in rows if nonce in t]
+        run.check("Alt+Shift+8 lists a line for each page, nearest first", len(mine) == 3 and mine[0].startswith(f"{one}, ") and "o'clock, web page at cinema.example.com" in mine[0]
+                  and any(t.startswith(two) and "web page at youtube.com" in t for t in mine) and any(t.startswith(two) and "video at films.example.org" in t for t in mine),
+                  " | ".join(rows) or "no rows")
+        run.check("the list is named for it", "Media nearby" in (focus_label() + str([c["name"] for c in find("id=objects")])), focus_label())
+        if select_in("id=objects", one):
+            key("enter")
+            names = menu_names()
+            run.check("Enter's actions lead with opening it, on O", names and names[0] == "Open its web page in your browser", " | ".join(names))
+            m = mark()
+            key("o")
+            run.expect("which opens it in her browser, said", ["Opening cinema.example.com in your browser."], m, 6)
+        if select_in("id=objects", "youtube.com"):
+            key("enter")
+            menu_names()
+            m = mark()
+            key("down")
+            key("enter")
+            run.expect("one of a thing's pages: the line's own", ["Opening youtube.com in your browser."], m, 6)
+        # the next film: said, and opened from anywhere
+        back_to_chat()
+        m = mark()
+        v(f"mediaurl {got[1]} https://cinema.example.com/next/{key_}")
+        run.expect("the screen she opened showing something new is said", [one, "something new", "cinema.example.com", "//media open"], m, 25)
+        m = mark()
+        say_in_app("//media open")
+        run.expect("//media open opens it", ["Opening cinema.example.com in your browser."], m, 6)
+        m = mark()
+        say_in_app("//media")
+        run.expect("//media says what's showing, where", [one, "o'clock", "web page at cinema.example.com", "Alt+Shift+8 lists"], m, 6)
+        m = mark()
+        say_in_app(f"//media open {two}")
+        run.expect("//media open NAME", ["Opening youtube.com"], m, 6)
+        m = mark()
+        say_in_app("//media open nosuchscreen")
+        run.expect("a name that isn't there, said", ["No screen nearby called nosuchscreen"], m, 6)
+        # among the things nearby
+        key("alt+7")
+        wait_focus(lambda d: d["id"] == "objects" or d["type"] == "ListItem", 4)
+        row = wait(lambda: next((d["name"] for d in find("type=ListItem") if d["name"].startswith(one)), None), 10) or ""
+        run.check("Alt+7's line for it says web page", ", web page" in row and "cinema" not in row, row)
+        for again in (False, True):
+            if not select_in("id=objects", one):
+                break
+            key("enter")
+            menu_names()
+            m = mark()
+            menu_pick("Touch")
+            run.expect(f"{'a second' if again else 'a first'} Touch said", [f"Touched {one}."], m, 6)
+            said = " ".join(e.get("text") or "" for e in said_since(m))
+            run.check("then no word of its page" if again else "with where its page is", ("on its menu" not in said) if again else ("It shows a web page at cinema.example.com" in said), said)
+        # a screen a touch turns on
+        dark = f"Access Dark {nonce}"
+        out = re.search(r" id ([0-9a-f-]{36})", v(f"rez {dark} {x + 1:.1f} {y + 1:.1f} {z:.1f}", timeout=30))
+        key("f5")
+        time.sleep(2)
+        if run.check("(a dark screen, touched)", out and select_in("id=objects", dark), focus_label()):
+            key("enter")
+            menu_names()
+            m = mark()
+            menu_pick("Touch")
+            run.expect("a touch on a thing that shows nothing: the touch alone", [f"Touched {dark}."], m, 6)
+            m = mark()
+            v(f"mediaurl {out[1]} https://late.example.com/film")
+            run.expect("what it then shows is said, with how to open it", [f"{dark} now shows a web page at late.example.com. //media open opens it."], m, 15)
+            m = mark()
+            say_in_app("//media open")
+            run.expect("//media open is that one", ["Opening late.example.com in your browser."], m, 6)
+        v(f"derez {dark}", timeout=20)
+        # the assistant
+        listed = api("SojournMedia", "list").get("media") or []
+        run.check("the assistant's list has the sites", any(i["name"] == one and i["site"] == "cinema.example.com" and "url" not in i for i in listed), json.dumps(listed)[:300])
+        back_to_chat()
+        result = {}
+
+        def ask():
+            try:
+                result["r"] = api("SojournMedia", "open", 60, media=one)
+            except Exception as e:
+                result["r"] = str(e)
+        m = mark()
+        threading.Thread(target=ask, daemon=True).start()
+        if run.expect("the assistant opening one asks her first", ["Open cinema.example.com in your browser", "Enter confirms"], m, 8):
+            key("ctrl+n")
+            wait_focus(lambda d: d["id"] == "notices" or d["type"] == "ListItem", 4)
+            time.sleep(0.6)
+            m = mark()
+            key("enter")
+            run.expect("confirmed, it opens", ["Opening cinema.example.com in your browser."], m, 8)
+            run.check("and the assistant's told", wait(lambda: isinstance(result.get("r"), dict), 6) and result["r"].get("site") == "cinema.example.com", str(result))
+    finally:
+        back_to_chat()
+        key("alt+7")
+        back_to_chat()
+        v(f"derez {one}", timeout=20)
+        v(f"derez {two}", timeout=20)
+    sys.path.insert(0, str(ROOT / "tools"))
+    import media_fixtures
+    if not media_fixtures.loaded():
+        print("     (no media fixtures on this grid: the parcel's media not checked)")
+        return
+    say_in_app(f"//tp {REGION}/124/231/31")
+    if not run.check("(by the media fixtures)", wait(lambda: math.dist(tester_where()[:2], (124, 231)) < 6, 25, 1), str(tester_where())):
+        return
+    try:
+        say_in_app("/8 screen on https://parcel.example.net/live.mp4 video/mp4")
+        heard = None
+        for _ in range(8):
+            time.sleep(3)
+            m = mark()
+            say_in_app("//media")
+            heard = wait(lambda: next((e.get("text") for e in said_since(m) if "media" in (e.get("text") or "").lower()), None), 4) or ""
+            if "parcel" in heard and "My Media Board" in heard:
+                break
+        run.check("the parcel's media said, and the fixtures", "This parcel's media, video at parcel.example.net." in heard and "My Media Board" in heard, heard)
+        key("alt+shift+8")
+        wait_focus(lambda d: d["id"] == "objects" or d["type"] == "ListItem", 5)
+        rows = wait(lambda: (lambda r: r if any("My Media Board" in t for t in r) else None)([d["name"] for d in find("type=ListItem")]), 12) or []
+        rows = [t for t in rows if re.search(r"(web page|video) at ", t)]   # (not the parts' list's)
+        run.check("listed first, and nothing over 100 metres off", rows and rows[0].startswith("This parcel's media, video at parcel.example.net") and not any(nonce in t for t in rows),
+                  " | ".join(rows))
+        key("home")
+        m = mark()
+        key("enter")
+        run.expect("Enter opens the parcel's", ["Opening parcel.example.net in your browser."], m, 6)
+    finally:
+        back_to_chat()
+        say_in_app("/8 screen off")
+        key("alt+7")
+        back_to_chat()
+        near_visitor()
 
 
 def own_pointing(run, nonce, tester_id):

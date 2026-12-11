@@ -59,7 +59,8 @@ about 730 MB each; a released build's zip is on the front door).
   `Licences/` (notices for NVDA's client, the viewer's LGPL parts, libwebrtc, OpenJPEG, Archivo, Mesa's lavapipe with
   the LLVM inside it (`Package/licences/Mesa lavapipe.txt`), every NuGet package
   with files in the build read from the publish's `project.assets.json`, the .NET runtime packs; texts not found
-  elsewhere in `Package/licences/`). Web and video media (CEF, libVLC) aren't in it: only the VR client uses them.
+  elsewhere in `Package/licences/`). Web and video media (CEF, libVLC) aren't in it: only the VR client uses them (why:
+  Screens and web pages).
 - **The assistant in it** (`bundle_assistant`): `python/`, python.org's embeddable CPython 3.12.10 (fetched once into
   `local/dist/python-embed`, checked by its SHA-256), with the venv's `claude-agent-sdk` and everything it needs in
   `python/Lib/site-packages` (31 distributions, copied by their RECORD files, the extras asked of each followed: mcp
@@ -179,6 +180,7 @@ Alt+number; Radegast's numbers where Radegast has the same area.
 | Alt+5 | Search | Search for (words), Look for (people, places, events, groups, classifieds), Category and Day where they apply, Results |
 | Alt+6 | Places | Landmarks (a tree: the Landmarks folder and the Favorites bar), Teleport history ("Bay City, Harbour, today 14:05"), Go to region (a box), Regions around ("Bay City, 3 people, next door to the north") |
 | Alt+7 | Objects nearby | "Notices Harp, 3 metres, eleven o'clock, touchable" (or ", can sit"), nearest first, within 30 m, the nearest 60 and then a row for more; Control+F filters by words (Show: what you wear instead, Alt+Shift+7, or what people nearby wear); Tab: the selected one's parts, then a part's faces, then the filter and Show (Objects nearby, Parts and faces, below) |
+| Alt+Shift+8 | Media nearby | Objects showing only what shows a web page or video: "Cinema Screen, 12 metres, twelve o'clock, web page at example.com" (Screens and web pages, below) |
 | Alt+8 | Notices | what waits for an answer, newest first; the selected one's text, keys and reply box; Escape goes back where Control+N came from |
 | Alt+9 | Assistant | a typed request ("Ask the assistant"), its replies, its choices as buttons |
 | Alt+0 | Settings | the settings in named groups, one group at a time in a list, the groups a Tab away (Settings, below) |
@@ -2603,6 +2605,44 @@ around you, and unnamed "Object" is the commonest thing a resident meets).
     and gone). Only Second Life can show a friend's thing actually taken, deleted or returned; there it's what the viewer offers.
 - **Looked for nearby, worn instead** (2026-11-11, the blind tester's HUD missing from the list until she found Show): a filter finding nothing among things nearby, where something she wears has those words in its name, says so after the usual words, "One thing you wear has it: Alt+Shift+7 shows what you wear." (`RefreshObjects`).
 
+### Screens and web pages
+
+`MainForm.Media.cs` (Claude Opus 5.5, 2026-12-10, for a tester's friend who wants to watch films with others at clubs;
+`docs/access.md` > Watching films). What the screens around her show: web pages and video on objects' faces (media on a
+prim) and the parcel's media, within 100 m in her region.
+- **Alt+Shift+8** (Show's fourth choice, "Media: screens and web pages"): a line for each page a thing shows, nearest
+  first, the parcel's media above them all. A screen that's part of a bigger thing says so ("part of Opera House"), and
+  the line's place (and Walk to's) is the screen's own. Enter's menu leads with Open its web page (or video) in your
+  browser, on O; the parcel's line opens on Enter. Alt+7's lines say ", web page" or ", video", and the menu there has
+  Open too. Not listed: others' attachments and what's blocked, as the viewer doesn't show them.
+- **`//media`** says what's showing; `//media open` opens the one opened (or said) last, else the nearest; `//media open
+  NAME`, by the thing's name or the site; `//media list` is Alt+Shift+8.
+- **Said by itself**: a screen she opened going on to another page (the next film), once it's stayed 3 s, at most twice a
+  minute; and a screen that comes on within 20 s of her touching it ("Cinema Screen now shows a web page at ...").
+  The first Touch on something that shows a page says Open is on its menu, as "click the screen" is what people tell her.
+- **In the log**: "media nearby: Cinema Screen, 12 m off at 120,40,23, face 4: web page at example.com (...), plays by
+  itself", once a screen, the site and the address's shape but never its words: a shared room's address holds its key.
+- **The assistant** (`SojournMedia` here: `list`, and `open`, which waits for her confirmation): its media tool in Access
+  is only those two. It can't see or press what's in her browser, and doesn't need to.
+- MediaManager (`docs/media.md`) runs with `Enabled` off, so it only looks: nothing is loaded, no helper starts, and no
+  site learns of her until she opens it. `Within` and `LookEveryMs` keep it light (an ObjectMedia request a second at
+  most, only for screens within 100 m).
+- YouTube's embedded player opened on its own refuses to play, so it's opened as its watch page, from the same second.
+
+**Why her own browser, not pages playing in the app** (the calls behind this, so they can be argued with):
+- A screen's page is a page: every viewer loads it for itself, and what keeps a room in time is the page's own server.
+  Opened in her browser it's the same page, in time the same way.
+- "A way through the page's buttons without seeing them" is what a screen reader in a browser already is, better than
+  anything we'd build: headings, buttons, fields, the player's own keys.
+- Her browser has the H.264 and AAC most film pages use; our CEF has neither (`docs/media.md` > H.264 and AAC in pages),
+  so playing in the app would fail on much of what she wants, whatever we built round it.
+- It costs the package nothing (CEF is 361 MB unpacked, over half again what it is), and memory only while a page is open.
+- What it gives up: the sound isn't placed, nor in our mix (so with an open mic on speakers voice's echo canceller doesn't
+  hear it, and others would), its volume is the browser's, and she goes between two windows. WebView2 (already on
+  Windows 11, with the codecs) would be the thing to try if the two windows turn out to be the trouble, not CEF.
+- She presses for herself only: going somewhere on a page in the browser never changes the screen for everyone, as it can
+  in a viewer.
+
 ### Parts and faces
 
 (M2, a blind tester's child prims: the sunken city's Treasure Chest 6 answers only on a child prim, which Radegast lists by name
@@ -2744,7 +2784,7 @@ thing, and her avatar's arm points at it in everyone's viewer, with a beam from 
 ### One person's things
 
 `MainForm.TheirThings.cs` (Claude Opus 5.5, 2026-11-08; Radegast's Attachments and Animations on a person).
-- **What they wear** (a person's menu): Objects with Show's fourth choice, "What Kestrel wears" (added the first time, renamed
+- **What they wear** (a person's menu): Objects with one more choice in Show, "What Kestrel wears" (added the first time, renamed
   for the next person), the list named so: only theirs (`nearby`'s `worn_by`), by name, "Tip Jar, on Right Hand, takes payment,
   touchable" (no distance, as they're all where the person is; Where says it), touched, paid, described and read as What people
   nearby wear's are, their parts a Tab on. Never their HUDs, which only their wearer has. Alt+7 goes back to things nearby.

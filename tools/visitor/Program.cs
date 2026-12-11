@@ -384,6 +384,8 @@ static class Program
             case "group": return await Group(rest);
             case "rez": return await Rez(rest);
             case "boxes": return await Boxes(rest);
+            case "media": return await Media(rest);
+            case "mediaurl": return await MediaUrl(rest);
             case "descr": return Descr(rest);
             case "rights":
                 {
@@ -713,6 +715,35 @@ static class Program
         client.Objects.DeselectObject(sim, prim.LocalID);
         return $"rezzed {name} local {prim.LocalID} id {prim.ID}";
     }
+
+    /// <summary>media NAME X Y Z URL [URL...]: a thin box like a screen, its faces 1, 2... showing those pages (media on a prim).</summary>
+    static async Task<string> Media(string rest)
+    {
+        int at = rest.IndexOf(" http", StringComparison.Ordinal);
+        if (at < 0 || NameAndPos(rest[..at], null) is not var (name, pos)) return "ERR media NAME X Y Z URL [URL...]";
+        var prim = await RezBox(pos, new Vector3(2, 0.1f, 1));
+        if (prim == null) return "ERR no object came back";
+        Named(prim.LocalID, name);
+        client.Objects.DeselectObject(client.Network.CurrentSim, prim.LocalID);
+        await Task.Delay(500);
+        await Shows(prim.ID, rest[at..].Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return $"rezzed {name} local {prim.LocalID} id {prim.ID}";
+    }
+
+    /// <summary>mediaurl ID URL [URL...]: what its faces show from now on.</summary>
+    static async Task<string> MediaUrl(string rest)
+    {
+        var w = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (w.Length < 2) return "ERR mediaurl ID URL [URL...]";
+        await Shows(UUID.Parse(w[0]), w[1..]);
+        return "ok";
+    }
+
+    static Task Shows(UUID id, string[] urls) => client.Objects.UpdateObjectMediaAsync(id,
+        new MediaEntry[] { null }.Concat(urls.Select(u => new MediaEntry
+        {
+            CurrentURL = u, HomeURL = u, AutoPlay = true, InteractPermissions = MediaPermission.All, ControlPermissions = MediaPermission.All,
+        })).ToArray(), client.Network.CurrentSim, CancellationToken.None);
 
     /// <summary>boxes NAME N X Y Z: N small boxes side by side from there, all called NAME (derez NAME takes them all).</summary>
     static async Task<string> Boxes(string rest)

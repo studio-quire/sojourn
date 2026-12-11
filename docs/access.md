@@ -2408,6 +2408,14 @@ minutes, 118 seated crossings, 117 clean (the region's reply median 81 ms, pool 
   count the grid as having the service once any region granted it. Staged on the local grid (`SOJOURN_TEST_CHILD_CAPS`
   now shortens the first answer too): "its second grant has 55 capabilities where the neighbour's had 53 ... asked 2
   times". Told her (#620); she was glad (#621).
+- The pool stall's readout (6cf972b, an agent of this session): work waiting half a second in the pool has a `pool:`
+  line, every pool thread's stack from a snapshot grouped, what Windows had each doing, locks waited for and their
+  holders, page faults and working set around it (`docs/performance.md` > The pool's threads when work waits). Its
+  lead from this log, one case: in the 10 s round Nessus the app's working set fell 394 MB while its private bytes fell
+  93 MB, the only such fall in the log, so Windows trimming the app may have held the threads (0 hard faults fits); a
+  working-set minimum would be the lever if the next line shows threads waiting in the kernel with many soft faults.
+- All of it in 0.1.0.1443 (package check 55 of 55; the inventory, border and window steps 279 of 279), sent to her
+  (#622), a log after any start-over asked for.
 - Her PC: the app 1.46 to 2.2 GB committed, the PC's free memory 0.53 GB at its lowest, one window hold of 2.7 s at login.
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
@@ -2425,7 +2433,8 @@ Control+Shift+N says what plays on her and from what, and asked its name or club
 ("sitting: on X (N parts, M others seated on it)"), stands from, and what her seat plays on her by name where known
 (`sitting: X plays ...`), held 2.5 s so a vehicle's crossing doesn't make lines. The same log had "I haven't moved you"
 as "I person 61'person 1 moved you": someone called haven; fixed (a name not matched just before a contraction's 't;
-`tools/logcheck` 114 of 114).
+`tools/logcheck` 114 of 114). The mover's name (#115: an unplugged group mover at Moonlight Sonata): a seat or thing
+named mover now counts as a dance, so it's said. All in 0.1.0.1443, sent to her (#126).
 
 ### Watching films (her friend, 2026-12-09 night)
 
@@ -2440,6 +2449,9 @@ media yet, only a place's music (Radegast neither), and that it's to be built: `
   at no media yet, so the log has nothing of the screen. Told her (#119, #123): not built yet, the next large piece,
   and the log will name screens near her first. Her Intel UHD lost its device three times in ten minutes there and the
   view went to the processor for good, as built.
+- Built (2026-12-10, Claude Opus 5.5): screens listed on Alt+Shift+8, said by `//media`, and opened in her own browser
+  (`docs/access-app.md` > Screens and web pages), not played in the app. What her screens' pages turn out to be isn't
+  known: her next log from either place names their sites ("media nearby:").
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
 An independent review (Claude Opus 5.5, reading the code beside Radegast's source and NVDA's, JAWS's and Microsoft's

@@ -6,16 +6,16 @@ namespace Sojourn.Access;
 
 /// <summary>
 /// One person's worn things and animations, from their menu (Radegast's Attachments and Animations on a person). What they
-/// wear is Objects' Show with a fourth choice, "What Kestrel wears", touched, paid and read as what people nearby wear is
+/// wear is Objects' Show with another choice, "What Kestrel wears", touched, paid and read as what people nearby wear is
 /// (the nearby op's worn_by); their animations are said in one answer, named where Second Life's own are or one of hers
 /// shares the asset, else by what started them. Claude Opus 5.5, 2026-11-08.
 /// </summary>
 public sealed partial class MainForm
 {
-    /// <summary>Whose things Show's fourth choice lists (it's added the first time).</summary>
+    /// <summary>Whose things Show's last choice lists (it's added the first time).</summary>
     (UUID Id, string Name)? _wornBy;
 
-    const int ShowOne = 3;
+    const int ShowOne = 4;
     bool ShowingOne => _objectsShow.SelectedIndex == ShowOne;
 
     static string WornByChoice(string name) => $"What {name} wears";

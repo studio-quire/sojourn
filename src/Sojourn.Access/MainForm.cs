@@ -201,6 +201,7 @@ public sealed partial class MainForm : Form
         _walk.Walking = () => _cmd.Heading;
         StartRouteRecording(rays);
         StartAutoSit();
+        StartMedia(host);
         _cmd.Export = words => (Task)Invoke(() => ExportWordsAsync(words));
         _cmd.Import = words => (Task)Invoke(() => ImportWordsAsync(words));
         StartRides();
@@ -307,6 +308,7 @@ public sealed partial class MainForm : Form
         WatchMusicTitle();
         WatchAnimatedBy();
         KeepRouteRecording();
+        WatchMedia();
     }
 
     string? _songInHistory;
@@ -431,6 +433,7 @@ public sealed partial class MainForm : Form
         // the session's steps run off the window's thread at login: they finish before it's stopped, never beside it
         if (_starting is { IsCompleted: false } starting)
             try { await starting.WaitAsync(TimeSpan.FromSeconds(10)); } catch { }
+        _media?.Dispose();
         if (Host is { } h)
         {
             var end = Task.Run(async () => { await h.ShutdownAsync(); await h.DisposeAsync(); });
@@ -657,6 +660,7 @@ public sealed partial class MainForm : Form
         Alt+0: settings
         Alt+Shift+4: the inventory's second pane
         Alt+Shift+7: what you wear, HUDs first, to touch
+        Alt+Shift+8: media, the screens nearby that show a web page or video (a cinema's, a club's); Enter, then Open its web page, opens it in your browser
         Alt or F10: the menu bar
         Control+Tab or Control+Page Down: the next conversation (IMs and group chats), with Shift or Page Up the one before
         Control+W: close a conversation
@@ -885,6 +889,7 @@ public sealed partial class MainForm : Form
             case Keys.Alt | Keys.D7: GoNearby(); return true;
             case Keys.Alt | Keys.Shift | Keys.D7: GoWorn(); return true;
             case Keys.Alt | Keys.D8: GoArea(_noticesPage); return true;
+            case Keys.Alt | Keys.Shift | Keys.D8: GoMedia(); return true;
             case Keys.Alt | Keys.D9: GoArea(_assistantPage); return true;
             case Keys.Alt | Keys.D0: GoSettings(); return true;
             default: return false;

@@ -83,6 +83,9 @@ public sealed partial class MainForm
         var sitItem = _objectMenu.Items[^1];
         Item("&Stand up", t => _ = _cmd.RunAsync("//stand"));
         var standItem = _objectMenu.Items[^1];
+        // what it shows (a cinema's screen, a club's), in her browser (MainForm.Media.cs)
+        Item("&Open its web page in your browser", OpenThingPage);
+        var pageItem = _objectMenu.Items[^1];
         // her seat for this region, sat on again when she logs in or teleports here (MainForm.AutoSit.cs)
         Item("Auto-sit on it", t => { if (SeatFor(t.Id) is { } seat) ForgetSeat(seat); else SetSeat(t.Id, t.Name); });
         var autoSitItem = _objectMenu.Items[^1];
@@ -165,6 +168,9 @@ public sealed partial class MainForm
             returnItem.Visible = world && MayReturn(sel!);
             payItem.Visible = (world || others) && sel is { Money: true };
             buyItem.Visible = world && sel is { Mine: false, Sale: not null };
+            var shows = sel == null || others ? null : sel.Page ?? ScreensOn(sel.Id).FirstOrDefault()?.Url;
+            pageItem.Visible = shows != null;
+            pageItem.Text = OpenWords(shows);
             copyItem.Visible = world && sel is { MayCopy: true };
             linkItem.Visible = copySettings.Visible = world && sel is { Mine: true } && LinkableNow(sel);
             if (EditingWorn) linkItem.Visible = false;   // (something worn isn't linked)
@@ -176,9 +182,12 @@ public sealed partial class MainForm
             // its own click action leads, as the viewer's left click does it
             _objectMenu.Items.Remove(payItem);
             _objectMenu.Items.Remove(buyItem);
+            _objectMenu.Items.Remove(pageItem);
             int after = _objectMenu.Items.IndexOf(_objectMenu.Items.OfType<ToolStripItem>().First(i => i.Text == "&Sit")) + 1;
             _objectMenu.Items.Insert(after, buyItem);
             _objectMenu.Items.Insert(after, payItem);
+            // (first among Media nearby's, where it's what the line is for)
+            _objectMenu.Items.Insert(sel?.Page != null ? 0 : after, pageItem);
             if ((sel?.Click == "pay" ? payItem : sel?.Click == "buy" ? buyItem : null) is { Available: true } lead)   // (Visible reads false until the menu shows)
             {
                 _objectMenu.Items.Remove(lead);
@@ -194,6 +203,7 @@ public sealed partial class MainForm
         _objects.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter && _objects.FocusedItem?.Name == MoreRow) { e.Handled = e.SuppressKeyPress = true; MoreObjects(); return; }
+            if (e.KeyCode == Keys.Enter && _objects.FocusedItem?.Name == ParcelMediaRow) { e.Handled = e.SuppressKeyPress = true; OpenParcelMedia(); return; }
             if (e.KeyData == (Keys.Alt | Keys.Enter) && _objects.FocusedItem?.Tag is PersonOps.Thing d) { e.Handled = e.SuppressKeyPress = true; _ = ThingDetailsAsync(d.Id, d.Name); return; }
             if (e.KeyData == (Keys.Control | Keys.P) && _objects.FocusedItem?.Tag is PersonOps.Thing pt) { e.Handled = e.SuppressKeyPress = true; PointThing(pt); return; }
             if (e.KeyData != Keys.Delete || _objects.FocusedItem?.Tag is not PersonOps.Thing t) return;
@@ -409,13 +419,14 @@ public sealed partial class MainForm
         if (first) Looking(_objects, ObjectsName, true);
         try
         {
-            bool worn = ShowingWorn, others = ShowingOthers;
+            bool worn = ShowingWorn, others = ShowingOthers, screens = ShowingMedia;
             var one = ShowingOne ? _wornBy : null;
             var filter = ObjectsFilter;
             int limit = ObjectsLimit, pages = _objectsPages;   // (the limit first: another region starts the pages again)
             // scripted things' names asked again (F5 all of them, else those over 5 s old): a script renaming its
             // object reaches only those who have it selected, so a list holding names for minutes missed renames
             var page = worn ? WornPage(await WornAsync(), filter)
+                : screens ? await MediaPageAsync(filter, asked || first)
                 : one is { } by ? await _ops.NearbyAsync(512, limit, filter, scan: filter != null, wornBy: by.Id)   // (one person's: wherever they are)
                 : await _ops.NearbyAsync(_set.ObjectsRange, limit, filter, renew: filter != null ? null : asked ? 0 : 5, scan: filter != null, others: others);
             // one person's things by name (all at their distance); what a friend pointed at among things nearby
@@ -424,7 +435,7 @@ public sealed partial class MainForm
             // nothing nearby by those words, but something she wears has them: the list shows nearby things only, and a
             // HUD looked for there was missing until she found Show (the blind tester, 2026-11-11)
             var wornHint = "";
-            if (filter != null && !worn && one == null && things.Count == 0 && WornPage(await WornAsync(), filter).Things.Count is var n and > 0)
+            if (filter != null && !worn && !screens && one == null && things.Count == 0 && WornPage(await WornAsync(), filter).Things.Count is var n and > 0)
                 wornHint = (n == 1 ? " One thing you wear has it" : $" {n} things you wear have it") + ": Alt+Shift+7 shows what you wear.";
             await ListDelay(_objects);
             // what it was asked for changed while it looked (Show, whose things, the filter, More's pages): it's left to
@@ -432,25 +443,26 @@ public sealed partial class MainForm
             // tester's list held her worn things under Show's things nearby, her own ten counted as "10 objects."
             // (2026-11-11, 19:49:18); she went into it and opened her bag's actions, and the refresh for nearby then put
             // the 200 nearest in their place, the focus on the first, a pose ball, which Take off then acted on
-            bool shown = worn == ShowingWorn && others == ShowingOthers && one?.Id == (ShowingOne ? _wornBy?.Id : null) && pages == _objectsPages;
+            bool shown = worn == ShowingWorn && others == ShowingOthers && screens == ShowingMedia && one?.Id == (ShowingOne ? _wornBy?.Id : null) && pages == _objectsPages;
             if (!shown || filter != ObjectsFilter)
             {
                 if (!shown || !_objectsFilterTimer.Enabled) ObjectsAgain(asked, behind);
             }
             else if (!(behind && _objects.Focused && _objects.Items.Count > 0 && !OnlyEmptyLine(_objects)))
             {
-                var items = things.Select(t => (Text: ObjectLine(t), Key: t.Id.ToString(), Tag: (object)t)).ToList();
+                var items = things.Select(t => (Text: ObjectLine(t), t.Key, Tag: (object)t)).ToList();
+                if (screens && filter == null && ParcelMediaLine is { } parcelMedia) items.Insert(0, (parcelMedia, ParcelMediaRow, null!));
                 if (page.More > 0) items.Add(($"More: {page.More} further on. Enter lists the next {Math.Min(page.More, ObjectsPage)}.", MoreRow, null!));
                 Fill(_objects, items, ObjectsEmpty(filter) + wornHint);
                 LandAfterMore();
                 if (_objectsAgain == null) _ = LandOnPointedAsync();   // (Control+Shift+P; a refresh still to come has the list as asked)
                 _objects.AccessibleName = ObjectsName;
-                if (asked) Reader?.Answer(ObjectsCount(things, page, filter) + wornHint, keep: false);
+                if (asked && !(screens && things.Count == 0 && items.Count > 0)) Reader?.Answer(ObjectsCount(things, page, filter) + wornHint, keep: false);
                 // the parts below follow the object selected, unless the person is in them
                 // (or the same one renamed: "Parts of" its new name)
                 if (_objects.FocusedItem?.Tag is PersonOps.Thing sel && (sel.Id != _partsOf || _parts.AccessibleName != $"Parts of {sel.Name}")
                     && !_parts.Focused && !_faces.Focused) _ = RefreshPartsAsync(sel);
-                else if (things.Count == 0 && !_parts.Focused && !_faces.Focused) { _partsOf = UUID.Zero; Fill(_parts, new(), "No object selected."); Fill(_faces, new(), "No part selected."); }
+                else if ((things.Count == 0 || _objects.FocusedItem?.Name == ParcelMediaRow) && !_parts.Focused && !_faces.Focused) { _partsOf = UUID.Zero; Fill(_parts, new(), "No object selected."); Fill(_faces, new(), "No part selected."); }
             }
         }
         finally

@@ -82,6 +82,7 @@ public sealed partial class MainForm
             Later("P&laces", "Alt+6", () => GoArea(_placesPage)),
             Later("O&bjects", "Alt+7", GoNearby),
             Later("What you wea&r, to touch", "Alt+Shift+7", GoWorn),
+            Later("&Media: screens and web pages", "Alt+Shift+8", GoMedia),
             Later("What someone pointe&d at", "Control+Shift+P", GoPointed),
             Later("&Notices", "Alt+8", () => GoArea(_noticesPage)),
             Later("The &assistant", "Alt+9", () => GoArea(_assistantPage)),

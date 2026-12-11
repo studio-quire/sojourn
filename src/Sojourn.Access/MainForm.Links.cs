@@ -205,7 +205,13 @@ public sealed partial class MainForm
             NotOpened(url, "That link is for something Sojourn Access can't open.");
             return;
         }
-        Answer($"Opening {u.Host} in your browser.", LineFrom.People);
+        Browse(u);
+    }
+
+    /// <summary>A web page in her own browser, said as it opens.</summary>
+    void Browse(Uri u, string more = "")
+    {
+        Answer($"Opening {(u.Host.StartsWith("www.") ? u.Host[4..] : u.Host)} in your browser.{more}", LineFrom.People);   // (with www. the reader takes it for a link)
         if (Environment.GetEnvironmentVariable("SOJOURN_NO_BROWSER") == "1") return;
         try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Answer($"Couldn't open it: {e.Message}"); }

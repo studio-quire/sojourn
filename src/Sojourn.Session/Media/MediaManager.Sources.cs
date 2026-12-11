@@ -56,13 +56,15 @@ public sealed partial class MediaManager
         Simulator[] sims;
         lock (c.Network.Simulators) sims = c.Network.Simulators.ToArray();
         uint self = c.Self.LocalID;
+        float within = Within;
+        if (!float.IsPositiveInfinity(within) && !_haveEar) return found;
         foreach (var sim in sims)
         {
             if (_s.World.Region(_s.GridKey, sim.Handle) is not { } w) continue;
             List<Primitive>? unnamed = null;
             foreach (var prim in w.Prims.Values)
             {
-                if (string.IsNullOrEmpty(prim.MediaURL)) continue;
+                if (string.IsNullOrEmpty(prim.MediaURL) || !Near(w, sim.Handle, prim, within)) continue;
                 var place = PlaceOf(w, prim, self, out var root);
                 found.Add(new Found(sim.Handle, prim.LocalID, prim.ID, sim, prim.MediaURL, place));
                 // the object's name, for the person and the assistant (asked of the region once, then every 5 s at most)
@@ -71,6 +73,15 @@ public sealed partial class MediaManager
             if (unnamed != null) _ = _s.Objects.FetchAsync(w, unnamed, TimeSpan.FromSeconds(3), CancellationToken.None, sim: sim);
         }
         return found;
+    }
+
+    bool Near(Sojourn.Core.World.RegionWorld w, ulong region, Primitive prim, float within)
+    {
+        if (float.IsPositiveInfinity(within)) return true;
+        Utils.LongToUInts(region, out uint rx, out uint ry);
+        var p = w.RegionPosition(prim);
+        double x = rx + (double)p.X - _ear.X, y = ry + (double)p.Y - _ear.Y, z = p.Z - _ear.Z;
+        return x * x + y * y + z * z <= within * within;
     }
 
     /// <summary>Under the lock: the scan's prims taken in; prims gone take their media with them.</summary>

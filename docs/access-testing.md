@@ -372,6 +372,11 @@ docstring with its checks in full):
   nothing selected said; a filter hiding it cleared by Control+Shift+P; a pal's pointing claimed as the visitor's (printed:
   the local grid passes it on); Stop hearing on the menu, then nothing said; `//pointing NAME` saying the last minute's,
   `//pointing`, `//pointing off`.
+- **media nearby: screens and web pages** (`ACCESS_STEPS=media nearby`; under a minute, no renderer needed): the visitor's
+  screens (`media NAME X Y Z URL...`, `mediaurl ID URL...`): the log's sites without the address's key, Alt+Shift+8's lines, Open
+  on the menu, a page changing and one coming on after a touch said, `//media` and `//media open`, Alt+7's mark, the assistant's list
+  and confirmed open; with `python tools/media.py fixtures` on the grid, the parcel's media and the 100 m range. No
+  browser comes up (`SOJOURN_NO_BROWSER`), and no page is loaded, so the sites are made up.
 - **pointing at something herself** (`ACCESS_STEPS=pointing at something`; about 2 minutes, no renderer needed): the visitor's box behind her
   and a `treasure` chest; Point at on Objects' menu, a UI Automation invoke of it refused and nothing sent; Control+P turning her
   to face the box, said, the visitor's `effects` (its `camera on`, or the region holds back beams) getting a PointAt and a
