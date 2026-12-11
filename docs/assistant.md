@@ -815,6 +815,12 @@ teleport home, and the assistant could neither see nor stop it.
   all stopped but do-not-disturb and the ground sit, the region's animation state reset, animation permissions of the
   region's objects revoked (RevokePermsOnStopAnimation, on by default: a dance machine can't start it again), standing
   up if seated, and the default stand asked for.
+- **What something worn left on you stops by itself** (`Core/Agents/WornLeftovers.cs`, Claude Opus 5.5, 2026-12-10, as a
+  seat's does): once a thing you wear has come off (taken off, or detached by its own script), 1.5 s later whatever it
+  still plays on you is stopped, again once if it's still there, logged ("X came off: stopped the 1 animation it left on
+  me"), nothing said and nothing revoked. The viewer means to (`LLVOAvatarSelf::detachObject`). A thing counts as off
+  only where it was seen on in the region you're in, and not within 15 s of a teleport or in a crossing, when what you
+  wear is sent again. After a blind tester's snow sled left its pose on her.
 - **A seat's leftovers stop by themselves** (the user's call, 2026-10-28; `Core/Agents/SeatLeftovers.cs`): standing up
   from anything by any means (stick, forearm key, assistant, the region unseating you, a teleport away), 1.5 s later
   what that linkset still plays on you is stopped and that object's animation permission revoked (only its own: the

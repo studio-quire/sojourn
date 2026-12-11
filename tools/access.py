@@ -7875,6 +7875,22 @@ def media_nearby(run, nonce):
             key("enter")
             run.expect("confirmed, it opens", ["Opening cinema.example.com in your browser."], m, 8)
             run.check("and the assistant's told", wait(lambda: isinstance(result.get("r"), dict), 6) and result["r"].get("site") == "cinema.example.com", str(result))
+        # the screen goes to another site while she's being asked: what she was told of is what opens, or nothing
+        back_to_chat()
+        result.clear()
+        m = mark()
+        threading.Thread(target=ask, daemon=True).start()
+        if run.expect("asked again", ["Open cinema.example.com in your browser", "Enter confirms"], m, 8):
+            v(f"mediaurl {got[1]} https://elsewhere.example.com/film")
+            moved = wait(lambda: f"media nearby: {one}" in applog() and "elsewhere.example.com" in applog(), 20, 1)
+            run.check("(the screen went to another site meanwhile)", moved)
+            key("ctrl+n")
+            wait_focus(lambda d: d["id"] == "notices" or d["type"] == "ListItem", 4)
+            time.sleep(0.6)
+            m = mark()
+            key("enter")
+            run.check("confirmed then, nothing opens", wait(lambda: "r" in result, 8) and "another site" in str(result["r"])
+                      and not any("Opening" in (e.get("text") or "") for e in said_since(m)), str(result))
     finally:
         back_to_chat()
         key("alt+7")
@@ -8119,9 +8135,12 @@ def own_animations(run, nonce, tester_id):
       the HUD trying again refused (the region took back its permission) and nothing said, or, where the grid let it, said;
     - //animations off: the machine dancing her again says nothing; //animations on says it, its stop said;
     - a dance ball sat on (//sit): "Dancing, from ..., which you're sitting on."; //stand: "Not dancing now: ...";
-    - //animations NAME: the visitor's, as Their animations."""
+    - something that attaches itself to her and plays on her, come off without stopping it (a blind tester's snow sled,
+      2026-12-10): stopped by itself within a few seconds, nothing said;
+    - //animations NAME: the visitor's, as Their animations; //stop animations, as //stopanimations."""
     near_visitor()
     x, y, z, _ = tester_where()
+    sled = f"Access Sled {nonce}"
     machine, hud, ball = f"Access Dance Machine {nonce}", f"Access Couples Dance HUD {nonce}", f"Access Dance Ball {nonce}"
     lines = ("Dancing", "Now dancing", "Now animated", "Not dancing", "Animated by", "Not animated")
 
@@ -8263,6 +8282,31 @@ def own_animations(run, nonce, tester_id):
             say_in_app("//stand")
             run.expect("standing up: its stop said", ["Not dancing now", ball], m, 12)
 
+        # something that attaches itself, and comes off leaving its animation on her
+        def playing():
+            return [a for a in api("LLAgent", "animations", 10).get("animations") or [] if not a.get("built_in") and isinstance(a.get("started_by"), dict)]
+        made = v(f"sled {sled} {x - 1.5:.1f} {y - 1.5:.1f} {z:.1f}", timeout=40)
+        if run.check("(the visitor's sled is out)", " id " in made, made):
+            m = mark()
+            say_in_app(f"//touch {sled}")
+            run.expect("(its question)", [sled], m, NOTICE_SECS)
+            n = visitor_n()
+            if allow([sled]) and run.heard_by_visitor("(it's on her, its animation playing)", lambda d: d["msg"] == f"{sled} on", n, 15, "on"):
+                on = wait(lambda: [a for a in playing() if a["started_by"].get("worn")], 10, 0.5)
+                run.check("what she wears is what animates her", on, json.dumps(playing())[:300])
+                time.sleep(2)
+                m, n = mark(), visitor_n()
+                say_in_app(f"/7 {sled} off")
+                run.heard_by_visitor("(it comes off)", lambda d: d["msg"] == f"{sled} coming off", n, 10, "coming off")
+                time.sleep(0.5)
+                left = playing()
+                run.check("what it left on her is stopped by itself", wait(lambda: not playing(), 8, 0.5), json.dumps(playing())[:300])
+                print(f"     (half a second after it came off, {'its animation was still playing' if left else 'nothing was: the grid had stopped it'})")
+                quiet("and nothing's said of it", m, 4)
+
+        m = mark()
+        say_in_app("//stop animations")
+        run.expect("//stop animations is //stopanimations", ["animat"], m, 8)
         m = mark()
         say_in_app(f"//animations {VNAME}")
         run.expect("//animations NAME: someone nearby's", [f"{VNAME} is playing"], m, 8)
@@ -8273,6 +8317,7 @@ def own_animations(run, nonce, tester_id):
         v(f"unpet {hud}", timeout=20)
         v(f"derez {machine}", timeout=20)
         v(f"derez {ball}", timeout=20)
+        v(f"derez {sled}", timeout=20)
 
 
 def objects_rights(run, nonce, tester_id):
@@ -9908,6 +9953,24 @@ def parts(run):
         m = mark()
         say_in_app("//touch treasure chest latch")
         run.expect("//touch OBJECT PART touches that part by name", ["Touched Latch"], m, 15)
+        # past ten metres: the nearest by its name that takes touches, with where it is; one that takes none, so said
+        far, dull = "Access Far Chest", "Access Dull Box"
+        got = re.search(r" id ", v(f"treasure {far} {x + 12:.1f} {y + 4:.1f} {z:.1f}", timeout=60)) and v(f"rez {dull} {x + 12:.1f} {y - 4:.1f} {z:.1f}", timeout=30)
+        if run.check("(a chest and a box further off are out)", got and " id " in got, str(got)):
+            wait(lambda: len(api("TesselObjects", "nearby", dist=20, query="Access ").get("objects") or []) >= 2, 10)
+            n = visitor_n()
+            m = mark()
+            say_in_app("//touch far chest")
+            run.expect("//touch of something past ten metres touches it, with where it is", [f"Touched part 2 of {far}, 1", "metres"], m, 15)
+            run.heard_by_visitor("(its lid's script says so)", lambda d: "chest lid touched" in d["msg"], n, 10, "chest lid touched")
+            m = mark()
+            say_in_app("//touch dull box")
+            run.expect("one that takes no touches is said so", [f"{dull}, 1", "takes no touches."], m, 15)
+            m = mark()
+            say_in_app("//touch no such thing here")
+            run.expect("nothing by the name: how far it looked", ["No object called no such thing here within 96 metres"], m, 20)
+        v(f"derez {far}")
+        v(f"derez {dull}")
         if not VIEWLESS:
             # past the GPU loss the run fakes 15 s in (alone, this step reaches here about then: the view restarting
             # knows no faces)

@@ -291,7 +291,7 @@ public sealed partial class MainForm
     /// <summary>A part touched as the person's own click on it (the part itself, never its root), on a face when one is
     /// given (where on it the face's middle is, as a script's llDetectedTouchFace and ST read it).</summary>
     /// <summary>Touches a part (on a face), saying so (with <paramref name="after"/> once touched); true when it was.</summary>
-    async Task<bool> TouchPartAsync(Linkset.Part p, FaceShape? face, bool keyHeld = false, double holdFor = 0, string? after = null)
+    async Task<bool> TouchPartAsync(Linkset.Part p, FaceShape? face, bool keyHeld = false, double holdFor = 0, string? after = null, string? where = null)
     {
         var args = new JsonObject { ["obj_uuid"] = p.Id.ToString() };
         if (face is { } f) args["face"] = f.Face;
@@ -300,6 +300,7 @@ public sealed partial class MainForm
         var screen = TouchedScreen(p.Id, p.Root);
         var r = await _ops.DoAsync("LLAgent", "requestTouch", args);
         var what = face is { } ff ? $"{PartName(p)}, {Linkset.FaceWords(ff, Eye()).Split(", face")[0].ToLowerInvariant()}" : PartName(p);
+        if (where != null) what += $", {where}";
         var error = PersonOps.Error(r);
         Answer(error is { } e ? $"Didn't touch {what}: {e}" : Touched(what, r) + after + screen);
         return error is null;
@@ -372,8 +373,28 @@ public sealed partial class MainForm
         else if (w.StartsWith("face ", StringComparison.OrdinalIgnoreCase)) { Answer("//touch NAME face top: the name first."); return; }
         if (w.Length == 0) { Answer("//touch NAME, or //touch NAME face top (or front, left, a number)."); return; }
         var found = await FindPartAsync(w);
-        if (found is null && faceWords == null && await TouchHudWordsAsync(w)) return;
-        if (found is not { } p) { Answer($"Nothing called {w} within 10 metres{(_view != null ? " or on your HUDs" : "")}."); return; }
+        string? where = null;
+        if (found is null && faceWords == null)
+        {
+            var (pressed, idle) = await TouchHudWordsAsync(w);
+            if (pressed) return;
+            // further off, as a click reaches whatever's in view: a hunt's snowflakes were gone before the blind tester could
+            // be within 10 m of them, and what she was told of was the HUD she wore with the word in its name (2026-12-10)
+            var (far, within, unnamed) = await _cmd.NamedThingsAsync(w, 40);
+            var called = far.Where(t => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (called.FirstOrDefault(t => t.Touch || t.PartTouch) is { } t)
+            {
+                found = PartCalled([t], w);
+                where = _ops.Where(t.Pos);
+            }
+            if (found is null)
+            {
+                Answer((called.Count > 0 ? $"{called[0].Name}, {_ops.Where(called[0].Pos)}, takes no touches." : Commands.NoneCalled("object", w, within, unnamed))
+                    + (idle != null ? $" {idle}, which you wear, takes none{(called.Count > 0 ? " either" : "")}." : ""));
+                return;
+            }
+        }
+        if (found is not { } p) { Answer($"Nothing called {w} within 10 metres."); return; }
         FaceShape? face = null;
         if (faceWords != null && p.Hud && OnHud(p.Root) && int.TryParse(faceWords, out int hudFace))
         {
@@ -386,7 +407,7 @@ public sealed partial class MainForm
             else if (Linkset.FindFace(set.Faces, faceWords, Eye()) is { } f) face = f;
             else { Answer($"{PartName(p)} has no face {faceWords}: top, bottom, front, far, left, right, inside, or a number."); return; }
         }
-        await TouchPartAsync(p, face);
+        await TouchPartAsync(p, face, where: where);
         if (!p.Hud) _route?.Touched(words.Trim());   // a route being recorded keeps the words, as //touch finds it again
     }
 
@@ -395,11 +416,24 @@ public sealed partial class MainForm
     async Task<Linkset.Part?> FindPartAsync(string words)
     {
         var things = await _ops.ObjectsAsync(10, 30);
+        // by the names known already, at once: every part of each nearer thing asked of the region first, a thing at a time,
+        // took seconds in a crowd, and what she wanted was gone (the blind tester's snowflake hunt, 2026-12-10)
+        if (PartCalled(things, words) is { } known) return known;
+        if (Host?.Session is not { } s || s.Region is not { } w) return null;
+        var prims = things.Select(t => w.PrimById(t.Id)).OfType<Primitive>().SelectMany(p => s.Objects.Linkset(w, p)).Take(400).ToList();
+        try { await s.Objects.FetchFullAsync(w, prims, TimeSpan.FromSeconds(3), CancellationToken.None); } catch (Exception) { }
+        return PartCalled(things, words);
+    }
+
+    Linkset.Part? PartCalled(IEnumerable<PersonOps.Thing> things, string words)
+    {
+        if (Host?.Session is not { } s || s.Region is not { } w) return null;
+        var me = _ops.Me() is { } m ? new System.Numerics.Vector3(m.Pos.X, m.Pos.Y, m.Pos.Z) : (System.Numerics.Vector3?)null;
         var lw = words.ToLowerInvariant();
         foreach (var t in things)
         {
-            var parts = await PartsOfAsync(t.Id, false);
-            if (parts == null) continue;
+            if (w.PrimById(t.Id) is not { } prim) continue;
+            var parts = Linkset.Parts(w, s.Objects, prim, s, me, false);
             var tn = t.Name.ToLowerInvariant();
             // "chest lid": the object's name, then a part's
             if (lw.StartsWith(tn + " ") && parts.FirstOrDefault(p => p.Named && p.Name.Contains(words[(tn.Length + 1)..], StringComparison.OrdinalIgnoreCase)) is { } named)

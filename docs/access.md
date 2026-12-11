@@ -2418,6 +2418,22 @@ minutes, 118 seated crossings, 117 clean (the region's reply median 81 ms, pool 
   (#622), a log after any start-over asked for.
 - Her PC: the app 1.46 to 2.2 GB committed, the PC's free memory 0.53 GB at its lowest, one window hold of 2.7 s at login.
 
+### A snow sled's pose, and chasing snowflakes (the blind tester, 0.1.0.1432, 2026-12-10 evening)
+
+`tester-20261211T021328-96ddde` (the same session, 16:17 to 21:13), her note: animations refused to stop. Read (Claude
+Opus 5.5): a snow sled she touched attached itself (21:06:24, asked); "sled off" in chat took it off (21:08:47), and
+3 s later something "not hers, unnamed" animated her, still there after a teleport and a booth sat on and stood from
+("still animating me: ... started by ..., not in this region"). `//stop` ended her follow, "Stopped."; she logged out
+and in. Told her (#623) `//stopanimations`; she'd typed it wrong (#624), most likely `//stop animations`.
+- Built: what something worn left playing as it came off is stopped by itself (`docs/assistant.md` > What something worn
+  left on you); `//stop animations` (or dancing) is `//stopanimations`; a thing that came off is named so rather than
+  as "most likely someone else's HUD". Staged with a sled that attaches itself (the visitor's `sled`): still playing
+  half a second after it came off, then stopped with nothing said.
+- She was at a hunt with her partner, walking into snowflakes that go when anyone touches or walks into them (#625,
+  #629; her hunt HUD's count read by the assistant, 69 by then). `//touch` some fourteen times: nine answered that the hunt HUD takes no
+  touches, some after 3 to 4 s. Built: `//touch` past 10 m and quicker (`docs/access-app.md` > Parts and faces). Whether
+  the hunt's script counts a touch from far off isn't known.
+
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 
 `tester-friend-3-20261210T031316-8c19d3` (sent 22:13, after the session had closed), her note: not sure how to get the
@@ -2451,7 +2467,10 @@ media yet, only a place's music (Radegast neither), and that it's to be built: `
   view went to the processor for good, as built.
 - Built (2026-12-10, Claude Opus 5.5): screens listed on Alt+Shift+8, said by `//media`, and opened in her own browser
   (`docs/access-app.md` > Screens and web pages), not played in the app. What her screens' pages turn out to be isn't
-  known: her next log from either place names their sites ("media nearby:").
+  known: her next log from either place names their sites ("media nearby:"). In 0.1.0.1446 (package check 55 of 55),
+  sent to her (#127), a try at a film and a log either way asked for; the blind tester not told of it (nothing in it
+  for her trains beyond 1443).
+
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
 An independent review (Claude Opus 5.5, reading the code beside Radegast's source and NVDA's, JAWS's and Microsoft's

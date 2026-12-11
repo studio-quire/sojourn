@@ -66,9 +66,17 @@ public sealed partial class MainForm
         host.Session.Api.Register(new ScreensApi(host.Session, this));
         host.Assistant.Confirmations.Cases.Add(new Confirmations.Case(
             (pump, op, a) => pump == "SojournMedia" && op == "open" && FindScreen(a.Str("media")) != null ? "open" : null,
-            (_, _, a) => Task.FromResult(FindScreen(a.Str("media")) is { } s
-                ? ($"Open {Site(s.Url)} in your browser", $"What {(s.OfParcel ? "this parcel" : s.Called)} shows. The site sees your address.") : ("Open a web page", ""))));
+            (_, _, a) =>
+            {
+                if (FindScreen(a.Str("media")) is not { } s) return Task.FromResult(("Open a web page", ""));
+                _screensAsked.AddOrUpdate(a, s);
+                return Task.FromResult(($"Open {Site(s.Url)} in your browser", $"What {(s.OfParcel ? "this parcel" : s.Called)} shows. The site sees your address."));
+            }));
     }
+
+    /// <summary>The screen each of the assistant's opens asked her about, by the call's own arguments: she may have walked on
+    /// or the screen changed by the time she answers, and it's the site she was told that opens, or nothing.</summary>
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonObject, Screen> _screensAsked = new();
 
     /// <summary>A few times a second: where her ears are, and each second what's showing (the log's lines for it, a screen she
     /// opened having gone on to another page).</summary>
@@ -349,7 +357,9 @@ public sealed partial class MainForm
             Op("open", "{media?: an object's id, or words for its name or site; none: the nearest} -> {opened, site}: in the person's own browser, "
                 + "once they've confirmed it", a =>
             {
-                if (form.FindScreen(a.Str("media")) is not { } s) throw new LeapError("no screen nearby fits that: list shows what there is");
+                if (!form._screensAsked.TryGetValue(a, out var asked)) throw new LeapError("no screen nearby fits that: list shows what there is");
+                if (form._screens.FirstOrDefault(x => x.Key == asked.Key) is not { } s || Site(s.Url) != Site(asked.Url))
+                    throw new LeapError($"{asked.Called} has gone, or on to another site, since they were asked, so nothing was opened: list shows what there is");
                 form.BeginInvoke(() => form.OpenScreen(s));
                 return new JsonObject { ["opened"] = s.Called, ["site"] = Site(s.Url) };
             });

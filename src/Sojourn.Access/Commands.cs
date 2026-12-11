@@ -129,6 +129,10 @@ public sealed partial class Commands
                 case "pay": if (Pay != null) await Pay(string.Join(" ", rest)); return true;
                 case "buy": if (Buy != null) await Buy(string.Join(" ", rest)); return true;
                 case "switch": if (Switch != null) await Switch(string.Join(" ", rest)); return true;
+                // (//stop animations, //stop dancing: what stops those is a word of its own, not to be missed for a walk's "Stopped.")
+                case "stop" when Self != null && rest.Any(x => System.Text.RegularExpressions.Regex.IsMatch(x, "^(anim|danc|posing)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)):
+                    await Self("stopanimations", "");
+                    return true;
                 case "stop": if (WalkMode is { } walk) walk.RequestStop(); else _say("Not in a region yet."); return true;
                 case "ride": if (Ride != null) await Ride(string.Join(" ", rest)); return true;
                 case "ridestop" or "stopride": if (Ride != null) await Ride("stop"); return true;
@@ -1782,7 +1786,7 @@ public sealed partial class Commands
     /// many things in range had no name yet. It looked only within 96 m, among the nearest 200, whatever the list was
     /// set to: the blind tester, her list at 512 m at a fair with 8,000 things in reach, was told there was no Ferris
     /// wheel nearby (2026-12-07).</summary>
-    async Task<(List<PersonOps.Thing> Things, int Within, int Unnamed)> NamedThingsAsync(string name, int limit)
+    internal async Task<(List<PersonOps.Thing> Things, int Within, int Unnamed)> NamedThingsAsync(string name, int limit)
     {
         var near = await _ops.ObjectsAsync(96, limit, name);
         if (near.Count > 0) return (near, 96, 0);
@@ -1793,7 +1797,7 @@ public sealed partial class Commands
 
     /// <summary>"No object called X within 512 metres.", and when things in range have no name yet, that it may be
     /// among them and what goes on asking. A person alone is "nearby", as before.</summary>
-    static string NoneCalled(string what, string name, int within, int unnamed) =>
+    internal static string NoneCalled(string what, string name, int within, int unnamed) =>
         what == "one" ? $"No one called {name} nearby."
         : $"No {what} called {name} within {within} metres."
             + (unnamed > 0 ? $" {unnamed} thing{(unnamed == 1 ? "" : "s")} in range {(unnamed == 1 ? "has" : "have")} no name from Second Life yet, so it may be among them:"

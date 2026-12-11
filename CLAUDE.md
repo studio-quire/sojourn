@@ -18,7 +18,7 @@ Our own Second Life client, built for VR first, with a personal AI that operates
   launcher), and RLV/RLVa (2026-11-01, off by default: `docs/rlv.md`). The old phases 1-3 are done; phase 4 (embodiment) has its first pass.
 - **Sojourn Access**: milestones M0-M5 built (2026-10-29), M6's uploads (2026-11-01), a first build editor (2026-11-02)
   and About Land (2026-11-03); test builds (the assistant bundled) published as releases on its front door,
-  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1443 (2026-12-10: Favorites kept after a ride, a group mover said as dancing, seat and pool-stall lines in logs; each build's changes in `docs/access.md`). A blind tester uses them daily, first on
+  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1446 (2026-12-10: screens nearby listed and opened in her own browser, for films; 1443, the same evening: Favorites kept after a ride, a group mover said as dancing, seat and pool-stall lines in logs; each build's changes in `docs/access.md`). A blind tester uses them daily, first on
   Second Life 2026-10-30, and sends logs from the app; most work now follows them, lately her train starting over at
   borders (all but gone on the Yule Flyer with a script change we suggested to her partner) and recorded drives. What each build changed and what
   her logs showed: `docs/access.md` > What a blind tester tells us (newest last) and its Open threads; how a session

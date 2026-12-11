@@ -413,6 +413,7 @@ static class Program
                     return "ok";
                 }
             case "danceball": return await DanceBall(rest);
+            case "sled": return await Sled(rest);
             case "portal": return await Portal(rest);
             case "portaltell":
                 {
@@ -1640,6 +1641,39 @@ static class Program
         client.Objects.DeselectObject(sim, box.LocalID);
         return await Heard(name + " ready", mark) ? $"danceball {name} local {box.LocalID} id {box.ID}"
             : $"ERR danceball {name} (local {box.LocalID}) rezzed but its script didn't say it was ready";
+    }
+
+    // Something that puts itself on you and leaves its pose on you (a blind tester's snow sled, 2026-12-10): touched, it asks
+    // to attach; on you, it plays LoopA; "NAME off" on channel 7, anyone's, takes it off, its animation never stopped.
+    static async Task<string> Sled(string rest)
+    {
+        if (NameAndPos(rest, "Access Sled") is not var (name, pos)) return "ERR sled [NAME] X Y Z";
+        var sim = client.Network.CurrentSim;
+        var box = await RezBox(pos, new Vector3(0.3f));
+        if (box == null) return "ERR no object came back";
+        Named(box.LocalID, name);
+        foreach (var dance in await LoopDances()) client.Inventory.UpdateTaskInventory(box.LocalID, dance, sim, false);
+        client.Objects.SetPermissions(sim, new List<uint> { box.LocalID }, PermissionWho.NextOwner, PermissionMask.All, true);
+        await Task.Delay(1000);
+        var script = await UploadScript("Access sled", """
+            default
+            {
+                state_entry() { llListen(7, "", NULL_KEY, llGetObjectName() + " off"); llSay(0, llGetObjectName() + " ready"); }
+                touch_start(integer n) { if (!llGetAttached()) llRequestPermissions(llDetectedKey(0), PERMISSION_ATTACH); }
+                attach(key id) { if (id != NULL_KEY) llRequestPermissions(id, PERMISSION_ATTACH | PERMISSION_TRIGGER_ANIMATION); }
+                run_time_permissions(integer p)
+                {
+                    if (llGetAttached() && (p & PERMISSION_TRIGGER_ANIMATION)) { llStartAnimation("LoopA"); llSay(0, llGetObjectName() + " on"); }
+                    else if (p & PERMISSION_ATTACH) llAttachToAvatarTemp(ATTACH_RHAND);
+                }
+                listen(integer c, string n, key id, string msg) { if (llGetAttached()) { llSay(0, llGetObjectName() + " coming off"); llDetachFromAvatar(); } }
+            }
+            """);
+        int mark = counter;
+        client.Inventory.CopyScriptToTask(box.LocalID, script, true);
+        client.Objects.DeselectObject(sim, box.LocalID);
+        return await Heard(name + " ready", mark) ? $"sled {name} local {box.LocalID} id {box.ID}"
+            : $"ERR sled {name} (local {box.LocalID}) rezzed but its script didn't say it was ready";
     }
 
     // A walk-in portal (Sojourn Access's walks into portals, 2026-12-04): walking into it sends you to the point in its

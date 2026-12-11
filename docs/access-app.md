@@ -884,7 +884,7 @@ Radegast's syntax, so blind residents' notecard routes run as they are; typed in
 | `//parcelinfo` | every parcel in the region, the one you're on first: name, area, who may enter, traffic, the allowed and banned lists' sizes where the region sends them (to the parcel's owner or its group's managers), description |
 | `//scriptinfo` / `//scriptinfo parcel` | the scripts in what you're wearing, per attachment and its point, and how many run; or the script memory and URLs the parcel's objects use, of what it has, the ten using most by name (the region's LandResources, as Radegast's and the viewers' Script Information) |
 | `//beacon NAME` / `//beacon off` / `//beacon` | a sound on the nearest person or thing by name to walk to (walk mode's beacon, below), off, or where it is |
-| `//touch NAME` / `OBJECT PART` / `NAME face DIR` | touch a thing or part by name within 10 m, on a face if given (Parts and faces, below) |
+| `//touch NAME` / `OBJECT PART` / `NAME face DIR` | touch a thing or part by name within 10 m, on a face if given, else a HUD's, else the nearest thing by that name further off (Parts and faces, below) |
 | `//details NAME` | whose a thing within 30 m is, who made it, its description, what she may do with it (else a named part within 10 m; Objects nearby, below) |
 | `//point NAME` / `//point off` / `//point` | point at the nearest thing within 30 m with that name (else a named part within 10 m) for a minute, as Control+P in Objects; stop; what she's pointing at (Pointing at something yourself, below) |
 | `//pay NAME` / `NAME 50`, `//buy NAME` | pay someone here or something within 30 m, buy something within 30 m (Paying and buying things, below) |
@@ -2622,8 +2622,8 @@ prim) and the parcel's media, within 100 m in her region.
   The first Touch on something that shows a page says Open is on its menu, as "click the screen" is what people tell her.
 - **In the log**: "media nearby: Cinema Screen, 12 m off at 120,40,23, face 4: web page at example.com (...), plays by
   itself", once a screen, the site and the address's shape but never its words: a shared room's address holds its key.
-- **The assistant** (`SojournMedia` here: `list`, and `open`, which waits for her confirmation): its media tool in Access
-  is only those two. It can't see or press what's in her browser, and doesn't need to.
+- **The assistant** (`SojournMedia` here: `list`, and `open`, which waits for her confirmation, and opens the site she was
+  told or nothing, if the screen goes on to another meanwhile): its media tool in Access is only those two. It can't see or press what's in her browser, and doesn't need to.
 - MediaManager (`docs/media.md`) runs with `Enabled` off, so it only looks: nothing is loaded, no helper starts, and no
   site learns of her until she opens it. `Within` and `LookEveryMs` keep it light (an ObjectMedia request a second at
   most, only for screens within 100 m).
@@ -2703,8 +2703,13 @@ from guided testing of Radegast, and no list changes while you're in it):
   from its picture. Without the assistant, Enter on the line says reading needs it; the parts and faces work anyway.
 - `//touch NAME` touches the nearest thing or part within 10 m with that name; for an object whose root takes no
   touches and exactly one part does, that part (the chest's lid); `//touch OBJECT PART` ("//touch chest latch");
-  `//touch NAME face top` (bottom, front, far, left, right, inside, or a number). When nothing nearby has the name, a
-  part or read button of a HUD she wears ("//touch brake"). For routes and notecards.
+  `//touch NAME face top` (bottom, front, far, left, right, inside, or a number). When nothing within 10 m has the name, a
+  part or read button of a HUD she wears ("//touch brake"); and where none takes it, the nearest thing by that name
+  further off that takes touches, as far as `//go` finds things, said with where it is ("Touched Snowflake, 34 metres,
+  two o'clock."): a viewer's click reaches whatever's in view (2026-12-10, the blind tester at a hunt for snowflakes
+  that go as soon as anyone touches them; till then she was told her hunt HUD, with the word in its name, took none).
+  Names already known answer at once; only then is the region asked for the names of the parts of what's near, all
+  together rather than a thing at a time (3 to 4 s in that crowd). For routes and notecards.
 
 ### What a friend points at
 
