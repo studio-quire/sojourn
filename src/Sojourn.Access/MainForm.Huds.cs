@@ -125,12 +125,13 @@ public sealed partial class MainForm
     }
 
     /// <summary>`//touch NAME` when nothing nearby has the name: a part or read button of a HUD worn.</summary>
-    async Task<bool> TouchHudWordsAsync(string words)
+    async Task<(bool Pressed, string? Idle)> TouchHudWordsAsync(string words)
     {
-        if (_view == null) return false;
+        if (_view == null) return (false, null);
         var r = await _ops.DoAsync("SojournHud", "press", new JsonObject { ["name"] = words });
-        if (PersonOps.Error(r) != null) return false;
-        Answer(r.Str("note") is { } note ? $"{r.Str("name")}: {note}." : $"Pressed {r.Str("name") ?? words}.");
-        return true;
+        if (PersonOps.Error(r) != null) return (false, null);
+        if (r.Str("note") != null) return (false, r.Str("name") ?? words);   // (nothing scripted listens there: nothing was pressed)
+        Answer($"Pressed {r.Str("name") ?? words}.");
+        return (true, null);
     }
 }

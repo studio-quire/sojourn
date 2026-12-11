@@ -31,6 +31,8 @@ public sealed partial class MainForm
     /// <summary>The seat she sat on last (its root): its pose left playing a moment after she stands, until the seat or
     /// SeatLeftovers stops it, is still the seat's, not something new animating her.</summary>
     UUID _lastSeat;
+    /// <summary>What she wore that animated her, by root: gone from view it came off, and isn't someone else's HUD.</summary>
+    readonly Dictionary<UUID, string> _animWorn = new();
 
     AnimSource AnimSourceOf(AgentSession s, RegionWorld w, UUID me, uint sittingOn, UUID source)
     {
@@ -42,6 +44,7 @@ public sealed partial class MainForm
             var name = root.Properties?.Name is { Length: > 0 } n ? n : null;
             var thing = name ?? "something";
             bool dance = name != null && Commands.DanceWords.IsMatch(name);
+            if (wearer?.ID == me && name != null) _animWorn[root.ID] = name;
             if (wearer?.ID == me) return new(root.ID, AnimFrom.Worn, name ?? "", thing, $"{thing}, which you wear", dance);
             if (wearer != null)
             {
@@ -63,6 +66,7 @@ public sealed partial class MainForm
             var said = asked.Owner.Length > 0 ? $"{OwnerSaid(s, asked.Owner)}'s {thing}" : thing;
             return new(key, AnimFrom.Other, asked.Object, said, said, Commands.DanceWords.IsMatch(asked.Object));
         }
+        if (_animWorn.TryGetValue(key, out var off)) return new(key, AnimFrom.Other, off, off, $"{off}, which came off you", Commands.DanceWords.IsMatch(off));
         return new(key, AnimFrom.Other, "", "something not in view", "something not in view, most likely someone else's HUD");
     }
 

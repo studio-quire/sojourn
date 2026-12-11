@@ -37,6 +37,7 @@ public sealed partial class AgentSession
     public Pointing Pointing => _pointing ??= new Pointing(this);
     SeatLeftovers? _seatLeftovers;
     public SeatLeftovers SeatLeftovers => _seatLeftovers ??= new SeatLeftovers(this);
+    WornLeftovers? _wornLeftovers;
     public Motion Motion => _motion ??= new Motion(this);
     public CameraControl Camera => _camera ??= new CameraControl(this);
     /// <summary>The client's say over LLViewerControl settings: a reason to refuse changing one right now (the headset
@@ -110,6 +111,7 @@ public sealed partial class AgentSession
                 _sinceSweep += dt;
                 if (_sinceSweep >= 0.25) { _sinceSweep = 0; Build.Sweep(cur); }
                 SeatLeftovers.Tick(cur, dt);
+                (_wornLeftovers ??= new WornLeftovers(this)).Tick(cur, dt);
             }
             catch (Exception e) { if (_tickErrors++ % 600 == 0) Log.LogWarning(e, "tick"); }
         });
