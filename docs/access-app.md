@@ -2627,11 +2627,17 @@ prim) and the parcel's media, within 100 m in her region.
 - MediaManager (`docs/media.md`) runs with `Enabled` off, so it only looks: nothing is loaded, no helper starts, and no
   site learns of her until she opens it. `Within` and `LookEveryMs` keep it light (an ObjectMedia request a second at
   most, only for screens within 100 m).
+- **A page kept in the object itself** (a data: address, its own text encoded; `KeptPage.cs` in Sojourn.Session/Media) goes
+  by the web page it sends you to or holds (a redirect, a framed player, else its first link), which is what's listed
+  and opened; with none, opening it reads out its words. Looked through as text only, never run or given to the browser:
+  as a file it could reach the PC's other files and Windows shares, and browsers refuse data: addresses.
 - YouTube's embedded player opened on its own refuses to play, so it's opened as its watch page, from the same second.
 
 **Why her own browser, not pages playing in the app** (the calls behind this, so they can be argued with):
 - A screen's page is a page: every viewer loads it for itself, and what keeps a room in time is the page's own server.
-  Opened in her browser it's the same page, in time the same way.
+  Opened in her browser it's the same page, in time the same way. (A screen showing a plain video's address has no such
+  server: each viewer plays it from the start as it loads, the Leopard Prowl's TV, 2026-12-10, so nobody there is sure
+  to be in time, she no more than they.)
 - "A way through the page's buttons without seeing them" is what a screen reader in a browser already is, better than
   anything we'd build: headings, buttons, fields, the player's own keys.
 - Her browser has the H.264 and AAC most film pages use; our CEF has neither (`docs/media.md` > H.264 and AAC in pages),

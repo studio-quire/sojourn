@@ -2433,6 +2433,8 @@ and in. Told her (#623) `//stopanimations`; she'd typed it wrong (#624), most li
   #629; her hunt HUD's count read by the assistant, 69 by then). `//touch` some fourteen times: nine answered that the hunt HUD takes no
   touches, some after 3 to 4 s. Built: `//touch` past 10 m and quicker (`docs/access-app.md` > Parts and faces). Whether
   the hunt's script counts a touch from far off isn't known.
+- In 0.1.0.1449 (package check 55 of 55), sent to her (#631), in place of 1443, which she hadn't put in; her friend not
+  told (nothing in it for her beyond 1446).
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 
@@ -2470,6 +2472,20 @@ media yet, only a place's music (Radegast neither), and that it's to be built: `
   known: her next log from either place names their sites ("media nearby:"). In 0.1.0.1446 (package check 55 of 55),
   sent to her (#127), a try at a film and a log either way asked for; the blind tester not told of it (nothing in it
   for her trains beyond 1443).
+- It works (#129, 22:10, the same evening; 1449): "I'm listened to the movie". Her log
+  (`tester-friend-3-20261211T031131-4fb1c9`, the Leopard Prowl): the club's screen is a resident's TV, 32 m off, face 4,
+  showing a video by its address (firstlinemedia.report), playing by itself; she opened it from Objects' menu at
+  17:10:07. A plain video isn't a page with a server keeping the room together: each viewer starts it at the beginning
+  when it loads, so one who comes late is behind (and so are the others who do). Told her (#130 asked whether she hears
+  the same part as the others, #132 the browser's time slider). The other screens about: yourclassical.org,
+  google.com, calendar.google.com, youtube.com. Seanchai Cinema's still not seen. She'll check the timing at the next
+  film (#133).
+- A panel that wouldn't open (#134, `tester-friend-3-20261211T033238-83abf2`, 1449, her note: an object that's supposed
+  to open in her browser): at the Dickens Project's skating pond, "Cale's Media Panel - Reading is Fundamental" shows a
+  page kept in the object itself (a data: address of 668 characters, no web address readable in it), refused twice;
+  its neighbour, at YouTube, opened. Built: such a page goes by the web page it holds, or its words are read
+  (`docs/access-app.md` > Screens and web pages); staged both ways, percent-encoded and base64. What's in hers isn't
+  known: a page that builds its address by script would still have none to find. Told her (#136).
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 

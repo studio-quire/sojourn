@@ -1,3 +1,4 @@
+using Sojourn.Session.Media;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -344,6 +345,7 @@ public sealed partial class MainForm
     static string LinkShape(string url)
     {
         int s = url.IndexOf("://", StringComparison.Ordinal);
+        if (KeptPage.Is(url)) return $"data:, {url.Length} characters";
         if (s < 0) return $"[{url.Length} characters, no scheme]";
         var scheme = url[..s].ToLowerInvariant();
         var after = url[(s + 3)..];

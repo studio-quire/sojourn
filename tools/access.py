@@ -7891,6 +7891,21 @@ def media_nearby(run, nonce):
             key("enter")
             run.check("confirmed then, nothing opens", wait(lambda: "r" in result, 8) and "another site" in str(result["r"])
                       and not any("Opening" in (e.get("text") or "") for e in said_since(m)), str(result))
+        # a page kept in the object itself (a data: address): the web page it holds is what's listed and opened; without one, its words
+        import base64
+        from urllib.parse import quote
+        back_to_chat()
+        v(f"mediaurl {got[1]} data:text/html," + quote('<body style="margin:0"><iframe src="https://player.vimeo.com/video/1?a=1&amp;b=2"></iframe></body>', safe=""))
+        run.check("a page kept in the object goes by the web page it holds", wait(lambda: f"media nearby: {one}" in applog()
+                  and "web page at player.vimeo.com" in applog() and "in a page kept in the object" in applog(), 20, 1),
+                  " | ".join(l for l in applog().splitlines() if f"media nearby: {one}" in l)[-300:])
+        m = mark()
+        say_in_app(f"//media open {one}")
+        run.expect("and that opens", ["Opening player.vimeo.com in your browser."], m, 8)
+        v(f"mediaurl {got[1]} data:text/html;base64," + base64.b64encode(b"<style>p{}</style><p>Reading &amp; writing</p><p>Doors open at <b>nine</b></p>").decode().rstrip("="))
+        m = mark()
+        read = wait(lambda: (say_in_app(f"//media open {one}"), time.sleep(2), [e["text"] for e in said_since(m) if "It says: Reading & writing Doors open at nine" in (e.get("text") or "")])[2], 20, 2)
+        run.check("one with no web page in it: its words read out", read, " | ".join((e.get("text") or "") for e in said_since(m))[-300:])
     finally:
         back_to_chat()
         key("alt+7")
