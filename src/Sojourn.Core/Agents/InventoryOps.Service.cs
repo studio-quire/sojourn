@@ -76,7 +76,8 @@ public sealed partial class InventoryOps
         foreach (var n in nodes) SendMove(c, n.UUID, dest, n is InventoryFolder, stamp: trash);
         var pending = nodes.ToList();
         var shownAt = new Dictionary<UUID, UUID>();   // where the service last showed each still pending
-        if (_s.InventoryMeta.Service(out bool standIn) is not null)
+        var (service, standIn) = await _s.InventoryMeta.ServiceAsync();
+        if (service is not null)
         {
             long start = Environment.TickCount64;
             int reads = 0;
@@ -141,7 +142,8 @@ public sealed partial class InventoryOps
     async Task RenameFolderAsync(InventoryFolder f, string name, CancellationToken ct)
     {
         var c = C;
-        if (_s.InventoryMeta.Service(out var standIn) is { } cap)
+        var (cap, standIn) = await _s.InventoryMeta.ServiceAsync();
+        if (cap is not null)
         {
             await PatchAsync(cap, true, f.UUID, new OSDMap { ["name"] = OSD.FromString(name) }, $"rename of {f.Name}", ct);
             if (c.Inventory.Store is { } store && store.TryGetValue<InventoryFolder>(f.UUID, out var live) && live != null)
@@ -159,7 +161,8 @@ public sealed partial class InventoryOps
     async Task UpdateItemOnGridAsync(InventoryItem item, Action undo, CancellationToken ct)
     {
         var c = C;
-        if (_s.InventoryMeta.Service(out var standIn) is { } cap)
+        var (cap, standIn) = await _s.InventoryMeta.ServiceAsync();
+        if (cap is not null)
         {
             var update = (OSDMap)item.GetOSD();
             // (as RequestUpdateItems: the asset isn't the viewer's to set, a transaction's hash stands for it)

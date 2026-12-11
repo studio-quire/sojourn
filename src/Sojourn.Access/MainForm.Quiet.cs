@@ -26,6 +26,7 @@ public sealed partial class MainForm
             (_settled, _movedAt) = ((me.Region, me.Pos), now);
         return now - _movedAt < StillMs ? "moving in the last half minute"
             : WindowWatch.HeldLately ? "the window held in the last half minute"
+            : ThreadStacks.Reading ? "the app's threads being read"
             : _walk.DrivingWords != null ? "driving after someone"
             : _cmd.Following ? "following"
             : _cmd.Heading != null || s.Motion.Moving ? "walking"
