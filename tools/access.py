@@ -7061,8 +7061,8 @@ def inventory(run, nonce):
     box_folder = wait(lambda: inv_items(root).get(crate_name), 4)
 
     def where_notes():
-        """Each of the crate's notecards wherever the store has them (the check below fails now and then, one missing:
-        docs/access.md > Open threads)."""
+        """Each of the crate's notecards wherever the store's folders list them, for a failure's detail (one missing was
+        LibreMetaverse's store losing a child it still had by id, docs/inventory.md > Loading)."""
         out = []
         for nm in (note1, crate_note):
             got = api("LLInventory", "collectDescendantsIf", folder_id=root, name=nm).get("items") or {}

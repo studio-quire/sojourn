@@ -11,11 +11,28 @@ public enum AnnounceKind { Nearby, Objects, Ims, Group, Notices, Replies, Music 
 /// leaves out anything that may be other people's words (Sojourn.Session/LogShare.cs). App: the app's own words, which
 /// may name people; Me: the person's own; People: may quote someone else (chat, IMs, a person's offer or notice, a
 /// profile, a listing's description), never sent; Objects: what objects said; Assistant: the assistant's replies.
+/// A line of the app's own that quotes someone (a thing's name, then what its page says) marks the quoted part
+/// (<see cref="LineSources.Theirs"/>), and only that part is left out.
 /// </summary>
 public enum LineFrom { App, Me, People, Objects, Assistant }
 
 public static class LineSources
 {
+    /// <summary>Marks around someone's words inside a line: Unicode's noncharacters, kept for a program's own use.</summary>
+    public const char Open = '\uFDD0', Close = '\uFDD1';
+
+    /// <summary>Someone's words inside a line the app says (a page's words after the thing's name, a parcel's
+    /// description), marked so the session log leaves out just them and keeps the rest (the line still says People).
+    /// The marks never reach the screen reader or a text box: the announcer takes them out and records where the words
+    /// were (<see cref="Announcer.Heard"/>); anything else showing such a line uses <see cref="Plain"/>. Marks the words
+    /// held are dropped, so they can't end the quote early.</summary>
+    public static string Theirs(string? words) =>
+        string.IsNullOrEmpty(words) ? "" : Open + words.Replace(Open.ToString(), "").Replace(Close.ToString(), "") + Close;
+
+    /// <summary>The line without its marks.</summary>
+    public static string Plain(string text) =>
+        text.AsSpan().IndexOfAny(Open, Close) < 0 ? text : text.Replace(Open.ToString(), "").Replace(Close.ToString(), "");
+
     /// <summary>The more guarded of two, for lines said together.</summary>
     public static LineFrom Join(LineFrom a, LineFrom b) => a == LineFrom.People || b == LineFrom.People ? LineFrom.People
         : a == b ? a : a == LineFrom.Objects || b == LineFrom.Objects ? LineFrom.Objects
@@ -119,8 +136,9 @@ public sealed class Announcer : IDisposable
     int _cursor = -1;   // the line last read back in the history (-1: not reading back)
     long _spoken;
 
+    // Quoted: where in Text someone's words are (LineSources.Theirs), for the log
     sealed record Item(string Text, bool Holdable, bool Interrupt, bool Urgent, int Spell, long At, LineFrom From, bool Again = false,
-        AnnounceKind? Kind = null, bool Restores = true);
+        AnnounceKind? Kind = null, bool Restores = true, (int Start, int Length)[]? Quoted = null);
 
     /// <summary>An arrival as it went to the reader: its words (as spoken), kind, whose words, when it was handed over,
     /// and whether it was a line said again (<see cref="Say"/>'s again).</summary>
@@ -135,9 +153,10 @@ public sealed class Announcer : IDisposable
     public Action<long, string>? CutIn { get; set; }
 
     /// <summary>A line just spoken (on the announcer's thread): its words, whose words they are, how it came ("arrival",
-    /// "answer", "urgent", "again" for one read back) and what spoke it. For the session log; never called for a line
-    /// of an incognito spell.</summary>
-    public Action<string, LineFrom, string, string>? Heard { get; set; }
+    /// "answer", "urgent", "again" for one read back), what spoke it, and where in it someone's words are when the line
+    /// marked them (<see cref="LineSources.Theirs"/>: start and length, in order; else null). For the session log; never
+    /// called for a line of an incognito spell.</summary>
+    public Action<string, LineFrom, string, string, (int Start, int Length)[]?>? Heard { get; set; }
 
     /// <summary>Keep the PC's reader silent now (the app's rule: the headset during incognito).</summary>
     public Func<bool> Quiet { get; set; } = () => false;
@@ -220,8 +239,21 @@ public sealed class Announcer : IDisposable
     const int MaxLine = 700;
 
     /// <summary>Text in pieces of whole sentences, each under 600 characters; a sentence longer than that is split at its
-    /// semicolons, then commas, then spaces.</summary>
+    /// semicolons, then commas, then spaces. Someone's words marked in it and cut between two pieces are marked in both.</summary>
     public static IEnumerable<string> Pieces(string text, int max = 600)
+    {
+        bool inside = false;
+        foreach (var piece in Split(text, max))
+        {
+            bool starts = inside;
+            foreach (char c in piece)
+                if (c == LineSources.Open) inside = true;
+                else if (c == LineSources.Close) inside = false;
+            yield return (starts ? LineSources.Open.ToString() : "") + piece + (inside ? LineSources.Close.ToString() : "");
+        }
+    }
+
+    static IEnumerable<string> Split(string text, int max)
     {
         var piece = new System.Text.StringBuilder();
         foreach (var sentence in Regex.Split(text.Trim(), @"(?<=[.!?])\s+"))
@@ -256,10 +288,10 @@ public sealed class Announcer : IDisposable
         bool again = false, AnnounceKind? kind = null, bool restores = true)
     {
         if (!Active || Quiet()) return;
-        text = Speakable(text);
+        text = Speakable(text, out var quoted);
         if (text.Length == 0) return;
         var item = new Item(text, holdable, interrupt, urgent, _private is { On: true } p ? Math.Max(1, p.Spell) : 0, Environment.TickCount64,
-            from, again, kind, restores);
+            from, again, kind, restores, quoted);
         lock (_lock)
         {
             if (holdable) _queue.Add(item); else _now.Enqueue(item);
@@ -290,10 +322,23 @@ public sealed class Announcer : IDisposable
     /// <summary>The newest line again.</summary>
     public void Repeat()
     {
-        string? text;
         Item? last;
         lock (_lock) { _cursor = -1; last = _history.LastOrDefault(); }
-        Answer(last?.Text ?? "Nothing yet.", keep: false, last?.From ?? LineFrom.App);
+        Answer(last is null ? "Nothing yet." : Marked(last.Text, last.Quoted), keep: false, last?.From ?? LineFrom.App);
+    }
+
+    /// <summary>A line said before with someone's words in it marked again, to be said again as it was.</summary>
+    static string Marked(string text, (int Start, int Length)[]? quoted)
+    {
+        if (quoted is not { Length: > 0 }) return text;
+        var sb = new System.Text.StringBuilder(text.Length + 2 * quoted.Length);
+        int at = 0;
+        foreach (var (start, length) in quoted)
+        {
+            sb.Append(text, at, start - at).Append(LineSources.Open).Append(text, start, length).Append(LineSources.Close);
+            at = start + length;
+        }
+        return sb.Append(text, at, text.Length - at).ToString();
     }
 
     /// <summary>The oldest line kept, read again (the old NVDA add-on's top of the history).</summary>
@@ -365,7 +410,11 @@ public sealed class Announcer : IDisposable
     void ReadAgain(string text, Item? of)
     {
         if (!Active || Quiet()) return;
-        lock (_lock) _now.Enqueue(new Item(text, false, true, false, of?.Spell ?? 0, Environment.TickCount64, of?.From ?? LineFrom.App, Again: true));
+        // (its quoted words where they are now, after a "No older. " before it; anywhere else, the whole line is theirs)
+        var quoted = of?.Quoted is not { } q ? null
+            : text.EndsWith(of.Text, StringComparison.Ordinal) ? q.Select(x => (x.Start + text.Length - of.Text.Length, x.Length)).ToArray()
+            : [(0, text.Length)];
+        lock (_lock) _now.Enqueue(new Item(text, false, true, false, of?.Spell ?? 0, Environment.TickCount64, of?.From ?? LineFrom.App, Again: true, Quoted: quoted));
         _wake.Set();
     }
 
@@ -472,7 +521,7 @@ public sealed class Announcer : IDisposable
                         if (voice == _nvda) _nvda!.Braille(item.Text.Length > 300 ? item.Text[..300] : item.Text);
                         if (item.Spell == 0 && _private is not { On: true })
                             Heard?.Invoke(item.Text, item.From, item.Again ? "again" : item.Urgent ? "urgent" : item.Holdable ? "arrival" : "answer",
-                                voice?.Name ?? "");
+                                voice?.Name ?? "", item.Quoted);
                         if (item.Holdable && item.Kind is { } kind)
                         {
                             Interlocked.Exchange(ref _arrivedAt, sentAt);
@@ -558,15 +607,75 @@ public sealed class Announcer : IDisposable
     /// viewer's markup out; whitespace folded; very long text cut short, saying so (the panel or the reader has it whole).</summary>
     public static string Speakable(string text)
     {
-        text = text.Replace("<nolink>", "").Replace("</nolink>", "");
-        text = SlUrl.Replace(text, m => m.Groups[1].Success ? "a place, " + Uri.UnescapeDataString(m.Groups[1].Value) : "a link");
-        text = Url.Replace(text, m => "a link to " + m.Groups[1].Value.ToLowerInvariant().Replace("www.", ""));
-        text = Space.Replace(text, " ").Trim();
+        text = Space.Replace(Linked(text), " ").Trim();
         if (text.Length > MaxLine)
         {
             int cut = text.LastIndexOf(' ', 680);
             text = text[..(cut > 400 ? cut : 680)] + " ... (cut short)";
         }
         return text;
+    }
+
+    static string Linked(string text)
+    {
+        text = text.Replace("<nolink>", "").Replace("</nolink>", "");
+        text = SlUrl.Replace(text, m => m.Groups[1].Success ? "a place, " + Uri.UnescapeDataString(m.Groups[1].Value) : "a link");
+        return Url.Replace(text, m => "a link to " + m.Groups[1].Value.ToLowerInvariant().Replace("www.", ""));
+    }
+
+    /// <summary><see cref="Speakable"/> for a line that may mark someone's words in it (<see cref="LineSources.Theirs"/>):
+    /// the line as it's said, without the marks, and where their words are in it (start and length, in order; null for
+    /// none). Each part is made speakable by itself, so a link in their words stays theirs; marks that don't pair make
+    /// the whole line theirs.</summary>
+    public static string Speakable(string text, out (int Start, int Length)[]? quoted)
+    {
+        quoted = null;
+        if (text.AsSpan().IndexOfAny(LineSources.Open, LineSources.Close) < 0) return Speakable(text);
+        var parts = new List<(char C, bool Theirs)>(text.Length);
+        bool inside = false, paired = true;
+        for (int from = 0, i = 0; i <= text.Length; i++)
+        {
+            if (i < text.Length && text[i] is not (LineSources.Open or LineSources.Close)) continue;
+            foreach (char c in Linked(text[from..i])) parts.Add((c, inside));
+            if (i == text.Length) break;
+            bool opens = text[i] == LineSources.Open;
+            if (opens == inside) paired = false;
+            inside = opens;
+            from = i + 1;
+        }
+        if (inside) paired = false;
+        // whitespace folded to a space, which goes with the first of its run, and none at the ends; then cut as above
+        var said = new System.Text.StringBuilder(parts.Count);
+        var theirs = new List<bool>(parts.Count);
+        foreach (var (c, t) in parts)
+        {
+            bool space = char.IsWhiteSpace(c);
+            if (space && (said.Length == 0 || said[^1] == ' ')) continue;
+            said.Append(space ? ' ' : c);
+            theirs.Add(t);
+        }
+        if (said.Length > 0 && said[^1] == ' ') { said.Length--; theirs.RemoveAt(theirs.Count - 1); }
+        var line = said.ToString();
+        if (line.Length > MaxLine)
+        {
+            int cut = line.LastIndexOf(' ', 680);
+            cut = cut > 400 ? cut : 680;
+            line = line[..cut] + " ... (cut short)";
+            theirs = theirs.Take(cut).Concat(Enumerable.Repeat(false, line.Length - cut)).ToList();
+        }
+        if (!paired) { if (line.Length > 0) quoted = [(0, line.Length)]; return line; }
+        var spans = new List<(int, int)>();
+        for (int i = 0; i < line.Length;)
+        {
+            if (!theirs[i]) { i++; continue; }
+            int start = i;
+            while (i < line.Length && theirs[i]) i++;
+            int end = i;
+            while (start < end && line[start] == ' ') start++;
+            while (end > start && line[end - 1] == ' ') end--;
+            if (end > start) spans.Add((start, end - start));
+        }
+        if (spans.Count > 0) quoted = spans.ToArray();
+        return line;
     }
 }

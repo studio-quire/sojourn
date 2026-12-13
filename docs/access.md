@@ -2490,7 +2490,39 @@ media yet, only a place's music (Radegast neither), and that it's to be built: `
   folder of landmarks, in quotation marks, and her inventory searches began with the mark ("The Dickens Project, five
   times), looked for as typed. Told her (#140). Built: the marks round a name typed are passed over, in the
   inventory's search, Objects' filter and the commands that name a thing (`Typed.Name`); the blind tester had sent a
-  `//touch` with a stray apostrophe the same evening.
+  `//touch` with a stray apostrophe the same evening. Both in 0.1.0.1453 (package check 55 of 55), sent to her (#142),
+  a log from the panel either way asked for; the blind tester not told.
+- The panel on 1453 (#147, sent 00:51 after the session had closed; `tester-friend-3-20261211T055137-c26d87`, her note:
+  what she got from the "fundamental thingy"; she heard an error, maybe "not live"). Read (Claude Opus 5.5, 2026-12-11):
+  she reached the skating pond 19:49:15 and at 19:50:15 the app answered with the page's words, so no web page was found
+  in it; the answer, marked as someone's words, was left out of the log, and with it the two plain lines naming the
+  panel (19:49:51, 19:50:12: by her earlier log, its media line and Objects' menu), as the answer's whole text, the
+  panel's name included, went among the words to catch repeated. So what it said isn't known; most likely the panel's
+  own "nothing playing". Told her (#149), asking what it said if she remembers; an agent of this session is fixing the
+  log's filter. The same night (#148) she asked for a link to the app: studioquire.org/sojourn-access, with a code
+  offered for a friend (the user's word of 2026-11-01, above).
+- Fixed for the next build (an agent of the evening's session, Claude Opus 5.5, 2026-12-11): an answer of the app's
+  that quotes someone marks the quoted part, the read-out's record says where it is, and a log as sent keeps the
+  answer with only that part left out ("... It says: (words left out)"); only the quoted words are caught where
+  repeated, and not where they share the thing's name with the answer around them, so the panel's media line and
+  Objects' menu stay. Marked so (`docs/access-app.md` > Sending a log): the kept page's words, a parcel's description,
+  a route's notes, a landmark's About, a group's charter, a thing's description and sign, her own animations; the
+  other quoting answers are still left out whole. A kept page with no web page found now has its kind, tags and the
+  sites of any web addresses in it on its media line, never its words ("data:, 668 characters; html: script, img;
+  sites youtube.com"), so a page building its address by script shows as one. `tools/logcheck` 136 of 136. An address
+  a script finishes by joining isn't taken for its link (4ff7df2). The steps under read-outs and the changed answers
+  316 of 316 (17 steps), which covers what it can break (unmarked lines take the same path as before). Not released
+  yet: nothing in it for testers but their logs; it goes with the next build.
+- A film in step with her friends (`tester-friend-3-20261212T210206-f8c262`, 1453, sent 16:02 2026-12-12, her note: watching
+  with friends, hearing the film at the same time). Read (Claude Opus 5.5, 2026-12-12): at Amatsu Shima, on a couch with
+  others; the parcel's media a web page at stream.mycloud.gg (its address ending in a muted flag), opened in her browser
+  from the app at 10:42 and 10:48; the place's music (a Christmas stream) turned to 0 first. A live stream page, so the
+  room hears one copy, unlike the Leopard Prowl's plain video (#133's timing question answered by this kind of screen).
+  Told her (#151). The same log: a popcorn machine (touch confirmed as not hers) gave her popcorn; asked whether she was
+  eating, the assistant (Haiku 5.5) said no eating animation was playing (its `animations` list), then 30 s later, from
+  the popcorn's scripts, that its "Eat Popcorn Animate" was animating her. What the list held isn't in the log; a worn
+  thing's animation is listed with the thing's name but not the animation's, and a popcorn's eating is often a one-shot
+  on a timer, so both can have been true. Nothing built.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 
@@ -2509,6 +2541,12 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
 
 ### Open threads (ours, not hers to answer)
 
+- From the evening of 2026-12-10, what a next log says (1443 to 1453): a `pool:` line at a stall, naming what held the
+  pool (her start-over at Nessus); `crossing into X: its second grant ... asked N times`, or `its grant still lacks`,
+  and whether Favorites stay after a ride; `X came off: stopped the N animations it left on me`; her friend's: whether
+  a plain video in her browser is in time with the room (#133; a live stream page is, her film of 12-12), what the Reading is Fundamental panel's words said (asked
+  #149; on 1453 no web page was found in it, and the next build's media line gives its shape), and `sitting:` lines
+  from a group mover. The next build carries the log's quoting fix (d4c4bfc, 4ff7df2), not released on its own.
 - A seat's script starting over at a border (her partner's trains, about one crossing in thirty, 2026-11-26 to 29; her
   logs of 11-28 evening and 11-29, above): the train's script (VRC's locomotive 2.9) counts its riders at each link
   change by `llGetAgentSize`, so a link change reaching the train in the new region before her avatar has arrived
@@ -2694,15 +2732,21 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   (her train, a stand) as `ObjectViews.Describe` gives them ("scripted" among them).
 - A join with no stand, once passed, isn't found by W or a throw ("No switch within 60 metres"), where a stand just
   passed is said as behind her (Gramsby, her ride of 2026-12-06 evening). Nothing followed from it.
-- The inventory step's "the folder has both things that were inside" (after Unbox, the test's `getDirectDescendants` on
-  the new folder): failed in two of three runs on 2026-12-09 (Claude Opus 5.5), each time one of the crate's two
-  notecards missing (a different one each time; the full run of 11-27 had it once too, `docs/access-testing.md`), while
-  the app's own answer said "2 of 2" (both arrived, by
-  ItemReceived or TaskItemReceived into that folder, and both in the store by id); passed on 12-07 and once on 12-09,
-  and Unbox into the other pane, a moment later in the same step, found both every time. Not explained: LibreMetaverse
-  3.5.0 adds the new folder to its store at once and its store's updates lock each folder's children; nothing in that
-  day's change to `CopyAllOutAsync` touches the path where nothing is refused. What's in the folder on the grid when
-  it happens, and what the store has under the folder then, is the next look (the step's own detail on a failure).
+- The inventory step's unboxing miss (one of the crate's two notecards not in the new folder while the app said "2 of
+  2", in full runs of 11-27 and 12-09 and steps of 12-11): found and fixed 2026-12-12 (`32bda00`, an agent of the
+  evening's session, Claude Opus 5.5). LibreMetaverse 3.5.0 makes a folder's list of children on first use without a
+  lock and handles each copy's UpdateCreateInventoryItem on a thread of its own, so two copies arriving at once into
+  the just-made folder could each make one; the dropped copy stayed in the store by id (counted) but out of the
+  folder's listing, the tree and every walk for the session, and no fetch or F5 brought it back. Shown in the app (a
+  log line at the end of the copy, before anything fetched the folder: in the store, parent the new folder, not
+  listed) and alone through LibreMetaverse's packet dispatch (75 of 3000 lost one, 0 of 3000 with the fix). Not
+  OpenSim's: it can happen on Second Life, probably more rarely there, as replies come spaced out. Every folder's list
+  is now made as it comes into the store (`AgentInventory.MakeChildList`); 10 of 10 inventory runs after (20 unboxes);
+  `docs/inventory.md` > Loading. Her twenty unboxed boxes of 12-09 went this way on Second Life; that log can't say
+  whether any folder listed short (one new folder deleted at 15:26 and its box copied again, why not in the log). Left:
+  an item into a folder the store has never seen gets a stand-in folder, which this doesn't cover (not seen); worth
+  reporting to LibreMetaverse (outward, not done), and Radegast's old "unboxing into empty folders, items lost" (#173)
+  may be the same, a guess.
 - A recorded drive's false air marks (a review, 2026-12-05): live, "in the air" by the seat's height counts for 1.5 s at
   most, and since 2026-12-06 a mark alone for 0.6 s, so a false one on a bend holds the wheel straight for that long
   at most (1.5 s where the live look is fooled too, 25 m at her bike's pace). Not seen yet.

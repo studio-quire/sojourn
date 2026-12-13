@@ -2629,8 +2629,12 @@ prim) and the parcel's media, within 100 m in her region.
   most, only for screens within 100 m).
 - **A page kept in the object itself** (a data: address, its own text encoded; `KeptPage.cs` in Sojourn.Session/Media) goes
   by the web page it sends you to or holds (a redirect, a framed player, else its first link), which is what's listed
-  and opened; with none, opening it reads out its words. Looked through as text only, never run or given to the browser:
-  as a file it could reach the PC's other files and Windows shares, and browsers refuse data: addresses.
+  and opened; with none, opening it reads out its words. An address a script finishes by joining (`'https://www.youtube.com/embed/'
+  + id`) isn't taken: only its start is written, a bare player or an error opened alone. Looked through as text only, never run or given to the browser:
+  as a file it could reach the PC's other files and Windows shares, and browsers refuse data: addresses. The log's
+  media line for one with no web page found gives its kind, tags of note and the sites of any web addresses in it,
+  scripts included, never its words ("data:, 668 characters; html: script, img; sites youtube.com"): the links found
+  are only a few forms, and a page building its address by script often still names its site in it.
 - YouTube's embedded player opened on its own refuses to play, so it's opened as its watch page, from the same second.
 
 **Why her own browser, not pages playing in the app** (the calls behind this, so they can be argued with):
@@ -3841,7 +3845,14 @@ box is people's, as is a region alert with no name and any kind not listed; our 
 are the app's, and one missing there costs more than its own line, since every log line repeating it goes too: her failed
 crossing's warning, 2026-11-16), `~heard` each line the screen reader was given (`Announcer.Heard`, with
 `LineFrom`: an answer that quotes someone, such as a search result's About, a group's charter, `//parcelinfo` with
-descriptions or a route's notes, says People), `~name` each name learned (legacy, display, pseudonym; the person's own
+descriptions or a route's notes, says People; where the rest of it is the app's own, a thing's name and then what its
+page says, the quoted part is marked, `LineSources.Theirs`, two Unicode noncharacters the announcer takes out before
+anything is spoken or shown, and the record says where it was, `quoted`, [start, length] pairs, so the answer is sent
+with only that part left out and only that part is caught where repeated: until 2026-12-11 the whole answer was taken
+as someone's, her friend's panel's lines naming it with it; marked so are a kept page's words, a parcel's description
+in describe and `//parcelinfo`, a route's notes, a landmark's About, a group's charter, a thing's description and sign
+in Details, and the names of what's playing on her; About Land, profiles' picks, links, others' animations and the
+rest are left out whole), `~name` each name learned (legacy, display, pseudonym; the person's own
 marked `me`). The console shows chat as before, but it's no longer in the file as plain lines. `LogShare.cs` filters (and `LogSend.cs` packs and posts, both shared with the VR client's problem and crash reports):
 other people's lines and anything not placed become "(words left out)"; names and keys of everyone the log names
 become "person N" (the order they come up) and the person's own "me", except that a name of one word that's a common
@@ -3852,7 +3863,8 @@ log of 2026-12-09 "can'person 1"; `tools/logcheck` has it);
 an object's line relaying someone ("person 2:
 ...") and any line repeating five words in a row of someone's left-out words (or a whole short line) are left out,
 except words that are an object's name (someone saying "Operator HUD" had every line naming her GTFO! Operator HUD
-left out, its menus and her touches of it, 2026-11-02);
+left out, its menus and her touches of it, 2026-11-02) or that a quoting answer's quoted part shares with the answer
+around it (a page's words beginning with the panel's name);
 a display name the session never looked up (someone only the radar saw) but written before a known name in brackets,
 the viewer's "Display (username)", is that person's name too, wherever it comes: a radar HUD's "Display (username) is
 now in chat range" had sent display names whole in every log until 2026-11-03 (the usernames were replaced); those logs

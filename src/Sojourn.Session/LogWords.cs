@@ -77,7 +77,12 @@ public static class LogWords
         return o;
     }
 
-    /// <summary>A line the screen reader was given (the announcer's Heard).</summary>
-    public static void Heard(string text, LineFrom from, string how, string via) =>
-        SessionLog.Record("heard", new JsonObject { ["from"] = Word(from), ["how"] = how, ["via"] = via, ["text"] = text });
+    /// <summary>A line the screen reader was given (the announcer's Heard), and where in it someone's words are when the
+    /// line marked them: <c>quoted</c>, [start, length] pairs, so a log sent leaves out only those (LogShare.cs).</summary>
+    public static void Heard(string text, LineFrom from, string how, string via, (int Start, int Length)[]? quoted)
+    {
+        var o = new JsonObject { ["from"] = Word(from), ["how"] = how, ["via"] = via, ["text"] = text };
+        if (quoted is { Length: > 0 }) o["quoted"] = new JsonArray(quoted.Select(q => (JsonNode)new JsonArray(q.Start, q.Length)).ToArray());
+        SessionLog.Record("heard", o);
+    }
 }

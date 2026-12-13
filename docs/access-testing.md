@@ -24,11 +24,19 @@ with its detail, the remarks in parentheses) is in the run's own file in `local/
 line, the newest 40 runs kept, so a run needn't be redirected to be read afterwards; `ACCESS_BRIEF=0` prints every
 line as it comes, as before. A full run is 55 minutes (2026-11-10, one session, 3317 s: stopping a vehicle 3.5,
 walk mode 3, walking round people 2.5 to 3.5, the estate 2; 76 by the steps' times before that day's faster `set`,
-shorter scripts step and fewer stop trials, below). It earns that when a change sits
-under most steps (the main window's plumbing, the reader, confirmations and Notices, the session host and Sojourn.Core
-under it, whichever app the change was made for; QuireUia's server; the test's helpers for keys, finds and selections)
-or a lot has gone in since the last one; otherwise a build for a tester needs the steps of what changed since the last
-full run, and `package --check` for the packed files. The test's start, its reading of the log and its end run the same
+shorter scripts step and fewer stop trials, below). Steps are picked by what a change can break, read
+from the change itself, not by where it sits: running steps a change can't break is a major process failure, and a
+change every step can break gets every step (the user, 2026-12-11). On 12-11 a change in the reader marking quoted
+words left every unmarked line on the same path as before, so only the eight steps hearing a marked answer or reading
+the log could break (found by grepping the test for each marked answer's words); of the 17 first run, 11 couldn't
+break, and two that could (route notes on arriving, `//parcelinfo`) weren't among them; a full run was started anyway, because the reader "sits under most steps", and then split into
+pieces, which keeps nothing a full run has over its steps (one long session). A step you're not sure a change can break runs (the careful option), weighed against the cost: a full run holds the
+shared machine and the app for well over an hour. Unsure which steps those are? A reviewer agent or two reading the
+change against the steps' functions can say which are relevant and what might break (the user, 2026-12-11); grepping
+the test for the words a changed line says is a quick start. So a full run is for a change that can
+break every step (the test's start and its reading of the log, the login, the session host's main loop), never for
+time passed or commits gone in since the last, each checked by its own steps. A build for a tester needs the steps of
+what changed since they last ran, and `package --check` for the packed files. The test's start, its reading of the log and its end run the same
 under any step, so a change there is checked by a few steps (one that starts the app again, and `ACCESS_FRESH_SECS=20`
 for QuireUia started afresh between them). What a run of some steps doesn't show: the app an hour into one session
 (2026-11-07's stall came only late in full runs), and what one feature leaves for another (a tab open, a mode on, the
@@ -39,9 +47,9 @@ meets: a list's first fill of the session, held back 3 s (auto-sit's walk down O
 Last full run 2026-12-09, 18:56, on main at `996c13c` (build 0.1.0.1423; Claude Opus 5.5, the evening's dev session,
 24 commits after the one before): 119 steps, 82 minutes, 3240 of 3245. The misses: the scripts step's second Space and
 the three checks after it, as on 12-07 (66 of 66 alone after, both times: a full run's own, not the step's); and
-inventory's unboxing folder listing one of its two notecards, as on 11-27 (`docs/access.md` > Open threads; 67 of 67
-alone after). The one before, 2026-12-07, 19:18, on main at `14dca0a` (build 0.1.0.1396; Claude Opus 5.5, the evening's
-dev session, ten days and some 150 commits after the one before): all 119 steps in one session, 78 minutes, 3145 of 3151. The
+inventory's unboxing folder listing one of its two notecards, as on 11-27 (67 of 67 alone after; the app's, through
+LibreMetaverse's store, fixed 2026-12-12: `docs/inventory.md` > Loading). The one before, 2026-12-07, 19:18, on main
+at `14dca0a` (build 0.1.0.1396; Claude Opus 5.5, the evening's dev session, ten days and some 150 commits after the one before): all 119 steps in one session, 78 minutes, 3145 of 3151. The
 misses: **stopping a vehicle hadn't run since `9f4eeb3`** (2026-12-05), which put the drive-recording step's functions
 in the place of its `def` line and left its body unreachable after `replay_drive`'s return (the run's NameError;
 restored, 46 of 46 alone after); her own deletes' "half a second on is too soon" heard the other refusal ("That changed

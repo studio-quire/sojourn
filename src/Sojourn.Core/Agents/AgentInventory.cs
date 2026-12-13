@@ -91,6 +91,11 @@ public sealed class AgentInventory
         _life = ct;
         _loaded.Clear();
         lock (_walks) _walks.Clear();
+        if (c.Inventory.Store is { } store)
+        {
+            store.InventoryObjectAdded -= MakeChildList;
+            store.InventoryObjectAdded += MakeChildList;
+        }
         Loading = Task.Run(async () =>
         {
             try
@@ -121,6 +126,22 @@ public sealed class AgentInventory
             catch (OperationCanceledException) { }
             catch (Exception e) { _s.Log.LogWarning(e, "inventory load"); }
         }, ct);
+    }
+
+    /// <summary>
+    /// A folder's list of what's in it made as the folder comes into the store. LibreMetaverse 3.5.0 makes it on first
+    /// use without a lock (InventoryNode.Nodes) and handles each UpdateCreateInventoryItem, BulkUpdateInventory and
+    /// event-queue message on a thread of its own, so two things arriving at once into a folder nothing had listed yet
+    /// (Unbox's new folder, 2026-12-12, or any other just made and filled at once) could each make one, and the thing
+    /// put in the list that was dropped stayed in the store by id but out of the folder for the rest of the session: no
+    /// later listing or F5 puts it back, as the store takes it for one already there (a scratch repro: 243 of 5000 pairs
+    /// stored at once lost one, none with the list made first). The login's folders get theirs from the load's walk,
+    /// which lists each.
+    /// </summary>
+    static void MakeChildList(object? sender, InventoryObjectAddedEventArgs e)
+    {
+        if (e.Obj is InventoryFolder f && sender is LibreMetaverse.Inventory store && store.TryGetNodeFor(f.UUID, out var node))
+            _ = node.Nodes;
     }
 
     // ---------- fetching a subtree ----------

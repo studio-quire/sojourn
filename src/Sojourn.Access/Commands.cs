@@ -2443,10 +2443,14 @@ public sealed partial class Commands
     public Action? Links { get; set; }
 
     /// <summary>Said like the rest, for words that quote someone (a parcel's description, a route notecard's note): the
-    /// session log marks them so, and a log sent to the studio leaves them out.</summary>
+    /// session log marks them so, and a log sent to the studio leaves out the quoted part (<see cref="Theirs"/>), or the
+    /// whole line where none is marked.</summary>
     public Action<string>? Quote { get; set; }
 
     void Quoted(string text) => (Quote ?? _say)(text);
+
+    /// <summary>The quoted part of such a line marked, so the log leaves out only that.</summary>
+    static string Theirs(string words) => Sojourn.Core.Access.LineSources.Theirs(words);
 
     /// <summary>`//sendlog`: the window for sending a session's log to the studio (SendLog.cs).</summary>
     public Action? SendLog { get; set; }
@@ -2633,7 +2637,7 @@ public sealed partial class Commands
             {
                 if (stop.IsCancellationRequested) { Stopped(i, frame, $"Route stopped before step {step + 1} of {steps}. //route resume goes on; //route skip goes on without it."); return; }
                 var line = lines[i];
-                if (!IsCommand(line)) { Quoted($"Note: {line}"); continue; }
+                if (!IsCommand(line)) { Quoted($"Note: {Theirs(line)}"); continue; }
                 // seated already where the route walks to a seat and sits on it before a drive (she sat on her vehicle
                 // herself, maybe not where it was): straight on to the drive, which starts from the nearest of its track
                 string seated = "";
@@ -2711,7 +2715,7 @@ public sealed partial class Commands
         if (_routeAt is not { } paused) { _say("No route playing or paused, so no step to skip."); return; }
         var (name, lines, i, frame) = paused;
         // (stopped between steps: the notes before the next are read, as resuming would)
-        for (; i < lines.Count && !IsCommand(lines[i]); i++) Quoted($"Note: {lines[i]}");
+        for (; i < lines.Count && !IsCommand(lines[i]); i++) Quoted($"Note: {Theirs(lines[i])}");
         if (i >= lines.Count) { _routeAt = null; _say($"Route finished: {name}."); return; }
         var line = lines[i];
         var words = Split(line.TrimStart()[2..].TrimStart('/'));
@@ -3030,7 +3034,7 @@ public sealed partial class Commands
             var who = (p.Flags & ParcelFlags.UseAccessList) != 0 ? ", allowed list only" : (p.Flags & ParcelFlags.UseAccessGroup) != 0 ? ", its group only" : "";
             var visits = traffic.TryGetValue(p.LocalID, out var t) ? string.Create(CultureInfo.InvariantCulture, $", traffic {t:0}") : "";
             var listed = lists.TryGetValue(p.LocalID, out var l) ? $", {Count(l.Allowed, "allowed")} and {Count(l.Banned, "banned")}" : "";
-            var desc = string.IsNullOrWhiteSpace(p.Desc) ? "" : $": {p.Desc.Trim()}";
+            var desc = string.IsNullOrWhiteSpace(p.Desc) ? "" : $": {Theirs(p.Desc.Trim())}";
             return $"{(p.LocalID == here ? "Here, " : "")}{name}, {p.Area} square metres{who}{visits}{listed}{desc}.";
         });
         // the parcels' descriptions are their owners' words: the session log marks the line as quoting someone

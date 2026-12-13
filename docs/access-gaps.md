@@ -39,8 +39,9 @@ Sizes as in viewer-gaps: S a day or less, M a few days, L a week or more, for on
 Her friend, 2026-12-09 (`docs/access.md` > Watching films). Built 2026-12-10: the screens around her are listed
 (Alt+Shift+8), said (`//media`) and opened in her own browser, where her screen reader reads the page's buttons and the
 browser has the codecs our CEF lacks; why not in the app is in `docs/access-app.md` > Screens and web pages. Left:
-- Whether the pages at Seanchai Cinema and the Leopard Lounge work in a plain browser (a page could be made for viewers
-  only): her word, or a log naming their sites.
+- Whether the pages at Seanchai Cinema work in a plain browser (a page could be made for viewers only): her word, or a
+  log naming its site. The Leopard Prowl's TV (a plain video, 2026-12-10) and Amatsu Shima's parcel media (a live stream
+  page, heard in step with the room, 12-12) did.
 - Video a browser doesn't play (rtsp and the like), said as such. A radio given as a parcel's media rather than its
   music could play in the app's music stream. Neither asked for.
 

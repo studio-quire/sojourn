@@ -1467,7 +1467,7 @@ public sealed partial class MainForm
             place.Add($"traffic {pc.Int("traffic", 0)}");
             if (pc.Int("for_sale", 0) is var price and > 0) place.Add($"for sale for L${price}");
             said.Add(string.Join("; ", place) + ".");
-            if (pc.Str("desc") is { Length: > 0 } pd) { said.Add($"About it: {Ended(pd.Trim())}"); quotes = true; }
+            if (pc.Str("desc") is { Length: > 0 } pd) { said.Add($"About it: {LineSources.Theirs(Ended(pd.Trim()))}"); quotes = true; }
         }
         else said.Add($"In {region}; {r.Str("parcel_unknown") ?? "the place there couldn't be read"}.");
         said.Add($"{lm.Name} lands at {at}.");
