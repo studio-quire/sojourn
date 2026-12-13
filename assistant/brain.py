@@ -102,7 +102,7 @@ def label(model):
 # covers (show, media, ...), left out of its list; and single ops a tool covers (tools.py, moretools.py), so the list
 # holds only what client_api is for and each thing has one way to it
 HIDDEN_PUMPS = {"SojournAssistant", "LLViewerWindow", "SojournShow", "SojournMedia", "SojournCapture", "SojournReport", "SojournSearch",
-                "SojournEnvironment", "SojournVoice", "SojournReader", "SojournRelease"}
+                "SojournEnvironment", "SojournVoice", "SojournReader", "SojournRelease", "SojournDescribe"}
 HIDDEN_OPS = {(pump, op) for pump, ops in {
     "SojournLand": "parcel region covenant access allow unallow ban unban freeze buyPass buy set topScripts topColliders "
                    "returnObjects regionDebug terraform holdings",

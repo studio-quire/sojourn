@@ -45,6 +45,11 @@ public sealed record FrameRendererOptions
     /// the default probe is still taken whole). 0 takes captures whole, <see cref="ProbeCapturesPerFrame"/> a frame.</summary>
     public int ProbeFacesPerFrame { get; init; } = 2;
     public TimeSpan ProbeRefreshInterval { get; init; } = TimeSpan.FromMilliseconds(100);
+    /// <summary>On an integrated GPU (VulkanContext.Integrated, its video memory the PC's RAM): textures held to this many
+    /// bytes beyond everything else the process has on it, as the processor's are held to half its budget, and none past
+    /// <see cref="IntegratedMaxTexture"/> a side. 0: governed as a card's, against the driver's budget (the VR client).</summary>
+    public ulong IntegratedTextures { get; init; }
+    public int IntegratedMaxTexture { get; init; } = 1024;
     public ViewerRenderSettings Graphics { get; init; } = ViewerRenderSettings.Default;
     public Particles.ParticleSettings Particles { get; init; } = new();
     public Action<string>? Log { get; init; }
@@ -250,6 +255,10 @@ public sealed partial class FrameRenderer : IDisposable
     public string DeviceName => _gpu.Vk.DeviceName;
     /// <summary>Drawn on the processor (Gpu/SoftwareVulkan.cs).</summary>
     public bool Software => _gpu.Vk.Software;
+    /// <summary>Drawn on an integrated GPU (VulkanContext.Integrated).</summary>
+    public bool Integrated => _gpu.Vk.Integrated;
+    /// <summary>Its textures held to <see cref="FrameRendererOptions.IntegratedTextures"/> (an integrated GPU, and asked).</summary>
+    bool SharedMemory => Integrated && _opt.IntegratedTextures > 0;
     /// <summary>Device memory our allocator has taken from the driver (on the processor, the process's own memory);
     /// read from any thread for a log line.</summary>
     public ulong DeviceAllocated => _gpu.Vk.Allocator.TotalAllocated;
@@ -345,10 +354,13 @@ public sealed partial class FrameRenderer : IDisposable
         // leaves them as on a GPU, for comparing
         if (_gpu.Vk.Software && System.Environment.GetEnvironmentVariable("SOJOURN_SOFTWARE_TEXTURES") != "as-is")
             (_world.Textures.FewSizes, _world.Textures.MaxDimension) = (true, 512);
+        if (SharedMemory) _world.Textures.MaxDimension = Math.Min(_world.Textures.MaxDimension, _opt.IntegratedMaxTexture);
         _gpu.Renderer.Profiler.FrameDone = ms => _world.Governor.Gpu(ms);
         var (vramUsed, vramBudget) = _gpu.Vk.DeviceLocalBudget();
         _opt.Log?.Invoke($"video memory: {_gpu.Vk.DeviceLocalHeapBytes >> 20} MB, this process budgeted {vramBudget >> 20} MB" +
                          (_gpu.Vk.Software ? " (drawn on the processor: the PC's own memory, our allocations counted)"
+                          : SharedMemory ? $" (an integrated GPU: the PC's own memory; textures held to {_opt.IntegratedTextures >> 20} MB beyond the rest, " +
+                                           $"none past {_world.Textures.MaxDimension} a side)"
                           : _gpu.Vk.HasMemoryBudget ? "" : " (no VK_EXT_memory_budget: 85% of the heap assumed)") +
                          $", using {vramUsed >> 20} MB" + (LoadGovernor.TestBudget > 0 ? $"; testing with a budget of {LoadGovernor.TestBudget >> 20} MB" : "") +
                          $"; {_gpu.Bindless.MaxTextures} texture slots, {Bindless.MaxCubes} cube slots");
@@ -468,6 +480,14 @@ public sealed partial class FrameRenderer : IDisposable
         // against the whole, the rest alone (0.4-0.5 GB at the blind tester's club) kept every texture held and shrunk at
         // the top pressure with almost none resident, pictures blurred, sharper copies dropped (her log, 2026-11-01)
         if (Software) budget = Math.Max(budget, used - Math.Min(used, TextureBytes) + budget / 2 + (1UL << 30));
+        // an integrated GPU's driver budgets the PC's RAM as if it were a card's (15.5 GB of a 34 GB PC, where a crowded
+        // event took the view to 6.8 GB, 4.4 of it textures: a tester's log, 2026-12-12): textures held to their share
+        // beyond the rest (the target is the budget less a GB), the rest as it comes
+        else if (SharedMemory)
+        {
+            ulong held = used - Math.Min(used, TextureBytes) + _opt.IntegratedTextures + (1UL << 30);
+            budget = budget == 0 ? held : Math.Min(budget, held);
+        }
         var alloc = _gpu.Vk.Allocator;
         g.Memory(used, budget, _gpu.Vk.DeviceLocalHeapBytes, alloc.TotalAllocated > alloc.TotalUsed ? alloc.TotalAllocated - alloc.TotalUsed : 0);
     }
@@ -582,15 +602,24 @@ public sealed partial class FrameRenderer : IDisposable
             var lists = BuildCaptures(captures, c => c != null && c.Entry != probes?.DefaultEntry && _probes!.Defer(c, false));
             if (slicing && captures.Count == 1 && captures[0].Entry != probes?.DefaultEntry)
             {
-                _slice = new SlicedCapture(captures[0], lists[0]);   // starts this frame
+                _slice = new SlicedCapture(captures[0], lists[0]) { Built = _world.FrameNumber };   // starts this frame
                 captures.Clear();
                 lists.Clear();
             }
-            // fresh draws halfway through (a texture slot retired at the start is only reused three frames on), rather
-            // than every frame: a capture's draw list covers everything around it and cost several ms a time
-            else if (_slice != null && _slice.Step == 6) _slice.Lists = BuildCaptures(new List<ProbeCapture> { _slice.Capture })[0];
             var slice = _slice;
             int sliceTo = slice == null ? 0 : Math.Min(12, slice.Step + Governor.ProbeFaces(_opt.ProbeFacesPerFrame));
+            // fresh draws halfway through, rather than every frame (a capture's draw list covers everything around it and
+            // cost several ms a time), and before faces are drawn from draws over two frames old: they name texture slots
+            // as they were then, and a retired texture's slot goes back to the table five frames on (RenderWorld.RetireTexture),
+            // frames as the world counts them, which out of sight include its ticks between drawn frames, and here faces that
+            // waited for the GPU's spare time too. Past that, the draws sampled freed slots, whose images were gone: a card
+            // reads what's left there, an Intel GPU faults and loses its device (a tester's UHD, again and again, 2026-12-12;
+            // found by the validation layer's GPU-assisted checks and SOJOURN_CHECK_SLOTS, Claude Opus 5.5)
+            if (slice != null && slice.Built != _world.FrameNumber && (slice.Step == 6 || sliceTo > slice.Step && _world.FrameNumber - slice.Built > 2))
+            {
+                slice.Lists = BuildCaptures(new List<ProbeCapture> { slice.Capture })[0];
+                slice.Built = _world.FrameNumber;
+            }
             var arenaCaptures = slice == null ? captures : captures.Append(slice.Capture).ToList();
             var arenaLists = slice == null ? lists : lists.Append(slice.Lists).ToList();
             double probeMs = Stopwatch.GetElapsedTime(tProbe).TotalMilliseconds;
@@ -1403,6 +1432,7 @@ public sealed partial class FrameRenderer : IDisposable
         public readonly ProbeCapture Capture = capture;
         public CaptureLists Lists = lists;
         public int Step;
+        public long Built;   // the world's frame its draws were built in
     }
 
     SlicedCapture? _slice;

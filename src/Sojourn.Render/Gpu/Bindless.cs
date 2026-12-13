@@ -151,6 +151,7 @@ public sealed unsafe class Bindless : IDisposable
             slot = -1;
             if (MaxTextures - (_nextTex - _freeTex.Count) <= keepFree) return false;
             slot = _freeTex.Count > 0 ? _freeTex.Pop() : _nextTex++;
+            if (_isFree != null) _isFree[slot] = false;
             return true;
         }
     }
@@ -168,7 +169,33 @@ public sealed unsafe class Bindless : IDisposable
         }
     }
 
-    public void FreeTexture(int slot) { lock (_lock) _freeTex.Push(slot); }
+    /// <summary>A texture slot let go, its image gone or going with it. Its descriptor is pointed at the grey fallback
+    /// first, so a draw still naming the slot samples grey rather than the freed image's memory: an Intel GPU faults on
+    /// that and loses its device (a tester's UHD, again and again at arrivals and pictures, 2026-12-12), where a card
+    /// reads what was left there. The validation layer's GPU-assisted checks found draws sampling such slots: a sliced
+    /// probe capture's, built frames before (now rebuilt in time: FrameRenderer); this is for anything else that might
+    /// (Claude Opus 5.5, 2026-12-12; docs/performance.md > Sojourn Access on a small PC > An integrated GPU).</summary>
+    public void FreeTexture(int slot)
+    {
+        if (_fallback is { } grey && slot > Grey) Write(slot, grey.ImageView, grey.Sampler);
+        lock (_lock)
+        {
+            _freeTex.Push(slot);
+            if (_isFree != null) _isFree[slot] = true;
+        }
+    }
+
+    DescriptorImageInfo? _fallback;   // slot 3's (Frame/Luts.cs writes it first)
+    public void DropFallback() => _fallback = null;
+
+    // testing (SOJOURN_CHECK_SLOTS=1, Renderer.CheckSlots): which texture slots are free now, and where each was last
+    // given up
+    readonly bool[]? _isFree = System.Environment.GetEnvironmentVariable("SOJOURN_CHECK_SLOTS") == "1" ? new bool[TextureCeiling] : null;
+    public bool IsFree(int slot) => _isFree != null && slot >= 0 && slot < _isFree.Length && Volatile.Read(ref _isFree[slot]);
+    readonly string?[]? _retiredBy = System.Environment.GetEnvironmentVariable("SOJOURN_CHECK_SLOTS") == "1" ? new string?[TextureCeiling] : null;
+    /// <summary>Testing: where a slot was last given up (its owner's stack), for the stale-slot check's line.</summary>
+    public void NoteRetired(int slot) { if (_retiredBy != null && slot >= 0 && slot < _retiredBy.Length) _retiredBy[slot] = System.Environment.StackTrace; }
+    public string? RetiredBy(int slot) => _retiredBy != null && slot >= 0 && slot < _retiredBy.Length ? _retiredBy[slot] : null;
     public void FreeCube(int slot) { lock (_lock) _freeCube.Push(slot); }
 
     /// <summary>Shadow maps live in their own small array (binding 2) with the depth-compare sampler.</summary>
@@ -177,6 +204,7 @@ public sealed unsafe class Bindless : IDisposable
     public void Write(int slot, ImageView view, Sampler sampler, ImageLayout layout = ImageLayout.ShaderReadOnlyOptimal, bool cube = false, uint? binding = null)
     {
         var info = new DescriptorImageInfo(sampler, view, layout);
+        if (slot == Grey && !cube && binding == null) _fallback ??= info;
         var w = new WriteDescriptorSet
         {
             SType = StructureType.WriteDescriptorSet,

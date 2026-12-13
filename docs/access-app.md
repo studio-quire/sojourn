@@ -3699,7 +3699,9 @@ their names; for an object, its own description, floating text and owner; for he
 people and named things around.
 
 What the model gets (SojournDescribe, `Sojourn.Session/Offscreen/DescribeApi.cs`, and the `describe` tool,
-`assistant/describe.py`, offered only in this app):
+`assistant/describe.py`, offered only in this app; SojournDescribe isn't listed or taken through `client_api`, whose
+answers are text, so its pictures came back there as base64 a model can't see, and one told the tester its picture of
+her "didn't come through", 2026-12-12):
 - Pictures aimed at the subject from cameras of their own, not the avatar's view. A person (or you): whole and from
   the waist up from their front, their back too when rich, other people left out of those pictures. An object from
   your side and a little above; one you're sitting on (a vehicle you ride or drive) from outside, ahead and to the
@@ -3757,14 +3759,23 @@ What the model gets (SojournDescribe, `Sojourn.Session/Offscreen/DescribeApi.cs`
     face as the wearer's bake) and shapes still arriving, and what's two levels or more blurrier than the picture
     wants unless memory is holding sharper copies back (`FrameRenderer.LoadOf`, Render's `RegionScene.Load.cs`,
     `Avatars.Load.cs`); only faces a view asked for lately count, so a part never in view isn't waited for. At most
-    12 s a batch on a GPU, 30 s on the processor, and 4 s (8 s) without any of it arriving (once a picture has given
-    up on something, the batch's later pictures 1 s, or 2 s). A picture with no subject
+    12 s a batch on a GPU, 30 s on the processor, and 4 s (8 s) without any of it arriving once some of it has (once
+    a picture has given up on something, the batch's later pictures 1 s, or 2 s). A look none of which has begun
+    arriving (no surface of it coloured, and no less of it waited for than at first) is waited for up to the whole 12 s
+    (30 s): a view just started again after a lost GPU, or a place just arrived in, asks for everything in view at once,
+    and the subject's textures wait their turn (Claude Opus 5.5, 2026-12-12: on a tester's Intel UHD a picture of her 4.8
+    s after the view started again had 0 of her 626 surfaces coloured, the stall rule ending it; a minute later 620). On
+    the local grid with `SOJOURN_OFFSCREEN_LOSE_AFTER` and `SOJOURN_TEST_HOLD_LOOK=Tester:8`, a description of the tester
+    asked as the view came back: before, taken at 4.0 s as a loading cloud; after, 8.2 s, all there. A picture with no subject
     (here's four) waits the same way for the people and things filling it within 25 m, found once the place has settled.
-    The log says how long it waited and what it still lacked.
+    The log says how long it waited and what it still lacked, and "none of it begun arriving" when so.
   - Each picture says what of the subject's look had loaded (`subject_look`): fully loaded (colours real), blurry on
     named things, or which worn things' colours hadn't loaded, which are partly loaded or not drawn yet, the skin's bakes,
     a loading cloud, a stand-in, with "most of it hadn't loaded" when it's so (a person: more than half of what they wear
-    in view, their body's bakes counting as one; a thing: more than half its surfaces); each thing seen in it whose look hadn't
+    in view, their body's bakes counting as one; a thing: more than half its surfaces), and then, when none of it was
+    given up on (no bake or texture that never came), that it was still arriving in this view, not a sign of anything
+    wrong with the look, and nothing needs fixing (no rebake: a model asked for one for the tester's own avatar, whose
+    bakes were all in, 2026-12-12); each thing seen in it whose look hadn't
     arrived says so (`look`). The count of everything in view still loading is the log's alone: said to the model on a
     busy place it was thousands of far things, so every picture looked unfinished, or none did.
   - The describer (`describer.py` HOW > Loading) never names a colour, pattern or material for a surface said not to
@@ -4344,6 +4355,22 @@ it).
   copy, then counted as a frame for freeing what was retired, so after a few ticks a waiting copy named a destroyed
   image; lavapipe crashed on it (an access violation in its copy commands, twice in a dozen sessions). `Tick` now sends
   what it staged at once. The VR client never uses the software driver.
+  **On an integrated GPU** (Claude Opus 5.5, 2026-12-12, after a tester's Intel UHD at a crowded event; what her log
+  showed: `docs/performance.md` > Sojourn Access on a small PC > An integrated GPU): its video memory is the PC's own,
+  which the driver budgets as a card's (15.5 GB of her 34 GB), so textures are held to a sixteenth of the PC's memory
+  beyond everything else on it (512 MB on 8 GB, 1 GB from 16 GB: `FrameRendererOptions.IntegratedTextures`, set by
+  `OffscreenRenderer.IntegratedTextures`; the VR client leaves it 0 and is governed as on a card), none past 1024 a side;
+  and no shadows, as on the processor (`SOJOURN_SOFTWARE_SHADOWS=1` keeps them on either). On any GPU, a frame between
+  pictures (idle, or while the assistant works) is followed by at least three times its length before the next
+  (`FrameRest`), so they take at most a quarter of the GPU's time however slow (on a card they're 10-30 ms and the rate
+  holds). The start lines say it: "the view out of sight is up on Intel(R) UHD Graphics (integrated graphics: no
+  shadows): 2 frames a second at 640 px between pictures, at most a 25% share of the GPU's time" and "video memory: ...
+  (an integrated GPU: the PC's own memory; textures held to 1024 MB beyond the rest, none past 1024 a side)", and the
+  governor's line has the budget and target that follow from it. `SOJOURN_TEST_INTEGRATED=1` takes any GPU for one.
+  Her UHD's lost devices most likely came from a renderer bug, not her GPU's load: a sliced probe capture's draws
+  outlived the texture slots they named, ticks between drawn frames counting as frames, and an Intel GPU faults on a
+  freed slot where a card reads what's left (fixed: same section of `docs/performance.md`; `SOJOURN_CHECK_SLOTS=1` checks
+  every draw for slots let go).
 - **HUDs out of sight** (Claude Opus 5.5, 2026-11-01; `Offscreen/OffscreenRenderer.Hud.cs`, Session's `Hud/`, Render's
   `FrameRenderer.RenderHud`): the person's HUDs on a 16:9 screen (the shape most are laid out on; the VR client's
   headset board is the same), never drawn between pictures. A pick, a face list or a press places them and builds

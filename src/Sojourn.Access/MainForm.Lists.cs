@@ -381,7 +381,10 @@ public sealed partial class MainForm
         try
         {
             var people = await _ops.PeopleAsync(_set.PeopleRange);
-            var items = people.Select(p => (Text: $"{p.Name}, {_ops.Where(p.Pos)}", Key: p.Id.ToString(), Tag: (object)p)).ToList();
+            // someone she has blocked is still there, so still listed (walking into them otherwise), said as blocked: the
+            // blind tester blocked five and still found them looking round, not knowing whether that was right (2026-12-12)
+            var mutes = Host?.Session.Mutes;
+            var items = people.Select(p => (Text: $"{p.Name}, {_ops.Where(p.Pos)}{(mutes?.IsMuted(p.Id) == true ? ", blocked" : "")}", Key: p.Id.ToString(), Tag: (object)p)).ToList();
             foreach (var l in lists)
             {
                 await ListDelay(l);

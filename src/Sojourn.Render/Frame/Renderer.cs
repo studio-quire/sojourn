@@ -675,6 +675,35 @@ public sealed unsafe partial class Renderer : IDisposable
         internal List<uint> Impostors = null!;
     }
 
+    /// <summary>Testing (SOJOURN_CHECK_SLOTS=1): each draw's material checked for texture slots let go, whose image is
+    /// gone (a GPU that faults on reading freed memory, as an Intel one does, loses its device on it), logged once a slot.</summary>
+    static readonly bool CheckSlots = System.Environment.GetEnvironmentVariable("SOJOURN_CHECK_SLOTS") == "1";
+    readonly HashSet<int> _staleSaid = new();
+
+    void CheckStale(DrawList dl)
+    {
+        const uint Bit = PersistentTable<GpuInstance>.Bit;
+        var lists = new (string Name, List<DrawCmd> Cmds)[]
+        {
+            ("opaque", dl.Opaque), ("two-sided", dl.OpaqueTwoSided), ("fullbright", dl.Fullbright), ("alpha", dl.Alpha), ("glow", dl.Glow),
+            ("alpha glow", dl.AlphaGlow), ("water", dl.Water), ("rigged alpha", dl.RiggedAlpha), ("avatar alpha", dl.AvatarAlpha.Select(a => a.Cmd).ToList()),
+        }.Concat(dl.ShadowCasters.Select((l, i) => ($"shadow {i}", l)))
+         .Concat(dl.Captures.SelectMany(c => new[] { ("impostor capture", c.Opaque), ("impostor capture", c.TwoSided) }));
+        foreach (var (name, cmds) in lists)
+            foreach (var c in cmds)
+            {
+                bool pi = (c.Instance & Bit) != 0;
+                ref readonly var inst = ref pi ? ref Persistent!.Value.Instances[(int)(c.Instance & ~Bit)] : ref CollectionsMarshal.AsSpan(dl.Instances)[(int)c.Instance];
+                bool pm = (inst.Material & Bit) != 0;
+                ref readonly var m = ref pm ? ref Persistent!.Value.Materials[(int)(inst.Material & ~Bit)] : ref CollectionsMarshal.AsSpan(dl.Materials)[(int)inst.Material];
+                foreach (var (what, slot) in new[] { ("diffuse", m.Diffuse.Index), ("normal", m.Normal.Index), ("specular", m.Specular.Index), ("emissive", m.Emissive.Index) })
+                    if (_bindless.IsFree(slot) && _staleSaid.Add(slot))
+                        Log?.Invoke($"stale texture slot: a {name} draw samples slot {slot} ({what}), let go: material flags 0x{m.Flags:x}" +
+                                    $" ({(pm ? "persistent" : "this frame's")}), instance {(pi ? "persistent" : "this frame's")}, object {inst.ObjectId}" +
+                                    (_bindless.RetiredBy(slot) is { } by ? $"; given up at {by}" : ""));
+            }
+    }
+
     /// <summary>A stretch of the alpha pass: blended faces (Batches) or particle quads [Start, Start + Count).</summary>
     internal readonly record struct AlphaStep(List<IndirectBatch>? Batches, int Start, int Count);
 
@@ -726,6 +755,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
     public FrameDraws Upload(FrameArena arena, DrawList dl, (float Height, bool CameraUnder)? water = null)
     {
+        if (CheckSlots) CheckStale(dl);
         ulong baseAddr = arena.Device.Address;
         // with water in view, the blended faces split by its plane as the viewer's two alpha pools do
         // (LLDrawPoolAlpha::renderAlpha: a face goes in each pool its bounds reach into, clipped there by waterSign)

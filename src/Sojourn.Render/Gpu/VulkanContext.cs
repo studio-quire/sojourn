@@ -54,6 +54,11 @@ public sealed unsafe class VulkanContext : IDisposable
     public bool HasMemoryBudget { get; }
     /// <summary>Draws on the processor (a software driver: SoftwareVulkan).</summary>
     public bool Software => Properties.DeviceType == PhysicalDeviceType.Cpu;
+    /// <summary>An integrated GPU: its "video memory" is the PC's own RAM, which its driver budgets as if it were a card's
+    /// (an Intel UHD's: 15.5 GB of a 34 GB PC). SOJOURN_TEST_INTEGRATED=1 takes any GPU for one, for checking what the
+    /// renderer does on one from a PC with a card.</summary>
+    public bool Integrated => !Software && (Properties.DeviceType == PhysicalDeviceType.IntegratedGpu || TestIntegrated);
+    static readonly bool TestIntegrated = System.Environment.GetEnvironmentVariable("SOJOURN_TEST_INTEGRATED") == "1";
     readonly ulong _softwareBudget;
     public bool Validation { get; }
     public GpuAllocator Allocator { get; }

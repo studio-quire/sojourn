@@ -607,6 +607,48 @@ drew rather than at start, and 30 were never made. Her own sessions will differ 
 the memory line says how many are made). `SOJOURN_DEFER_PIPELINES=0` makes them up front, for comparing. On a GPU
 nothing changed (its driver compiles at creation, so a pipeline made late would be a hitch in the headset).
 
+#### An integrated GPU
+
+(Claude Opus 5.5, 2026-12-12.) A sighted-assisted blind tester's PC, 34 GB and an Intel UHD with the view on it, at a
+crowded event region (0.1.0.1468, her log of 2026-12-12 evening):
+- **Memory**: "video memory: 16256 MB, this process budgeted 15488 MB": the driver budgets the PC's RAM as a card's, so
+  nothing held the view. The app's native memory (the memory line's "the rest") went 0.9 GB at 15:37 to 8 GB by 16:37,
+  the governor's line then "vram 6.8 GB in use of 15.1 (textures 4.4, geometry 0.8)".
+- **Frames**: 300-400 ms for most of an hour at the idle rate, back to back and faster while the assistant worked; at
+  16:37:24 42,710 draws, 63.2 million triangles into shadows against 1.2 million in the picture.
+- **Lost devices**: about 25 in her logs of 2026-12-04 to 12-12 ("vkQueueSubmit failed: ErrorDeviceLost", three in ten
+  minutes sending the view to the processor twice). Not where frames were heaviest: most came with light ones (22-90 ms,
+  0.6 GB) within a second or two of a teleport's arrival, a login, a description's pictures, or the view starting again
+  after a loss (lost again within a second of starting, six times), always at a submit after a frame whose own wait had
+  returned. That reads as a fault more than a timeout.
+
+What it was (found on the local grid with this PC's RTX 5070, not on an Intel GPU): Khronos' validation layer with its
+GPU-assisted checks (`local/vulkan-validation/layer` through the loader: `VK_ADD_LAYER_PATH`, `VK_INSTANCE_LAYERS=
+VK_LAYER_KHRONOS_validation`, `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1`, `VK_KHRONOS_VALIDATION_LOG_FILENAME`), over a
+session that lost its GPU (`SOJOURN_OFFSCREEN_LOSE_AFTER`), described the person and teleported three times, reported
+draws sampling a texture slot whose image had been destroyed, in both of two runs. `SOJOURN_CHECK_SLOTS=1` (Render's
+`Renderer.CheckStale`: every draw's material checked against the slots let go, with where each was given up) named them:
+a sliced reflection probe capture's draws, built as the capture began and drawn over its next frames, while a texture's
+sharper copy, uploaded in a tick between drawn frames, retired its old slot, which goes back to the table five world
+frames on; out of sight the ticks count as frames (`FrameRenderer.Tick`), so the capture's draws outlived the slots they
+named. A card reads what was left in that memory; an Intel GPU faults and Windows takes the device. It fits her losses:
+captures run whenever a place is new to the view (an arrival, a login, the view started again) or a picture's midday sky
+wants probes of its own, just when textures are sharpening most. Fixed: a slice's draws are built again before faces are
+drawn from ones over two world frames old (the VR client's slices are unchanged unless a face waits for the GPU's spare
+time, which had the same hole). With the view at 0.3 frames a second (`access_view_rate`, many ticks between frames), a
+loss, a description and three teleports: 16 draws on freed slots before, none after. And a slot let go now points at the
+grey fallback first (`Bindless.FreeTexture`), so a draw anywhere still naming one samples grey, not freed memory. Her
+next logs say whether that was all of it.
+
+Changed for an integrated GPU (`docs/access-app.md` > How it fits > On an integrated GPU): textures held to a sixteenth
+of the PC's memory beyond the rest (512 MB to 1 GB), none past 1024 a side; no shadows; and on any GPU, frames between
+pictures at most a quarter of its time (`FrameRest`). `SOJOURN_TEST_INTEGRATED=1` takes this PC's card for one: the
+governor's budget and target came out as the rest plus 2 GB and 1 GB, shadows at 0. Left as it was: the draw distance,
+the person's (hers 128 m: 2,435 objects drawn of 24,217), the next lever if her frames stay long without shadows; and
+reflection probes (a few percent of a frame on a card). Her next log should say "an integrated GPU" in the video memory
+line, textures about 1 GB and "the rest" near 3 GB at a crowded place rather than 8, "0.0M in shadows", how long her
+frames run now, and whether the device is still lost.
+
 ## Threads
 
 Since 2026-10-27 (the user: no good reason for work to be on the render thread). How the frame is laid out:
@@ -827,7 +869,9 @@ planning 4-14, growing with the objects in range and with assets still loading, 
   to the governor's impostor trim (2026-10-29: a second trigger would make more avatars impostors than the user agreed to).
 - **Time budgets for resolving and uploads** (the governor's table), with an out-of-date object drawn as it was for up
   to two frames and new objects over 16 m away waiting a frame, so near ones resolve first.
-- **Probe captures**: pooled draw lists, rebuilt at a capture's start and halfway rather than every frame; objects under
+- **Probe captures**: pooled draw lists, rebuilt at a capture's start and halfway rather than every frame, and before
+  faces are drawn from lists over two world frames old (they name texture slots, which retirement frees five frames on:
+  Sojourn Access on a small PC > An integrated GPU); objects under
   a pixel of a 256-pixel face left out; one capture at a time, two of its twelve face renders a frame (a whole capture
   had added ~1-4 ms to one frame).
 - **Terrain** surfaces (10-17 ms) and patch meshes (8-28 ms) build off the render thread, on the view's loading threads

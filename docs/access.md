@@ -2445,7 +2445,11 @@ she'd blocked wrong and sent `tester-20261213T013908-327f82` (16:20 to 20:39, he
 gestures and saw what they said). Read (Claude Opus 5.5): no block in it (no "Blocked NAME" answer, nothing by the
 assistant); gesture spam at a group's car tour from about 19:09 (her words to friends), and at 20:05 she told one she'd
 blocked. Told her (#643): nobody was blocked this session, Control+Shift+Y to see who is, Alt+3, the Applications key
-and K, or //block NAME. Waiting on whether someone listed still came through.
+and K, or //block NAME. Her next log (`tester-20261213T025551-a71976`, 1449, sent 21:55, her note: blocked them the
+way we said; doesn't hear them but still finds them looking round, not sure how viewers do it): five blocks at 21:51
+by //block, nothing from any of them after. Told her (#650) that's as viewers have it, still there so still listed;
+she was glad (#651). Built (fbb523e): People nearby says ", blocked" after someone she's blocked; the blocking step
+checks the row (59 of 59: "Access Visitor, 1 metre, four o'clock, blocked").
 - Read with `tools/ridelog.py`: seven rides, 116 seated crossings, 4 not clean. The Christmas Rusher, Sinica to Bhaga,
   53 crossings, no start-over (Spini's reply +1101 ms, Sabre's pool 541 ms). Her own car, Blind Driver, on the Fuzzy
   Explorers' tour after her partner: its script started over once, into Minoa (20:10:11, the seat first sent +2314 ms,
@@ -2476,6 +2480,8 @@ and K, or //block NAME. Waiting on whether someone listed still came through.
   reached us from 5 s before it was queued to a second after it ran. Every `pool:` line ends with when the work ran.
   Staged with the pool held 2.5 s of every 3: the kart's crossing into Atelier East got its line, its CrossedRegion
   reaching us 1.3 s into the stall.
+- All three, and the group details' "To join, type //join." (her friend's, below), in 0.1.0.1478 (package check 55 of 55),
+  sent to her (#649) in place of 1468, which she hadn't put in (#648), a log asked for from any ride with a start-over.
 - Favorites stayed after the ride (14 at 18:38): the second grant's fix of 12-10 holds on Second Life. But 65 of her
   crossings logged "asked its seed 3 times and its grant still lacks CreateTaskInventoryItem": a capability one region
   granted and most don't, so nearly every crossing asks the seed three times more for nothing. Built (3b5597f, an agent
@@ -2498,6 +2504,36 @@ description. Open: why the details were left out whole. No charter is marked in 
 line is checked against others' words, and a group name someone typed out in chat (a DJ naming their group) would
 catch it; not verified (the others' words aren't in a sent log). Group names could be excused as things' names are
 (`LogShare.Echo`'s objectNames), if a log shows it again.
+
+### Whether her body showed, and the view out of sight on her Intel UHD (her friend, 0.1.0.1468, 2026-12-12 evening)
+
+On the line (#157): she couldn't tell whether her whole body was showing, asking the assistant, with
+`tester-friend-3-20261213T024011-633626` (the same session, to 16:39). Read (Claude Opus 5.5): her look was whole (bakes
+5 of 5, 7 things worn). At 16:37:24 the view out of sight on her Intel UHD was drawing 370 ms frames (42,710 draws,
+63.2M triangles in shadows; "vram 6.8 GB in use of 15.1", textures 4.4); it lost its device at 16:37:30 and 16:37:33
+(and 15:40), started from nothing, and the first picture of her waited 4.8 s, the look's stall rule ending it with 0 of
+626 surfaces coloured. The assistant (Haiku 5.5) said its picture didn't come through and asked for a rebake she didn't
+need; a minute later 620 of 626 had arrived and its description was right. Told her (#158). The app's native memory grew
+0.9 to 8 GB in her hour there: an integrated GPU's "video memory" is the PC's RAM, budgeted as a card's (15.5 GB), where
+the processor's view is held to 1 GB. An agent of this session is on all three (the budget, the frames that lose the
+device, a picture taken before its subject's look has begun).
+- Built (b9223f5, an agent of the evening's session, Claude Opus 5.5): her UHD's lost devices most likely weren't its
+  load. Of some 25 in her logs since 12-04, most came with light frames within a second or two of an arrival, a login, a
+  description's pictures or the view starting again, six within a second of a restart. On the local grid, Vulkan's
+  GPU-assisted validation and a new check (`SOJOURN_CHECK_SLOTS=1`) found a sliced reflection probe capture's draws
+  sampling texture slots already freed (out of sight, the ticks between frames count toward a retired slot's five
+  frames); a card reads what's left there, an Intel GPU faults. Fixed (16 such draws before, none after), and a freed
+  slot points at grey. On an integrated GPU (`SOJOURN_TEST_INTEGRATED=1` stages one): textures held to a sixteenth of
+  the PC's memory beyond the rest (1 GB on hers), none past 1024; no shadows; and on any GPU frames between pictures
+  take at most a quarter of its time. A picture whose subject's look hasn't begun arriving waits the batch's whole 12 s
+  rather than 4 (her restart on the local grid: a loading cloud at 4.0 s before, all there at 8.2 s after);
+  `subject_look` says a look still arriving needs nothing fixed; SojournDescribe through `client_api` is refused (Haiku
+  had got her pictures as base64 text there and said they "didn't come through"). The describing steps 55 of 55; the
+  VR client built after (its renderer shares the slot and capture changes). `docs/performance.md` > Sojourn Access on a
+  small PC > An integrated GPU. Not run on an integrated GPU: her next log says ("an integrated GPU" on the video memory
+  line, "the rest" near 3 GB at a crowded place, 0.0M in shadows, her frames' length, and whether the device is lost).
+  Left: a harmless race in `tilecull.comp` (threads writing the same 1 to `sEnv`), the view's status reading "running"
+  while a lost one is let go, and why her first describe turn ended in error_during_execution.
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 

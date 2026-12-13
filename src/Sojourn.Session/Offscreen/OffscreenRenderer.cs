@@ -102,6 +102,17 @@ public sealed partial class OffscreenRenderer : IDisposable
 
     /// <summary>Idle frames a second (0: only when a picture, touch or ray needs one; the world is still kept current).</summary>
     public double IdleHz { get; set; } = 2;
+    /// <summary>After an idle or busy frame, at least this many times its length before the next, so frames between
+    /// pictures take at most a quarter of the GPU's time however slow they are: a tester's Intel UHD at a crowded event
+    /// drew 300-700 ms frames back to back at the idle rate and faster while the assistant worked (2026-12-12), with the
+    /// PC's own screen on the same GPU. On a card they're 10-30 ms, so the rate holds.</summary>
+    const double FrameRest = 3;
+
+    /// <summary>What textures may hold on an integrated GPU, beyond everything else (FrameRendererOptions.IntegratedTextures):
+    /// a sixteenth of the PC's memory, from the processor's 512 MB (on an 8 GB PC) to 1 GB (16 GB and more). Pictures
+    /// are 1280 px at most, and memory short brings down the smallest on screen first, the subject last.</summary>
+    static ulong IntegratedTextures() =>
+        Math.Clamp((ulong)Math.Max(0, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes) / 16, 512UL << 20, 1UL << 30);
     /// <summary>The idle frames' longer side, pixels (4:3).</summary>
     public int IdleSize { get; set; } = 640;
     /// <summary>Frames a second while the assistant works on a request.</summary>
@@ -323,6 +334,8 @@ public sealed partial class OffscreenRenderer : IDisposable
                 // a quarter of the client's mesh bytes held too: it builds a LOD now and then, not every frame, and the
                 // bytes are on disk (a three-hour ride held 200 MB of them, on an 8 GB PC)
                 MeshBytesBudget = 64L << 20,
+                // on an integrated GPU, whose video memory is the PC's RAM, textures held to their share of it
+                IntegratedTextures = IntegratedTextures(),
                 Log = m => _log(m),
             };
             FrameRenderer r;
@@ -359,7 +372,8 @@ public sealed partial class OffscreenRenderer : IDisposable
             State = "running";
             _log(r.Software
                 ? $"the view out of sight is up on {r.DeviceName}, drawing on the processor: pictures only when asked for, no frames between them"
-                : $"the view out of sight is up on {r.DeviceName}: {IdleHz:0.#} frames a second at {IdleSize} px between pictures");
+                : $"the view out of sight is up on {r.DeviceName}{(r.Integrated ? " (integrated graphics: no shadows)" : "")}: " +
+                  $"{IdleHz:0.#} frames a second at {IdleSize} px between pictures, at most a {1 / (1 + FrameRest):0%} share of the GPU's time");
             return true;
         }
         catch (NoUsableGpuException e) when (_softwareManifest == null && SoftwareVulkan.Find() is { } manifest)
@@ -552,8 +566,10 @@ public sealed partial class OffscreenRenderer : IDisposable
         }
         long t0 = Stopwatch.GetTimestamp();
         Render(r, req);
-        if (Stopwatch.GetElapsedTime(t0).TotalMilliseconds is var took and > 500) _log($"the view out of sight: a slow frame, {took:0} ms");
-        if (glance == null) _nextIdle = Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency / Math.Max(hz, 0.05));
+        double took = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        if (took > 500) _log($"the view out of sight: a slow frame, {took:0} ms");
+        if (glance == null)
+            _nextIdle = Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * Math.Max(1 / Math.Max(hz, 0.05), took * FrameRest / 1000));
     }
 
     /// <summary>On the processor, two seconds after it's up: one frame ahead from the eyes drawn at once with whatever has
@@ -652,8 +668,9 @@ public sealed partial class OffscreenRenderer : IDisposable
         // no shadows on the processor: drawing every caster into four sun cascades and a far map was half of each picture
         // there (a tester's busy place: 3 million triangles, 0.5 s of a 1 s frame) and a share of the first one's compiling,
         // and a description wants colours, shapes, text and looks, which sunlight without shade shows as well
-        // (SOJOURN_SOFTWARE_SHADOWS=1 keeps them, for comparing)
-        q.Shadows = q.ProjectorShadows = whole && (!r.Software || SoftwareShadows);
+        // (SOJOURN_SOFTWARE_SHADOWS=1 keeps them, for comparing). Nor on an integrated GPU: at a crowded event a
+        // tester's Intel UHD drew 63 million triangles a frame into them against 1.2 million in the picture (2026-12-12)
+        q.Shadows = q.ProjectorShadows = whole && (!r.Software && !r.Integrated || SoftwareShadows);
         bool first = _appliedTo == null, changed = first || _unseen != unseen;
         (_unseen, _appliedTo) = (unseen, r);
         if (!changed) return;
