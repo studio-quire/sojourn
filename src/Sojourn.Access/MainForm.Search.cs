@@ -320,7 +320,7 @@ public sealed partial class MainForm
         if (r["member"]?.GetValue<bool>() != true && r["open_enrollment"]?.GetValue<bool>() == true)
         {
             _joinable = (id, r.Str("name") ?? name);
-            join = " //join joins it.";
+            join = " To join, type //join.";
         }
         if (r["member"]?.GetValue<bool>() == true && await WornTitleAsync(id) is { } title) mine += $" Your title: {title}.";
         var founder = r.Str("founder") is { Length: > 0 } fd ? $" Founded by {fd}." : "";

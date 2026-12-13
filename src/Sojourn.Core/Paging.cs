@@ -37,8 +37,9 @@ public static class Paging
 
     /// <summary>A thread of this process as Windows' scheduler had it at a read: <paramref name="State"/> (KTHREAD_STATE:
     /// 1 ready, 2 running, 5 waiting...) and, waiting, <paramref name="WaitReason"/> (KWAIT_REASON); its processor time
-    /// so far in 100 ns units.</summary>
-    public readonly record struct OsThread(int State, int WaitReason, long Cpu);
+    /// so far in 100 ns units, in the kernel and in user mode (counted at the clock's ticks, 15.6 ms apart); and how many
+    /// times it has been switched to.</summary>
+    public readonly record struct OsThread(int State, int WaitReason, long Kernel, long User, long Switches);
 
     static readonly object Gate = new();
     static nint _buf;
@@ -54,7 +55,7 @@ public static class Paging
     // SYSTEM_PROCESS_INFORMATION (x64), as phnt has it, and the SYSTEM_THREAD_INFORMATION entries after it
     const int OffNext = 0x00, OffThreads = 0x04, OffPrivateWs = 0x08, OffHardFaults = 0x10, OffCreate = 0x20, OffPid = 0x50,
         OffParent = 0x58, OffFaults = 0x80, OffWs = 0x90, OffCommit = 0xB8, ProcessSize = 0x100;
-    const int ThreadSize = 0x50, OffKernel = 0x00, OffUser = 0x08, OffTid = 0x30, OffState = 0x44, OffWaitReason = 0x48;
+    const int ThreadSize = 0x50, OffKernel = 0x00, OffUser = 0x08, OffTid = 0x30, OffSwitches = 0x40, OffState = 0x44, OffWaitReason = 0x48;
     const int SystemProcessInformation = 5;
     const uint StatusInfoLengthMismatch = 0xC0000004;
 
@@ -119,7 +120,8 @@ public static class Paging
                         {
                             nint t = e + ProcessSize + i * ThreadSize;
                             threads[(int)Marshal.ReadIntPtr(t, OffTid)] = new OsThread(Marshal.ReadInt32(t, OffState),
-                                Marshal.ReadInt32(t, OffWaitReason), Marshal.ReadInt64(t, OffKernel) + Marshal.ReadInt64(t, OffUser));
+                                Marshal.ReadInt32(t, OffWaitReason), Marshal.ReadInt64(t, OffKernel), Marshal.ReadInt64(t, OffUser),
+                                (uint)Marshal.ReadInt32(t, OffSwitches));
                         }
                         // (a layout that doesn't fit wouldn't have this thread, running as it reads)
                         return threads.TryGetValue(GetCurrentThreadId(), out var self) && self.State == 2 ? threads : null;

@@ -722,7 +722,8 @@ Since then (Claude Opus 5.5). One crossing of 118 on the blind tester's ride tha
 what held the threads. Now work still waiting in the pool after half a second (`PoolLag.Stalled`) has Access read every
 thread from a snapshot of the process (`PoolWatch`, on the snapshot code it shares with the window watch,
 `ThreadStacks`: one read at a time, none without room for the copy), at most once every two minutes and 15 times a
-session, and log one `pool:` line. A staged stall (`SOJOURN_TEST_HOLD_POOL=8,100,1500`: 8 s after start, 100 items more
+session (and besides those, stalls during crossings: below), and log one `pool:` line, once the work has run ("it ran
+1012 ms after it was queued" at its end). A staged stall (`SOJOURN_TEST_HOLD_POOL=8,100,1500`: 8 s after start, 100 items more
 than the pool has threads, the first holding a lock 1.5 s and the rest waiting for it):
 
 ```
@@ -762,6 +763,47 @@ A snapshot shares the process's pages with its copy, so the private part of the 
 the pages are written again (0.16 GB to 0.03 here): the line gives the whole working set, read before its snapshot, and
 a memory line just after any stack read (the window's too) understates "its own". The runtime's reader loaded for a
 read also shows as a hundred or so hard faults just after.
+
+Without room for the snapshot, as on the blind tester's PC every time (her 15 stalls of one day, 0.52-0.56 s, 14 with
+0 items run a second, all refused as "a copy of the app (2.0 GB) would take most of the 2.5 GB Windows has left to give"
+or its like), the line
+says what Windows' scheduler had the pool's workers doing instead (since then, `PoolWatch.Scheduled`): the
+workers found by the name .NET gives them (".NET TP Worker"), idle ones (waiting WrQueue, on the pool's completion port)
+counted and busy ones tallied as above, from the read taken before the snapshot was refused; then from a second read
+200 ms on, the busy ones' processor time between them with the kernel's part, how often they were switched to and how
+many were still as they were, the rest of the app's processor time, the PC's processors, and whether the work had run;
+and the app's other threads at work at the first read (running, ready, or in a wait of the kernel's own rather than on
+a handle, a sleep, a completion port, a slim lock or a message), by name. Two reads of the PC's list of threads (about a
+millisecond each, into Paging's buffer) and a name a thread: nothing like the copy's memory. Staged
+(`SOJOURN_TEST_HOLD_POOL=5,100,1500` with `SOJOURN_TEST_NO_SNAPSHOT=1`, which refuses every snapshot, the window
+watch's too), the end of the line:
+
+```
+their stacks not read (no copy of the app made, for a test (SOJOURN_TEST_NO_SNAPSHOT)); as Windows' scheduler had them
+580 ms in: 12 pool workers, 0 idle, 12 busy (waiting UserRequest 11, waiting DelayExecution 1); over the next 208 ms the
+busy ones ran 0 ms between them (0 in the kernel), were switched to 0 times, 12 of 12 as they were, the app's other
+threads ran 0 ms (0 in the kernel), the PC's processors 1% busy, the work still waiting then, 789 ms
+```
+
+Workers held on a lock of ours read like that: waiting UserRequest (a monitor, an event, a task waited on) or
+WrAlertByThreadId, running nothing, not switched to. In the kernel: waiting PageIn or WrPageIn, WrPushLock, WrResource,
+WrGuardedMutex or Executive, or running on the kernel's time. Starved of a processor: ready, the PC's processors busy.
+Processor time is counted at the clock's ticks (15.6 ms), so a few milliseconds between them is noise.
+
+A stall during a crossing is read whatever the two minutes say (since 2026-12-12, `PoolWatch.Run`), as those are what
+the readout is for: a crossing whose CrossedRegion reached us from 5 s before the stalled work was queued to a second
+after it ran, one line a crossing and 30 a session, the line saying so: ", during the crossing into Region 20 (its
+CrossedRegion reached us 450 ms after this work was queued)". Nothing marks a crossing before its CrossedRegion has been
+through the pool, so a stall holding one is raised before the crossing is known: a stall the two minutes don't allow is
+read anyway (no sooner than 2 s after the last read began), held until its work has run and a second more, and its line
+kept only if a crossing turned out to be in that window (`CrossingGuard.HeardBetween`, the last few crossings as they
+reached us). Such a read copies the app only for a crossing already under way as it reads; one not yet known gets
+Windows' scheduler's view alone, as without room. Staged on the local grid (the scripted test's step for a seat's
+script starting over at a border, with `SOJOURN_TEST_HOLD_POOL=25,100,2500,3`, the pool held 2.5 s of every 3, and
+`SOJOURN_TEST_NO_SNAPSHOT=1`): the first stall had the ordinary read, the kart crossed into Atelier East during the next,
+and that one's line began "work waited 546 ms so far (33 threads, 100 items waiting as it was queued), during the
+crossing into Atelier East (its CrossedRegion reached us 1326 ms after this work was queued)" and ended "it ran 2483 ms
+after it was queued"; the stalls after it, in the same crossing or none, weren't logged.
 
 ## Busy places: the CPU
 
