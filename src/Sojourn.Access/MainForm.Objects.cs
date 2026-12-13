@@ -219,8 +219,18 @@ public sealed partial class MainForm
         var made = creatorId != null && names.TryGetValue(creatorId, out var creator) ? $"Made by {creator}" : null;
         var when = Json.AsDouble(o["created"]) is { } secs and > 0 ? DateTimeOffset.FromUnixTimeSeconds((long)secs).LocalDateTime : (DateTime?)null;
         if (made != null) words.Add(when is { } w ? $"{made}, {w.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}." : $"{made}.");
-        if (o.Str("desc") is { Length: > 0 } d && d != "(No Description)") words.Add($"Description: {d.Trim()}{(".!?".Contains(d.Trim()[^1]) ? "" : ".")}");
-        if (o.Str("text") is { Length: > 0 } sign) words.Add($"Its sign says: {sign.ReplaceLineEndings(", ").Trim()}.");
+        // (its description and sign are its owner's words: the log leaves out just them)
+        bool quotes = false;
+        if (o.Str("desc") is { Length: > 0 } d && d != "(No Description)")
+        {
+            words.Add($"Description: {LineSources.Theirs(d.Trim())}{(".!?".Contains(d.Trim()[^1]) ? "" : ".")}");
+            quotes = true;
+        }
+        if (o.Str("text") is { Length: > 0 } sign)
+        {
+            words.Add($"Its sign says: {LineSources.Theirs(sign.ReplaceLineEndings(", ").Trim())}.");
+            quotes = true;
+        }
         if (o.Str("attach_point") is { } point) words.Add($"Worn on {point}.");
         if (Json.AsDouble(o["prims"]) is { } prims and > 1) words.Add($"{prims:0} parts.");
         if (o["root_id"] != null) words.Add("A part of a linked object.");
@@ -235,7 +245,7 @@ public sealed partial class MainForm
         if (flags.Contains("physics")) does.Add("physical");
         if (flags.Contains("phantom")) does.Add("phantom");
         if (does.Count > 0) words.Add(char.ToUpperInvariant(does[0][0]) + string.Join(", ", does)[1..] + ".");
-        Answer(string.Join(" ", words), LineFrom.People);
+        Answer(string.Join(" ", words), quotes ? LineFrom.People : LineFrom.App);
     }
 
     static string RightsWords(bool mine, HashSet<string?> flags, JsonObject? perms)

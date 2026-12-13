@@ -123,7 +123,7 @@ public sealed partial class MainForm
             each.Add((named, src.From == AnimFrom.Hers ? "" : $"from {src.Said}"));
             dancing |= Commands.BuiltInDances.Contains(a.AnimationID) || src.Dance || named != null && Commands.DanceWords.IsMatch(named);
         }
-        Answer($"{(dancing ? "Dancing. " : "")}You're playing {AnimationCount(list.Count)}: {AnimationGroups(each)}.", LineFrom.People);
+        Answer($"{(dancing ? "Dancing. " : "")}You're playing {AnimationCount(list.Count)}: {LineSources.Theirs(AnimationGroups(each))}.", LineFrom.People);
     }
 
     // --- said as it changes ---------------------------------------------------------------------------------------------

@@ -16,7 +16,9 @@ namespace Sojourn.Session;
 /// from text, and leaves out what it can't place:
 /// - <c>~words</c> (what joined the feed): other people's lines and their offers' and notices' words left out, only
 ///   who and what kind kept; the person's own lines, objects' lines and the app's or grid's notices kept.
-/// - <c>~heard</c> (what the screen reader was given): lines marked as other people's words left out; the rest kept.
+/// - <c>~heard</c> (what the screen reader was given): lines marked as other people's words left out; the rest kept. A
+///   line of the app's that marks the words it quotes (<c>quoted</c>: a thing's name, then what its page says) is kept
+///   with only those left out, and only those are someone's words in what follows.
 /// - <c>~name</c>: only feeds the stand-ins. Any other record, or one that doesn't parse: left out.
 /// - Plain lines (the app's log, the assistant's, errors): kept.
 /// Then, in everything kept: every name and key of a person the log knows replaced; an object's line that relays
@@ -128,7 +130,7 @@ public static class LogShare
 
         // first, who's who: everyone the log names, and everything they said (to catch it repeated)
         var people = new Dictionary<string, Person>(StringComparer.OrdinalIgnoreCase);   // by id
-        var theirWords = new List<string>();
+        var theirWords = new List<(string Text, List<string>? Around)>();
         var objectNames = new List<string>();
         Person Of(string id) => people.TryGetValue(id, out var p) ? p : people[id] = new Person();
         foreach (var e in entries)
@@ -146,7 +148,7 @@ public static class LogShare
                     break;
                 case "words":
                     var from = Str(o, "from");
-                    if (from == "people" && Str(o, "text") is { } said) theirWords.Add(said);
+                    if (from == "people" && Str(o, "text") is { } said) theirWords.Add((said, null));
                     if (from == "objects" && Str(o, "name") is { Length: > 0 } objectName) objectNames.Add(objectName);
                     // a person's line or notice (the app's notices name the friend online, the payer...): their id and name
                     if (id is { Length: > 0 } && from is "people" or "me" or "app")
@@ -157,7 +159,12 @@ public static class LogShare
                     }
                     break;
                 case "heard":
-                    if (Str(o, "from") == "people" && Str(o, "text") is { } heard) theirWords.Add(heard);
+                    if (Str(o, "text") is not { } heard) break;
+                    // a line of the app's quoting someone: only the words it marked are theirs (the thing's name and
+                    // the app's words around them aren't, and lines naming the thing were lost with them until 2026-12-11)
+                    if (Quoting(o, heard, out bool unfit) is { } marked)
+                        foreach (var quote in marked.Theirs) theirWords.Add((quote, marked.Around));
+                    else if (unfit || Str(o, "from") == "people") theirWords.Add((heard, null));
                     break;
             }
         }
@@ -196,7 +203,7 @@ public static class LogShare
         foreach (var (id, name, text) in objectLines)
             if (id is { Length: > 0 } && relayObjects.Contains(id) || names.IsSomeone(name))
             {
-                theirWords.Add(text);
+                theirWords.Add((text, null));
                 passedOn.Add(name, text);
             }
         var echo = new Echo(theirWords, objectNames);
@@ -309,6 +316,16 @@ public static class LogShare
                     var from = Str(o, "from") ?? "";
                     var label = $"{t} read out ({Str(o, "how") ?? "?"}{(Str(o, "via") is { Length: > 0 } via ? ", " + via : "")})";
                     var raw = Str(o, "text") ?? "";
+                    if (Quoting(o, raw, out bool unfit) is { } q)
+                    {
+                        // the app's line kept around the words it quotes, which are left out: "Cale's Media Panel shows a
+                        // page kept in the object itself... It says: (words left out)" (a tester's friend's log)
+                        var around = q.Around.Select(a => Mask(names.Replace(a))).ToList();
+                        if (around.Any(echo.Repeats) || q.Around.Any(passedOn.In)) Drop($"{label}: (words left out: they repeat someone's)");
+                        else Drop($"{label}{(from is "me" or "app" or "people" ? "" : $", {from}")}: {string.Join(LeftOut, around)}");
+                        return;
+                    }
+                    if (unfit) { Drop($"{label}: (someone else's words, left out)"); return; }
                     var said = Mask(names.Replace(raw));
                     if (from is "app" or "me" or "assistant" or "objects")
                     {
@@ -347,6 +364,32 @@ public static class LogShare
 
     static string? Str(JsonObject o, string key) =>
         o[key] is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : null;
+
+    /// <summary>A line read out that marks someone's words in it (<c>quoted</c>: [start, length] pairs in order,
+    /// LogWords.Heard): the text around them, in pieces (one more than their words), and their words. Null when it marks
+    /// none, and then unfit says whether it tried to in a way that doesn't fit the text: all of it is theirs then.</summary>
+    static (List<string> Around, List<string> Theirs)? Quoting(JsonObject o, string text, out bool unfit)
+    {
+        unfit = false;
+        if (o["quoted"] is null) return null;
+        unfit = true;
+        if (o["quoted"] is not JsonArray { Count: > 0 } spans) return null;
+        static int? Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
+        var around = new List<string>();
+        var theirs = new List<string>();
+        int at = 0;
+        foreach (var span in spans)
+        {
+            if (span is not JsonArray { Count: 2 } pair || Int(pair[0]) is not int start || Int(pair[1]) is not int length
+                || start < at || length <= 0 || length > text.Length - start) return null;
+            around.Add(text[at..start]);
+            theirs.Add(text.Substring(start, length));
+            at = start + length;
+        }
+        around.Add(text[at..]);
+        unfit = false;
+        return (around, theirs);
+    }
 
     /// <summary>A person's names as they may appear: the legacy name, its username forms (first.last, first) and its
     /// first name alone (people are called by it); a display name, and its first word when that's 4 letters or more;
@@ -495,19 +538,23 @@ public static class LogShare
     /// <summary>Other people's words, to catch a line that repeats them (read back, quoted by the assistant, relayed by
     /// an object): five words in a row from a longer line, or a whole short one of at least 12 characters. Not words
     /// that are an object's name: someone naming a thing ("operator hud") isn't what a line naming it repeats (the blind
-    /// tester's log of one day lost every line of her GTFO! Operator HUD, menus and touches, that way).</summary>
+    /// tester's log of one day lost every line of her GTFO! Operator HUD, menus and touches, that way). Nor words a
+    /// line quoting them shares with the app's words around them (Around: a page's words beginning with the thing's
+    /// name, which every line naming the thing has).</summary>
     sealed class Echo
     {
         const int Run = 5;
         readonly HashSet<string> _runs = new();
         readonly HashSet<string>[] _short = { new(), new(), new(), new(), new() };   // by word count, 2-4
 
-        public Echo(IEnumerable<string> texts, IEnumerable<string>? objectNames = null)
+        public Echo(IEnumerable<(string Text, List<string>? Around)> texts, IEnumerable<string>? objectNames = null)
         {
-            var names = (objectNames ?? Array.Empty<string>()).Select(n => $" {string.Join(' ', Words(n))} ").Distinct().ToList();
-            bool Named(string phrase) => names.Any(n => n.Contains($" {phrase} "));
-            foreach (var t in texts)
+            static string Spaced(string s) => $" {string.Join(' ', Words(s))} ";
+            var names = (objectNames ?? Array.Empty<string>()).Select(Spaced).Distinct().ToList();
+            foreach (var (t, around) in texts)
             {
+                var near = around?.Select(Spaced).ToList();
+                bool Named(string phrase) => names.Any(n => n.Contains($" {phrase} ")) || near != null && near.Any(n => n.Contains($" {phrase} "));
                 var w = Words(t);
                 if (w.Length >= Run)
                 {

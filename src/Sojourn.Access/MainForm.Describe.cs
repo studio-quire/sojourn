@@ -167,7 +167,7 @@ public sealed partial class MainForm
         if (f.Str("region") is { } region)
         {
             Add(f.Str("parcel") is { Length: > 0 } parcel ? $"{region}, {parcel}" : region);
-            Add(f.Str("parcel_description"));
+            if (f.Str("parcel_description")?.Trim().TrimEnd('.') is { Length: > 0 } about) parts.Add(LineSources.Theirs(about) + ".");
             if (List(f["people_within_30_metres"]) is { Length: > 0 } people) Add($"People: {people}");
             if (List(f["named_objects_within_20_metres"]) is { Length: > 0 } things) Add($"Named things: {things}");
             return string.Join(" ", parts);

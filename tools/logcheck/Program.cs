@@ -11,6 +11,14 @@ if (args.Length > 0)
 
 const string Me = "11111111-1111-1111-1111-111111111111", Kestrel = "22222222-2222-2222-2222-222222222222",
     Wren = "33333333-3333-3333-3333-333333333333", Oriole = "44444444-4444-4444-4444-444444444444";
+// lines of the app's quoting someone, the quoted part marked (quoted: [start, length]): a screen's page kept in the
+// object (its name, then what the page says; one page beginning with the name), a parcels list with two descriptions
+const string Panel = "Gazebo Story Panel - Moth Reading Hour", Page = "the albatross ledger opens at dusk for every reader",
+    Desc1 = "puffin cove sells kelp lanterns", Desc2 = "grebe pond rules apply to everyone";
+const string Opened = Panel + " shows a page kept in the object itself, with no web page in it to open. It says: ",
+    Titled = Panel + ". Tonight the cormorant almanac", Again = "No older. " + Opened,
+    Parcels = "2 parcels. Here, Heron Flats, 512 square metres: ", Parcels2 = Parcels + Desc1 + ". Osprey Rise, 1024 square metres: ",
+    Owned = "Owned by Kestrel Tester. Description: ", Before = "Heard before: the zebra marmalade is hidden under the old lighthouse. Note: ";
 var log = $$"""
 10:00:00 ~log {"v":2}
 10:00:01 info: sojourn[0] agent API on http://127.0.0.1:9725
@@ -98,6 +106,16 @@ info: sojourn[0] a line whose time stamp went to the record before it
 10:01:02 ~words {"kind":"im","from":"people","object":"ffffffff-ffff-ffff-ffff-ffffffffffff","name":"Distant Unknown","style":"object","relayed":true,"text":"quoll"}
 10:01:03 ~words {"kind":"nearby","from":"objects","id":"12121212-1212-1212-1212-121212121212","name":"Tidewater Harp","style":"object","text":"Ah, ok!"}
 10:01:03 ~heard {"from":"objects","how":"arrival","via":"NVDA","text":"Tidewater Harp: Ah, ok!"}
+10:01:04 info: sojourn[0] media nearby: {{Panel}}, 40 m off at 107,156,27, face 4: web page at no site, kept in the object (data:, 668 characters)
+10:01:05 info: sojourn[0] objects: actions on {{Panel}} (nearby, left click touch): Open its web page in your browser, Touch
+10:01:06 ~heard {"from":"people","how":"answer","via":"NVDA","text":"{{Opened + Page}}","quoted":[[{{Opened.Length}},{{Page.Length}}]]}
+10:01:07 info: sojourn[0] assistant: 10:01:07 replied (quick) to 'what does it say': 'It says the albatross ledger opens at dusk.'
+10:01:08 ~heard {"from":"people","how":"again","via":"NVDA","text":"{{Again + Titled}}","quoted":[[{{Again.Length}},{{Titled.Length}}]]}
+10:01:09 ~heard {"from":"people","how":"answer","via":"NVDA","text":"{{Parcels2 + Desc2}}.","quoted":[[{{Parcels.Length}},{{Desc1.Length}}],[{{Parcels2.Length}},{{Desc2.Length}}]]}
+10:01:10 ~heard {"from":"people","how":"answer","via":"NVDA","text":"{{Owned}}the marmoset quartet tunes at noon","quoted":[[38,999]]}
+10:01:11 ~heard {"from":"app","how":"answer","via":"NVDA","text":"Its sign says: the gannet regatta is cancelled","quoted":"15"}
+10:01:12 ~heard {"from":"people","how":"answer","via":"NVDA","text":"{{Owned}}the ocelot banquet is on tuesday","quoted":[[{{Owned.Length}},{{"the ocelot banquet is on tuesday".Length}}]]}
+10:01:13 ~heard {"from":"people","how":"answer","via":"NVDA","text":"{{Before}}lemur tinsel waits","quoted":[[{{Before.Length}},{{"lemur tinsel waits".Length}}]]}
 10:00:54 info: agent.pilot[0] the thread pool's longest wait from a second before to then 0 ms
 """;
 
@@ -118,7 +136,10 @@ foreach (var w in new[] { "zebra", "marmalade", "walrus", "trombone", "quokka", 
              "mongoose", "hippo", "axolotl", "iguana", "kestrel", "wren", "birdie", "oriole", "quill", "unlisted", "stranger",
              "faraway", "juniper", "someperson", "moonbeam", "tamarisk", "tamsinmoth", "marigold", "wilfleck", "capybara", "pangolin", "dingo", "tolliver", "203.0.113.7", "2001:db8", "sk-ant-abc", "sqr-abc", "22222222-2222", "80751d6f", "db1c5249",
              // what objects passed on in people's names: short lines, emotes, read again, quoted, and the relay's other names
-             "okapi", "gavottes", "quetzal", "wapiti", "nobody here", "numbat", "quoll", "distant unknown" })
+             "okapi", "gavottes", "quetzal", "wapiti", "nobody here", "numbat", "quoll", "distant unknown",
+             // what lines of the app's quoted, and quoted badly
+             "albatross", "ledger", "cormorant", "almanac", "puffin", "kelp", "grebe", "marmoset", "gannet", "regatta", "ocelot",
+             "banquet", "lemur", "tinsel" })
     Check($"\"{w}\" isn't in it", !lower.Contains(w));
 
 // what stays
@@ -185,6 +206,20 @@ Check("an object that spoke as someone: its lines under other names are left out
 Check("a line the app marked as passed on: whose, and that it was", text.Contains("10:01:01 person 1, IM (passed on by an object): (words left out)"));
 Check("and one it couldn't put to anyone", text.Contains("10:01:02 someone, IM (passed on by an object): (words left out)"));
 Check("an object's own short line is kept, the same words or not", text.Contains("10:01:03 object Tidewater Harp, nearby: Ah, ok!") && text.Contains("objects: Tidewater Harp: Ah, ok!"));
+
+// a line of the app's quoting someone keeps its own words and the thing's name, only the part it marked left out, and
+// only that part is theirs: the whole line had been, and every other line naming the panel went with it (a tester's
+// friend's log)
+Check("a quoting line keeps its own words, the quoted part left out",
+    text.Contains($"10:01:06 read out (answer, NVDA): {Opened}(words left out)"));
+Check("lines naming the thing it quotes are kept", text.Contains($"media nearby: {Panel}, 40 m off") && text.Contains($"objects: actions on {Panel} (nearby"));
+Check("even when the quoted words begin with its name", text.Contains($"10:01:08 read out (again, NVDA): {Again}(words left out)"));
+Check("the quoted words repeated elsewhere are still caught", text.Contains("10:01:07 (a line repeating someone's words, left out)"));
+Check("two quoted parts, each left out", text.Contains("10:01:09 read out (answer, NVDA): 2 parcels. Here, Heron Flats, 512 square metres: (words left out). Osprey Rise, 1024 square metres: (words left out)."));
+Check("a name in the line around them replaced", text.Contains("10:01:12 read out (answer, NVDA): Owned by person 1. Description: (words left out)"));
+Check("marks that don't fit the line: all of it left out", text.Contains("10:01:10 read out (answer, NVDA): (someone else's words, left out)")
+    && text.Contains("10:01:11 read out (answer, NVDA): (someone else's words, left out)"));
+Check("the line around them repeating someone else's words: left out", text.Contains("10:01:13 read out (answer, NVDA): (words left out: they repeat someone's)"));
 
 Check("a log from before the records isn't filtered", LogShare.Filter("10:00:00 info: sojourn[0] hello\n17:04 Someone: words\n") is null);
 Check("nor one whose header names an older format", LogShare.Filter("10:00:00 ~log {\"v\":1}\n10:00:01 info: x\n") is null);

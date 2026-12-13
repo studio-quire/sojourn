@@ -262,9 +262,10 @@ public sealed partial class MainForm
         {
             if (scheme == "data")
             {
+                // (its words are its owner's, as a parcel's description is: the log leaves out just them)
                 var words = KeptPage.Look(s.Url).Words;
-                Answer($"{s.Called} shows a page kept in the object itself, with no web page in it to open. {(words.Length > 0 ? $"It says: {words}" : "It has no words: a picture, most likely.")}",
-                    LineFrom.People);
+                Answer($"{s.Called} shows a page kept in the object itself, with no web page in it to open. {(words.Length > 0 ? $"It says: {LineSources.Theirs(words)}" : "It has no words: a picture, most likely.")}",
+                    words.Length > 0 ? LineFrom.People : LineFrom.App);
                 return;
             }
             Answer(scheme == "about" ? $"{s.Called} shows nothing a browser can open."

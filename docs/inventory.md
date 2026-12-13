@@ -39,6 +39,24 @@ N folders, M things the grid no longer had dropped" says what it did. Checked on
 moving a folder in its inventory database behind the app (`docs/access-testing.md`, the housekeeping step); Second Life's
 replies are the same cap and shape, not run there yet.
 
+Every folder's list of what's in it is made as the folder comes into the store (`MakeChildList`, Claude Opus 5.5,
+2026-12-12). LibreMetaverse 3.5.0 makes that list on first use without a lock (`InventoryNode.Nodes`) and handles each
+UpdateCreateInventoryItem, BulkUpdateInventory and event-queue message on a thread of its own, so two things arriving at
+once into a folder nothing had listed yet could each make one. The thing put in the list that was dropped stayed in the
+store by id (so `copyAllFromContents` counted it) but out of its folder's listing, the tree and every walk for the rest
+of the session, and no fetch or F5 put it back: the store takes it for one already where it belongs. Seen as Unbox's new
+folder holding one of its crate's two notecards, a different one each time, the app having said "2 of 2" (the inventory
+step, 3 of the 8 runs kept from 11-27 to 12-11). Without the fix, a log line at the end of `copyAllFromContents` caught
+it in the app (one unbox of ten, 2026-12-12): the copy in the store with the new folder as its parent, not in the
+folder's listing, before anything had fetched the folder. A scratch program on LibreMetaverse 3.5.0 alone, CreateFolder
+then two UpdateCreateInventoryItem packets raised through its own dispatch, lost one in 75 of 3000 and none with
+`MakeChildList` subscribed; the inventory step passed 10 runs of 10 with it. Nothing in it is OpenSim's: Second Life
+answers each item's MoveTaskInventory with a message of its own too, as far as we know, and LibreMetaverse handles UDP
+and event-queue messages alike on threads of their own, so it can happen there; replies spaced by the internet probably
+make it rarer than on the local grid, where both land within the same moment. The login's folders get their lists from
+the load's walk, which lists each. Not covered: a folder the store only knows as the parent of something that arrived
+first (LibreMetaverse makes a stand-in for it).
+
 On Second Life the outfit's objects are attached once it has loaded (`Look.RezOutfitAttachmentsAsync`): only those the
 avatar doesn't wear, as the current region has it, and only once that region has been current 10 s. Right after a
 teleport the avatar arrives before its attachments, and a worn object attached again drops off and comes back; before

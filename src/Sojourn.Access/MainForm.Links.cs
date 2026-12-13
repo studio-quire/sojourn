@@ -345,7 +345,8 @@ public sealed partial class MainForm
     static string LinkShape(string url)
     {
         int s = url.IndexOf("://", StringComparison.Ordinal);
-        if (KeptPage.Is(url)) return $"data:, {url.Length} characters";
+        // (a page kept in the object: its kind, tags and sites, never its words)
+        if (KeptPage.Is(url)) return $"data:, {url.Length} characters{(KeptPage.Look(url).Shape is { Length: > 0 } shape ? $"; {shape}" : "")}";
         if (s < 0) return $"[{url.Length} characters, no scheme]";
         var scheme = url[..s].ToLowerInvariant();
         var after = url[(s + 3)..];

@@ -324,7 +324,7 @@ public sealed partial class MainForm
         }
         if (r["member"]?.GetValue<bool>() == true && await WornTitleAsync(id) is { } title) mine += $" Your title: {title}.";
         var founder = r.Str("founder") is { Length: > 0 } fd ? $" Founded by {fd}." : "";
-        var charter = r.Str("charter") is { Length: > 0 } ch ? $" Charter: {ch.Trim()}" : "";
+        var charter = r.Str("charter") is { Length: > 0 } ch ? $" Charter: {LineSources.Theirs(ch.Trim())}" : "";
         Answer($"{r.Str("name") ?? name}: {(members == 1 ? "1 member" : $"{members} members")}, {open}.{join}{founder}{mine}{charter}",
             charter.Length > 0 ? LineFrom.People : LineFrom.App);
     }

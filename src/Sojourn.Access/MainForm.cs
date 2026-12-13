@@ -465,19 +465,21 @@ public sealed partial class MainForm : Form
     public void Answer(string text) => Answer(text, LineFrom.App);
 
     /// <summary>An answer carrying words whose they are, for the session log: LineFrom.People for one that quotes
-    /// someone (a listing's description, a group's charter, a notecard's line).</summary>
+    /// someone (a listing's description, a group's charter, a notecard's line), with the quoted part marked
+    /// (LineSources.Theirs) where the rest is the app's own, so a log sent keeps the rest.</summary>
     public void Answer(string text, LineFrom from)
     {
         Reader?.Answer(text, from: from);
-        if (InvokeRequired) BeginInvoke(() => AppendChat(text));
-        else AppendChat(text);
+        var shown = LineSources.Plain(text);
+        if (InvokeRequired) BeginInvoke(() => AppendChat(shown));
+        else AppendChat(shown);
     }
 
     /// <summary>Something that happened by itself (an arrival): in turn, like what arrives.</summary>
     void Announce(string text, LineFrom from = LineFrom.App)
     {
         Reader?.Say(AnnounceKind.Notices, text, from: from);
-        AppendChat(text);
+        AppendChat(LineSources.Plain(text));
     }
 
     bool _inWalk;
