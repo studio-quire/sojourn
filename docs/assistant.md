@@ -433,6 +433,13 @@ TTS speech (Kokoro, several voices) through Sojourn's own capture chain or a hea
   point 1.5 m ahead, headset or desktop, the pointer target with its id, the jobs and what's on screen, and the names
   they might say (> Hearing), so a misheard one can be matched. Its three ops run at once, each capped at 1 s (a parcel
   the client hasn't heard about yet waits on the region).
+- **Typed while it works**: speech talks over a request in progress and cuts it off (below); a typed
+  request waits for it, and everything typed meanwhile goes as one request once it's answered (`Brain.run`; its timing
+  says `queued`: how many), as in a chat. Sojourn Access's typists did that while descriptions took 20 to 60 s on a slow
+  PC, and each time the work was thrown away. A bare stop word still stops it, and `Brain.stop` drops what waits (so
+  nothing typed in an incognito spell runs outside it). The waiting request leaves the answer before it on the panel
+  (`Brain.begin`) rather than clearing it, since Access's reader reads an answer as it changes and could miss one
+  cleared at once; each final answer names its own request (`heard`), so it's kept under the right one.
 - **A request cut off** before its end (`Brain.stop` interrupts, then cancels the handler after 10 s; a handed-over
   tail is cancelled after 30 s) leaves its turn's last messages queued in the session, ending in an
   `error_during_execution` result; a session reads such a turn out before its next request (or starts afresh, the

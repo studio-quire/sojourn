@@ -97,18 +97,21 @@ public sealed partial class MainForm
     {
         var a = Host!.Assistant;
         var panel = a.Panel;
-        // a reply joins the history once it's whole (streamed answers grow in place until the assistant is done)
-        bool working = panel.Read(p => p.Working);
-        if (panel.RepliesVersion != _repliesVersion && !working)
+        // a reply joins the history once it's whole: streamed answers grow in place until the assistant is done, but one
+        // whose request another has followed (typed while it worked, which waits its turn) is whole already
+        var (working, heard) = panel.Read(p => (p.Working, p.Heard));
+        long version = panel.RepliesVersion;
+        if (version != _repliesVersion)
         {
-            _repliesVersion = panel.RepliesVersion;
             var replies = panel.Replies;
-            for (int i = Math.Min(_repliesShown, replies.Count); i < replies.Count; i++)
+            int whole = working && replies.Count > 0 && replies[^1].Asked == heard ? replies.Count - 1 : replies.Count;
+            for (int i = Math.Min(_repliesShown, replies.Count); i < whole; i++)
             {
                 Append(_assistantHistory, $"Assistant: {replies[i].Text}");
                 Keep(ChatLogs.AssistantKey, "Assistant", $"Assistant: {replies[i].Text}", spell: false);
             }
-            _repliesShown = replies.Count;
+            _repliesShown = Math.Max(Math.Min(_repliesShown, replies.Count), whole);
+            if (whole == replies.Count) _repliesVersion = version;
         }
         var (choices, status, notice) = panel.Read(p => (p.Choices.Select(c => c.Label).ToList(), p.Status, p.Notice));
         var key = string.Join("\n", choices);
