@@ -1140,6 +1140,10 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
         # snapshots by file path: look is its way to see (uploads take its own files: harness.py's rules guard which)
         if pump == "LLViewerWindow":
             return error("not for the assistant; use look to see")
+        # its pictures come back as base64 text here, which a model can't see: one asked through this for a picture of
+        # the person and told her it "didn't come through"
+        if pump == "SojournDescribe":
+            return error("not through client_api: use describe, which shows you the pictures or writes the description")
         kit.did(f"{op} ({pump})")
         try:
             return text(await kit.call(pump, op, GATED_TIMEOUT, **(args.get("args") or {})))

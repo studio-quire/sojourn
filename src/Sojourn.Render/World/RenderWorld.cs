@@ -58,13 +58,13 @@ public sealed class RenderWorld : IDisposable
         Textures = new TextureStore(Work, workerThreads);
         Geometry = new GeometryCache(Work, workerThreads);
         Materials = new MaterialStore();
-        Textures.Retire = (img, slot) => RetireTexture(() =>
+        Textures.Retire = (img, slot) => { Gpu.Bindless.NoteRetired(slot); RetireTexture(() =>
         {
             img.Dispose();
             if (slot < 0) return;
             Gpu.Bindless.FreeTexture(slot);
             Textures.SlotFreed();
-        });
+        }); };
         int faceThreads = int.TryParse(System.Environment.GetEnvironmentVariable("SOJOURN_FACE_THREADS"), out int ft) ? ft : 2;
         if (faceThreads > 0) Resolver = new FaceResolver(faceThreads);
         if (System.Environment.GetEnvironmentVariable("SOJOURN_PERSISTENT") != "0")

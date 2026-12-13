@@ -558,8 +558,12 @@ public sealed class DescribeApi : LeapApi
         bool most = load.Person
             ? (lacking + (load.BakesLoading + load.BakesMissing > 0 ? 1 : 0)) * 2 > judged + (load.Bakes > 0 ? 1 : 0)
             : load.Parts.Sum(p => p.Loading + p.Missing) * 2 > load.Parts.Sum(p => p.Faces);
+        // still on their way rather than given up on (bakes and textures that never came): this view's loading, which a
+        // rebake or anything else done to the look wouldn't change (a model asked for one for her own avatar)
+        bool arriving = load.BakesMissing == 0 && load.Parts.All(p => p.Missing == 0);
         string advice = most
-            ? $"Most of {who} look hadn't loaded: say what the shapes show ({(load.Person ? "build, pose, the cut of garments where the shapes show it" : "its shape and parts")}), say the colours aren't known yet, and suggest asking again in a moment"
+            ? $"Most of {who} look hadn't loaded: say what the shapes show ({(load.Person ? "build, pose, the cut of garments where the shapes show it" : "its shape and parts")}), say the colours aren't known yet, and suggest asking again in a moment" +
+              (arriving ? $". It was still arriving in this view: that's this view's loading, not a sign of anything wrong with {who} look, and nothing needs fixing (no rebake)" : "")
             : "Describe what had loaded as it is, and say which parts' colours aren't known yet";
         return $"{who} look hadn't fully loaded when this was drawn: {string.Join("; ", notes)}. {unloaded}. {advice}.";
     }

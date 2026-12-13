@@ -91,6 +91,7 @@ public sealed class GpuContext : IDisposable
         foreach (var f in Frames) f.Dispose();
         foreach (var t in _targets.Values) t.Dispose();
         Renderer.Dispose();
+        Bindless.DropFallback();   // (the grey image goes with the LUTs: slots freed after it aren't pointed at it)
         Luts.Dispose();
         GeometryPool.Dispose();
         SkinWeights.Dispose();

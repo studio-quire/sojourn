@@ -179,8 +179,16 @@ public sealed partial class OffscreenRenderer
         // (judged by what this picture's frames asked for: on the processor its drawn frame alone takes seconds)
         long since = Environment.TickCount64;
         int Waiting() => watch.Sum(id => r.LoadOf(sim.Handle, id, since)?.Waiting(blurryToo: !r.TexturesHeld) ?? 0);
+        // Begun: some of what's watched has its colours, or less is waited for than at first. A look none of which has
+        // arrived isn't stalled but waiting its turn behind everything else in view (a renderer started again after a lost
+        // GPU, or a place just arrived in, asks for all of it at once), so only the batch's wait for looks ends it: on a
+        // tester's Intel UHD a picture taken 4.8 s after the view started again had 0 of her 626 surfaces coloured, and a
+        // minute later 620
+        bool Begun(int left, int first) => left < first
+            || watch.Any(id => r.LoadOf(sim.Handle, id, since) is { } l && l.Faces > l.Loading + l.Parts.Sum(p => p.Missing));
         long watchFrom = t0, lookImproved = t0;
-        int lookBest = int.MaxValue, lookLeft = 0;
+        int lookBest = int.MaxValue, lookLeft = 0, lookFirst = -1;
+        bool begun = stalledBefore;   // (a look that stopped arriving for an earlier picture of the batch isn't waited out again)
         double lookStall = stalledBefore ? stall : LookStall(r);
         while (true)
         {
@@ -190,11 +198,14 @@ public sealed partial class OffscreenRenderer
             planned++;
             if (st.Pending < best) (best, improved) = (st.Pending, Stopwatch.GetTimestamp());
             lookLeft = watch.Count > 0 ? Waiting() : 0;
+            if (lookFirst < 0) lookFirst = lookLeft;
             if (lookLeft < lookBest) (lookBest, lookImproved) = (lookLeft, Stopwatch.GetTimestamp());
+            // (its stall counted from when it began, not from the picture's start)
+            if (!begun && lookLeft > 0 && Begun(lookLeft, lookFirst)) (begun, lookImproved) = (true, Stopwatch.GetTimestamp());
             if (_stop) break;
             bool placeDone = st.Pending == 0 || Stopwatch.GetElapsedTime(t0).TotalSeconds >= settle || Stopwatch.GetElapsedTime(improved).TotalSeconds > stall;
             bool lookDone = lookLeft == 0 || Stopwatch.GetElapsedTime(watchFrom).TotalSeconds >= lookWait
-                            || Stopwatch.GetElapsedTime(lookImproved).TotalSeconds > lookStall;
+                            || begun && Stopwatch.GetElapsedTime(lookImproved).TotalSeconds > lookStall;
             if (placeDone && lookDone)
             {
                 if (lookedAround) break;
@@ -202,7 +213,7 @@ public sealed partial class OffscreenRenderer
                 lookedAround = true;
                 watch.AddRange(Tally(r, sim, req, out _, out _, out _).Where(s => s.Cells >= 5 && s.Distance <= 25).Take(6).Select(s => s.Id));
                 if (watch.Count == 0) break;
-                (watchFrom, lookImproved, lookBest) = (Stopwatch.GetTimestamp(), Stopwatch.GetTimestamp(), int.MaxValue);
+                (watchFrom, lookImproved, lookBest, lookFirst, begun) = (Stopwatch.GetTimestamp(), Stopwatch.GetTimestamp(), int.MaxValue, -1, stalledBefore);
                 continue;
             }
             _wake.WaitOne(Math.Max(0, 50 - (int)st.TotalCpuMs));
@@ -211,7 +222,7 @@ public sealed partial class OffscreenRenderer
         if (watch.Count > 0 && (waited > 0.5 || lookLeft > 0))   // (in a tester's log: how long, and what it still lacked)
             _log($"the view out of sight: \"{spec.Label}\" waited {waited:0.0} s for " +
                  (spec.Subject != UUID.Zero ? "its subject's look" : $"the look of {watch.Count} things in it") +
-                 (lookLeft > 0 ? $", {lookLeft} parts of it still loading" : ", all there") +
+                 (lookLeft > 0 ? $", {lookLeft} parts of it still loading{(begun ? "" : ", none of it begun arriving")}" : ", all there") +
                  (spec.Subject != UUID.Zero && r.LoadOf(sim.Handle, spec.Subject, since) is { } sl
                      ? $" ({(sl.Person ? $"drawn {sl.Drawn ?? "not"}, bakes {sl.Bakes - sl.BakesLoading - sl.BakesMissing} of {sl.Bakes}, " : "")}" +
                        $"{sl.Parts.Count} {(sl.Person ? "things worn" : "linkset")}: surfaces {sl.Faces - sl.Loading} of {sl.Faces} with their colours, " +
