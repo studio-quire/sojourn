@@ -38,6 +38,8 @@ public sealed partial class CueSounds
         TrackEnd,
         // a sound of its own for someone's IMs or a group's chat (CueSounds.Own.cs, Sound/ImSounds.cs)
         ImBird, ImCricket, ImHarp, ImHeartbeat, ImHorn, ImMusicBox, ImWave, ImSleighBells, ImSteelDrum, ImChime,
+        // a voice call ringing, again every few seconds until it stops (Sound/Earcons.cs, Ringing)
+        EarCall,
     }
 
     const int Rate = 48000;
@@ -102,6 +104,13 @@ public sealed partial class CueSounds
             _recent.Enqueue(new Sent(cue, now, level, rel?.Bearing, rel?.Distance));
             while (_recent.Count > 60) _recent.Dequeue();
         }
+    }
+
+    /// <summary>Stops a cue that's sounding now (a call's ring once it's answered), faded out over 10 ms.</summary>
+    public void Stop(Cue cue)
+    {
+        if (_audio == null || !_ids.TryGetValue((cue, 0), out var id)) return;
+        _audio.Sounds.Silence((sound, _, _) => sound == id);
     }
 
     // --- making them ---------------------------------------------------------------------------------------------------
@@ -178,12 +187,54 @@ public sealed partial class CueSounds
             // the track ends: urgent, unlike every other cue, three quick high-low pairs with a hard edge (odd harmonics)
             Cue.TrackEnd => Mix(Len(0.66), At(0, Alarm(1320)), At(0.11, Alarm(990)), At(0.22, Alarm(1320)), At(0.33, Alarm(990)),
                 At(0.44, Alarm(1320)), At(0.55, Alarm(990))),
+            // a voice call: a telephone's double ring, a clapper trilling between two small bells (a bell: it's for you; the
+            // trill, which no other sound here has, says phone), played again every 3 s while it rings
+            Cue.EarCall => Gain(Mix(Len(1.24), At(0, Ringer(0.4)), At(0.6, Ringer(0.4))), RingPeak),
             _ when Own(cue, rnd) is { } own => own,
             _ => Tone(440, 0.05, 0.002, 0.02, 0.2f),
         };
     }
 
     static float[] Alarm(double hz) => Mix(Len(0.1), Tone(hz, 0.1, 0.003, 0.5, 0.3f), Tone(hz * 3, 0.1, 0.003, 0.5, 0.1f), Tone(hz * 5, 0.1, 0.003, 0.5, 0.05f));
+
+    // the ring's peak: its loudest 400 ms as loud as the IM's bells (K- and A-weighted, averaged, as the own IM sounds)
+    const float RingPeak = 0.24f;
+
+    /// <summary>A telephone's ringer for a moment: a clapper striking two small bells a minor third apart in turn, 25
+    /// strikes a second. Each bell is a few partials (a small bell's 1, 2.76 and 5.4, the higher dying sooner) whose phase
+    /// runs on across strikes, so a strike swells what's still ringing rather than cancelling it; they ring out once the
+    /// clapper stops. The high partials die between strikes, which is the trill.</summary>
+    static float[] Ringer(double secs)
+    {
+        const double strikesPerSec = 25, ringOut = 0.24;
+        double[] bells = { 1175, 1397 };
+        (double Ratio, double Amp, double Decay)[] partials = { (1, 1, 0.1), (2.76, 0.3, 0.022), (5.4, 0.1, 0.007) };
+        var o = new float[N(secs + ringOut)];
+        var env = new double[bells.Length, partials.Length];
+        var phase = new double[bells.Length, partials.Length];
+        var keep = partials.Select(p => Math.Exp(-1 / (p.Decay * Rate))).ToArray();
+        int every = N(1 / strikesPerSec), strikes = (int)Math.Round(secs * strikesPerSec), land = N(0.001);
+        var landing = new int[bells.Length];   // samples left of a strike landing (over a millisecond: no click)
+        for (int i = 0; i < o.Length; i++)
+        {
+            if (i % every == 0 && i / every < strikes) landing[i / every % 2] = land;
+            double y = 0;
+            for (int b = 0; b < bells.Length; b++)
+            {
+                bool struck = landing[b] > 0;
+                if (struck) landing[b]--;
+                for (int p = 0; p < partials.Length; p++)
+                {
+                    env[b, p] = env[b, p] * keep[p] + (struck ? partials[p].Amp / land : 0);
+                    phase[b, p] += 2 * Math.PI * bells[b] * partials[p].Ratio / Rate;
+                    y += env[b, p] * Math.Sin(phase[b, p]);
+                }
+            }
+            double t = i / (double)Rate;
+            o[i] = (float)(y * Math.Min(1, (o.Length / (double)Rate - t) / 0.03));
+        }
+        return o;
+    }
 
     static int N(double secs) => Math.Max(1, (int)(secs * Rate));
     static float[] Len(double secs) => new float[N(secs)];

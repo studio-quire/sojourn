@@ -2534,6 +2534,23 @@ device, a picture taken before its subject's look has begun).
   line, "the rest" near 3 GB at a crowded place, 0.0M in shadows, her frames' length, and whether the device is lost).
   Left: a harmless race in `tilecull.comp` (threads writing the same 1 to `sEnv`), the view's status reading "running"
   while a lost one is let go, and why her first describe turn ended in error_during_execution.
+- In 0.1.0.1484 with the blocked mark (package check 55 of 55), sent to her (#160), a log after a description or two
+  asked for; to the blind tester too (#652), optional if she'd put in 1478.
+
+### A sound for a voice call (her friend, 2026-12-12 night)
+
+On the line (#162): a suggestion, a sound when someone voice-calls her. A call was only spoken (`MainForm.Voice.cs`),
+with no earcon of its own. Told her (#163) one is being added and she'll hear when there's a build. An agent of the
+evening's session is making a ring that repeats while a call rings, with its own level.
+- Built (34e904c, the agent): the `call` earcon, a telephone's double ring (a clapper trilling between two small bells
+  a minor third apart, its loudest 400 ms matched to the IM's bells), at once and every 3 s while a call rings,
+  stopping the moment it's answered, declined or given up (one sounding faded out in 10 ms); its own row, Alt+0's Call
+  sound (in Sounds and Voice), medium by default. F6 doesn't silence it, as it silences no earcon: with the words muted
+  it's how she'd know. The viewer's one-shot call sound is off in Access (on in the VR client). A caller giving up
+  before she answers isn't seen (nor by the official viewer on WebRTC voice), so it rings on to the voice client's
+  minute; shortening that for one-to-one calls is the lever if it bothers her. Also seen: answering a call that then
+  fails says "Couldn't call NAME", as if she'd made it (the call news doesn't say who started it; shared voice code,
+  left). Checked by the new step "a voice call to her ringing" (17 of 17; settings 108 of 108); the VR client built.
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 

@@ -1830,6 +1830,7 @@ def step_list(run, nonce, tester_id, procs):
         ("voice keys", lambda: voice_keys(run)),
         ("people in voice, to act on", lambda: voice_people(run)),
         ("voice calls she starts", lambda: voice_calls(run, nonce, tester_id)),
+        ("a voice call to her ringing", lambda: voice_ringing(run)),
         ("the window's controls again", lambda: tree_check(run, "nearby chat, after use")),
         ("walking", lambda: walk(run)),
         ("a teleport", lambda: teleport(run)),
@@ -13036,6 +13037,113 @@ def voice_calls(run, nonce, tester_id):
     finally:
         if friend_proc:
             friend_proc.kill()
+        if "call" in vstatus():
+            try:
+                api("SojournVoice", "hangup")
+            except Exception:
+                pass
+        back_to_chat()
+
+
+CUE_SOUND_IDS = "5a0c5e00-ca11-4a1c-9000-"                  # Access's own sounds in the bank: this, then the cue's number
+VIEWER_CALL_SOUND = "c825dfbc-9827-7e02-6507-3713d18916c1"   # the viewer's call ringing (UISndStartIM), off in Access
+RING_EVERY = 3.0                                            # Earcons.RingEveryMs
+RING_SECS = 1.24                                            # the ring's own length (CueSounds' EarCall)
+
+
+def voice_ringing(run):
+    """A voice call to her ringing (docs/access-app.md > Earcons; a tester's friend's ask, 2026-12-12). Alt+0's Call
+    sound row, medium by default, playing the ring at its new level. With ACCESS_VOICE=1 (the mixer needn't be up: a
+    call rings on the region's invitation, before any channel), the visitor calling her (testInvite, through the call
+    switches as an invitation goes): said with how to answer; the ring (EarCall) at once at the call sound's level and
+    again 3 s on, and not the viewer's own call sound as well; declined while a ring is sounding (by the agent API, at
+    once: a //voice decline typed waits out the line being read, by when that ring is over), its sound gone from what's
+    playing within half a second and no ring after; called again, //voice answer answering it, no ring after (the local
+    grid then gives the call no channel, said). The minute's give-up isn't waited out: it stops the ring by the same
+    event as these."""
+    back_to_chat()
+    run.check("the call sound is on by default (medium)", setting("earcon_call") == "medium", setting("earcon_call"))
+    if settings_group("Sounds") and select_in("id=settings", "Call sound"):
+        t0 = time.time()
+        m = mark()
+        key("enter")
+        run.expect("Alt+0: Enter on the call sound turns it up, saying so", ["Call sound (someone calling you in voice): loud."], m, 5)
+        c = cue_after(t0, ("EarCall",), 3)
+        run.check("and plays the ring at the new level", c and abs(c["level"] - 0.7) < 0.01, json.dumps(c))
+        setting("earcon_call", "medium")
+        time.sleep(RING_SECS)
+    else:
+        run.check("Alt+0 lists the call sound", False, selection("id=settings"))
+    back_to_chat()
+    if os.environ.get("ACCESS_VOICE") != "1":
+        print("     (voice isn't running in this run, so no call rings: ACCESS_VOICE=1)")
+        return
+    vid = visitor_id()
+    if not run.check("(the visitor's key, from the grid)", vid, str(vid)):
+        return
+
+    def vstatus():
+        try:
+            return api("SojournVoice", "status")
+        except Exception as e:
+            return {"error": str(e)}
+
+    def tracked():
+        """Access's own sounds and the viewer's call sound tracked now: sound id -> on a channel (sounding)."""
+        return {s["sound_id"]: s["channel"] >= 0 for s in api("SojournAudio", "sources").get("sources") or []
+                if s["sound_id"].startswith(CUE_SOUND_IDS) or s["sound_id"] == VIEWER_CALL_SOUND}
+
+    def ring(t0):
+        """The visitor calling her, said; the ring's first cue, or None."""
+        m = mark()
+        api("SojournVoice", "testInvite", id=vid, name=VNAME, kind="p2p")
+        run.expect("a call ringing is said, with how to answer", [f"{VNAME} is calling", "//voice answer"], m, 6)
+        return cue_after(t0, ("EarCall",), 3)
+
+    try:
+        # ---- ringing, again 3 s on, then declined while it sounds
+        t0 = time.time()
+        first = ring(t0)
+        run.check("the ring sounds as it starts ringing, at the call sound's level", first and abs(first["level"] - 0.45) < 0.01,
+                  json.dumps(first) if first else f"not played; played: {[x['cue'] for x in cues_since(t0)]}")
+        run.check("and not the viewer's own call sound as well", VIEWER_CALL_SOUND not in tracked(), json.dumps(tracked()))
+        rings = wait(lambda: (lambda cs: cs if len(cs) >= 2 else None)(cues_since(t0, "EarCall")), RING_EVERY + 2, 0.05)
+        apart = rings[-2]["ms_ago"] - rings[-1]["ms_ago"] if rings else None
+        run.check("again 3 s on, while it rings", apart and abs(apart - RING_EVERY * 1000) < 400,
+                  f"{apart} ms apart" if apart else json.dumps(cues_since(t0)))
+        if rings:
+            sounding = [sid for sid, on in tracked().items() if on and sid != VIEWER_CALL_SOUND]
+            if run.check("(the ring sounding now)", len(sounding) == 1, json.dumps(tracked())):
+                api("SojournVoice", "decline")
+                t_off = time.time()
+                gone = wait(lambda: sounding[0] not in tracked(), 0.5, 0.03)
+                # (the ring ends by itself 1.24 s after its cue: gone before that, the decline stopped it)
+                since = (cues_since(t0, "EarCall") or [{"ms_ago": 0}])[-1]["ms_ago"]
+                run.check("declined: the ring's sound stops at once", gone and since < RING_SECS * 1000 - 100,
+                          f"gone {(time.time() - t_off) * 1000:.0f} ms after the decline, {since} ms after the ring started"
+                          if gone else "still sounding half a second on")
+                time.sleep(RING_EVERY + 0.5)
+                run.check("and no ring after", not cues_since(t_off, "EarCall"), json.dumps(cues_since(t_off, "EarCall")))
+                run.check("(nothing ringing)", "ringing" not in vstatus(), json.dumps(vstatus())[:200])
+
+        # ---- answered by her
+        t0 = time.time()
+        if ring(t0):
+            m = mark()
+            say_in_app("//voice answer")
+            if run.expect("//voice answer answers it, said", [f"Answered {VNAME}"], m, 6):
+                t_off = time.time()
+                time.sleep(RING_EVERY + 0.5)
+                run.check("and no ring after", not cues_since(t_off, "EarCall"), json.dumps(cues_since(t_off, "EarCall")))
+                said = run.expect("(the local grid gives the call no channel, said)", ["Couldn't"], m, 25)
+                print("     said:", (said or {}).get("text"))
+                run.check("(and no call is left)", wait(lambda: "call" not in vstatus(), 5), json.dumps(vstatus())[:200])
+    finally:
+        if "ringing" in vstatus():
+            try:
+                api("SojournVoice", "decline")
+            except Exception:
+                pass
         if "call" in vstatus():
             try:
                 api("SojournVoice", "hangup")

@@ -792,8 +792,8 @@ M4, `Sound/Earcons.cs`: a short sound per kind of thing arriving, so she can tel
 NVDA gets to the words, or without them while read-out is muted (F6 mutes the words, never these: that way something
 arriving can still be noticed without speech). Each kind is off or quiet, medium, loud, full (`earcon_KIND`, Alt+0 "IM
 sound", "Offer sound" ...); a changed row plays its sound at the new level, which is how to learn them. Nothing sounds
-for the conversation you're in or a source muted by Shift+F6. They stand in for the viewer's own new-IM and alert
-sounds, which Access turns off, so a line never sounds twice. The words for each are the line itself.
+for the conversation you're in or a source muted by Shift+F6. They stand in for the viewer's own new-IM, alert and
+call sounds, which Access turns off, so a line never sounds twice. The words for each are the line itself.
 
 | Kind (default) | Sound |
 |---|---|
@@ -801,6 +801,7 @@ sounds, which Access turns off, so a line never sounds twice. The words for each
 | `mention` (medium): a line naming you or with one of your keywords, any chat | the IM's two bells twice, quickly |
 | `menu` (medium): a script menu, text box, permission or experience question | wood: two knocks and a higher one |
 | `offer` (medium): teleport, friendship, an item, a place, a group, a web page | three bells falling |
+| `call` (medium): someone calling you in voice, again every 3 s while it rings (a tester's friend's ask, 2026-12-12) | a telephone's double ring: a clapper trilling between two small bells |
 | `group` (off) | wood: two notes falling |
 | `nearby` (off), from where the speaker is | a low wooden pluck |
 | `objects` (off), from the object | a short electronic blip |
@@ -812,6 +813,18 @@ sounds, which Access turns off, so a line never sounds twice. The words for each
 | `deleted` (medium): something of yours deleted, from the inventory or the world, once the confirmed delete goes through (the blind tester's ask) | a brush of paper and two falling wood notes |
 
 Placed ones sound a metre from the head in the speaker's direction, up to a third quieter at the edge of chat range.
+
+**A call's ring** (Claude Opus 5.5, 2026-12-13) is the one that repeats: the double ring (1.2 s, about the British
+cadence) every 3 s while the call rings (`Earcons.Ringing`), so the line saying who's calling fits between rings, at the
+row's level read each time. It stops the moment the call stops ringing (VoiceClient's `IncomingChanged` with none:
+answered, declined by her or the assistant, or given up a minute on), the one sounding cut off with a 10 ms fade
+(`CueSounds.Stop`). F6 doesn't silence it, as it doesn't the others: with the words muted, it's how she knows someone's
+calling. Calls her switches turn away never ring. It stands in for the viewer's own call sound (UISndStartIM, once),
+which Access turns off (`AudioWiring.CallSound`). A caller giving up before she answers isn't seen here: the local grid
+can't ring a real call, VoiceClient has nothing for it, and the official viewer's WebRTC voice can't tell its call
+window either (its one-to-one window closes on a timer), so the ring goes on to the minute's give-up; what Second Life
+sends then is still to be seen there. Made as the own IM sounds' loudness was matched: its loudest 400 ms as loud as the
+IM's bells, K- and A-weighted, averaged. Checked by the scripted step "a voice call to her ringing".
 
 **Someone's own IM sound** (`Sound/ImSounds.cs`, `MainForm.ImSounds.cs`; the blind tester's wish, 2026-11-01, "purely
 cosmetic, for my way of thinking", after chasing down which IM a sound was for): a person's IMs, or a group's chat,
@@ -3550,7 +3563,7 @@ as it closes (the `mic` earcon, at Access's own sounds' volume); a key held when
 Shift+F4 switches to an open mic (it starts muted; F4 then mutes and unmutes, unmuting by your own key only) and back.
 Ctrl+Shift+V or `//voice`: where (nearby voice, a call, voice off here), who's speaking, who else is in voice, your
 mic. `access_voice_speakers` (off): someone starting to speak said, each at most once in ten seconds. A call ringing is
-said; `//voice answer` or `//voice decline`; calls she starts are below. Alt+0 has voice on or off, the mode and how loud residents are (not where
+said, and rings until it stops (the `call` earcon, > Earcons); `//voice answer` or `//voice decline`; calls she starts are below. Alt+0 has voice on or off, the mode and how loud residents are (not where
 voice is heard from: Access hears from the avatar's head, having no camera). World audio (objects' sounds, the
 parcel's music and its titles read out) is on unless `--no-sounds`.
 
@@ -3602,7 +3615,7 @@ viewer's way: a group's chat session first, then "call"; a person's "start p2p v
   is asked of the grid first, up to three seconds). With an open mic, these lines end with the mic as the call left it
   (a group's or conference's mutes it, her own call to someone opens it). One that doesn't go through: "Couldn't call
   Kestrel: the region refused it (error 400)." or "Couldn't join Builders' voice call: ...". F6's mute puts these in the
-  history only, as a call ringing. Control+Shift+V starts with where she is: "Calling Kestrel; they haven't answered.",
+  history only, as a call ringing (whose ring still sounds). Control+Shift+V starts with where she is: "Calling Kestrel; they haven't answered.",
   "Joining Builders' voice call.", "In the call with Kestrel."
 - **Checked** by the scripted step "voice calls she starts" on the local grid (OpenSim connects no real call: it answers
   "call" with 400), with `ACCESS_VOICE=1` and the mixer up (`tools/grid.py voice up`): Call in voice on a friend and Call

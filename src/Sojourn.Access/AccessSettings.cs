@@ -177,6 +177,8 @@ public sealed class AccessSettings
         ("mention", "medium", "a line naming you or holding one of your keywords, in any chat"),
         ("menu", "medium", "a script menu, text box, permission or experience question waiting for you"),
         ("offer", "medium", "an offer: a teleport, friendship, an item, a place, a group, a web page"),
+        // (a tester's friend's ask, 2026-12-12)
+        ("call", "medium", "someone calling you in voice: a phone's ring, again every 3 seconds until the call is answered, declined or given up"),
         ("group", "off", "group chat (not in the one you're in)"),
         ("nearby", "off", "people's nearby chat, from where they are"),
         ("objects", "off", "what objects say nearby, from where they are"),

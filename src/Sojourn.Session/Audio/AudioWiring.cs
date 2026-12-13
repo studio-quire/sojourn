@@ -27,6 +27,9 @@ public sealed class AudioWiring : IDisposable
     /// <summary>The viewer's new-conversation sound for IMs (on by default); an app with its own (Sojourn Access's
     /// earcons) turns it off.</summary>
     public bool ConversationSound { get => _cues.NewConversation; set => _cues.NewConversation = value; }
+    /// <summary>The viewer's sound for a voice call ringing (on by default); an app with its own (Sojourn Access's ring)
+    /// turns it off.</summary>
+    public bool CallSound { get => _cues.CallRinging; set => _cues.CallRinging = value; }
     readonly Cues _cues;
     readonly AgentSession _session;
     readonly VrSettings _st;

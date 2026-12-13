@@ -254,7 +254,8 @@ public sealed class WorldSounds : IDisposable
         return done.Task;
     }
 
-    /// <summary>Stop what's playing now that the person has just blocked (sound, object, owner). Any thread.</summary>
+    /// <summary>Stop what's playing now that matches (sound, object, owner): what the person has just blocked, or an app's
+    /// own sound it ends (Sojourn Access's ring once a call's answered). Any thread.</summary>
     public void Silence(Func<UUID, UUID, UUID, bool> which) => _events.Enqueue(() =>
     {
         foreach (var src in _sources.Values.ToList())

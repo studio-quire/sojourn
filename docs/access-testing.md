@@ -596,6 +596,12 @@ docstring with its checks in full):
   call; with the mixer up (`tools/grid.py voice up`), Voice Friend as a console session (`tools/probe.py`'s host, port
   9731) in her calls: its joining said as an answer and its leaving as hanging up, a group's call said with nobody in it
   yet, its joining and leaving, and the group's Leave the voice call (V); without the mixer, `//voice hangup` instead.
+- **a voice call to her ringing** (under a minute, no renderer or mixer needed): Alt+0's Call sound row, medium by
+  default, playing the ring at its new level; with `ACCESS_VOICE=1`, the visitor calling her (`SojournVoice testInvite`,
+  through her call switches): said, the ring (`EarCall`) at once at its level and again 3 s on, not the viewer's own call
+  sound (`SojournAudio sources`); declined by the agent API while a ring sounds, that ring gone from the sources within
+  half a second (before it would have ended) and none after; called again, `//voice answer` with no ring after, then the
+  local grid's refusal said. Without voice only the row.
 - **a seat's script starting over at a border**: the visitor's Restart Kart (`kart ... restart 1`: it looks at its
   region every 0.2 s while sat on, OpenSim giving its script nothing usable at a crossing, and on a new one stops, lets
   go of her keys and asks for them again, as her train's re-run sit did on Second Life) driven by a held Up, let go short

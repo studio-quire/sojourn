@@ -205,11 +205,11 @@ public sealed partial class MainForm : Form
         _cmd.Export = words => (Task)Invoke(() => ExportWordsAsync(words));
         _cmd.Import = words => (Task)Invoke(() => ImportWordsAsync(words));
         StartRides();
-        // sound as a map (M4): a sound per kind of thing arriving, standing in for the viewer's new-IM and alert sounds
+        // sound as a map (M4): a sound per kind of thing arriving, standing in for the viewer's new-IM, alert and call sounds
         _earcons = new Sojourn.Access.Sound.Earcons(_set, _walk, e => _set.IsMuted(SourceOf(e)) || InFriendsBurst(e)
             || (e.Kind is FeedKind.Im or FeedKind.Group && e.Session != null && e.Session == _focusedSource));
         host.Feed.Joined += e => BeginInvoke(() => _earcons.Arrived(e));
-        if (host.Audio is { } audio) audio.ConversationSound = false;
+        if (host.Audio is { } audio) { audio.ConversationSound = false; audio.CallSound = false; }
         host.Social.AppAlertSound = true;
         host.Session.Api.Register(new Sojourn.Access.Walk.WalkApi(host.Session, _walk, f => (Task)Invoke(f)));
         host.Session.Api.Register(new Sojourn.Access.Walk.GoApi(host.Session, _cmd));   // (the assistant's walks and hops, the app's own way)
