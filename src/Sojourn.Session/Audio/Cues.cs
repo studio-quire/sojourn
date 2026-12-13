@@ -95,8 +95,14 @@ public sealed class Cues
         c.Avatars.AvatarAnimation += (_, e) => OnAnimation(c, e);
     }
 
+    /// <summary>The call-ringing sound (on by default); off while an app rings calls itself (AudioWiring.CallSound).</summary>
+    public bool CallRinging { get; set; } = true;
+
     /// <summary>A voice call ringing (the viewer's call dialog opening, PlaySoundIncomingVoiceCall).</summary>
-    public void Ringing() => Ui(StartIm);
+    public void Ringing()
+    {
+        if (CallRinging) Ui(StartIm);
+    }
 
     void OnIm(GridClient c, InstantMessage im)
     {

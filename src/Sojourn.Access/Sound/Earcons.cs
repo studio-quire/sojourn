@@ -8,11 +8,12 @@ namespace Sojourn.Access.Sound;
 /// A short sound per kind of thing arriving (M4, docs/access-app.md > Earcons), so kinds can be told apart before the
 /// screen reader reaches the words, or without them while read-out is muted (F6 mutes the words, never these). Each
 /// kind is off or at a level of its own (earcon_KIND); by default only what's addressed to the person and waits on
-/// them sounds (an IM, a mention, a script's menu or question, an offer), since every line is read out anyway. Nearby
+/// them sounds (an IM, a mention, a script's menu or question, an offer, a voice call, which rings until it stops), since
+/// every line is read out anyway. Nearby
 /// chat, objects' chat and people coming and going sound from where the speaker is (two metres from the head that way,
 /// quieter the further they are), the rest centred. Nothing for the conversation the person is in, or a source muted
-/// there (Shift+F6). In Sojourn Access these stand in for the viewer's new-IM and alert sounds (AudioWiring
-/// .ConversationSound, SocialWiring.AppAlertSound), so a line never sounds twice. Every one has its words: the line
+/// there (Shift+F6). In Sojourn Access these stand in for the viewer's new-IM, alert and call sounds (AudioWiring
+/// .ConversationSound and .CallSound, SocialWiring.AppAlertSound), so a line never sounds twice. Every one has its words: the line
 /// itself, read out and in its history. Someone given a sound of their own (ImSounds) rings it in place of the IM's (a
 /// group: the group chat's). Written by Claude Opus 5.5, 2026-10-29.
 /// </summary>
@@ -138,7 +139,7 @@ public sealed class Earcons
         "earcon_offer" => CueSounds.Cue.EarOffer, "earcon_group" => CueSounds.Cue.EarGroup, "earcon_nearby" => CueSounds.Cue.EarNearby,
         "earcon_objects" => CueSounds.Cue.EarObject, "earcon_friends" => CueSounds.Cue.EarFriendOn, "earcon_radar" => CueSounds.Cue.EarArrive,
         "earcon_notice" => CueSounds.Cue.EarNotice, "earcon_sent" => CueSounds.Cue.EarSent, "earcon_mic" => CueSounds.Cue.MicOn,
-        "earcon_deleted" => CueSounds.Cue.EarDeleted,
+        "earcon_deleted" => CueSounds.Cue.EarDeleted, "earcon_call" => CueSounds.Cue.EarCall,
         "walk_steps_volume" => CueSounds.Cue.StepStone, "walk_walls_volume" => CueSounds.Cue.Wall, "walk_openings_volume" => CueSounds.Cue.Opening,
         "walk_edges_volume" => CueSounds.Cue.Edge, "walk_turns_volume" => CueSounds.Cue.Turn, "walk_sonar_volume" => CueSounds.Cue.PingMid,
         "walk_vehicle_volume" => CueSounds.Cue.Wall, "walk_beacon_volume" => CueSounds.Cue.BeaconAhead, "walk_marks_volume" => CueSounds.Cue.MarkSeat,
@@ -165,6 +166,33 @@ public sealed class Earcons
     {
         float level = _set.EarconLevel("mic");
         if (level > 0) _sounds.Play(open ? CueSounds.Cue.MicOn : CueSounds.Cue.MicOff, level, null);
+    }
+
+    /// <summary>How often the ring sounds while a call rings: a phone's double ring (1.2 s) and its pause, about the British
+    /// cadence (0.4 s on, 0.2 off, 0.4 on, 2 off), leaving room for the line saying who's calling between rings.</summary>
+    public const int RingEveryMs = 3000;
+    int _ringing;   // bumped by every start and stop, so the loop of a call that's stopped ringing ends
+
+    /// <summary>A voice call started ringing (the window's thread): the ring now and every 3 s at the call sound's level,
+    /// read each time, until <see cref="StopRinging"/> or <paramref name="still"/> says it isn't ringing any more. Like the
+    /// other earcons, F6 doesn't silence it: with the words muted it's how she knows someone's calling.</summary>
+    public async void Ringing(Func<bool> still)
+    {
+        int mine = ++_ringing;
+        _sounds.Stop(CueSounds.Cue.EarCall);   // (a call ringing over another)
+        while (mine == _ringing && still())
+        {
+            float level = _set.EarconLevel("call");
+            if (level > 0) _sounds.Play(CueSounds.Cue.EarCall, level, null);
+            await Task.Delay(RingEveryMs);
+        }
+    }
+
+    /// <summary>The call stopped ringing (answered, declined, given up): no more rings, and one sounding stops at once.</summary>
+    public void StopRinging()
+    {
+        _ringing++;
+        _sounds.Stop(CueSounds.Cue.EarCall);
     }
 
     /// <summary>Plays a setting's sound at its level now (after the person changed it); false when it's off or has none.</summary>

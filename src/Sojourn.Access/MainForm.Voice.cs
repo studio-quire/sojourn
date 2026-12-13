@@ -15,7 +15,8 @@ namespace Sojourn.Access;
 /// held when the window loses the focus lets go. Shift+talk key switches between push-to-talk and an open mic.
 /// Control+Shift+V says who's in voice and who's speaking; with access_voice_speakers on, someone starting to speak is
 /// said as they start (at most once in ten seconds each). Control with the talk key: who's in voice as a menu, to act on
-/// one or everyone, or to reconnect. A call ringing is said, and `//voice answer` or `//voice decline` answers it; starting
+/// one or everyone, or to reconnect. A call ringing is said and rings (the call earcon, every 3 s until it stops), and
+/// `//voice answer` or `//voice decline` answers it; starting
 /// calls and what's said in one are MainForm.Calls.cs's. Voice chat on or off and its volume are in Alt+0 (not where it's heard from: Access hears from the
 /// avatar's head, having no camera).
 /// </summary>
@@ -44,7 +45,9 @@ public sealed partial class MainForm
         v.SetVolume(st.VoiceVolume);
         v.IncomingChanged += call => BeginInvoke(() =>
         {
-            if (call == null) return;
+            // a phone's ring until it stops: answered, declined (by her or the assistant), given up a minute on
+            if (call == null) { _earcons?.StopRinging(); return; }
+            _earcons?.Ringing(() => Voice?.Incoming?.Session == call.Session);
             var line = $"{call.Name} is calling{(call.Kind == "group" ? $" {call.SessionName ?? "a group"}" : call.Kind == "conference" ? " you into a conference" : "")}, in voice: //voice answer, or //voice decline.";
             // F6 mutes what arrives, a call as an IM; it's still in the history
             if (_set.MuteAll) AppendChat(line);
