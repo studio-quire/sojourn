@@ -29,7 +29,7 @@ public sealed record CallState(UUID Session, string Kind, string With, bool Outg
 
 /// <summary>What happened to a call (VoiceClient.CallChanged): "connected" (in its channel), "ended" or "failed" (it never
 /// got a channel), with why for those two.</summary>
-public sealed record CallNews(string What, string Kind, string With, string? Why = null);
+public sealed record CallNews(string What, string Kind, string With, string? Why = null, bool Outgoing = true);
 
 /// <summary>Someone in the voice channel, as the server reports them.</summary>
 public sealed record VoicePeer(UUID Id, UUID Region, float Power, bool Speaking, bool ModeratorMuted);
@@ -900,7 +900,7 @@ public sealed class VoiceClient : IDisposable
         _pending = null;
         _calling = false;
         _log($"voice: the call {(p == null ? "" : $"with {p.With} ")}didn't start: {why}");
-        if (p != null) CallChanged?.Invoke(new CallNews("failed", p.Kind, p.With, why));
+        if (p != null) CallChanged?.Invoke(new CallNews("failed", p.Kind, p.With, why, p.Outgoing));
     }
 
     const string NoCalls = "this region doesn't take calls";

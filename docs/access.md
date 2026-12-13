@@ -2532,8 +2532,16 @@ device, a picture taken before its subject's look has begun).
   VR client built after (its renderer shares the slot and capture changes). `docs/performance.md` > Sojourn Access on a
   small PC > An integrated GPU. Not run on an integrated GPU: her next log says ("an integrated GPU" on the video memory
   line, "the rest" near 3 GB at a crowded place, 0.0M in shadows, her frames' length, and whether the device is lost).
-  Left: a harmless race in `tilecull.comp` (threads writing the same 1 to `sEnv`), the view's status reading "running"
-  while a lost one is let go, and why her first describe turn ended in error_during_execution.
+  Left: a harmless race in `tilecull.comp` (threads writing the same 1 to `sEnv`), and the view's status reading
+  "running" while a lost one is let go.
+- Why her describe turns ended in error_during_execution (Claude Opus 5.5, 2026-12-13): she typed again while they
+  worked. All three in that log (15:43:59, 16:37:35, 16:38:57) end the second her next "Asked." is said, 10 to 20 s
+  in, and the turn after says "I stopped that check before it finished": a new request stopped the one in progress, as
+  speech does in the VR client. Across every log, 11 such turns, all hers (describes 27 to 62 s on her UHD among them),
+  none the blind tester's. Built: a typed request waits for the one in progress, what's typed meanwhile going to it
+  together after (`docs/assistant.md` > Typed while it works); her lines aren't in the log, so whether she meant to add
+  to it or thought it hadn't heard isn't known, and this serves both. Checked by the step "a request typed while
+  another works" (with `ACCESS_RELAY`).
 - In 0.1.0.1484 with the blocked mark (package check 55 of 55), sent to her (#160), a log after a description or two
   asked for; to the blind tester too (#652), optional if she'd put in 1478.
 
@@ -2549,8 +2557,10 @@ evening's session is making a ring that repeats while a call rings, with its own
   it's how she'd know. The viewer's one-shot call sound is off in Access (on in the VR client). A caller giving up
   before she answers isn't seen (nor by the official viewer on WebRTC voice), so it rings on to the voice client's
   minute; shortening that for one-to-one calls is the lever if it bothers her. Also seen: answering a call that then
-  fails says "Couldn't call NAME", as if she'd made it (the call news doesn't say who started it; shared voice code,
-  left). Checked by the new step "a voice call to her ringing" (17 of 17; settings 108 of 108); the VR client built.
+  failed said "Couldn't call NAME", as if she'd made it; since 2026-12-13 the call news says whose call it was, and it's
+  "Couldn't answer NAME's call" (built, not staged: a failure after answering needs a region refusing the channel). Checked by the new step "a voice call to her ringing" (17 of 17; settings 108 of 108); the VR client built.
+- In 0.1.0.1488 (package check 55 of 55), sent to her (#165) with the minute's ringing after a caller gives up said;
+  the blind tester not told (nothing in it for her trains).
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 
@@ -2861,9 +2871,11 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   is now made as it comes into the store (`AgentInventory.MakeChildList`); 10 of 10 inventory runs after (20 unboxes);
   `docs/inventory.md` > Loading. Her twenty unboxed boxes of 12-09 went this way on Second Life; that log can't say
   whether any folder listed short (one new folder deleted at 15:26 and its box copied again, why not in the log). Left:
-  an item into a folder the store has never seen gets a stand-in folder, which this doesn't cover (not seen); worth
-  reporting to LibreMetaverse (outward, not done), and Radegast's old "unboxing into empty folders, items lost" (#173)
-  may be the same, a guess. In 0.1.0.1468 with the log's quoting fix (package check 55 of 55), sent to the blind
+  an item into a folder the store has never seen gets a stand-in folder, which this doesn't cover (not seen). Sent
+  upstream as cinderblocks/libremetaverse#224 (2026-12-13, the user's yes; the fix by Interlocked.CompareExchange and a
+  test failing 3 of 3 without it). Radegast's #173 turned out another bug (items into a folder the server hadn't made,
+  fixed by a 500 ms wait); its Objects console's Open takes this path and could lose an item the same way, from the
+  code, not tried. In 0.1.0.1468 with the log's quoting fix (package check 55 of 55), sent to the blind
   tester (#635, with the session's earlier start, about 15:30 SLT); her friend not told (nothing in it for her).
 - A recorded drive's false air marks (a review, 2026-12-05): live, "in the air" by the seat's height counts for 1.5 s at
   most, and since 2026-12-06 a mark alone for 0.6 s, so a false one on a bend holds the wheel straight for that long

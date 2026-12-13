@@ -416,6 +416,8 @@ class Brain:
         self.recent = []      # this sitting's exchanges: {seq, t, request, reply, by}
         self.seq = 0
         self.task = None
+        self.queued = []      # typed while a request was in progress: (request, target, timing), asked together after it
+        self.after = False    # the request in progress waited for the one before it (Brain.begin)
         self.timings = paths.LOCAL / "assistant" / "timings.jsonl"
         # private mode (private.py says when): {since, paused}, the spell's own exchanges kept apart and dropped at its
         # end, (minutes, when it ended) for the first requests after, and sessions switching (requests wait for it)
@@ -862,8 +864,17 @@ class Brain:
         return ("in Sojourn Access (no view shown; your replies go to their screen reader)" if self.app == "access"
                 else "in the VR headset" if self.vr else "at the desktop")
 
-    async def handle(self, request, target, timing):
-        """One request start to finish, the panel kept up to date."""
+    def begin(self, **fields):
+        """The panel as a request begins, the answer before taken away; but not after a request it waited for (typed
+        while that worked): Access's reader reads the answer as it changes, every 100 ms, so one cleared at once could go
+        unread. The panel shows the answer before above a new request either way (Panel.Before)."""
+        if not self.after:
+            fields["result"] = None
+        self.api.panel(**fields)
+
+    async def handle(self, request, target, timing, after=False):
+        """One request start to finish, the panel kept up to date. after: it waited for the request before it."""
+        self.after = after
         api, kit = self.api, self.kit
         # what's only looked at (not pointed at) never stands for "that" in the tools
         kit.target, kit.escalated, kit.actions = (None if target and target.get("looking") else target), None, []
@@ -881,8 +892,8 @@ class Brain:
             return
         first = last = self.sessions[self.first()]
         mode = self.mode
-        api.panel(heard=request, status="thinking", result=None, working=True, hearing=False, choices=[], prompt=None,
-                  model=first.label)
+        self.begin(heard=request, status="thinking", working=True, hearing=False, choices=[], prompt=None,
+                   model=first.label)
         reply, used = "", []
         t0 = timing.get("speech_end") or timing.get("typed")
         rec = {}
@@ -947,10 +958,11 @@ class Brain:
                 await s._close_now()
                 s.lost_upto = self.seq
         if not self.stopping:   # stopped for a new request or "stop": that puts up its own
-            api.panel(result=reply or "Done.", working=False, status=None)
+            # heard again: a request typed meanwhile has taken its place on the panel, and the reply is kept under it
+            api.panel(heard=request, result=reply or "Done.", working=False, status=None)
         if self.speaker and self.prefs.get("speak") and reply and not self.stopping:
             self.speaker.say(reply)
-        if self.persona_pending:
+        if self.persona_pending and not self.queued:   # else after those (Brain.run), not under them
             asyncio.create_task(self.restart_sessions())
         private = was_private or bool(self.private)   # anything touching a spell stays out of the sitting and the logs
         for s in {first, last}:
@@ -970,6 +982,8 @@ class Brain:
         last.synced = self.seq
         done = time.time()
         acted = kit.actions[0][0] if kit.actions else None
+        if timing.get("queued"):   # typed while another worked: how many went together (its times from the first)
+            rec["queued"] = timing["queued"]
         rec = {"t": round(done, 1), "source": timing.get("source"), "mode": mode, "model": last.model,
                "effort": last.up_effort, "tools": used,
                "transcribe_s": timing.get("transcribe_s"), "hearing": timing.get("hearing"),
@@ -1010,8 +1024,8 @@ class Brain:
             return await self.read_buttons_key(request, subject, timing)
         quality = await describemod.quality(self.kit)
         model = describer.MODELS.get(quality, describer.MODELS["economy"])[0]
-        api.panel(heard=request, status="describing", result=None, working=True, hearing=False, choices=[], prompt=None,
-                  model=label(model))
+        self.begin(heard=request, status="describing", working=True, hearing=False, choices=[], prompt=None,
+                   model=label(model))
         t0 = timing.get("speech_end") or timing.get("typed")
         try:
             look, intro, what = await describemod.gather(self.kit, of, subject, detail)
@@ -1028,7 +1042,7 @@ class Brain:
     def lean_reply(self, request, reply, t0, timing, tool):
         """A lean call's answer (describer.py) as any request's: on the panel, spoken if that's on, recorded as an
         exchange so whichever model takes the next request knows what was said, and its timing logged."""
-        self.api.panel(result=reply, working=False, status=None)
+        self.api.panel(heard=request, result=reply, working=False, status=None)   # heard: as at the end of handle
         if self.speaker and self.prefs.get("speak"):
             self.speaker.say(reply)
         self.seq += 1
@@ -1059,8 +1073,8 @@ class Brain:
         api, kit = self.api, self.kit
         quality = await describemod.quality(kit)
         model = describer.MODELS.get(quality, describer.MODELS["economy"])[0]
-        api.panel(heard=request, status="reading its buttons", result=None, working=True, hearing=False, choices=[],
-                  prompt=None, model=label(model))
+        self.begin(heard=request, status="reading its buttons", working=True, hearing=False, choices=[],
+                   prompt=None, model=label(model))
         t0 = timing.get("speech_end") or timing.get("typed")
         try:
             look = await kit.call("SojournHud", "look", PICTURE_WAIT, hud=hud)
@@ -1094,7 +1108,9 @@ class Brain:
         return True
 
     async def submit(self, request, target, timing):
-        """A new request: an answer to a pending choice, a stop, or the next job (interrupting one in progress)."""
+        """A new request: an answer to a pending choice, a stop, or the next job. Speech talks over one in progress
+        (interrupting it); a typed one waits for it, as in a chat (her friend in Sojourn Access typed again while a
+        description was under way, 11 times by 2026-12-12, and each time it was thrown away)."""
         fut = self.kit.choice
         if fut and not fut.done():
             fut.set_result({"said": request})
@@ -1107,12 +1123,25 @@ class Brain:
             await self.stop()
             self.api.panel(heard=request, result="Stopped.", working=False, status=None)
             return
+        if busy and timing.get("source") == "typed" and not self.stopping:
+            self.queued.append((request, target, timing))
+            self.log(f"a typed request while one is in progress: waiting for it ({len(self.queued)} waiting)")
+            return
         await self.stop()
         if self.speaker:
             self.speaker.stop()
-        self.task = asyncio.create_task(self.handle(request, target, timing))
+        self.task = asyncio.create_task(self.run(request, target, timing))
+
+    async def run(self, request, target, timing):
+        """A request, then what was typed while it ran, all of that together as one request (and so on)."""
+        await self.handle(request, target, timing)
+        while self.queued and not self.stopping:
+            batch, self.queued = self.queued, []
+            timing = {**batch[0][2], "queued": len(batch)}
+            await self.handle("\n".join(r for r, _, _ in batch), batch[-1][1], timing, after=True)
 
     async def stop(self):
+        self.queued = []   # typed while it worked: stopped with it (and never carried into or out of an incognito spell)
         if self.task and not self.task.done() and self.waiting:   # not begun (sessions switching): nothing to interrupt
             self.task.cancel()
             return

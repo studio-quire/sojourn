@@ -137,7 +137,7 @@ public sealed partial class MainForm
         switch (n.What)
         {
             case "failed":
-                CallSay($"Couldn't {(n.Kind == "p2p" ? $"call {n.With}" : $"join {CallName(n.Kind, n.With)}")}: {n.Why}.");
+                CallSay($"Couldn't {(n.Kind != "p2p" ? $"join {CallName(n.Kind, n.With)}" : n.Outgoing ? $"call {n.With}" : $"answer {n.With}'s call")}: {n.Why}.");
                 break;
             case "ended" when n.Why == "another call":
                 break;

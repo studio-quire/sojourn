@@ -1793,6 +1793,7 @@ def step_list(run, nonce, tester_id, procs):
         ("the renderer out of sight", lambda: offscreen(run)),
         ("keys", lambda: keys(run, nonce)),
         ("the assistant's last answer", lambda: assistant_answer(run, nonce)),
+        ("a request typed while another works", lambda: typed_while_working(run)),
         ("the menu bar and the review's new keys", lambda: menu_bar(run, nonce, tester_id)),
         ("settings", lambda: settings(run)),
         ("settings typed and in words", lambda: settings_rows(run, nonce)),
@@ -3739,6 +3740,44 @@ def assistant_answer(run, nonce):
                   menu_keys("type=MenuItem;name=Copy the assistant's last answer"))
         key("esc")
         key("esc")
+    back_to_chat()
+
+
+def typed_while_working(run):
+    """With ACCESS_RELAY: a request typed while the assistant works on one waits for it instead of stopping it (her friend
+    typed again during descriptions, and each was thrown away: 11 times by 2026-12-12). Two typed back to back, the
+    first needing a tool call first, so it's still at work when the second is sent: both said Asked, both answered in
+    order, read out and in Alt+9's history, and the log's timing says the second waited (queued: 1), so a first answer
+    quick enough to beat the second can't pass for it. Without the relay there's no assistant to ask."""
+    if not RELAY:
+        print("     (no assistant without ACCESS_RELAY: nothing to check)", flush=True)
+        return
+
+    def log_text():
+        return "".join(p.read_text(encoding="utf-8", errors="replace") for p in (OUT / "app" / "logs").glob("*.log"))
+
+    waited = log_text().count("'queued': 1")
+    key("alt+9")
+    wait_focus(lambda d: d["id"] == "assistantInput", 5)
+    n = len(value_of("id=assistantHistory") or "")
+    m = mark()
+    for text in ("Look at who's nearby with your tool, then reply with only the word apple.", "Now reply with only the word pear."):
+        u("set id=assistantInput |")
+        type_text(text, "id=assistantInput")
+        wait(lambda: value_of("id=assistantInput") == text, 3, 0.2)
+        key("enter", target="id=assistantInput")
+    asked = wait(lambda: (lambda k: k if k >= 2 else None)(sum((e.get("text") or "").startswith("Asked") for e in said_since(m))), 5)
+    run.check("both said Asked as they're sent", asked, f"{asked or 0} of 2")
+    replies = wait(lambda: (lambda r: r if len(r) >= 2 else None)(
+        re.findall(r"Assistant: (.+)", (value_of("id=assistantHistory") or "")[n:])), 120, 1)
+    run.check("Alt+9's history has both answers, the first first", replies and "apple" in replies[0].lower() and "pear" in replies[1].lower(),
+              " / ".join(replies or []) or "fewer than two answers in 120 s")
+    heard = [e.get("text") or "" for e in said_since(m)]
+    first = next((i for i, t in enumerate(heard) if "apple" in t.lower()), None)
+    second = next((i for i, t in enumerate(heard) if "pear" in t.lower()), None)
+    run.check("both read out, in order", first is not None and second is not None and first < second, " | ".join(heard)[-300:])
+    run.check("the second waited for the first (the log's timing: queued 1)", log_text().count("'queued': 1") > waited,
+              "it did" if log_text().count("'queued': 1") > waited else "no queued timing: the first was done before the second came")
     back_to_chat()
 
 

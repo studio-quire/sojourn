@@ -3679,7 +3679,10 @@ steps through Claude's three, then each OpenRouter family's current model; Contr
 read by the announcer (A1's "the assistant" kind) and kept in the history; its choices are buttons ("1: ..."); a
 confirmation it needs comes to Notices as the first item. Its instructions know it's Sojourn Access
 (`assistant/prompt-access.md`): no view, replies through the screen reader, plain text, directions by clock face as the
-lists give them.
+lists give them. A request sent while it's still working on one waits for that one rather than stopping it, and
+anything sent meanwhile goes to it together once the first is answered (as a chat does: her friend typed again during
+descriptions and each was thrown away, 2026-12-12; `docs/assistant.md` > A request cut off); "stop" or "never mind"
+alone still stops it, and what's waiting with it.
 
 ### Describing
 
