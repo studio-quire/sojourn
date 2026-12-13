@@ -14,6 +14,8 @@ static class ThreadStacks
 {
     static readonly SemaphoreSlim One = new(1, 1);
     static int _reading;
+    /// <summary>SOJOURN_TEST_NO_SNAPSHOT=1: every read refused as on a PC short of memory.</summary>
+    static readonly bool NoSnapshot = Environment.GetEnvironmentVariable("SOJOURN_TEST_NO_SNAPSHOT") == "1";
 
     /// <summary>A read under way: a copy of the process, so what's written meanwhile is copied page by page, and a
     /// compaction takes 2.5-4.5 times as long.</summary>
@@ -72,6 +74,11 @@ static class ThreadStacks
             if (GlobalMemoryStatusEx(ref m) && (long)m.AvailPageFile < mine + (1L << 30))
             {
                 whyNot = $"a copy of the app ({mine / 1e9:0.0} GB) would take most of the {m.AvailPageFile / 1e9:0.0} GB Windows has left to give";
+                return null;
+            }
+            if (NoSnapshot)
+            {
+                whyNot = "no copy of the app made, for a test (SOJOURN_TEST_NO_SNAPSHOT)";
                 return null;
             }
             var target = DataTarget.CreateSnapshotAndAttach(Environment.ProcessId);

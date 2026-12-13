@@ -540,7 +540,11 @@ lab 8300-8899; Tessel 9063, 9070, 9020, 9080.
   seed it had, and keeps the appearance state. Kept capabilities are a neighbour's grant, which on Second Life lacks
   some (the inventory service among them), so the guard asks the seed again and takes the bigger grant, as the
   viewer's setSeedCapability does on a duplicate seed (`SecondGrantAsync`; `SOJOURN_TEST_CHILD_CAPS=A,B` stands in for
-  a short grant on the local grid). The console says which way each went (`crossing into X: on its circuit
+  a short grant on the local grid). It's asked again 2 and 6 s on while the grant lacks what regions granted her as
+  their agent this session; a capability still lacking after that isn't waited for at later crossings, as some regions
+  grant one others don't (Second Life's CreateTaskInventoryItem, which 65 of the blind tester's crossings on 2026-12-12
+  asked three times for); the inventory service and thumbnail upload still ask the seed when they're needed
+  (`AskAgainForAsync`). `!A` in the test's list keeps A out of every grant. The console says which way each went (`crossing into X: on its circuit
   as it was, as the viewer does; capabilities kept`, or `the slow way (why)`), and a few seconds on its moments in ms
   from CrossedRegion reaching us, with the thread pool's longest wait (`PoolLag`) and what the view's loading and the
   collision model, on threads of their own, held meanwhile (`docs/performance.md` > Loading on threads of its own);

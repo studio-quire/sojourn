@@ -121,6 +121,19 @@ public static class PoolLag
 
     public static long? LongestMs(long from, long to) => Longest(from, to)?.Ms;
 
+    /// <summary>How long the sample queued at <paramref name="since"/> (a <see cref="Stall.Since"/>) waited, and whether
+    /// it has run (if not, how long so far); null once its slot has gone round.</summary>
+    public static (long Ms, bool Ran)? WaitOf(long since)
+    {
+        for (int i = 0; i < Kept; i++)
+        {
+            if (Volatile.Read(ref At[i]) != since) continue;
+            long w = Volatile.Read(ref Waited[i]);
+            return w >= 0 ? (w, true) : ((long)Stopwatch.GetElapsedTime(since).TotalMilliseconds, false);
+        }
+        return null;
+    }
+
     /// <summary>Items the pool ran a second, between the first and last samples from <paramref name="from"/> to
     /// <paramref name="to"/>: with a long wait, few means its threads were held (blocked, or waiting on the disk), many a
     /// backlog of quick work. Null with fewer than two samples then.</summary>

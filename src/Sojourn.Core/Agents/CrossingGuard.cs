@@ -68,7 +68,8 @@ namespace Sojourn.Core.Agents;
 /// SOJOURN_ARRIVAL_DELAY_MS (TeleportWatch) holds every reply, heard late here too, so a second crossing can come while
 /// the first waits (4). SOJOURN_FAST_CROSSING=0 (AgentSession) has every crossing go the slow way, as up to 3.2.0.
 /// SOJOURN_TEST_CHILD_CAPS=A,B takes those out of a kept grant as a crossing moves in, as Second Life's neighbour grant
-/// lacks some (OpenSim grants the same either way), so the second grant has to bring them back (SecondGrantAsync).
+/// lacks some (OpenSim grants the same either way), so the second grant has to bring them back (SecondGrantAsync); "!A"
+/// keeps A out of every second grant too, as a capability some regions grant and others don't.
 /// Written by Claude Opus 5.5 (1 and 2 2026-10-21; 3 and 4 2026-11-01; for 3.5.0's fast crossing 2026-11-28).
 /// </summary>
 public sealed class CrossingGuard
@@ -90,6 +91,21 @@ public sealed class CrossingGuard
         public volatile string? Name;   // once its circuit is known: a failed crossing has dropped it by the time it's said
         public int Said;                // its way logged (SaidWay), once
         public long MovedTs, ReplyTs;   // Stopwatch timestamps: made current (CompleteAgentMovement just sent), its reply
+    }
+
+    static readonly ConcurrentQueue<Target> Heard = new();   // the last few crossings, as their CrossedRegion reached us
+
+    /// <summary>The crossing whose CrossedRegion reached us between <paramref name="from"/> and <paramref name="to"/>
+    /// (Stopwatch timestamps) nearest <paramref name="near"/>, any session's: its region and when; null if none. For
+    /// Access's PoolWatch, which reads a pool stall during a crossing whatever its spacing: CrossedRegion goes through the
+    /// pool, so one held by a stall reaches us only as the stall clears.</summary>
+    public static (string Region, long HeardTs)? HeardBetween(long from, long to, long near)
+    {
+        (string, long)? found = null;
+        foreach (var t in Heard)
+            if (t.HeardTs >= from && t.HeardTs <= to && (found is not { } f || Math.Abs(t.HeardTs - near) < Math.Abs(f.Item2 - near)))
+                found = (t.Name ?? (t.Circuit?.Name is { Length: > 0 } n ? n : t.Ep.ToString()), t.HeardTs);
+        return found;
     }
 
     readonly ConcurrentQueue<(long Ts, bool Take)> _keyChanges = new();   // ScriptControlChanges as they came (Stopwatch)
@@ -216,6 +232,8 @@ public sealed class CrossingGuard
                     var circuit = _c.Network.FindSimulator(ep);
                     var slowWhy = SlowWhy(circuit);
                     _target = new Target(ep, m.RegionHandle, circuit, circuit?.Caps, slowWhy, heard) { Name = circuit?.Name is { Length: > 0 } n ? n : null };
+                    Heard.Enqueue(_target);
+                    while (Heard.Count > 8) Heard.TryDequeue(out _);
                     _superseded.TryRemove(ep, out long _);   // back into it: its reply is wanted again
                     if (On) Supersede(ep);
                     if (slowWhy != null) Release(ep, "crossing");   // (the fast way sends no UseCircuitCode, so nothing waits)
@@ -406,11 +424,18 @@ public sealed class CrossingGuard
 
     static readonly FieldInfo? CapsMap = typeof(Caps).GetField("_Caps", BindingFlags.Instance | BindingFlags.NonPublic);
     string? _lastAdded;
-    static readonly string[] TestChildLacks = (Environment.GetEnvironmentVariable("SOJOURN_TEST_CHILD_CAPS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    static readonly string[] TestChildCaps = (Environment.GetEnvironmentVariable("SOJOURN_TEST_CHILD_CAPS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    // (test) "!A": A never in a second grant either, as a capability some regions grant and others don't
+    static readonly string[] TestChildLacks = TestChildCaps.Select(k => k.TrimStart('!')).ToArray();
+    static readonly string[] TestNeverGranted = TestChildCaps.Where(k => k.StartsWith('!')).Select(k => k[1..]).ToArray();
 
     // capabilities regions have granted her as their agent this session (each noted as she leaves it), so a kept
     // neighbour's grant that lacks some is known to be short
     readonly ConcurrentDictionary<string, byte> _granted = new();
+    // of those, ones a region's grant still lacked after all its asks: granted by some regions and not others, as Second
+    // Life's CreateTaskInventoryItem was on the blind tester's ride of 2026-12-12 (65 crossings asked three times for it),
+    // so not waited for at later crossings; still asked for when needed (AskAgainForAsync)
+    readonly ConcurrentDictionary<string, byte> _notExpected = new();
 
     void NoteGrant(Simulator? sim)
     {
@@ -419,11 +444,12 @@ public sealed class CrossingGuard
         catch (InvalidOperationException) { }   // (being filled as its seed answers)
     }
 
-    /// <summary>What <paramref name="caps"/> lacks of what regions have granted her as their agent this session.</summary>
+    /// <summary>What <paramref name="caps"/> lacks of what regions have granted her as their agent this session, but for
+    /// what a region has been seen not to grant.</summary>
     List<string> Lacking(Caps caps)
     {
         if (CapsMap?.GetValue(caps) is not Dictionary<string, Uri> had) return [];
-        return _granted.Keys.Where(k => !had.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
+        return _granted.Keys.Where(k => !had.ContainsKey(k) && !_notExpected.ContainsKey(k)).Order(StringComparer.Ordinal).ToList();
     }
 
     /// <summary>A crossing that kept the region's capabilities asks its seed for them again and takes the second grant
@@ -434,14 +460,16 @@ public sealed class CrossingGuard
     /// (up to 4 s) and asks again 2 and 6 s on while the grant lacks what regions granted her as their agent: asked at
     /// once, beside CompleteAgentMovement, it could reach the region before it had taken her in and get the neighbour's
     /// grant again (the viewer sends CompleteAgentMovement first), and on 1432 Favorites said "aren't on this grid" in
-    /// Tuliptree after a crossing whose second grant had added nothing (the blind tester, 2026-12-10).</summary>
+    /// Tuliptree after a crossing whose second grant had added nothing (the blind tester, 2026-12-10). A capability still
+    /// lacking after those asks isn't waited for again at later crossings (_notExpected): some regions grant one that
+    /// others don't, and on 1449 65 of her crossings asked three times for Second Life's CreateTaskInventoryItem.</summary>
     async Task SecondGrantAsync(Simulator sim, Caps caps, string name, Target t)
     {
         if (CapsMap == null || caps.SeedCapsURI is null) return;
         try
         {
             for (int i = 0; i < 40 && t.ReplyTs == 0; i++) await Task.Delay(100).ConfigureAwait(false);
-            if (TestChildLacks.Length > 0 && CapsMap.GetValue(caps) is Dictionary<string, Uri> full)
+            if (TestChildCaps.Length > 0 && CapsMap.GetValue(caps) is Dictionary<string, Uri> full)
             {
                 // (test) a neighbour's grant as Second Life's, short of these; and the first answer short of them too, as
                 // one that reaches the region before it has taken her in
@@ -454,7 +482,7 @@ public sealed class CrossingGuard
                 if (!ReferenceEquals(sim.Caps, caps)) return;
                 if (round > 0 && Lacking(caps).Count == 0) return;
                 await Task.Delay(waits[round]).ConfigureAwait(false);
-                var answer = await AskSeedAsync(sim, caps, name, round == 0 && TestChildLacks.Length > 0).ConfigureAwait(false);
+                var answer = await AskSeedAsync(sim, caps, name, round == 0 && TestChildCaps.Length > 0).ConfigureAwait(false);
                 if (answer is { Added.Count: > 0 } a)
                 {
                     // on Second Life every crossing does this: said whole when what it adds changes, else only in debug
@@ -466,8 +494,11 @@ public sealed class CrossingGuard
                 else if (answer is null) return;
             }
             if (ReferenceEquals(sim.Caps, caps) && Lacking(caps) is { Count: > 0 } still)
-                _log.LogInformation("crossing into {Region}: asked its seed 3 times and its grant still lacks {Lacking}; asked again when they're needed",
-                    name, string.Join(", ", still));
+            {
+                foreach (var k in still) _notExpected.TryAdd(k, 0);
+                _log.LogInformation("crossing into {Region}: asked its seed 3 times and its grant still lacks {Lacking}; "
+                    + "not waited for at later crossings (a region granted {Them} before; this one hasn't)", name, string.Join(", ", still), still.Count == 1 ? "it" : "them");
+            }
         }
         catch (Exception e) { _log.LogInformation("crossing into {Region}: its seed asked again failed ({Msg}); capabilities as they were", name, e.Message); }
     }
@@ -487,7 +518,7 @@ public sealed class CrossingGuard
         if (!ReferenceEquals(sim.Caps, caps) || CapsMap.GetValue(caps) is not Dictionary<string, Uri> had) return null;
         var got = new Dictionary<string, Uri>();
         foreach (var k in m.Keys)
-            if (m[k]?.AsUri() is { } u && !(testShort && TestChildLacks.Contains(k))) got[k] = u;
+            if (m[k]?.AsUri() is { } u && !(testShort && TestChildLacks.Contains(k)) && !TestNeverGranted.Contains(k)) got[k] = u;
         if (got.Count <= had.Count)
         {
             _log.LogDebug("{Region}: the second grant has {Got} capabilities, as many as before or fewer; kept", name, got.Count);

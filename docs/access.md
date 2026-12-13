@@ -2436,6 +2436,69 @@ and in. Told her (#623) `//stopanimations`; she'd typed it wrong (#624), most li
 - In 0.1.0.1449 (package check 55 of 55), sent to her (#631), in place of 1443, which she hadn't put in; her friend not
   told (nothing in it for her beyond 1446).
 
+### Blocks that weren't made, a tour in her car, and a quiet pool (the blind tester, 0.1.0.1449, 2026-12-12 evening)
+
+On the line (#637, 20:36): if she blocks people, should she see or hear anything from them, gestures included? Told her
+(#638) no: their chat, IMs, voice, their gestures' words and sounds, and their things' chat, sounds and menus are hidden,
+as viewers do (checked against `MuteList` and the event handlers first), and they still show among people. She thought
+she'd blocked wrong and sent `tester-20261213T013908-327f82` (16:20 to 20:39, her note: blocked a few people, still heard
+gestures and saw what they said). Read (Claude Opus 5.5): no block in it (no "Blocked NAME" answer, nothing by the
+assistant); gesture spam at a group's car tour from about 19:09 (her words to friends), and at 20:05 she told one she'd
+blocked. Told her (#643): nobody was blocked this session, Control+Shift+Y to see who is, Alt+3, the Applications key
+and K, or //block NAME. Waiting on whether someone listed still came through.
+- Read with `tools/ridelog.py`: seven rides, 116 seated crossings, 4 not clean. The Christmas Rusher, Sinica to Bhaga,
+  53 crossings, no start-over (Spini's reply +1101 ms, Sabre's pool 541 ms). Her own car, Blind Driver, on the Fuzzy
+  Explorers' tour after her partner: its script started over once, into Minoa (20:10:11, the seat first sent +2314 ms,
+  the pool not waiting; said, as built), the car back in first gear after it.
+- **Driving after him in her car**: `//follow` typed some 25 times; most ended within 6 to 9 s on "Blind Driver isn't
+  moving, so I've let go of the keys" (`ConvoyStuckAfter`, Up held, the car at 0 m/s). From 19:50:00 to 19:52:30 the car
+  never left 55,198 (her "Oops" at 19:50:03; aims 8 to 148 degrees off), then she pressed Down three times, PageUp and
+  Up, and it moved: most likely its nose was against something, which the follow doesn't see or back away from. At
+  20:11 on Horisme Ramp 3, in first gear, the car slowed to 0.3 m/s and rolled back with Up held ("going backward and
+  Up didn't stop it"); she shifted to second and it climbed. The car says its gear in chat ("Gear 2"), and Up from a
+  stop puts it in first. Asked her (#644) what held it at 19:50, before anything is built.
+- The pool's readout (1443) fired at its stalls, five in the first ride (522 to 545 ms, 20 to 24 threads, 3 to 13 items
+  waiting, 0 items run a second since, no collection pauses, no hard faults), and never read the threads: "a copy of the
+  app (2.0 GB) would take most of the 2.5 GB Windows has left to give", so on her PC it says nothing of what held them.
+  Windows' own view of each thread (running, ready, waiting and why), read before the copy, is dropped there.
+  Built (1e424cc, an agent of this session): with the copy refused, the line says what Windows' scheduler had the pool's
+  workers doing (found by name, ".NET TP Worker"): idle and busy counts, the busy by state and wait reason, then from a
+  second read 200 ms on their processor time and the kernel's part, how often they were switched to and how many hadn't
+  changed, the rest of the app's time, the PC's processors, whether the work had run, and the app's other threads at
+  work, by name (`docs/performance.md` > The pool's threads when work waits). So her next stall tells a lock of ours
+  (waiting UserRequest, nothing run) from the kernel (PageIn, WrPushLock and the like, or kernel time) and from a starved
+  processor (ready). Staged with `SOJOURN_TEST_NO_SNAPSHOT=1`. Her log's 15 stalls were the readout's 15 a session, two to
+  three minutes apart (its spacing), so they likely came more often than it says. Then (5a2d246, the same agent): a
+  stall during a crossing is read whatever the two minutes say, one line a crossing and 30 a session, saying "during the
+  crossing into X" and when its CrossedRegion reached us against the stalled work. As CrossedRegion goes through the pool,
+  a stall holding it is raised before the crossing is known, so one the spacing doesn't allow is read anyway (the
+  scheduler's view only, unless a crossing is already under way), held until its work runs, and kept only if a crossing
+  reached us from 5 s before it was queued to a second after it ran. Every `pool:` line ends with when the work ran.
+  Staged with the pool held 2.5 s of every 3: the kart's crossing into Atelier East got its line, its CrossedRegion
+  reaching us 1.3 s into the stall.
+- Favorites stayed after the ride (14 at 18:38): the second grant's fix of 12-10 holds on Second Life. But 65 of her
+  crossings logged "asked its seed 3 times and its grant still lacks CreateTaskInventoryItem": a capability one region
+  granted and most don't, so nearly every crossing asks the seed three times more for nothing. Built (3b5597f, an agent
+  of this session): a capability a region's grant still lacks after the three asks isn't waited for at later crossings,
+  while one arriving late is still asked for again; staged on the local grid with a capability kept out of every grant
+  (`SOJOURN_TEST_CHILD_CAPS=!A`, `docs/client.md`). On her PC that's three asks once a session, then one a crossing as
+  the viewer asks.
+- Her PC: the app 1.5 to 3.9 GB committed, the PC's free memory 0.43 GB at its lowest, the window held 19 times (5.4 s at
+  most).
+
+### A group's link, and //join not heard as a key (her friend, 0.1.0.1468, 2026-12-12 evening)
+
+On the line (#154): at a DJ's set at the Dickens Project she couldn't join a group from a link dropped in nearby chat,
+with `tester-friend-3-20261213T021113-5e3262` (15:36 to 16:11 by her PC's clock). Read (Claude Opus 5.5): she opened
+the link twice (16:06:03, 16:08:22), asked nearby for an invite, and searched groups twice; no `//join`. Both answers
+with the group's details were left out of the log whole ("they repeat someone's"), on 1468 with the quoting fix, so
+which it said wasn't in it. Told her (#155) both cases; she said (#156) it had said she could join, and she'd type
+//join. Built: the details end "To join, type //join." rather than "//join joins it.", which she took for a
+description. Open: why the details were left out whole. No charter is marked in an answer with none, so the whole
+line is checked against others' words, and a group name someone typed out in chat (a DJ naming their group) would
+catch it; not verified (the others' words aren't in a sent log). Group names could be excused as things' names are
+(`LogShare.Echo`'s objectNames), if a log shows it again.
+
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 
 `tester-friend-3-20261210T031316-8c19d3` (sent 22:13, after the session had closed), her note: not sure how to get the
@@ -2541,12 +2604,13 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
 
 ### Open threads (ours, not hers to answer)
 
-- From the evening of 2026-12-10, what a next log says (1443 to 1453): a `pool:` line at a stall, naming what held the
-  pool (her start-over at Nessus); `crossing into X: its second grant ... asked N times`, or `its grant still lacks`,
-  and whether Favorites stay after a ride; `X came off: stopped the N animations it left on me`; her friend's: whether
-  a plain video in her browser is in time with the room (#133; a live stream page is, her film of 12-12), what the Reading is Fundamental panel's words said (asked
-  #149; on 1453 no web page was found in it, and the next build's media line gives its shape), and `sitting:` lines
-  from a group mover. The next build carries the log's quoting fix (d4c4bfc, 4ff7df2), not released on its own.
+- From the evening of 2026-12-10, what a next log says (1443 to 1468): a `pool:` line at a stall naming what held the
+  pool (her start-over at Nessus): on her PC of 12-12 it came and couldn't read the threads (no memory for the
+  snapshot), being reworked; Favorites after a ride: they stayed (12-12), though a capability most regions lack was
+  asked for again at nearly every crossing, being reworked; `X came off: stopped the N animations it left on me`; her
+  friend's: whether a plain video in her browser is in time with the room (#133; a live stream page is, her film of
+  12-12), what the Reading is Fundamental panel's words said (asked #149; on 1453 no web page was found in it, and
+  1468's media line gives its shape), and `sitting:` lines from a group mover.
 - A seat's script starting over at a border (her partner's trains, about one crossing in thirty, 2026-11-26 to 29; her
   logs of 11-28 evening and 11-29, above): the train's script (VRC's locomotive 2.9) counts its riders at each link
   change by `llGetAgentSize`, so a link change reaching the train in the new region before her avatar has arrived
@@ -2746,7 +2810,8 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   whether any folder listed short (one new folder deleted at 15:26 and its box copied again, why not in the log). Left:
   an item into a folder the store has never seen gets a stand-in folder, which this doesn't cover (not seen); worth
   reporting to LibreMetaverse (outward, not done), and Radegast's old "unboxing into empty folders, items lost" (#173)
-  may be the same, a guess.
+  may be the same, a guess. In 0.1.0.1468 with the log's quoting fix (package check 55 of 55), sent to the blind
+  tester (#635, with the session's earlier start, about 15:30 SLT); her friend not told (nothing in it for her).
 - A recorded drive's false air marks (a review, 2026-12-05): live, "in the air" by the seat's height counts for 1.5 s at
   most, and since 2026-12-06 a mark alone for 0.6 s, so a false one on a bend holds the wheel straight for that long
   at most (1.5 s where the live look is fooled too, 25 m at her bike's pace). Not seen yet.
