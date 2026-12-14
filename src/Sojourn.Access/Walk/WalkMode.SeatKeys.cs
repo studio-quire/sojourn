@@ -18,8 +18,10 @@ public sealed partial class WalkMode
     const long KeysPressedEvery = 20_000;
 
     // _keysTold: this letting go is dealt with (said, or driving after someone's to say); _keysSpoke: said here, so their
-    // coming back is said too
-    bool _keysHeld, _keysTold, _keysSpoke;
+    // coming back is said too; _keysDrove: what it held had Forward or Back, as anything driven does. A dance ball that
+    // took Left, Right, Up and Down as she sat (for nudging the pose) and let go 10 s on was said to have let go of her
+    // keys "so the arrows don't drive it now" (her M Pose Ball, 0.1.0.1488, 2026-12-13)
+    bool _keysHeld, _keysTold, _keysSpoke, _keysDrove;
     long _keysGoneAt, _keysSatAt, _keysCrossedAt = long.MinValue / 2, _keysSaidAt = long.MinValue / 2;
     string? _keysSeat, _keysRegion;
 
@@ -61,12 +63,12 @@ public sealed partial class WalkMode
         if (!b.Sitting)
         {
             _keysSeat = null;
-            _keysHeld = _keysTold = _keysSpoke = false;
+            _keysHeld = _keysTold = _keysSpoke = _keysDrove = false;
             _keysGoneAt = _keysSatAt = _restartAt = 0;
             return;
         }
         string seat = b.SeatName ?? _seatName ?? "Your seat";
-        if (_keysSeat != seat) { _keysSeat = seat; _keysSatAt = now; _keysHeld = _keysTold = _keysSpoke = false; _keysGoneAt = _restartAt = 0; }
+        if (_keysSeat != seat) { _keysSeat = seat; _keysSatAt = now; _keysHeld = _keysTold = _keysSpoke = _keysDrove = false; _keysGoneAt = _restartAt = 0; }
         if (Speed(b) > 2f) _keysMovingAt = now;
         RestartTick(b, seat, now);
         if (KeysKept)
@@ -83,11 +85,18 @@ public sealed partial class WalkMode
                 if (_set.WalkText("vehicle")) Line($"{seat} has your keys again.");
             }
             _keysHeld = true;
+            _keysDrove |= (S.ControlsKept & (LibreMetaverse.ScriptControlChange.Forward | LibreMetaverse.ScriptControlChange.Back)) != 0;
             _keysTold = _keysSpoke = false;
             _keysGoneAt = 0;
             return;
         }
         if (!_keysHeld) return;
+        if (!_keysDrove)
+        {
+            Log($"{seat} let go of the keys it held, none of them Forward or Back (not a vehicle's): not said");
+            _keysHeld = false;
+            return;
+        }
         if (_keysGoneAt == 0) _keysGoneAt = now;
         // driving after someone says it in its own words as it lets go (WalkMode.Convoy.cs), after its own wait at a
         // crossing; nothing more here, then or just after it ends
@@ -138,7 +147,7 @@ public sealed partial class WalkMode
         if (!b.Sitting || KeysKept || _convoy != null || now - _keysSatAt < KeysAfterSit || now - _keysCrossedAt < KeysAfterCrossing
             || now - _keysSaidAt < KeysPressedEvery) return;
         string seat = b.SeatName ?? _seatName ?? "Your seat";
-        if (_keysHeld)
+        if (_keysHeld && _keysDrove)
         {
             // said now, not again by the tick
             _keysTold = _keysSpoke = true;

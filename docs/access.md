@@ -2541,7 +2541,8 @@ device, a picture taken before its subject's look has begun).
   none the blind tester's. Built: a typed request waits for the one in progress, what's typed meanwhile going to it
   together after (`docs/assistant.md` > Typed while it works); her lines aren't in the log, so whether she meant to add
   to it or thought it hadn't heard isn't known, and this serves both. Checked by the step "a request typed while
-  another works" (with `ACCESS_RELAY`).
+  another works" (with `ACCESS_RELAY`). In 0.1.0.1492 (package check 55 of 55), sent to her (#167); the blind tester
+  not told (she has never sent one while it worked).
 - In 0.1.0.1484 with the blocked mark (package check 55 of 55), sent to her (#160), a log after a description or two
   asked for; to the blind tester too (#652), optional if she'd put in 1478.
 
@@ -2561,6 +2562,22 @@ evening's session is making a ring that repeats while a call rings, with its own
   "Couldn't answer NAME's call" (built, not staged: a failure after answering needs a region refusing the channel). Checked by the new step "a voice call to her ringing" (17 of 17; settings 108 of 108); the VR client built.
 - In 0.1.0.1488 (package check 55 of 55), sent to her (#165) with the minute's ringing after a caller gives up said;
   the blind tester not told (nothing in it for her trains).
+
+### A pose ball "letting go of her keys", and chat not read out (the blind tester, 0.1.0.1488, 2026-12-13 evening)
+
+`tester-20261214T002553-6f5d1d` (sent 19:25, her note: a hilarious notice about the poseball, it's not a vehicle, just
+lets her dance). Read (Claude Opus 5.5): at Agrius she `//sit` on her partner's M Pose Ball (Intan Dance Diamond); its
+script took Left, Right, Up and Down and their nudge bits (no Forward or Back) as she sat, and 10 s on let go of all and
+took Forward passed on; at 19:24:18 the app said "M Pose Ball let go of your keys, so the arrows don't drive it now".
+Built: only a seat that held Forward or Back is said to let go (`docs/access-app.md` > the seat's keys); the step "a
+seat letting go of the keys" 31 of 31 (its kart takes Forward).
+- On the line (#653, same minute): chats weren't reading out by themselves, though she hadn't changed settings. The log:
+  none of the six nearby lines from people nor the objects' lines read, other arrivals read (yesterday each nearby line
+  was). Nearby chat muted by Shift+F6 (`_set.IsMuted("nearby")`, one source for people and objects, kept across
+  sessions) fitted; told her (#654) how to check. Shift+F6 said "read out again" (#655); her own lines still weren't
+  read, and she found she'd turned reading off "everywhere" (#656, #659: all fixed). Built: the login line says when
+  F6's mute, nearby's Shift+F6 or nearby's row keeps nearby chat silent (`MainForm.SilencedAtLogin`); checked by the
+  step "nearby chat muted, said at login" (5 of 5). Told her (#658) it's coming.
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 

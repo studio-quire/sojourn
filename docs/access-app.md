@@ -535,7 +535,10 @@ key lost the rest.) Walk mode's F1 does the same with its own keys.
   Radegast issue #156 asks for.
 - F6: mute all read-out of what arrives (answers to your keys are still said; a voice call ringing, who starts speaking
   and the music's titles are muted too); Shift+F6: mute or unmute the source you're in (nearby chat, or this
-  conversation). Kept in access-settings.json.
+  conversation). Kept in access-settings.json, so the login line says when F6's mute, nearby chat's or nearby's row in
+  Alt+0 is keeping nearby chat silent ("Nearby chat is muted: Shift+F6 in it reads it out again."; the blind tester,
+  muted from an earlier session, thought chat had stopped reading out, 2026-12-13); another conversation muted isn't
+  said (a noisy group's, muted on purpose).
 - Answers longer than a line (`//help`, a long outfit or parcel list) are read whole, a few sentences at a time in
   turn, each its own line for review (`Announcer.WholeAnswers`; other announcers cut at 700 characters).
 - Ctrl+[ / Ctrl+] (the bracket keys right of P): back and forward through what was read (the last 200 lines);
@@ -1322,7 +1325,10 @@ once they've been gone 2 s (a crossing lets go and takes them again within one),
 within 10 s of her own `//stand`, and in driving after someone's own words while that's on (Driving after someone,
 below); "Gryphon Express has your keys again." if it takes them back after that was said. The keys counted are those
 taken and not passed on, as a vehicle takes them: a HUD that takes them passed on (a group drive's, an AO's) neither
-stands for the seat nor hides its letting go. An arrow pressed seated with nothing keeping the keys says the same (and
+stands for the seat nor hides its letting go. Only a seat that held Forward or Back is said to let go, as anything
+driven takes them: her M Pose Ball took Left, Right, Up and Down as she sat (for nudging the pose), let go 10 s on, and
+was said to have let go of her keys "so the arrows don't drive it now" (2026-12-13); such a seat's letting go is only
+logged. An arrow pressed seated with nothing keeping the keys says the same (and
 the tick then doesn't), or "Retreat Chair hasn't taken your keys, so the arrows don't move it." where nothing has them
 at all, at most every 20 s and not in the sit's first 3 s; Page Up and Down aren't asked about (a lift may take only
 those). (On 0.1.0.1240 her partner boarding
