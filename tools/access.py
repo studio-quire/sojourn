@@ -1896,6 +1896,7 @@ def step_list(run, nonce, tester_id, procs):
         # (last: they log out and in again, from the login form)
         ("a route kept from before the app closed", lambda: route_from_before(run, procs)),
         ("remembering the password at login", lambda: remember_password(run, procs)),
+        ("nearby chat muted, said at login", lambda: muted_at_login(run, procs)),
         ("favorite landmarks at login", lambda: favorite_starts(run, nonce, procs)),
         ("logging out, back to the login window", lambda: log_out(run, procs)),
     ]
@@ -5004,6 +5005,30 @@ def remember_password(run, procs):
     except ToolError:
         pass
     wait_focus(lambda d: d["id"] == "chatInput", 15)
+
+
+def muted_at_login(run, procs):
+    """Shift+F6's mute is kept from one session to the next, so the login says so (MainForm.SilencedAtLogin; the blind
+    tester's nearby chat, muted in an earlier session, read nothing, and she thought chat had stopped reading out): nearby chat muted by Shift+F6, the app started again and logged in, its login line saying nearby chat is
+    muted and how to read it again; Shift+F6 there then reads it out again."""
+    back_to_chat()
+    m = mark()
+    key("shift+f6")
+    if not run.expect("Shift+F6 in nearby chat mutes it", ["Nearby chat muted"], m, 4):
+        return
+    if relaunch(run, procs) is None:
+        return
+    m = mark()
+    key("enter")
+    run.expect("the login says nearby chat is muted, and how to read it again", ["Logged in", "Nearby chat is muted", "Shift+F6"], m, LOGIN_SECS)
+    try:
+        u(f"activate {APP_PID}")
+    except ToolError:
+        pass
+    wait_focus(lambda d: d["id"] == "chatInput", 15)
+    m = mark()
+    key("shift+f6")
+    run.expect("Shift+F6 reads it out again", ["Nearby chat read out again"], m, 4)
 
 
 def inv_search(words, expect_first):

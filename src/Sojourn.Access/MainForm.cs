@@ -270,7 +270,7 @@ public sealed partial class MainForm : Form
         UpdateWhere();
         // no earcons, footsteps or world sounds at all is worth hearing once, before wondering at the silence
         var noSound = SoundWords.Missing(Host) is { } why ? why + " " : "";
-        if (_ops.Me() is { } me) Reader?.Answer($"Logged in, in {me.Region}. {noSound}F1 for keys.", keep: false);
+        if (_ops.Me() is { } me) Reader?.Answer($"Logged in, in {me.Region}. {noSound}{SilencedAtLogin()}F1 for keys.", keep: false);
         if (Reader is { } r) r.Greeting = "Sojourn Access. F1 for keys.";
         _arrived = true;
         _ = ReadFavoritesAfterLoadingAsync();
@@ -635,6 +635,16 @@ public sealed partial class MainForm : Form
         Reader?.Answer(any ? "Arrivals and departures not read out." : "Arrivals and departures within chat range read out.", keep: false);
         if (_areas.SelectedTab == _settingsPage) _ = RefreshSettings();
     }
+
+    /// <summary>At login, what keeps everything or nearby chat from being read, since both are kept from one session to the
+    /// next without a word: the blind tester's nearby chat, muted by Shift+F6 in an earlier session, read nothing, and she
+    /// thought the app had stopped reading chat. Others' conversations muted are left unsaid (a noisy
+    /// group's, kept so on purpose).</summary>
+    string SilencedAtLogin() =>
+        _set.MuteAll ? "Read-out is muted: F6 to hear what arrives. "
+        : _set.IsMuted("nearby") ? "Nearby chat is muted: Shift+F6 in it reads it out again. "
+        : Host?.Settings.ScreenReader.Nearby == false ? "Nearby chat isn't read out: Alt+0's Reading out group turns it on. "
+        : "";
 
     void MuteSource()
     {
