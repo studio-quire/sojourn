@@ -103,6 +103,18 @@ public sealed class LocalCollision : IDisposable
             return new Solids(tris, ids, sim.Handle, holders);
         }, ct);
 
+    /// <summary>As <see cref="SolidsAsync"/>, on the caller's thread and into the caller's lists (cleared first), for one
+    /// that asks every second and keeps its lists (Sojourn Access's road model). False when it can't be asked.</summary>
+    public bool SolidsInto(Vector3 min, Vector3 max, IReadOnlySet<uint>? passable, List<Vector3> into, List<uint> ids, List<(int From, ulong Region)> holders)
+    {
+        into.Clear();
+        ids.Clear();
+        holders.Clear();
+        if (_s.Client is not { Network.CurrentSim: { } sim }) return false;
+        _world.SolidTriangles(sim.Handle, min, max, Solid(passable), into, ids, holders);
+        return true;
+    }
+
     public (int Regions, int Prims, int Placed, int Shapes, int Ready, int Waiting, int Fetching, int Failed, long Bytes) Status() => _world.Status();
 
     /// <summary>What near a point (the agent's region frame) doesn't count yet or ever: sculpts and meshes whose shapes

@@ -1879,8 +1879,11 @@ def step_list(run, nonce, tester_id, procs):
         ("driving after someone over a border", lambda: driving_after_border(run)),
         ("driving after someone lost at a border", lambda: driving_after_lost(run)),
         ("driving after someone, the seat not sent over a border", lambda: driving_after_doubt(run)),
+        ("driving with the window held mid-turn", lambda: driving_window_held(run)),
         ("recording a drive and driving it again", lambda: drive_recording(run)),
         ("road lines in the log while driving", lambda: road_logging(run)),
+        ("the road model on a test road", lambda: road_model(run)),
+        ("road warnings while driving on a test road", lambda: road_warnings(run)),
         ("a seat letting go of the keys", lambda: seat_keys(run)),
         ("a seat's script starting over at a border", lambda: seat_restart(run)),
         ("a worn copy of what she sits on", lambda: worn_twin(run)),
@@ -15881,18 +15884,15 @@ def links(run):
     home()
 
 
-def driving_after(run):
-    """Driving after someone (Walk/WalkMode.Convoy.cs; the blind tester's ask, 2026-11-04): on a flat patch of Atelier
-    East, //follow in the visitor's kart with the visitor ahead and to the left: the kart steers there and stops about
-    10 m short, said; the visitor walks round behind it and the kart turns and goes after them; an arrow takes the wheel
-    back, said. Needs no renderer."""
+def course_patch(run):
+    """The tester in Atelier East, and the gentlest 70 by 30 m there (it's mostly hill: a kart takes a slope, not a cliff):
+    (x, y, its highest ground) of its south-west corner, or None."""
     back_to_chat()
     m = mark()
     say_in_app(f"//tp {COURSE_REGION}/100/60/40")
     if not run.expect("(to Atelier East)", ["Arrived", COURSE_REGION], m, 40):
-        return
+        return None
     time.sleep(2)
-    # the gentlest 70 by 30 m in the region (it's mostly hill: a kart takes a slope, not a cliff)
     pts = [[x, yy] for yy in range(10, 250, 10) for x in range(10, 250, 10)]
     ground = dict(zip(map(tuple, pts), api("TesselAgent", "ground", points=pts)["heights"]))
     best = None
@@ -15902,8 +15902,19 @@ def driving_after(run):
             if all(h is not None for h in hs) and (best is None or max(hs) - min(hs) < best[0]):
                 best = (max(hs) - min(hs), x, yy, max(hs))
     if not run.check("(a gentle patch of Atelier East for the kart)", best and best[0] < 5, str(best)):
+        return None
+    return best[1:]
+
+
+def driving_after(run):
+    """Driving after someone (Walk/WalkMode.Convoy.cs; the blind tester's ask, 2026-11-04): on a flat patch of Atelier
+    East, //follow in the visitor's kart with the visitor ahead and to the left: the kart steers there and stops about
+    10 m short, said; the visitor walks round behind it and the kart turns and goes after them; an arrow takes the wheel
+    back, said. Needs no renderer."""
+    patch = course_patch(run)
+    if not patch:
         return
-    _, x0, y, gz = best
+    x0, y, gz = patch
     got = v(f"tp {COURSE_REGION} {x0 + 1} {y + 2} {gz + 1.5}", timeout=40)
     time.sleep(2)
     made = v(f"kart Convoy Kart {x0 + 5} {y + 2} {gz + 0.4} facing 0", timeout=60)
@@ -15962,6 +15973,9 @@ def driving_after(run):
     time.sleep(0.2)
     u("keyup focus | 38")
     run.expect("an arrow takes the wheel back, said", ["The wheel's yours", "no longer driving after"], m, 5)
+    # (from standing: taken back while it still went after the visitor at 4.6 m/s, 1.2 s of Down only brought it to a
+    # stop, and Space found it going forward, 2026-12-13)
+    kart_still(15)
     log = this_follow(latest_app_log())
     print("     " + (" | ".join(re.findall(r"convoy: (?:a Down took .*|the way it goes forward learned.*)", log)[:4]) or "(no Down measured)"))
 
@@ -16488,6 +16502,120 @@ DRIVE_KART = "Drive Kart"
 DRIVE_POINT = re.compile(r"^(-?[\d.]+),(-?[\d.]+),([\d.]+)((?:,[a-z]\d*)*)$")
 
 
+def driving_window_held(run):
+    """A drive's keys let go while the window's thread is held (Walk/WalkMode.Convoy.cs > ConvoyGuard; the blind tester's
+    window was held 19 times on 2026-12-12, up to 5.4 s, and a turn held through that turns for 50 m). In a kart on the
+    gentle patch of Atelier East, `//holdwindow 3 turning` (the test's own: the window's thread held 3 s once a drive
+    holds a turn key at 4 m/s or more, its start logged by the PC's tick count), then a `//drive` typed as a route writes
+    one: east 25 m at 7 m/s, then a bend left of about 90 degrees. The kart's heading and speed sampled meanwhile, by the
+    PC's tick count, from the app's agent API (which doesn't wait on the window's thread): turning as the hold begins;
+    from 1 s into it to its end, no faster and turning no more than the kart's own spin with no key held (about 10 degrees
+    a second as it comes to rest: OpenSim lets a vehicle's turn run down slowly once its motor's push has faded), where a
+    held key turns it 50-90 degrees a second, sent again every 0.5 s by LibreMetaverse. The session log has the turn (and
+    Up, if it was held) let go within half a second of the last decision, and deciding again after the hold; the drive then
+    goes on to its end without running wide; nothing said of it (the window watch says a hold from 5 s). Needs no
+    renderer."""
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    k32.GetTickCount64.restype = ctypes.c_ulonglong
+    patch = course_patch(run)
+    if not patch:
+        return
+    x0, y, gz = patch
+    kart = "Guard Kart"
+    v("derez Convoy Kart", timeout=15)   # (driving after someone's, left on the same patch, across this one's way)
+    v(f"tp {COURSE_REGION} {x0 + 1} {y + 4} {gz + 1.5}", timeout=40)
+    time.sleep(2)
+    made = v(f"kart {kart} {x0 + 5} {y + 4} {gz + 0.4} facing 0", timeout=60)
+    kid = re.search(r" id ([0-9a-f-]{36})", made)
+    if not run.check("(the visitor's kart is out)", made.startswith("kart") and kid, made):
+        return
+    kid = kid[1]
+    v(f"tp {COURSE_REGION} {x0 + 66} {y + 4} {gz + 1.5}", timeout=40)   # (out of the way, east of the bend)
+    held = asked = None
+    try:
+        go_tp(run, "(the tester beside the kart)", x0 + 4, y + 2, gz + 1.5)
+        m = mark()
+        say_in_app(f"//sit {kart}")
+        run.expect("(sitting in the kart)", [f"Sitting on {kart}"], m, 10)
+        if not run.expect("(the kart's script takes the keys)", ["kart controls taken"], m, 15):
+            return
+        time.sleep(3)   # (the region's word that the keys are taken can come after the script's line)
+        track = [(5, 4, 0), (9, 4, 7), (30, 4, 7), (37, 6, 7), (42, 10, 7), (45, 15, 7), (46, 21, 6), (46, 26, 0)]
+        start = len(latest_app_log())
+        m = mark()
+        say_in_app("//holdwindow 3 turning")
+        asked = m
+        say_in_app("//drive " + " ".join(f"{x0 + px},{y + py},{s}" for px, py, s in track))
+
+        def heading(o):
+            qx, qy, qz, qw = o["rot"]
+            return math.degrees(math.atan2(2 * (qx * qy + qw * qz), 1 - 2 * (qy * qy + qz * qz)))
+
+        samples, ended, end, looked = [], None, time.time() + 45, 0
+        while time.time() < end and not ended:
+            t = k32.GetTickCount64()
+            try:
+                o = api("TesselObjects", "get", ids=[kid], fetch=False)["objects"][0]
+                samples.append((t, heading(o), math.hypot(*(o.get("vel") or [0, 0])[:2])))
+            except Exception:
+                pass
+            if time.time() - looked > 0.5:
+                looked = time.time()
+                log = latest_app_log()[start:]
+                ended = re.search(r"route: the drive's end reached|ended driving the route: .*", log)
+            time.sleep(0.03)
+        log = latest_app_log()[start:]
+        held = re.search(r"holdwindow: the window's thread held from tick (\d+)", log)
+        if not run.check("(the window's thread held as the drive turned at speed)", held,
+                         " | ".join(re.findall(r"convoy: .*", log)[-4:])[:600] or "no drive logged"):
+            return
+        h = int(held[1])
+
+        def at(k):
+            return min(samples, key=lambda s: abs(s[0] - (h + k)))
+
+        def apart(a, b):
+            return abs((a - b + 180) % 360 - 180)
+
+        # (by where it points, not each sample's change summed: the rotations the region sends wobble a little)
+        early = apart(at(800)[1], at(-300)[1]) if samples else 0
+        seg = [s for s in samples if h + 1000 <= s[0] <= h + 2900]
+        late = max((apart(s[1], seg[0][1]) for s in seg), default=0)
+        v0 = at(300)[2] if samples else 0
+        fastest = max((s[2] for s in seg), default=None)
+        print(f"     (turned {early:.0f} degrees from 0.3 s before the hold to 0.8 s into it, then at most {late:.0f} from 1 s to 2.9 s, "
+              f"{len(seg)} samples; {v0:.1f} m/s at 0.3 s, then at most {fastest if fastest is None else round(fastest, 1)} m/s)")
+        near = [min(samples, key=lambda s, k=k: abs(s[0] - (h + k))) for k in range(-400, 3401, 200)] if samples else []
+        print("     (every 0.2 s from 0.4 s before the hold: " + " ".join(f"{(s[0] - h) / 1000:+.1f}:{s[1]:.0f}/{s[2]:.1f}" for s in near) + ")")
+        run.check("the kart turning as the hold began (a turn key held for her)", early >= 12, f"{early:.0f} degrees")
+        run.check("then from 1 s into the hold to its end, no more than its own spin: the turn let go", len(seg) >= 10 and late < 40,
+                  f"{late:.0f} degrees over {len(seg)} samples (2026-12-13: 17 to 22; held, 50-90 degrees a second)")
+        run.check("and no faster: Up let go", fastest is not None and fastest <= v0 + 0.5, f"{v0:.1f} m/s at 0.3 s, at most {fastest} after 1 s")
+        guard = re.search(r"convoy: no decision for (\d+) ms \(the window's thread held up\): let go of (.*)", log)
+        # (Up only if it was held then: coming into the bend the drive has often just let it go to slow)
+        run.check("logged: the turn let go within half a second of the last decision",
+                  guard and 300 <= int(guard[1]) <= 500 and guard[2] in ("the turn", "the turn and Up"), guard[0] if guard else "not logged")
+        again = re.search(r"convoy: deciding again, (\d+) ms after the last decision", log)
+        run.check("and deciding again once the hold was over", again and 2900 <= int(again[1]) <= 4000, again[0] if again else "not logged")
+        run.check("the drive then goes on to its end", ended and "end reached" in ended[0],
+                  ended[0] if ended else " | ".join(re.findall(r"convoy: .*", log)[-3:])[:500])
+        texts = [e.get("text") or "" for e in said_since(m)]
+        run.check("nothing said of the hold or the keys", not any(w in t for t in texts for w in ("answering", "let go", "wheel's yours")),
+                  " | ".join(texts)[-300:])
+    finally:
+        if asked and not held:
+            # (the command still waiting for a drive to turn says so within its minute: not into the next step)
+            walk_said(asked, ["No drive turned"], 60)
+        back_to_chat()
+        say_in_app("//stand")
+        time.sleep(1.5)
+        try:
+            v(f"derez {kart}", timeout=15)
+        except Exception:
+            pass
+
+
 def drive_recording(run):
     """A route recorded while driving, and driven again (Walk/RouteRecorder.cs > a drive, Walk/DriveTrack.cs,
     Walk/WalkMode.Replay.cs; for the blind tester's grid drive with jumps, 2026-12-04). Seated in a kart on Atelier's
@@ -16678,15 +16806,17 @@ def road_logging(run):
     if not at:
         return
     y = at[0]
-    gz = api("TesselAgent", "ground", points=[[238, y + 5]])["heights"][0] or 22.0
+    gz = api("TesselAgent", "ground", points=[[244, y + 5]])["heights"][0] or 22.0
     start = len(latest_app_log())
     box = None
     try:
         # (the visitor's, named before her session asks: one she makes is asked about as it's made, while still "Object",
         # and that answer is kept 5 minutes)
-        v(f"tp {REGION} 238 {y + 9} {gz + 1.5}", timeout=40)
+        # (its east end at the border: the first cross-section comes 4 s and a second or two into the drive, at about
+        # 250 to 256, and one at its east end 250 met it only now and then, 2026-12-13)
+        v(f"tp {REGION} 244 {y + 9} {gz + 1.5}", timeout=40)
         time.sleep(2)
-        made = v(f"rez Road Test Strip 238 {y + 5} {gz - 0.12} size 24 3 0.3", timeout=30)
+        made = v(f"rez Road Test Strip 244 {y + 5} {gz - 0.12} size 24 3 0.3", timeout=30)
         box = made.startswith("rezzed")
         v(f"tp {COURSE_REGION} 110 {y} 22.5", timeout=40)
         if not run.check("(the visitor's box beside the way)", box, made):
@@ -16752,11 +16882,427 @@ def road_logging(run):
             pass
         if box:
             # (by the visitor from Atelier, where it is: the box lies across the next row's way)
-            v(f"tp {REGION} 238 {y + 9} {gz + 1.5}", timeout=40)
+            v(f"tp {REGION} 244 {y + 9} {gz + 1.5}", timeout=40)
             time.sleep(1.5)
             gone = v("derez Road Test Strip", timeout=15)
             v(f"tp {COURSE_REGION} 110 {y} 22.5", timeout=40)
             run.check("(the visitor's box taken away)", gone.startswith("derezzed 1"), gone)
+
+
+# ---- the test road (Walk/RoadModel.cs; driving along roads, docs/access-roads.md) ----------------------------------------
+
+# In Atelier East's frame (Atelier's is 256 m west); the road's middle from Atelier's end east over the border, a bend
+# right onto a stretch running south-east (the stepped land a diagonal makes of 4 m cells), a bend right onto a short
+# stretch south, and a T: ways west and east. All of it in Atelier East's flat west band and on Atelier's edge south of
+# the border steps' rows (74 to 86) and north of the flat-stretch steps' (16 to 24).
+ROAD_MIDDLE = [(-28, 64), (6, 64), (20, 50), (20, 40)]
+ROAD_CROSS = [(2, 40), (46, 40)]    # the T's top, west to east
+ROAD_J = (20, 40)
+ROAD_TOP = 21.02                    # every piece's top (Atelier East's ground is 21.0; Atelier's lower, under a deck)
+ROAD_TEXTURE = "5748decc-f629-461c-9a36-a35a221fe21f"        # the pieces' (the library's blank)
+ROAD_LAND_TEXTURE = "8b5fec65-8d8d-9dc5-cda8-8fdf2716e361"   # the T's east arm's: unnamed and unlike the rest
+ROAD_LAND_NAME = "Route Nine"
+ROAD_HOUSE = (28, 48, 38, 58)       # the house beside it, west, south, east, north
+ROAD_BANNED = (4, 44, 12, 52)       # a parcel only its list may enter (ban lines), beside the T's west arm
+MODEL_KART = "Model Kart"
+
+
+def road_pieces():
+    """The test road's pieces and the house, as the visitor rezzes them: (region, name, x, y, z, sx, sy, sz, rot, texture).
+    Every piece is road by one signal at least: by name ("Route Nine ..."), by texture alone (Atelier's "Object", the
+    pieces' texture), by land alone (the T's east arm, "Object" with a texture of its own on the road's parcel)."""
+    u = (math.sqrt(0.5), -math.sqrt(0.5))
+    diag = math.hypot(14, 14) / 2
+    deck, thin = ROAD_TOP - 1.0, ROAD_TOP - 0.15
+    out = [(REGION, "Route Nine West Straight 10m", 233, 64, deck, 10, 8, 2, 0, ROAD_TEXTURE),
+           (REGION, "Object", 243, 64, deck, 10, 8, 2, 0, ROAD_TEXTURE),
+           (REGION, "Route Nine West Straight 8m", 252, 64, deck, 8, 8, 2, 0, ROAD_TEXTURE),
+           (COURSE_REGION, "Route Nine Straight 6m", 3, 64, thin, 6, 8, 0.3, 0, ROAD_TEXTURE),
+           (COURSE_REGION, "Route Nine Bend", 6, 64, thin, 8, 8, 0.3, 22.5, ROAD_TEXTURE)]
+    for k in (0.5, 1.5):
+        out.append((COURSE_REGION, "Route Nine Diagonal 10m", round(6 + u[0] * diag * k, 2), round(64 + u[1] * diag * k, 2), thin, round(diag, 2), 8, 0.3, -45, ROAD_TEXTURE))
+    out += [(COURSE_REGION, "Route Nine Bend", 20, 50, thin, 8, 8, 0.3, 22.5, ROAD_TEXTURE),
+            # (the short stretch south and the T's middle one piece: the kart stuck on the seam between two, 2026-12-13)
+            (COURSE_REGION, "Route Nine T Junction", 20, 43, thin, 8, 14, 0.3, 0, ROAD_TEXTURE),
+            (COURSE_REGION, "Route Nine Straight 14m", 9, 40, thin, 14, 8, 0.3, 0, ROAD_TEXTURE),
+            (COURSE_REGION, "Object", 35, 40, thin, 22, 8, 0.3, 0, ROAD_LAND_TEXTURE)]
+    w, s, e, n = ROAD_HOUSE
+    cx, cy, wall = (w + e) / 2, (s + n) / 2, ROAD_TOP + 0.15 + 1.5
+    out += [(COURSE_REGION, "Test House Floor", cx, cy, ROAD_TOP, e - w, n - s, 0.3, 0, None),
+            (COURSE_REGION, "Test House Wall", cx, n, wall, e - w, 0.2, 3, 0, None),
+            (COURSE_REGION, "Test House Wall", cx, s, wall, e - w, 0.2, 3, 0, None),
+            (COURSE_REGION, "Test House Wall", e, cy, wall, 0.2, n - s, 3, 0, None),
+            # (its door, a metre wide, on the road's side)
+            (COURSE_REGION, "Test House Wall", w, s + 2.25, wall, 0.2, 4.5, 3, 0, None),
+            (COURSE_REGION, "Test House Wall", w, n - 2.25, wall, 0.2, 4.5, 3, 0, None),
+            (COURSE_REGION, "Test House Roof", cx, cy, ROAD_TOP + 3.3, e - w + 0.4, n - s + 0.4, 0.2, 0, None)]
+    return out
+
+
+def road_land_rects():
+    """The road's land in Atelier East as rectangles of 4 m cells (W, S, E, N): every cell whose middle is within 4.5 m of
+    the road's middle, so the stretch running south-east is a stepped strip; a row's run of cells a rectangle, rows alike
+    one rectangle. Each becomes a parcel named Route Nine, as mainland roads are many parcels."""
+    def seg(px, py, a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        t = max(0, min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy)))
+        return math.hypot(px - a[0] - t * dx, py - a[1] - t * dy)
+    segs = list(zip(ROAD_MIDDLE, ROAD_MIDDLE[1:])) + [tuple(ROAD_CROSS)]
+    cells = {(c, r) for c in range(16) for r in range(24)
+             if any(seg(4 * c + 2, 4 * r + 2, (max(a[0], 0), a[1]), b) <= 4.5 for a, b in segs)}   # (Atelier's part left out)
+    runs = []
+    for r in sorted({r for _, r in cells}):
+        cs = sorted(c for c, rr in cells if rr == r)
+        start = prev = cs[0]
+        for c in cs[1:] + [None]:
+            if c is not None and c == prev + 1:
+                prev = c
+                continue
+            runs.append((r, start, prev))
+            if c is not None:
+                start = prev = c
+    rects = []
+    for r, c0, c1 in runs:
+        if rects and rects[-1][1] == (c0, c1) and rects[-1][0][1] == r - 1:
+            rects[-1] = ((rects[-1][0][0], r), (c0, c1))
+        else:
+            rects.append(((r, r), (c0, c1)))
+    return [(4 * c0, 4 * r0, 4 * (c1 + 1), 4 * (r1 + 1)) for (r0, r1), (c0, c1) in rects]
+
+
+def road_off_middle(p, region):
+    """How far a point (in the frame of the region named) is from the test road's middle, and from its nearest bend, the
+    T's middle or an end (where a middle can't be told to a metre)."""
+    x, y = (p[0] - 256, p[1]) if region == REGION else p
+    def seg(a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        t = max(0, min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)))
+        return math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)
+    off = min(seg(a, b) for a, b in list(zip(ROAD_MIDDLE, ROAD_MIDDLE[1:])) + [tuple(ROAD_CROSS)])
+    return off, min(math.dist((x, y), v) for v in ROAD_MIDDLE + ROAD_CROSS)
+
+
+def clear_kart(name):
+    """A kart of that name taken away in Atelier and Atelier East by the grid's console (delete object name): one driven
+    over the border has a local id of the other region's, which the visitor's derez doesn't know, and one left on the
+    test road stops the next step's kart where it stood."""
+    import grid
+    for region in (REGION, COURSE_REGION):
+        lines = grid.console(f"change region {region}", answers=(f'show object name "{name}"', "change region root"))
+        if any(re.search(r"[1-9]\d* object\(s\) found", l) for l in lines):
+            grid.console(f"change region {region}", answers=(f'delete object name "{name}"', "y", "change region root"))
+
+
+def clear_land(region):
+    """Every parcel of a region joined back into one, the estate owner's, by the grid's console (land clear): before the
+    test road's parcels are made (an interrupted run's left) and after. Atelier East's land is otherwise one parcel, which
+    other steps rely on."""
+    import grid
+    return grid.console(f"change region {region}", answers=("land clear", "y", "change region root"))
+
+
+def road_model(run):
+    """The road model (Walk/RoadModel.cs; docs/access-roads.md), silent, on a test road: Route Nine, pieces from Atelier's
+    edge east over the border into Atelier East, a bend right onto a stretch south-east (its land a stepped strip of 4 m
+    cells), a bend right onto a short stretch south and a T, ways west and east (`road_pieces`: road by name, one piece by
+    its texture alone, the east arm by its land alone); its land parcels named Route Nine, divided off by Estate Keeper (a
+    second bot, so they're another account's); a house beside it, and a parcel only its list may enter (ban lines) by the
+    T's west arm. Seated in the visitor's kart at the road's west end, the model is made before it moves; once the land
+    is known (the banned parcel said shut), a typed `//drive` along the middle to just short of the T, the model asked for
+    (SojournRoad model) as it goes. The middle traced within a metre of the road's (away from bends, the T and its ends: most of its
+    points, none over 2 m), its width about 8 m, her place on it; a bend right ahead from the first stretch; the T found
+    with ways left and right and none straight on; and stopped there, the house, the banned parcel and the ground beside
+    the road not road, each piece road (SojournRoad classify). `road: model` lines in the log; no build failed. Undone
+    after: the pieces and the kart taken, Atelier East's parcels joined back into one (the grid console's land clear). Needs no
+    renderer."""
+    test_road(run, lambda start: road_model_drive(run, start))
+
+
+def road_now():
+    return api("SojournRoad", "model").get("model")
+
+
+def road_model_drive(run, start):
+    model = road_now
+    bw, bs, be, bn = ROAD_BANNED
+    # the drive, the model asked for as it goes
+    m_log = len(latest_app_log())
+    say_in_app("//drive 232,64,0 236,64,6 262,64,6 276,50,5 276,47,3 276,45,0")
+    models = []
+    t0 = time.time()
+    while time.time() - t0 < 45:
+        got = model()
+        if got:
+            models.append(got)
+        if "route: the drive's end reached" in latest_app_log()[m_log:]:
+            break
+        time.sleep(0.4)
+    done = "route: the drive's end reached" in latest_app_log()[m_log:]
+    run.check("(the kart driven along the road to just short of the T)", done, " | ".join(re.findall(r"route: .*", latest_app_log()[m_log:])[-3:]))
+    time.sleep(2.5)
+    last = model()
+
+    offs, all_offs, widths, mss = [], [], [], []
+    for md in models:
+        mss.append(md["ms"])
+        for x, y, left, right, along in md["line"]:
+            off, near = road_off_middle((x, y), md["region"])
+            all_offs.append(off)
+            if near >= 6 and math.dist(((x - 256) if md["region"] == REGION else x, y), ROAD_J) >= 9:
+                offs.append(off)
+                widths.append(left + right)
+    worst = sorted(((off, x, y, md["region"], md["car"]) for md in models for x, y, _, _, _ in md["line"]
+                    for off, near in [road_off_middle((x, y), md["region"])]
+                    if near >= 6 and math.dist(((x - 256) if md["region"] == REGION else x, y), ROAD_J) >= 9), reverse=True)[:3]
+    print(f"     (the worst middle points: {[(round(o, 2), x, y, r, car) for o, x, y, r, car in worst]})")
+    offs.sort()
+    within = sum(o <= 1.0 for o in offs) / len(offs) if offs else 0
+    print(f"     ({len(models)} models while driving, built in {min(mss, default=0):.0f}-{max(mss, default=0):.0f} ms; {len(offs)} middle points away from "
+          f"bends: median {offs[len(offs) // 2] if offs else 0:.2f} m off, {within:.0%} within 1 m, worst {offs[-1] if offs else 0:.2f}; worst anywhere {max(all_offs, default=0):.2f})")
+    run.check("the middle traced within a metre of the road's, away from its bends, the T and its ends (90% of points, none over 2 m)",
+              offs and within >= 0.9 and offs[-1] <= 2.0, f"{within:.0%} within 1 m, worst {offs[-1] if offs else None}")
+    widths.sort()
+    run.check("its width about 8 m", widths and 7 <= widths[len(widths) // 2] <= 9, f"median {widths[len(widths) // 2] if widths else None}")
+    on_first = [md for md in models if md["region"] == REGION and md["car"][0] < 255 and md["position"]]
+    # (heading east, right of the middle is south of y 64: her place as the model has it against where the kart was)
+    run.check("on the first stretch, her place on the road (within 0.75 m of where the kart was across it), 8 m wide",
+              on_first and all(p["position"]["on"] and abs(p["position"]["offset"] - (64 - p["car"][1])) <= 0.75 and 7 <= p["position"]["width"] <= 9
+                               for p in on_first),
+              json.dumps([(md["car"], md["position"]) for md in on_first[:3]]))
+    run.check("from the first stretch, a bend right ahead",
+              any(b["turn"] > 25 for md in on_first for b in md["bends"]), json.dumps([md["bends"] for md in on_first[:3]]))
+
+    def the_t(md):
+        for j in md["junctions"]:
+            x, y = j["at"]
+            if math.dist(((x - 256) if md["region"] == REGION else x, y), ROAD_J) <= 4 and not j["open"]:
+                return j
+        return None
+    ts = [(md, j) for md in models if (j := the_t(md))]
+    good = [j for _, j in ts if len(j["ways"]) == 2 and sorted(round(w["turn"] / 90) for w in j["ways"]) == [-1, 1]
+            and all(6 <= w["width"] <= 10 for w in j["ways"])]
+    print(f"     (the T in {len(ts)} of {len(models)} models, first {ts[0][1]['along'] if ts else '-'} m ahead: {json.dumps(ts[-1][1]) if ts else '-'})")
+    run.check("the T found ahead, its ways left and right (about 8 m wide) and none straight on", ts and len(good) >= len(ts) * 0.8,
+              f"{len(good)} of {len(ts)} with those ways" + (f"; one: {json.dumps(ts[0][1])}" if ts else ""))
+
+    # stopped short of the T: what each place is (her region's frame: Atelier East)
+    hw, hs, he, hn = ROAD_HOUSE
+    places = {"the house's floor": ((hw + he) / 2, (hs + hn) / 2), "the house's wall": (he, (hs + hn) / 2),
+              "the banned parcel": ((bw + be) / 2, (bs + bn) / 2), "the ground beside the road": (34, 30),
+              "the short stretch south": (20, 47), "the T's west arm": (9, 40), "the T's east arm (land alone)": (36, 40),
+              "the stretch south-east": (13, 57), "Atelier's piece named Object (texture alone)": (243 - 256, 64),
+              "Atelier's first piece": (233 - 256, 64)}
+    labels = api("SojournRoad", "classify", points=[list(p) for p in places.values()])["labels"]
+    said = {k: l["label"] for k, l in zip(places, labels)}
+    print(f"     (stopped: {json.dumps(said)})")
+    for k in ("the house's floor", "the house's wall", "the ground beside the road"):
+        run.check(f"{k} isn't road", said[k] not in ("road", "outside", "no model"), said[k])
+    run.check("the banned parcel is shut", said["the banned parcel"] == "shut", said["the banned parcel"])
+    for k in list(places)[4:]:
+        run.check(f"{k} is road", said[k] == "road", said[k])
+    if last:
+        print(f"     (stopped: {json.dumps({k: last.get(k) for k in ('position', 'junctions', 'known', 'ends', 'basis', 'ms')})[:900]})")
+    lines = re.findall(r"road: model (.*)", latest_app_log()[start:])
+    for l in lines[:12]:
+        print(f"     ({l[:300]})")
+    run.check("road: model lines in the log, one naming the junction", any("junction in" in l for l in lines), f"{len(lines)} lines")
+    run.check("no model build failed", not any("failed" in l for l in lines), " | ".join(l for l in lines if "failed" in l)[:300])
+
+
+def road_warnings(run):
+    """Road warnings while she steers (Walk/RoadWarnings.cs; docs/access-roads.md > Mode 2) on the test road (`test_road`):
+    off by default, E in walk mode says so; on (walk_road both), a typed `//drive` that keeps to the middle of the first
+    stretch, then 3.2 m right of the middle of the stretch south-east (0.8 m from its edge), through the T and off its far
+    side onto the ground, round and back onto the T's east arm. A bend right called ahead with its sound from the right;
+    the T called with its ways left and right; the edge's rumble from the right on the stretch south-east, its words once;
+    off the road with its sound and words once, back on the road the same; stopped, E says she's on the road and how wide
+    it is. walk_road off again after. Needs no renderer."""
+    test_road(run, lambda start: road_warnings_drive(run, start))
+
+
+def road_warnings_drive(run, start):
+    key("f3")
+    if not run.check("(walk mode)", wait_focus(lambda d: d["id"] == "walkPad", 5), focus_label()):
+        return
+    m = mark()
+    key("e")
+    run.expect("road warnings off by default: E says so", ["Road warnings are off"], m, 5)
+    key("esc")
+    wait_focus(lambda d: d["id"] == "chatInput", 5)
+    api("SojournSettings", "set", walk_road="both")
+    try:
+        m = mark()
+        m_log = len(latest_app_log())
+        say_in_app("//drive 232,64,0 236,64,6 250,64,6 259.7,61.7,5 273.7,47.7,5 276,44,4 276,37,4 276,29,4 281,30,3 284,38,3 286,40,0")
+        cues = {}
+        t0 = time.time()
+        while time.time() - t0 < 60:
+            now = time.time()
+            for c in api("SojournWalk", "status").get("recent") or []:
+                if c["cue"].startswith("Road"):
+                    at = now - c["ms_ago"] / 1000
+                    cues.setdefault((c["cue"], round(at * 20)), (at, c.get("bearing")))
+            if "route: the drive's end reached" in latest_app_log()[m_log:]:
+                break
+            time.sleep(0.3)
+        done = "route: the drive's end reached" in latest_app_log()[m_log:]
+        run.check("(the kart driven along the road, off it and back)", done, " | ".join(re.findall(r"route: .*", latest_app_log()[m_log:])[-3:]))
+        time.sleep(1.5)
+        said = [e.get("text") or "" for e in said_since(m)]
+        heard = sorted(cues.items(), key=lambda kv: kv[1][0])
+        counts = {}
+        for (cue, _), _ in heard:
+            counts[cue] = counts.get(cue, 0) + 1
+        print(f"     (cues: {counts}; said: {[t for t in said if any(w in t for w in ('Bend', 'bend', 'Junction', 'Edge', 'road'))]})")
+
+        def cue_side(name):
+            return [b for (c, _), (_, b) in heard if c == name and b is not None]
+        bend = [t for t in said if re.match(r"(Sharp bend|Bend) right, \d+ metres\.", t)]
+        run.check("a bend right called ahead", bend, " | ".join(said)[-400:])
+        run.check("its sound from the right", any(0 < b < 180 for b in cue_side("RoadBend")), str(cue_side("RoadBend")))
+        run.check("the T called ahead with its ways left and right", any(re.match(r"Junction, \d+ metres: left and right\.", t) for t in said), " | ".join(said)[-400:])
+        edges = cue_side("RoadEdge")
+        # (those from a side: driving off the T's far end, the road ends straight ahead, and those come from ahead)
+        sided = [b for b in edges if 20 < abs(b) < 160]
+        run.check("the edge's rumble from the right on the stretch south-east", sided and sum(b > 0 for b in sided) >= len(sided) * 0.8,
+                  f"{len(edges)} rumbles, bearings {[round(b) for b in edges[:16]]}")
+        run.check("its words once: Edge on the right", said.count("Edge on the right.") >= 1 and "Edge on the left." not in said[:3], " | ".join(t for t in said if "Edge" in t))
+        off = [t for t in said if t.startswith("Off the road")]
+        run.check("off the road: its sound and words once", off and counts.get("RoadOff", 0) >= 1, f"{off}; {counts.get('RoadOff', 0)} sounds")
+        run.check("back on the road: its sound and words", "Back on the road." in said and counts.get("RoadOn", 0) >= 1, f"{counts.get('RoadOn', 0)} sounds")
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        m = mark()
+        key("e")
+        got = run.expect("stopped, E says where she is on the road", ["On the road", "metres wide"], m, 5)
+        print(f"     (E: {(got or {}).get('text')})")
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
+        lines = re.findall(r"road: warnings.*", latest_app_log()[start:])
+        run.check("no warnings pass failed", not lines, " | ".join(lines)[:300])
+    finally:
+        api("SojournSettings", "set", walk_road="off")
+
+
+def test_road(run, drive):
+    """The test road (`road_pieces`, `road_land_rects`) made, the tester seated in the visitor's kart at its west end, the
+    road model made and the land around known (the banned parcel said shut); then drive(start), start the session log's
+    length before; then all of it undone: the pieces and the kart taken, Atelier East's land one parcel again."""
+    made = {REGION: set(), COURSE_REGION: set()}
+    start = len(latest_app_log())
+    proc = None
+    try:
+        clear_land(COURSE_REGION)
+        clear_kart(MODEL_KART)
+        proc = keeper_login((COURSE_REGION, 30, 30, 23))
+        if not run.check("(Estate Keeper logged in for the road's land)", proc, "" if proc else "the account in use (another step, tools/land.py), or it didn't come up"):
+            return
+
+        def shown(x, y):
+            try:
+                return keeper(f"land show {x} {y}")
+            except ToolError as err:
+                return str(err)
+
+        def divided(w, s, e, n):
+            # (the region may take its time on a busy grid: its answer for the parcel's middle until it's that parcel)
+            try:
+                keeper(f"land divide {w} {s} {e} {n}")
+            except ToolError:
+                pass
+            return wait(lambda: f"area {(e - w) * (n - s)} " in shown((w + e) / 2, (s + n) / 2) or None, 30, 1)
+
+        rects = road_land_rects()
+        named = 0
+        for w, s, e, n in rects:
+            if not divided(w, s, e, n):
+                continue
+            cx, cy = (w + e) / 2, (s + n) / 2
+            # (the answer read back 1.5 s after can come before the region has the name: asked again till it shows,
+            # named again once)
+            for tries in range(2):
+                if f"name {ROAD_LAND_NAME}" in keeper(f"land name {cx} {cy} {ROAD_LAND_NAME}") or wait(lambda: f"name {ROAD_LAND_NAME}" in shown(cx, cy) or None, 8, 1):
+                    named += 1
+                    break
+        if not run.check(f"(the road's land: {len(rects)} parcels named {ROAD_LAND_NAME})", named == len(rects), f"{named} of {len(rects)}"):
+            return
+        w, s, e, n = ROAD_BANNED
+        got = keeper(f"land access {(w + e) / 2} {(s + n) / 2} on") if divided(w, s, e, n) else "not divided"
+        # (ParcelFlags.UseAccessList, nobody on it)
+        if not run.check("(a parcel beside it only its list may enter)", "flags" in got and int(got.rsplit("0x", 1)[1], 16) & 0x200, got):
+            return
+        keeper_logout(proc)
+        proc = None
+
+        v(f"tp {COURSE_REGION} 14 52 22.5", timeout=40)
+        time.sleep(1.5)
+        failed = []
+        for region in (COURSE_REGION, REGION):
+            if region == REGION:
+                v(f"tp {REGION} 242 71 23", timeout=40)
+                time.sleep(1.5)
+            for r, name, x, y, z, sx, sy, sz, rot, tex in road_pieces():
+                if r != region:
+                    continue
+                got = v(f"rez {name} {x} {y} {z} size {sx} {sy} {sz}" + (f" rot {rot}" if rot else "") + (f" texture {tex}" if tex else "") + " exact", timeout=30)
+                if got.startswith("rezzed"):
+                    made[region].add(name)
+                else:
+                    failed.append(f"{name}: {got}")
+        if not run.check("(the road's pieces and the house rezzed)", not failed, "; ".join(failed)):
+            return
+        got = v(f"kart {MODEL_KART} 232 64 {ROAD_TOP + 0.4} facing 0", timeout=60)
+        if not run.check("(the visitor's kart on the road's west end)", got.startswith("kart"), got):
+            return
+        v(f"tp {COURSE_REGION} 14 84 22.5", timeout=40)   # (out of the way, north of it)
+
+        back_to_chat()
+        m = mark()
+        say_in_app(f"//tp {REGION}/230/100/30")
+        if not run.expect("(to Atelier)", ["Arrived", REGION], m, 40):
+            return
+        time.sleep(2)
+        go_tp(run, "(the tester on the road beside the kart)", 229, 61, ROAD_TOP + 1.5)
+        m = mark()
+        say_in_app(f"//sit {MODEL_KART}")
+        run.expect("(sitting in the kart)", [f"Sitting on {MODEL_KART}"], m, 10)
+        if not run.expect("(the kart's script takes the keys)", ["kart controls taken"], m, 15):
+            return
+
+        first = wait(road_now, 15, 0.5)
+        run.check("a model is made once she's in the kart, before it moves", first, "")
+        if not first:
+            return
+        bw, bs, be, bn = ROAD_BANNED
+        t0 = time.time()
+        shut = wait(lambda: api("SojournRoad", "classify", points=[[(bw + be) / 2 + 256, (bs + bn) / 2]])["labels"][0]["label"] == "shut" or None, 30, 1)
+        print(f"     (land known around it, the banned parcel shut, after {time.time() - t0:.0f} s: {bool(shut)})")
+        print(f"     (the first model: {json.dumps({k: first.get(k) for k in ('position', 'known', 'ends', 'basis', 'ms', 'triangles')})})")
+
+        drive(start)
+    finally:
+        back_to_chat()
+        say_in_app("//stand")
+        time.sleep(1.5)
+        for region, names in ((REGION, made[REGION]), (COURSE_REGION, made[COURSE_REGION])):
+            if not names:
+                continue
+            try:
+                v(f"tp {region} {242 if region == REGION else 14} {71 if region == REGION else 52} {23 if region == REGION else 22.5}", timeout=40)
+                time.sleep(1.5)
+                for name in names:
+                    v(f"derez {name}", timeout=15)
+            except Exception as x:
+                print(f"     (taking the road away in {region}: {x})")
+        if proc:
+            keeper_logout(proc)
+        try:
+            clear_kart(MODEL_KART)
+            clear_land(COURSE_REGION)
+        except Exception as x:
+            print(f"     (Atelier East's land joined back, the kart taken: {x})")
+
+
 
 
 def fresh_kart(run, y, gz, what):

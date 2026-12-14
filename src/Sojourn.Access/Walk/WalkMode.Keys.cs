@@ -24,6 +24,7 @@ public sealed partial class WalkMode
     float _yaw;
     bool _wasHeld, _ranSet, _turnSmooth, _toldBlocked;
     long _turnSince, _moveSince, _brakeUntil, _brakeFrom, _sentAt;
+    long _drivenAt;   // the last tick's Drive (under _controlsLock)
     uint _lastControls;
 
     const ScriptControlChange MoveKeys = ScriptControlChange.Forward | ScriptControlChange.Back | ScriptControlChange.Left |
@@ -69,6 +70,9 @@ public sealed partial class WalkMode
         Rail switches
         W: the next switch and how it's set
         Shift+W: throw it
+
+        Driving along roads (with road warnings on: Alt+0, Driving and trains)
+        E: where you are on the road, and the next bend and junction
 
         Recording a route
         R: start recording; while recording, how it's going
@@ -156,7 +160,7 @@ public sealed partial class WalkMode
             return true;
         }
         if (repeat) return code is Keys.Home or Keys.Space or Keys.H or Keys.V or Keys.L or Keys.A or Keys.S or Keys.T or Keys.D or Keys.O or Keys.B or Keys.M
-            or Keys.R or Keys.N or Keys.P or Keys.Back or Keys.W or Keys.C;
+            or Keys.R or Keys.N or Keys.P or Keys.Back or Keys.W or Keys.C or Keys.E;
         switch (code)
         {
             case Keys.Home: ToggleFly(); return true;
@@ -176,6 +180,7 @@ public sealed partial class WalkMode
             case Keys.M: DistanceLine(); return true;
             case Keys.W when shift: _ = ThrowSwitchAsync(); return true;
             case Keys.W: _ = SwitchLineAsync(); return true;
+            case Keys.E: RoadLine(); return true;
             case Keys.R when shift: RecordKey?.Invoke("save"); return true;
             case Keys.R: RecordKey?.Invoke(""); return true;
             case Keys.N: RecordKey?.Invoke("note"); return true;
@@ -315,8 +320,13 @@ public sealed partial class WalkMode
     /// assistant's moves have the flags to themselves.</summary>
     void Drive(Body b, double dt, long now)
     {
-        // a vehicle stop's own thread lets go of its press with these flags (WalkMode.Stop.cs > Watch)
-        lock (_controlsLock) DriveFlags(b, dt, now);
+        // a vehicle stop's own thread lets go of its press with these flags (WalkMode.Stop.cs > Watch), and a convoy's of
+        // every key it holds once these ticks stop coming (WalkMode.Convoy.cs > ConvoyGuard)
+        lock (_controlsLock)
+        {
+            _drivenAt = Environment.TickCount64;
+            DriveFlags(b, dt, now);
+        }
     }
 
     void DriveFlags(Body b, double dt, long now)

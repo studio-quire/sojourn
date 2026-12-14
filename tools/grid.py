@@ -412,11 +412,24 @@ def stop():
 
 
 def stop_and_wait():
+    """Asks it to quit and waits; one that hasn't gone within a minute is ended (its keeper notes the end, as for any): a
+    simulator locked up (2026-12-13, no CPU, the console taking sessions but never answering) heard no quit, so stop
+    returned with it still there and start saw it "up"."""
     stop()
     pid = int((GRID / "grid.pid").read_text()) if (GRID / "grid.pid").exists() else 0
-    end = time.time() + 120
-    while pid and time.time() < end and subprocess.run(["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True).stdout.count("dotnet"):
+
+    def alive():
+        return subprocess.run(["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True).stdout.count("dotnet") > 0
+
+    end = time.time() + 60
+    while pid and time.time() < end and alive():
         time.sleep(2)
+    if pid and alive():
+        print(f"it didn't quit within a minute: ending pid {pid}")
+        subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+        end = time.time() + 20
+        while time.time() < end and alive():
+            time.sleep(1)
 
 
 # --- voice: legion-voice-mixer (a Janus plugin speaking SL's WebRTC voice protocol, GPL-3) in Docker Desktop ---

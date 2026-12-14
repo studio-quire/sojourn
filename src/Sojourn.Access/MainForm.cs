@@ -34,6 +34,7 @@ public sealed partial class MainForm : Form
     readonly Sojourn.Access.Walk.WalkPad _walkPad = new();
     Sojourn.Access.Walk.WalkMode? _walk;
     Sojourn.Access.Walk.RoadLog? _roadLog;
+    Sojourn.Access.Walk.RoadWarnings? _roadWarnings;
     Sojourn.Access.Sound.Earcons? _earcons;
     Control? _beforeWalk;
     readonly System.Windows.Forms.Timer _slow = new() { Interval = 250 };
@@ -215,6 +216,10 @@ public sealed partial class MainForm : Form
         if (host.Audio is { } audio) { audio.ConversationSound = false; audio.CallSound = false; }
         host.Social.AppAlertSound = true;
         host.Session.Api.Register(new Sojourn.Access.Walk.WalkApi(host.Session, _walk, f => (Task)Invoke(f)));
+        host.Session.Api.Register(new Sojourn.Access.Walk.RoadApi(host.Session, _roadLog.Model));
+        // driving along roads, she steers and the app warns, behind walk_road (off by default), on a thread of its own
+        _roadWarnings ??= new Sojourn.Access.Walk.RoadWarnings(host.Session, _walk, _roadLog.Model, _set);
+        _walk.RoadWhere = _roadWarnings.WhereWords;
         host.Session.Api.Register(new Sojourn.Access.Walk.GoApi(host.Session, _cmd));   // (the assistant's walks and hops, the app's own way)
         _set.Register(host.SettingsApi, () => BeginInvoke(() => { RefreshHistories(); _walk?.ApplyFootsteps(); }), view, host.Audio?.Sounds,
             (() => host.Session.Camera.FarClip, f => { host.Settings.DrawDistance = f; host.SaveSettings(); host.Session.Camera.SetFarClip(f); }));

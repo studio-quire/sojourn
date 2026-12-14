@@ -146,6 +146,9 @@ public sealed class AccessSettings
         ("marks", "both", "doors, seats and touchable things around, sounding from where they are (O in walk mode)"),
         ("route", "sound", "a tick for each point kept while recording a route (text: the step and what kept it)"),
         ("switch", "both", "seated: a rail switch ahead, said once with how it's set (W asks, Shift+W throws it)"),
+        // (driving along roads, the blind tester's ask, 2026-12-13: off until the road model has read her roads right)
+        ("road", "off", "driving along roads: the road's edge near, coming off it and back on, bends and junctions ahead "
+            + "(E says where you are on the road)"),
     };
     public static readonly string[] WalkModes = { "both", "text", "sound", "off" };
     public static readonly string[] WalkLevels = { "quiet", "medium", "loud", "full" };

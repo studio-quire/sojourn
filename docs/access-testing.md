@@ -805,6 +805,17 @@ docstring with its checks in full):
   50 m). The log has it going by where it was and Atelier East's map list, a Down among those lines, and the seat sent
   after about 6 s; the kart gets no further than the visitor; then "With" them. OpenSim sends the map list seconds apart,
   Second Life about once a second.
+- **driving with the window held mid-turn** (about a minute, no renderer needed; Claude Opus 5.5, 2026-12-13): in a kart
+  of its own name on the gentlest patch of Atelier East, `//holdwindow 3 turning` (the window's thread held 3 s once a
+  drive holds a turn key at 4 m/s or more, its start logged by the PC's tick count), then a typed `//drive` east 25 m at
+  7 m/s into a bend left. The kart's heading and speed are sampled meanwhile from the app's agent API (it doesn't wait on
+  the window's thread), by the PC's tick count: turning as the hold begins, then from 1 s into it to its end no faster
+  and turning under 40 degrees. That's the kart's own spin with no key held (17 to 22 degrees on 2026-12-13, about 10 a
+  second as it comes to rest: OpenSim lets a turn run down slowly once the motor's push has faded), where a held key
+  turns it 50-90 degrees a second, sent again every 0.5 s by LibreMetaverse. The log has the turn (and Up, if it was
+  held: coming into the bend the drive has often just let go of it) let go 0.3-0.5 s after the last decision and deciding
+  again after the hold; the drive goes on to its end; nothing said. Prints the degrees turned in each part, the speeds,
+  and the heading and speed every 0.2 s through the hold.
 - **recording a drive and driving it again** (about 2 minutes, no renderer needed; Claude Opus 5.5, 2026-12-04, for the blind tester's
   grid drive with jumps): seated in a kart on Atelier's east strip (`border_kart`, three rows south), `//record`, then in
   walk mode a held Up east with a turn left and back right 6 m on, let go 3 m past the border so the kart coasts to a stop
@@ -837,7 +848,37 @@ docstring with its checks in full):
   steps an earlier step's drive writes them first (the step failed that way the first time it ran with others,
   2026-12-13). Prints every road line, and whether Atelier East answered a parcel asked of it and sent its overlay: on
   the local grid both (2026-12-13), what her Second Life log will show for its own. The visitor takes the box away from
-  Atelier after (it lies across the next row's way).
+  Atelier after (it lies across the next row's way). The box runs east to the border (232 to 256), and the first
+  cross-section is taken at the first look (`Walk/RoadLog.cs`): it had waited for a look that knew the floor, a second or
+  two into the drive, and with the box ending at 250 met it only now and then (2026-12-13).
+- **the road model on a test road** (no renderer needed; Claude Opus 5.5, 2026-12-13, for driving along roads,
+  `docs/access-roads.md`): the test road (`test_road`): Route Nine's pieces, the visitor's, from Atelier's edge (on a 2 m
+  deck over its lower ground, south of the border steps' rows) east over the border into Atelier East's flat west band, a
+  bend right onto a stretch running south-east, a bend right onto a short stretch south, and a T with ways west and east
+  (north of the flat-stretch steps' rows), every top 2 cm over Atelier East's ground; road by name ("Route Nine ..."), one piece by texture alone (Atelier's
+  "Object"), the T's east arm by land alone ("Object" in a texture of its own); its land in Atelier East divided off by
+  Estate Keeper (a third bot: another account's parcels) as rows of 4 m cells (the stretch south-east a stepped strip),
+  each named Route Nine, waiting for the region to describe each before naming it (a busy grid answers late); a house
+  beside it (floor, walls, roof) and a parcel only its list may enter (ban lines) by the T's west arm. Atelier East's land
+  is cleared back to one parcel by the grid console's `land clear` before and after; the visitor's `rez ... exact` makes
+  each piece in free air and moves it into place (the region sets a box made into another on top of it); the T's stem
+  and middle are one piece (a kart stuck on a seam between two). The kart, driven over the border, is taken away by the
+  console's `delete object name` before and after (the visitor's derez knows only the local id it had where it was made,
+  and one left on the road stopped the next step's kart). Seated in the
+  visitor's kart at the west end: a model before it moves, the banned parcel said shut once the land's known; a typed
+  `//drive` along the middle to just short of the T, SojournRoad `model` asked for every 0.4 s. Checks: the middle traced
+  within a metre of the road's away from its bends, the T and its ends (90% of points, none over 2 m), its width about 8 m, her
+  place on the first stretch, a bend right ahead from there, the T with ways left and right and none straight on, and
+  stopped short of it (SojournRoad `classify`) the house's floor and wall and the ground beside not road, the banned
+  parcel shut, each piece road (the one by texture and the one by land among them); `road: model` lines, one naming the
+  junction; no build failed.
+- **road warnings while driving on a test road** (no renderer needed; Claude Opus 5.5, 2026-12-13): the same test road;
+  E in walk mode says road warnings are off by default; walk_road on both, a typed `//drive` keeping to the first
+  stretch's middle, then 3.2 m right of the middle of the stretch south-east, through the T and off its far side onto the
+  ground, round and back onto the east arm. Checks: a bend right called ahead with its sound from the right, the T called
+  with its ways left and right, the edge's rumble from the right with its words once, off the road and back on with
+  sounds and words, E stopped saying she's on the road and how wide; walk_road off again after. Cues by SojournWalk
+  status' record of those sent, words by what the reader was told.
 - **driving after someone lost at a border** (about 2 minutes, no renderer needed): the same kart and strip a row over,
   the visitor walking east from 8 m inside Atelier East as the kart sets off, and `//blindconvoy 0.5 6` (the test's own
   command: the convoy doesn't see them from half a second on, for 6 s, since nothing on the local grid hides someone):

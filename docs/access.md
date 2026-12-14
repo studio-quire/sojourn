@@ -2698,12 +2698,16 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
 
 ### Open threads (ours, not hers to answer)
 
-- Steering keys held while the window's thread is held (found by the road survey, 2026-12-13): driving after someone
-  and a route's drive decide on the window's thread (`MainForm` > `WalkMode.Tick` > `ConvoyTick`), and the turn keys
-  stay as last set until the next tick, while only Up and Down presses are let go by the presses thread. Her window
-  was held 19 times on 12-12, up to 5.4 s: 54 m at 10 m/s with a turn held. Not seen to harm a drive yet; it matters
-  more for driving alone on a road (gaps 26). A guard from another thread (the turn let go once ticks stop for some
-  hundreds of ms) is the likely shape.
+- Steering keys held while the window's thread is held (found by the road survey, 2026-12-13; built the same evening,
+  Claude Opus 5.5): driving after someone and a route's drive decide on the window's thread, and the turn keys stayed as
+  last set until the next tick (her window was held 19 times on 12-12, up to 5.4 s: 54 m at 10 m/s with a turn held).
+  Now the drive's own thread lets go of the turn and Up after 0.3 s without a tick (Up at 1.5 s where the drive holds
+  it as it was: a crossing's first moments, a jump), logged, nothing said; the next tick decides afresh
+  (`docs/access-app.md` > Driving after someone > The window's thread held; the step "driving with the window held
+  mid-turn"). What her next logs with a drive say: how often `convoy: no decision for` comes, and for how long.
+  Decisions off the window's thread were weighed and left: the convoy reads walk mode's state throughout and says
+  things, so that's a rework of its threading, and a hold that's paging would most likely stall any thread working
+  through that much memory, where the guard's small loop stays in use every 5 ms.
 
 - From the evening of 2026-12-10, what a next log says (1443 to 1468): a `pool:` line at a stall naming what held the
   pool (her start-over at Nessus): on her PC of 12-12 it came and couldn't read the threads (no memory for the

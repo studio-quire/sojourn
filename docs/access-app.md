@@ -1299,6 +1299,7 @@ window and every viewer send them); the local collision model only tells you wha
 | S | the sonar: walls on four sides, openings by clock face, doors by name; the words and a sweep of sound (below) |
 | T | touch what's ahead within 3 m, where the ray met it (a door opens): "Touched Blue Door." |
 | W / Shift+W | the next rail switch and how it's set: "Switch 35 metres ahead, set to the main line, North Station. Main line: North Station; branch: East Yard."; along a track whose rails say, which side it takes you or whether it's set for you ("Switch 60 metres ahead, set to the main line, Hill Line: it takes you left; the branch, East Yard, goes right. ..."); Shift+W throws it, saying the new setting once it has changed (Rail switches, below) |
+| E | with road warnings on (Road warnings, below), driving: where you are on the road and what's next on it, "On the road, 1 metre right of its middle, 8 metres wide. Bend right in 30 metres. Junction in 55 metres: left and right." / "Off the road: it's 3 metres to your left."; with them off, says so and where to turn them on |
 | D | doors and gates by name within 15 m: "Garden Gate, 6 m, two o'clock." |
 | O | the marks: doors, seats and touchable things within 12 m, said and sounded from where they are (below) |
 | B / Shift+B | where the beacon is ("Beacon on Bench, 4 metres, twelve o'clock." / "Heading to 54, 41, ..."); Shift+B takes one you put on off |
@@ -1381,6 +1382,7 @@ in your left ear.
 | follow (`walk_follow`, text) | following someone | none | "With Kestrel, 3 m, twelve o'clock." / "Kestrel sat down, ..." / "Kestrel is getting away: 24 m, ..." / "Going the way Kestrel went, up 2 metres." (Their trail, below; once in 30 s at most) |
 | vehicle (`walk_vehicle`, both) | driving: what's ahead (as the warning, further at speed), only what the vehicle is closing on (met for 0.4 s or more and come nearer by at least half what it travelled meanwhile; each thing once in 4 s), with the side it's on from the way its face meets the vehicle's heading ("Tall Cliff, 4 metres, on the right.", "..., ahead." when it faces her squarely; its sound panned that way; `walk_drive_where` clock says it as twelve, one or eleven, two or ten o'clock instead; the blind tester's ask after a sled between cliffs, and her suggestion of the choice, 2026-12-04): on a train a ray from the seat meets the track's own sections and guides ahead on every curve, which stay about as far ahead as the track bends away (the blind tester's ride of 2026-11-02 had 157 such warnings); a face turned up enough to drive onto (under about 45 degrees) isn't in the way but the way rising, so it isn't warned of (the road climbing ahead was "Atoll Road, 15 metres, ahead" in 9 of 20 warnings on one of her van rides, 2026-12-12; `WalkMode.InTheWay`), while a low bridge's underside still is; a seated border crossing, judged once the new region has sent the avatar and the seat it's on, said as the region's name alone when the seat held ("Now in Bay City.", the blind tester's ask of 2026-11-29 once crossings held; `walk_crossing_seat` on says the seat too, as it always did before), standing judged only 5 s on (a crossing straight on through a corner of four regions has her standing a moment in the one between) (up to 15 s, else said as not known yet: judged at 2.5 s whatever had come, it told her "the crossing left you standing" seven times while she sat on; said as not known, what the region then says, within 2 minutes, follows as "Bay City has you standing now, off Walk Kart." or "Bay City has you on Walk Kart now.", and the session log says what the region had of her avatar and where the seat was, at 15 s and if still unknown at 2 minutes: a tour car's crossing on 2026-11-11 left her with "it hasn't said yet" and nothing after); the speed has its own switch, `walk_speed` (on): the distance travelled over 2 s, said once it has held within 15% for 2 s and differs from the last said by 3 m/s and a third (a train's reported velocity swung 19, 6, 13, 8 three seconds apart, 2026-11-01); stood up off the seat within 5 s of its moving, not at a crossing (the region left her behind as her train crossed out, 2026-11-02, and only the train's own chat said so) | as the warning | "Snowy Fence, 9 metres, on the left." / "12 metres a second." / "Now in Bay City." (with `walk_crossing_seat`: "Now in Bay City, still on Walk Kart.") / "Now in Bay City; the crossing left you standing." / "Bay City has you standing now, off Walk Kart." / "You're off Walk Kart: it went on without you." |
 | switch (`walk_switch`, both) | seated and moving: a rail switch coming into the way ahead (along the track where its rails are known) within about 7 s of travel (60-100 m), said once (one a line, the nearest first, 2.5 s apart; again only after a minute out of the way ahead; not once it's under 5 m; under 1.5 s away, "just ahead"); the next one ahead said again if its setting changes; a throw done (W, Shift+W, `//switch`). Whatever's said of a switch is written in the nearby chat history too, to copy (the blind tester, 2026-11-04, to show her partner). A switch's line is heard out (about 30 ms a character): the lines walk mode says by itself meanwhile (the seated crossing, the speed, the next switch, a route's point) wait for it and then follow in turn, as an answer cuts off what's being said (0.1.0.835 cut 25 of 146, both before her wrong turn); warnings, the answers to her keys and "Track ends" still cut in | a points' clack, then one note forking into two that part; a throw: a heavy clack and a lighter answer | "Switch in 40 metres, set to the main line, North Station." / along the track: "Switch in 40 metres, set to the main line, Hill Line: it takes you left; the branch, East Yard, goes right." / "Switch in 60 metres where a line joins from the right: set for the other line." / "The switch ahead is now set to the main line." / "Switch set to the branch, East Yard." |
+| road (`walk_road`, off) | driving (the seat's script has her keys), never on rails, from the road model (Road warnings, below): where she'll be in 1 to 1.5 s within a metre of the road's edge; her middle off the road for 0.4 s, and back on for 0.4 s; a bend of 25 degrees or more, and a junction, about 5 s ahead (25 m at least), each once | the edge: a rumble strip's three quick low thuds from that side, quicker as it nears (0.6 s apart at a metre, 0.12 s at the edge); off: a gravelly crunch over a falling note; back on: a smooth rising hum; a bend: one soft note sliding up from its side; a junction: one note parting into two, lower than a rail switch's and without its clack | "Edge on the right." (once as it nears; "The road ends ahead." where it ends straight ahead, the rumble from ahead) / "Off the road: it's 2 metres to your left." / "Back on the road." / "Bend right, 40 metres." / "Sharp bend left, 25 metres." / "Junction, 30 metres: left and right." / "An open area ahead, 40 metres." |
 | beacon (`walk_beacon`, both; volume quiet) | a walk under way (`//go`, walk to, a follow, the assistant's walk), else one put on someone or something | a soft pip from the target's direction, every 1.4 s far off down to 0.6 s near, with a fifth above it while it's within 20 degrees ahead (front and back are hard to tell by ear); a small bell flourish on reaching a hand beacon | "Reached Bench." / "Beacon lost: Kestrel isn't here now."; B says where it is |
 | route (`walk_route`, sound; volume quiet) | recording a route: each point it keeps (Recording a route, below) | one small bright wooden tick | "Step 4: a doorway." / "Step 5: a turn." / "Step 7: a teleport to Bay City." |
 | marks (`walk_marks`, both) | O | each thing in turn round from ahead to the right, as the sonar: a door knocks (as the warning's door), a seat sinks (two low notes falling), a touchable thing taps (a small high bell) | "Bench, a seat, 4 metres, twelve o'clock. Garden Gate, a door, 4 metres, three o'clock. Bell, touchable, 4 metres, nine o'clock." |
@@ -1778,6 +1780,21 @@ over a border; real vehicles' turning and braking, roads, and how close a gap ho
   held key steering in the air, by a yaw the seat's seldom updates leave stale, could land it sideways), Up as it was,
   no Down, nothing taken for backing and no offset learned; the state line ends ", in the air". A route recording
   marks the drive's points in the air from it (Recording a route > A drive).
+- **The window's thread held** (`ConvoyGuard`; Claude Opus 5.5, 2026-12-13, before driving along roads): the decisions
+  run on the window's thread (its 50 ms tick) and the keys they set stay held till the next, so a turn held through a
+  hold of the window went on turning (LibreMetaverse sends the flags as they stand every 0.5 s by itself, and a region
+  acts on the last it was sent; hers was held 19 times on 2026-12-12, up to 5.4 s: 54 m of turning at 10 m/s).
+  The drive's own thread (the one letting go of its presses) lets go of the turn once no tick has driven the keys for
+  0.3 s (six ticks missed; a busy window's come late by less), and of Up with it: a car coasts on straight, slowing,
+  rather than speeding up blind, and a throttle that steps stays where it is (what runs on rails or shows a throttle is
+  never driven, above). Where the drive itself holds Up as it was without news (a crossing whose seat isn't sent yet, in
+  the air, coming to a jump on a route), Up goes at 1.5 s instead, as long as the drive keeps it so itself, so a hold
+  there doesn't cut a jump or a border short. Down is only ever a timed press, let go by the same thread already. The
+  next tick decides afresh, keys and all: the hold doesn't count as Up held with the vehicle not moving, nor as backing
+  with Up pressed, and a Down's measure that spanned it (coasting in it) is dropped. Nothing is said (the window watch
+  says a hold from 5 s, How it fits > The window's thread held); the log has `convoy: no decision for 312 ms (the
+  window's thread held up): let go of the turn and Up` and `convoy: deciding again, 3046 ms after the last decision`.
+  Her own keys aren't guarded: one let go during a hold acts once the window takes it, as in any viewer.
 - **The log**: its start (who, how far behind, and the seat on a line of its own, since a sent log leaves out any line
   repeating words someone wrote to her, which on her trip took every line naming her scooter), every 2 s where it is,
   how far from them (by which region's copy or list) and their pace, where it aims and how far on, the keys it holds;
@@ -1789,7 +1806,7 @@ over a border; real vehicles' turning and braking, roads, and how close a gap ho
   the map's lines while the seat isn't sent (and a list place not taken); what a Down press took off, the first one and
   each that takes more than was thought (by the word and the moves, and what a full press is now taken to do), Down held
   back on the 2 s lines (for how long, and what one would take off), and the way the vehicle goes forward once learned;
-  and its end with why. Until 0.1.0.996 these went only to `SOJOURN_WALK_LOG`, so her
+  keys let go while the window's thread was held, and deciding again after; and its end with why. Until 0.1.0.996 these went only to `SOJOURN_WALK_LOG`, so her
   trip's log couldn't show why it went astray. The controls scripts take and let go of are logged by Core for everyone
   (`controls: REGION took ...; held now: ...`, at most 30 lines a minute).
 - **Tested** (`tools/access.py`, "driving after someone lost at a border"): no region on the local grid hides someone, so
@@ -1798,7 +1815,9 @@ over a border; real vehicles' turning and braking, roads, and how close a gap ho
   region's word on the seat's velocity reversed for one tick that often, only while its moves go on forward over 1 m/s:
   one landing as it starts off, or just after a crossing, is rightly taken for backing), `//farconvoy AFTER SECONDS` (them seen 150 m east
   of where they are) and `//doubtconvoy SECONDS` (the next crossing's seat counted as not sent that long), in "driving
-  after someone over a border" and "driving after someone, the seat not sent over a border".
+  after someone over a border" and "driving after someone, the seat not sent over a border". The window held:
+  `//holdwindow SECONDS turning` holds the window's thread once a drive holds a turn key at 4 m/s or more, in "driving
+  with the window held mid-turn".
 
 **Stopping a vehicle** (`Walk/WalkMode.Stop.cs`; Claude Opus 5.5, 2026-11-01, after the blind tester's freight train, an
 SLRR-style train driven by the arrows, ran off the end of its track and derailed or stranded her: once she had to
@@ -2471,6 +2490,8 @@ goes only 1.5 m/s over it, and the convoy's turn paces stand (3 m/s over 90 degr
 - **A crossing**: the convoy's (nothing decided till the region sends her seat: the wheel straight, Up as it was, no
   Down); past 1.5 s of that, where she'd be by now (carried on the way she was going at her pace) along the track, and Up
   let go if the track turns over 25 degrees in the next 10 m there or slows by over 1 m/s.
+- **The window's thread held**: the convoy's (Driving after someone > The window's thread held): the turn and Up let go
+  after 0.3 s without a tick, Up at 1.5 s coming to a jump, in the air or in a crossing's first moments.
 - **The end**: within 2.5 m of the track's end the keys are let go and the vehicle stopped by its controls (Stopping a
   vehicle: "Stopped."), the step done once it's still (or 15 s on), so the route's `//stand` finds it stopped.
 - **What ends it**, said by the route with how to go on ("Route paused at step 2 of 3. Bike isn't moving, so I've let go
@@ -2560,6 +2581,29 @@ the seat was on and what lay under the middle of the way, and pictures of each f
 tiles. What her next mainland drive should settle: which kind a road's land shows as in the overlay, whether neighbours
 send their overlays and answer parcels asked of them, who owns a road's parcel and its pieces and what they're called,
 and how wide a road's parcel and surface are. Tested: "road lines in the log while driving".
+
+**The road model in the log** (`Walk/RoadModel.cs`; Claude Opus 5.5, 2026-12-13; how it's made: `docs/access-roads.md` >
+What's built): seated on anything not on rails that she drives or that has moved in the last 10 s, the model is rebuilt
+each second on the road log's thread, said to nobody, and written: `road: model on SEAT: rebuilt each second ...` when it
+starts, `road: model off` 5 s after it stops, and every 3 s while moving, and at once when she comes onto the road or off
+it or a junction comes or goes, one line: `road: model in REGION at X,Y heading H, V m/s: on the road, 0.4 m right of its
+middle, 8.0 m wide, turned 3 from it` (or `off the road, the nearest 2.1 m to her left`, `no road within 10 m`); `middle
+X,Y X,Y ...` (the road's middle traced ahead, every 4 m, in the region's frame, and its widths); `bend right 45 degrees
+in 28 m`; `junction in 48 m at X,Y: left 8 m wide, 26 m seen, right 8 m wide, 18 m seen` (or `an open area`); `known 60
+m, then the trace's reach` (or `the road known ends`, `the model's edge`, `a junction with no way straight on`); what made
+its surfaces road (`road by name 3, by land 1, by texture 1; ground on road land 0 square metres; 2 surfaces' names not
+in yet`); how long the build took and over how many triangles. At most 2500 a session. For her drives these say whether
+the model reads her roads: where it has her on or off the road against where she drove, its middle against the map
+tiles, and which signal carried each road.
+
+**Road warnings** (`Walk/RoadWarnings.cs`; Claude Opus 5.5, 2026-12-13, for driving along roads, `docs/access-roads.md` >
+Mode 2): she steers, the app warns. Off by default (walk_road, Alt+0 > Driving and trains, with its volume), until her
+logs show the model reading her roads right: a wrong one costs a false sound. On, while she drives (the seat's script has
+her keys), never on rails, on a thread of their own ten times a second, from the road model's latest and where walk
+mode last had her carried on at her speed (nothing past 1.5 s of a held window): the cues in the road row of the table
+above, and E (Keys, above). Sound is never the only channel: with walk_road on both (or text) each has its words; on
+sound alone, E still says where she is. Its test: "road warnings while driving on a test road"
+(`docs/access-testing.md`); not yet on Second Life.
 
 **Recording a ride** (`Walk/RideRecorder.cs`, `MainForm.Rides.cs`, `Walk/RideApi.cs`; Claude Opus 5.5, 2026-11-01, after
 the blind tester wished to ride a carnival waterslide, "arrow keys make you go faster, sometimes so fast you fly off",
@@ -4171,8 +4215,9 @@ it).
   answering. Waiting for it.") and "The window is back." when it is; from 30 s, each minute, it offers Control+Shift+Q,
   registered as a hotkey only while the thread is held, which logs out if it can (3 s at most) and starts the app again
   at the login window, the form filled in. NVDA hears it through its API; for another reader the announcer's
-  notification would wait on the held thread, so Windows' own voice (SAPI) says it, only with a reader running. The
-  test's `//holdwindow SECONDS` (with `SOJOURN_TEST_HOLD_WINDOW=1`) holds the thread; Control+Shift+Q and the SAPI
+  notification would wait on the held thread, so Windows' own voice (SAPI) says it, only with a reader running. A drive
+  holding keys for her lets go of them from its own thread meanwhile (Walk mode > Driving after someone > The window's
+  thread held). The test's `//holdwindow SECONDS` (with `SOJOURN_TEST_HOLD_WINDOW=1`) holds the thread; Control+Shift+Q and the SAPI
   voice aren't in the scripted test (a hotkey takes real keys). What the thread was doing (2026-11-11, after a tester's
   13 s with nothing around it in the log, and 16 holds of 1-5 s in her logs since 11-08, most of them while starting): at 1 s
   held (2 s until 2026-11-13: most of hers were 1-2 s and went unexplained; once eight are taken, only holds of 3 s or more),

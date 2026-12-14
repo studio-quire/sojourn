@@ -18,7 +18,7 @@ Our own Second Life client, built for VR first, with a personal AI that operates
   launcher), and RLV/RLVa (2026-11-01, off by default: `docs/rlv.md`). The old phases 1-3 are done; phase 4 (embodiment) has its first pass.
 - **Sojourn Access**: milestones M0-M5 built (2026-10-29), M6's uploads (2026-11-01), a first build editor (2026-11-02)
   and About Land (2026-11-03); test builds (the assistant bundled) published as releases on its front door,
-  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1494 (2026-12-13; each build's changes in `docs/access.md`). A blind tester uses them daily, first on
+  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1502 (2026-12-13; each build's changes in `docs/access.md`). A blind tester uses them daily, first on
   Second Life 2026-10-30, and sends logs from the app; most work now follows them, lately her train starting over at
   borders (all but gone on the Yule Flyer with a script change we suggested to her partner) and recorded drives. What each build changed and what
   her logs showed: `docs/access.md` > What a blind tester tells us (newest last) and its Open threads; how a session
@@ -203,7 +203,7 @@ The assistant (detail in `docs/assistant.md`):
   - The viewer and its rules: `viewer-gaps.md` (what we lack next to the official viewer and Firestorm, the batches
     closing it), `tpv-policy.md`, `publishing.md`, `languages.md` (the
     interface in the viewers' languages).
-  - Without sight: `access.md` (Sojourn Access's plan), `access-gaps.md` (what it lacks next to Radegast, ranked; start there for what's next), `access-app.md` (as built), `access-testing.md` (its scripted
+  - Without sight: `access.md` (Sojourn Access's plan), `access-gaps.md` (what it lacks next to Radegast, ranked; start there for what's next), `access-roads.md` (driving along roads: the design and which waits are real), `access-app.md` (as built), `access-testing.md` (its scripted
     and guided tests), `screen-reader.md` (the VR client's screen reader output); research in
     `accessibility.md`, `radegast.md`.
 - `local/` gitignored: the local grid (`local/grid`, ports 9700-9703 and 9709), the client's state, caches and logs

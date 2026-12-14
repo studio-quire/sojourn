@@ -18,8 +18,10 @@ middles (what was under the way). Then a picture per few regions (3 by 3 at most
 each, fetched from map.secondlife.com once and kept in local/roadlog-tiles): parcels the Lindens' filled yellow, hers
 green, a group's teal; the overlay's parcel edges in their kind's colour (others' red, for sale orange); the parts as
 their outlines seen from above (a name with road in it orange, the Lindens' yellow, the rest grey, the parts under her
-thicker); the cross-sections' samples (a part blue, the ground brown, water cyan); the seat's path magenta, its start
-a ring. Paths of the pictures at the end.
+thicker); the cross-sections' samples (a part blue, the ground brown, water cyan); the road model's middles traced ahead
+green, a green dot where it had her on the road; the seat's path magenta, its start a ring. Paths of the pictures at
+the end. The road model's lines (`road: model`, Walk/RoadModel.cs) are summed up too: how often it had her on the road,
+off it, or with none near, the widths, how far right of the middle, which signals made road, how long its builds took.
 
 The map tiles are public (the viewers' world map and maps.secondlife.com use them; no login, nothing of ours sent but
 the region's place). Names in a sent log are as Send a log left them ("person 3" for anyone's name). Written by Claude
@@ -54,6 +56,9 @@ NAME = r'("[^"]*"|\(no name came\))'
 SHAPES = "box|tube|cylinder|torus|prism|ring|half-circle|sphere|sculpt|mesh|other"
 PRIM = re.compile(rf"^prim (.+?) (\d+) {NAME} \((a root, \d+ parts?|root (\d+) {NAME}, \d+ parts)\) (.+?): ({SHAPES}) {NUM} x {NUM} x {NUM} "
                   rf"at {NUM},{NUM},{NUM} rot {NUM},{NUM},{NUM},{NUM}, top {NUM} \(floor {NUM}\), (.*)$")
+
+MODEL = re.compile(rf"^model in (.+?) at {NUM},{NUM} heading (\d+), {NUM} m/s: (on the road, {NUM} m (right|left) of its middle, {NUM} m wide|off the road, the nearest {NUM} m to her (left|right)|no road within 10 m)(.*)$")
+MODEL_BASIS = re.compile(r"road by name (\d+), by land (\d+), by texture (\d+); ground on road land (\d+) square metres; (\d+) surfaces' names not in yet; (\d+) ms, (\d+) triangles")
 
 KIND_COLOURS = {"others'": (230, 40, 40), "for sale": (255, 140, 0), "auction": (150, 60, 255), "hers": (40, 220, 40),
                 "her group's": (0, 190, 190), "public": (255, 255, 255)}
@@ -108,6 +113,7 @@ class Log:
         self.prims = {}          # (region, id) -> dict
         self.ats = []            # dicts
         self.acrosses = []       # dicts
+        self.models = []         # dicts: the road model's lines (RoadModel.cs)
         self.drives = []
         self.lines = []
         self.failed = []
@@ -132,7 +138,7 @@ class Log:
             if drive:
                 drive.t1 = t
                 drive.counts[kind] += 1
-            if line.startswith("(a pass failed"):
+            if line.startswith(("(a pass failed", "model (a build failed", "(the road model's pass failed")):
                 self.failed.append((t, line))
             elif m2 := AT.match(line):
                 r, x, y, z, hd, v, under, prim, below, parcel, pk = m2.groups()
@@ -140,6 +146,15 @@ class Log:
                                      below=f(below), parcel=parcel, kind=pk))
                 if drive and (not drive.regions or drive.regions[-1] != r):
                     drive.regions.append(r)
+            elif m2 := MODEL.match(line):
+                r, x, y, hd, v, where, off, side, width, by, offside, rest = m2.groups()
+                middle = [tuple(map(float, q.split(","))) for q in re.findall(r"-?[\d.]+,-?[\d.]+", rest.split("; middle ", 1)[1].split(" (widths")[0])] if "; middle " in rest else []
+                basis = MODEL_BASIS.search(rest)
+                self.models.append(dict(t=t, region=r, x=f(x), y=f(y), heading=int(hd), speed=f(v),
+                                        on=where.startswith("on"), off=f(off) * (1 if side == "right" else -1) if off else None,
+                                        width=f(width) if width else None, off_by=f(by) if by else None, middle=middle,
+                                        junction="; junction in" in rest, bend="; bend " in rest,
+                                        basis=tuple(int(g) for g in basis.groups()) if basis else None, rest=rest))
             elif m2 := ACROSS.match(line):
                 r, x, y, hd, fl, toks = m2.groups()
                 self.acrosses.append(dict(t=t, region=r, x=f(x), y=f(y), heading=int(hd), floor=f(fl), samples=tokens(toks)))
@@ -268,6 +283,23 @@ def report(log, a):
     if widths:
         widths.sort()
         out.append(f"   the middle's part across the way, metres (1 m rays): median {widths[len(widths) // 2]}, from {widths[0]} to {widths[-1]}")
+    if log.models:
+        ms = log.models
+        on = sum(m["on"] for m in ms)
+        off = [m for m in ms if not m["on"] and m["off_by"] is not None]
+        widths = sorted(m["width"] for m in ms if m["width"])
+        out.append(f"the road model: {len(ms)} lines; on the road {on}, off it {len(off)} (the road a median "
+                   f"{sorted(m['off_by'] for m in off)[len(off) // 2] if off else '-'} m off), no road within 10 m {len(ms) - on - len(off)}")
+        if widths:
+            out.append(f"   width where she was: median {widths[len(widths) // 2]} m, from {widths[0]} to {widths[-1]}; "
+                       "how far right of the middle: " + ", ".join(f"{m['off']:+.1f}" for m in ms if m["on"])[:300])
+        bases = [m["basis"] for m in ms if m["basis"]]
+        if bases:
+            out.append("   road by name, land, texture (the most in any one model): "
+                       f"{max(b[0] for b in bases)}, {max(b[1] for b in bases)}, {max(b[2] for b in bases)}; ground on road land up to "
+                       f"{max(b[3] for b in bases)} square metres; builds {sorted(b[5] for b in bases)[len(bases) // 2]} ms median, "
+                       f"{max(b[5] for b in bases)} at most, over up to {max(b[6] for b in bases)} triangles")
+        out.append(f"   junctions in {sum(m['junction'] for m in ms)} lines, bends in {sum(m['bend'] for m in ms)}")
     if a.lines:
         out.append("lines:")
         for t, line in log.lines:
@@ -445,6 +477,16 @@ def draw(log, group, path, scale, fetch):
             if c:
                 q = px(ac["region"], x, y)
                 d.ellipse([q[0] - 2, q[1] - 2, q[0] + 2, q[1] + 2], fill=c)
+    # the road model's middles ahead (green), its place for her where it had her on the road (a green dot)
+    for m in log.models:
+        if m["region"] not in in_view:
+            continue
+        pts = [px(m["region"], x, y) for x, y in m["middle"]]
+        if len(pts) >= 2:
+            d.line(pts, fill=(40, 230, 90, 200), width=1)
+        if m["on"]:
+            q = px(m["region"], m["x"], m["y"])
+            d.ellipse([q[0] - 2, q[1] - 2, q[0] + 2, q[1] + 2], fill=(40, 230, 90, 255))
     # the seat's path
     prev = None
     for at in log.ats:

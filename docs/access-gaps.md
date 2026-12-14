@@ -58,7 +58,7 @@ agent of the evening's session (Claude Opus 5.5): a road can be told by its land
 parcel overlay and a request a parcel), its pieces (surface parts named as road) and the collision model for what
 stands on it or beside it, no picture needed; her logs hold none of the land and no positions off a follow, so what
 they can't settle is now logged (`road:` lines, `docs/access-app.md` > Walk mode > The road in the log), read by
-`tools/roadlog.py` over Second Life's map tiles. Nothing steers or warns yet.
+`tools/roadlog.py` over Second Life's map tiles. Built since (2026-12-13, in no build sent to her yet): the road model, silent (`road: model` lines in her log, read by `tools/roadlog.py`), and road warnings while she steers, off by default (walk_road), both checked on a test road on the local grid; nothing steers yet, which waits on the model reading her real roads right. In 0.1.0.1502 (package check 55 of 55), sent to her (#674), a log from her next drive or ride on mainland roads asked for. The design, and which waits are real (her log tunes the model, it doesn't hold up building it): `docs/access-roads.md`.
 
 ## The sighted-helper list, what isn't closed
 

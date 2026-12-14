@@ -40,6 +40,8 @@ public sealed partial class CueSounds
         ImBird, ImCricket, ImHarp, ImHeartbeat, ImHorn, ImMusicBox, ImWave, ImSleighBells, ImSteelDrum, ImChime,
         // a voice call ringing, again every few seconds until it stops (Sound/Earcons.cs, Ringing)
         EarCall,
+        // driving along roads (Walk/RoadWarnings.cs): near the edge, off the road, back on, a bend ahead, a junction ahead
+        RoadEdge, RoadOff, RoadOn, RoadBend, RoadJunction,
     }
 
     const int Rate = 48000;
@@ -190,9 +192,35 @@ public sealed partial class CueSounds
             // a voice call: a telephone's double ring, a clapper trilling between two small bells (a bell: it's for you; the
             // trill, which no other sound here has, says phone), played again every 3 s while it rings
             Cue.EarCall => Gain(Mix(Len(1.24), At(0, Ringer(0.4)), At(0.6, Ringer(0.4))), RingPeak),
+            // the road's edge: a rumble strip, three low thuds in quick succession (played quicker as the edge nears)
+            Cue.RoadEdge => Mix(Len(0.1), At(0, Thud(rnd)), At(0.032, Thud(rnd)), At(0.064, Thud(rnd))),
+            // off the road: tyres on gravel, a grainy crunch over a low note falling
+            Cue.RoadOff => Mix(Len(0.5), At(0, Gravel(rnd, 0.45)), At(0.02, Glide(260, 130, 0.4, 0.22f))),
+            // back on the road: the tyres' hum smoothing and rising, no grain
+            Cue.RoadOn => Mix(Len(0.32), Glide(140, 280, 0.3, 0.22f), Glide(280, 560, 0.3, 0.06f)),
+            // a bend ahead: one soft note sliding up, sounding from the side it bends to
+            Cue.RoadBend => Glide(520, 700, 0.2, 0.26f),
+            // a junction ahead: one note parting into two, as a rail switch's does but lower and without its clack
+            Cue.RoadJunction => Mix(Len(0.42), At(0, Tone(440, 0.12, 0.004, 0.08, 0.26f)), At(0.1, Glide(440, 370, 0.3, 0.22f)), At(0.1, Glide(440, 554, 0.3, 0.22f))),
             _ when Own(cue, rnd) is { } own => own,
             _ => Tone(440, 0.05, 0.002, 0.02, 0.2f),
         };
+    }
+
+    static float[] Thud(Random rnd) => Mix(Len(0.03), Tone(105, 0.028, 0.001, 0.009, 0.42f), Noise(rnd, 0.02, 0.0005, 0.005, lowPass: 650, amp: 0.3f));
+
+    /// <summary>Gravel under tyres: band-passed noise broken into grains of random loudness, a few milliseconds each.</summary>
+    static float[] Gravel(Random rnd, double secs)
+    {
+        var o = Noise(rnd, secs, 0.01, secs * 0.6, lowPass: 3200, highPass: 700, amp: 1f);
+        int grain = N(0.006);
+        float g = 0;
+        for (int i = 0; i < o.Length; i++)
+        {
+            if (i % grain == 0) g = (float)(0.2 + 0.8 * rnd.NextDouble());
+            o[i] *= 0.3f * g;
+        }
+        return o;
     }
 
     static float[] Alarm(double hz) => Mix(Len(0.1), Tone(hz, 0.1, 0.003, 0.5, 0.3f), Tone(hz * 3, 0.1, 0.003, 0.5, 0.1f), Tone(hz * 5, 0.1, 0.003, 0.5, 0.05f));
