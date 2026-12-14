@@ -306,7 +306,8 @@ public sealed partial class WalkMode
         _lastTick = now;
         if (Logging) WatchSelf();
         Track();
-        if (Me() is not { } b) return;
+        if (Me() is not { } b) { _seatSeen = null; return; }
+        _seatSeen = b.Sitting ? new SeatSeen(b, now, _railTrack != null || Throttle != null, KeysKept) : null;
         Listen(b);
         _rays.Riding = b.Sitting && Speed(b) > 3f ? b.Vel : null;
         StopTick(b, now);

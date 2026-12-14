@@ -72,6 +72,13 @@ public sealed partial class WalkMode
 
     static CollideHit? Nearer(CollideHit? a, CollideHit? b) => a is not { } x ? b : b is not { } y ? a : x.Distance <= y.Distance ? a : b;
 
+    /// <summary>Seated, what a ray ahead met, unless it's a face turned up enough to drive onto (under about 45 degrees):
+    /// that's the way rising ahead, not something in it. The flat ray from the seat met the road climbing, "Atoll Road,
+    /// 15 metres, ahead", 9 of 20 warnings on one of her van rides. Faces met are those turned toward the
+    /// ray, so a low bridge's underside points down and still counts; a parked car's windshield doesn't, but the knee
+    /// ray meets its front.</summary>
+    static CollideHit? InTheWay(CollideHit? h) => h is { Avatar: false } x && x.Normal.Z > 0.7f ? null : h;
+
     void Read(Body b, CollideHit?[] h, float chest, float look, float moveYaw, long now)
     {
         float speed = Speed(b);
@@ -117,7 +124,7 @@ public sealed partial class WalkMode
 
         // a warning before a bump (walking or driving)
         string cue = b.Sitting ? "vehicle" : "walls";
-        var front = Nearer(h[0], h[1]);
+        var front = b.Sitting ? Nearer(InTheWay(h[0]), InTheWay(h[1])) : Nearer(h[0], h[1]);
         if (front is { Avatar: false } far && far.Distance > look) KnowName(far);
         if (b.Sitting) { if (moving) Approach(front, look, speed, cue, b, moveYaw, now); }
         else if (moving && On && front is { } hit && hit.Distance <= look)

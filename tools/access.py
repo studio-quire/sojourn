@@ -1880,6 +1880,7 @@ def step_list(run, nonce, tester_id, procs):
         ("driving after someone lost at a border", lambda: driving_after_lost(run)),
         ("driving after someone, the seat not sent over a border", lambda: driving_after_doubt(run)),
         ("recording a drive and driving it again", lambda: drive_recording(run)),
+        ("road lines in the log while driving", lambda: road_logging(run)),
         ("a seat letting go of the keys", lambda: seat_keys(run)),
         ("a seat's script starting over at a border", lambda: seat_restart(run)),
         ("a worn copy of what she sits on", lambda: worn_twin(run)),
@@ -16644,6 +16645,111 @@ def drive_points(line, corner):
         if mm := DRIVE_POINT.match(w):
             out.append((corner[0] + float(mm[1]), corner[1] + float(mm[2]), float(mm[3]), mm[4]))
     return out
+
+
+ROAD_KART = "Road Kart"
+
+
+def road_logging(run):
+    """The road under a vehicle in the session log (Walk/RoadLog.cs; for driving along roads, docs/access-gaps.md 26):
+    seated in a kart of its own name on Atelier's east strip (`border_kart`, two rows north), a flat box the visitor rezzes
+    beside the way (24 by 3 m, its top at the ground, 5 m north of it), and a //drive east at 7 m/s over the border into
+    Atelier East. The session log then has each kind of road line: on (driving), region, at (where, what's under the
+    seat, the parcel), across (rays down across the way, one meeting the box), prim (the box by its name, a resident's,
+    a plain box with its top texture), parcel (its cells decoding to the region's 64 by 64), Atelier's overlay (decoding
+    to 4096 cells) and off; none saying a pass failed. Region, parcel and overlay lines come once a session, so those
+    are looked for in the whole session's log (in a run of several steps an earlier drive writes them first). Prints
+    whether Atelier East, the neighbour, answered a parcel asked of it and sent its overlay (OpenSim's needn't be Second
+    Life's). Needs no renderer."""
+    import base64
+    import zlib
+
+    def unpack(text):
+        return zlib.decompress(base64.b32decode(text.upper() + "=" * (-len(text) % 8)))
+
+    at = border_kart(run, visitor_x=110, row=2, kart=ROAD_KART)
+    if not at:
+        return
+    y = at[0]
+    gz = api("TesselAgent", "ground", points=[[238, y + 5]])["heights"][0] or 22.0
+    start = len(latest_app_log())
+    box = None
+    try:
+        # (the visitor's, named before her session asks: one she makes is asked about as it's made, while still "Object",
+        # and that answer is kept 5 minutes)
+        v(f"tp {REGION} 238 {y + 9} {gz + 1.5}", timeout=40)
+        time.sleep(2)
+        made = v(f"rez Road Test Strip 238 {y + 5} {gz - 0.12} size 24 3 0.3", timeout=30)
+        box = made.startswith("rezzed")
+        v(f"tp {COURSE_REGION} 110 {y} 22.5", timeout=40)
+        if not run.check("(the visitor's box beside the way)", box, made):
+            return
+        say_in_app(f"//drive 222,{y},0 226,{y},7 264,{y},7 268,{y},0")
+        done = wait(lambda: "route: the drive's end reached" in latest_app_log()[start:] or None, 40, 0.5)
+        run.check("(the kart driven over the border by the //drive)", done, " | ".join(re.findall(r"route: .*", latest_app_log()[start:])[-3:]))
+        # (off once it's stood still 5 s; a part's line waits up to 8 s for its names)
+        wait(lambda: "road: off" in latest_app_log()[start:] and '"Road Test Strip"' in latest_app_log()[start:] or None, 20, 0.5)
+        whole = latest_app_log()
+        log = whole[start:]
+        lines = re.findall(r"road: (.*)", log)
+        # (a region, its parcels and its overlay are written once a session: an earlier step's drive may have)
+        session = re.findall(r"road: (.*)", whole)
+        kinds = {}
+        for l in lines:
+            kinds[l.split(" ", 1)[0].rstrip(":")] = kinds.get(l.split(" ", 1)[0].rstrip(":"), 0) + 1
+        print(f"     (road lines: {len(lines)}, {sum(len(l) for l in lines)} characters; by kind {kinds})")
+        for l in lines:
+            if not l.startswith(("overlay", "parcel ")) or "base32" not in l:
+                print(f"     ({l[:230]})")
+            else:
+                print(f"     ({l.split('base32:')[0][:230]}base32: ...)")
+        run.check("road: on, driving", any(l.startswith("on ") and l.endswith(", driving") for l in lines), " | ".join(l for l in lines if l.startswith("on")))
+        run.check("road: region Atelier with its place on the grid (this session)", any(re.match(rf"region {REGION} at \d+,\d+", l) for l in session), "")
+        ats = [l for l in lines if l.startswith(f"at {REGION} ")]
+        run.check("road: at, with what's under the seat and the parcel", any(re.search(r"under: (prim \d+|ground) [\d.]+ m below the seat; parcel \S+ \(", l) for l in ats),
+                  " | ".join(ats[:3]) or "none")
+        strip = re.search(rf'prim {REGION} (\d+) "Road Test Strip" \(a root, 1 part\) a resident.s: box 24\.00 x 3\.00 x 0\.30 .*top texture [0-9a-f-]{{36}}', log)
+        run.check("road: prim, the box beside the way by its name, a resident's (the visitor's), its size and top texture", strip,
+                  " | ".join(l[:200] for l in lines if l.startswith("prim"))[:600] or "no prim lines")
+        acrosses = [l for l in lines if l.startswith("across ")]
+        met = strip and any(re.search(rf"(^|[: ]){strip.group(1)}:-?\d", l.split(": ", 1)[-1]) for l in acrosses)
+        run.check("road: across, rays down across the way, one meeting the box", acrosses and met, " | ".join(acrosses[:3]) or "none")
+        parcel = re.search(rf'parcel {REGION} \d+ "[^"]*": .*?; (\d+) cells, zlib base32: ([a-z2-7]+)', whole)
+        cells = None
+        if parcel:
+            try:
+                bits = unpack(parcel.group(2))
+                cells = sum(bin(b).count("1") for b in bits) if len(bits) == 512 else None
+            except Exception as x:
+                cells = f"{type(x).__name__}"
+        run.check("road: parcel (this session), its cells decoding to 64 by 64 and as many set as it says", parcel and cells == int(parcel.group(1)),
+                  f"{parcel.group(0)[:160] if parcel else 'no parcel line'}; decoded {cells}")
+        overlay = re.search(rf"overlay {REGION} \((the region she's in|a neighbour)\)[^;]*;.*?zlib base32: ([a-z2-7]+)", whole)
+        size = None
+        if overlay:
+            try:
+                size = len(unpack(overlay.group(2)))
+            except Exception as x:
+                size = type(x).__name__
+        run.check("road: overlay of Atelier (this session), decoding to 4096 cells", overlay and size == 4096, f"decoded {size}" if overlay else "no overlay line for Atelier")
+        run.check("road: off once the kart stood still", any(l.startswith("off: ") for l in lines), "")
+        run.check("no road pass failed", not any("a pass failed" in l for l in lines), " | ".join(l for l in lines if "failed" in l))
+        print("     (the neighbour: " + (" | ".join(l.split("zlib")[0][:120] for l in session if COURSE_REGION in l and (l.startswith("overlay") or "asked of" in l)) or "nothing said of Atelier East") + ")")
+    finally:
+        back_to_chat()
+        say_in_app("//stand")
+        time.sleep(1.5)
+        try:
+            v(f"derez {ROAD_KART}", timeout=15)
+        except Exception:
+            pass
+        if box:
+            # (by the visitor from Atelier, where it is: the box lies across the next row's way)
+            v(f"tp {REGION} 238 {y + 9} {gz + 1.5}", timeout=40)
+            time.sleep(1.5)
+            gone = v("derez Road Test Strip", timeout=15)
+            v(f"tp {COURSE_REGION} 110 {y} 22.5", timeout=40)
+            run.check("(the visitor's box taken away)", gone.startswith("derezzed 1"), gone)
 
 
 def fresh_kart(run, y, gz, what):
