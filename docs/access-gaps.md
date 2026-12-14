@@ -45,6 +45,21 @@ browser has the codecs our CEF lacks; why not in the app is in `docs/access-app.
 - Video a browser doesn't play (rtsp and the like), said as such. A radio given as a parcel's media rather than its
   music could play in the app's music stream. Neither asked for.
 
+### 26. Driving a car along roads (asked for, beyond Radegast)
+The blind tester, 2026-12-13 (#665): a way to drive along roads in cars, not into houses. What's built comes close:
+driving after someone, and a drive recorded in a route played back alone (`docs/access-app.md` > A drive). Wanted: the
+car version of her train, the road as its track: kept on the road and off its edges, speed hers by Up and Down,
+junctions said with their ways and one picked, as a switch is. The hard part is knowing where a road is. Seen in her
+logs (Claude Opus 5.5, same evening): road objects named as such ("Atoll Road", the Linden atoll roads, 65 lines;
+"Rustic Road V2 Tight S Curve", a road product), and mainland road parcels ("Route 3" at Tridens), whose 4 m parcel
+overlay could give a road's shape where it's land of its own. Asked her (#668) where she'd drive and whether it should
+steer or warn: mainland roads first, private roads later, and both modes to pick between (#670, #671). Surveyed by an
+agent of the evening's session (Claude Opus 5.5): a road can be told by its land (Linden-owned road parcels, from the
+parcel overlay and a request a parcel), its pieces (surface parts named as road) and the collision model for what
+stands on it or beside it, no picture needed; her logs hold none of the land and no positions off a follow, so what
+they can't settle is now logged (`road:` lines, `docs/access-app.md` > Walk mode > The road in the log), read by
+`tools/roadlog.py` over Second Life's map tiles. Nothing steers or warns yet.
+
 ## The sighted-helper list, what isn't closed
 
 - **Checking an outfit:** by names without the assistant, by picture with it. A box worn by mistake shows only by its name.

@@ -825,6 +825,19 @@ docstring with its checks in full):
   the air by the session log's `air:` lines, to near its end. The run prints each drive's points, how far off the
   track it went and how near the end it stopped. A fresh kart is rezzed with the tester in Atelier already (rezzed while
   she was in Atelier East, its name never reached her session and the route's `//sit` found nothing).
+- **road lines in the log while driving** (under a minute, no renderer needed; Claude Opus 5.5, 2026-12-13, for driving
+  along roads): seated in a kart of its own name on Atelier's east strip (`border_kart`, two rows north), a flat box the
+  visitor rezzes beside the way (24 by 3 m, its top at the ground, 5 m north; the visitor's, named before her session
+  asks: one she makes herself is asked about while still "Object", and that answer is kept 5 minutes), and a typed
+  `//drive` east at 7 m/s over the border. The session log's `road:` lines (`Walk/RoadLog.cs`; `docs/access-app.md` >
+  Walk mode > The road in the log): on (driving), region with its grid place, at (under the seat, the parcel), prim (the
+  box by name, a resident's, its size and top texture), across (one meeting the box), parcel (its cells decoding to 64
+  by 64, as many set as it says), Atelier's overlay (decoding to 4096 cells) and off; none saying a pass failed. Region,
+  parcel and overlay lines come once a session, so those are looked for in the whole session's log: in a run of several
+  steps an earlier step's drive writes them first (the step failed that way the first time it ran with others,
+  2026-12-13). Prints every road line, and whether Atelier East answered a parcel asked of it and sent its overlay: on
+  the local grid both (2026-12-13), what her Second Life log will show for its own. The visitor takes the box away from
+  Atelier after (it lies across the next row's way).
 - **driving after someone lost at a border** (about 2 minutes, no renderer needed): the same kart and strip a row over,
   the visitor walking east from 8 m inside Atelier East as the kart sets off, and `//blindconvoy 0.5 6` (the test's own
   command: the convoy doesn't see them from half a second on, for 6 s, since nothing on the local grid hides someone):

@@ -2578,6 +2578,20 @@ seat letting go of the keys" 31 of 31 (its kart takes Forward).
   read, and she found she'd turned reading off "everywhere" (#656, #659: all fixed). Built: the login line says when
   F6's mute, nearby's Shift+F6 or nearby's row keeps nearby chat silent (`MainForm.SilencedAtLogin`); checked by the
   step "nearby chat muted, said at login" (5 of 5). Told her (#658) it's coming.
+- Both in 0.1.0.1494 (package check 55 of 55), sent to her (#661) for whenever it suits; her friend not told (nothing
+  in it for her beyond 1492).
+- Her ask the same evening, driving cars along roads: `docs/access-gaps.md` > 26. Its survey of her logs (an agent of
+  the session) found most of her seated "Atoll Road, N metres, ahead." warnings were the road climbing into the seat's
+  flat ray (9 of 20 on one van ride of 12-12). Built: a face turned up enough to drive onto isn't warned of seated
+  (`WalkMode.InTheWay`); not staged (no fixture tilts a box), the hits being front faces whose normals said "ahead".
+
+### Linking outfits (her friend, 2026-12-13 evening)
+
+On the line (#169): could the app link outfits. Told her (#170): `//saveoutfit NAME` (World > Save your outfit) makes a
+folder of links in My Outfits, Replace outfit on it wears it again, and Paste as link links an item into any folder.
+Then (#171) keeping heads and bodies: Replace outfit takes off every attachment not in the folder, as the viewer does
+(`Wardrobe.WearOutfitAsync`), so a mesh head and body need to be in it; told her (#172) a `//saveoutfit` made wearing
+them links them, by hand they're linked like the clothes, or Add to outfit takes nothing off. Nothing built.
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 
@@ -2683,6 +2697,13 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
   paragraph keys (a recalled line may be read twice).
 
 ### Open threads (ours, not hers to answer)
+
+- Steering keys held while the window's thread is held (found by the road survey, 2026-12-13): driving after someone
+  and a route's drive decide on the window's thread (`MainForm` > `WalkMode.Tick` > `ConvoyTick`), and the turn keys
+  stay as last set until the next tick, while only Up and Down presses are let go by the presses thread. Her window
+  was held 19 times on 12-12, up to 5.4 s: 54 m at 10 m/s with a turn held. Not seen to harm a drive yet; it matters
+  more for driving alone on a road (gaps 26). A guard from another thread (the turn let go once ticks stop for some
+  hundreds of ms) is the likely shape.
 
 - From the evening of 2026-12-10, what a next log says (1443 to 1468): a `pool:` line at a stall naming what held the
   pool (her start-over at Nessus): on her PC of 12-12 it came and couldn't read the threads (no memory for the

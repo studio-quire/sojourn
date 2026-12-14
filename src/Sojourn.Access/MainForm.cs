@@ -33,6 +33,7 @@ public sealed partial class MainForm : Form
     readonly System.Windows.Forms.Timer _tick = new() { Interval = 50 };
     readonly Sojourn.Access.Walk.WalkPad _walkPad = new();
     Sojourn.Access.Walk.WalkMode? _walk;
+    Sojourn.Access.Walk.RoadLog? _roadLog;
     Sojourn.Access.Sound.Earcons? _earcons;
     Control? _beforeWalk;
     readonly System.Windows.Forms.Timer _slow = new() { Interval = 250 };
@@ -157,6 +158,8 @@ public sealed partial class MainForm : Form
         _walk = new Sojourn.Access.Walk.WalkMode(host, _ops, _set, rays, line => Reader?.Answer(line, restores: false)) { StopOthers = () => _cmd.StopAll() };
         // a seated crossing (a train, a car) is a line in nearby chat's history, as a walked one is (Announce)
         _walk.ForHistory += line => { if (InvokeRequired) BeginInvoke(() => AppendChat(line)); else AppendChat(line); };
+        // the road under a vehicle in the session log, on a thread of its own (Walk/RoadLog.cs)
+        _roadLog ??= new Sojourn.Access.Walk.RoadLog(host.Session, _walk, rays);
         _cmd.FeetZ = () => _walk.Me()?.Feet;
         _cmd.ObjectsRange = () => _set.ObjectsRange;
         _walk.SatDown = () => _ = _cmd.SatDownAsync();

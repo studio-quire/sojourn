@@ -470,6 +470,10 @@ public sealed class ObjectViews
         finally { _throttle.Release(); }
     }
 
+    /// <summary>Fewer than <paramref name="most"/> asks have gone in the current second (of the 20 allowed): an asker in
+    /// the background (Sojourn Access's road log) asks only then, so it stays behind the asks someone is waiting on.</summary>
+    public bool Spare(int most) => DateTime.UtcNow - _windowStart >= TimeSpan.FromSeconds(1) || Volatile.Read(ref _sentInWindow) < most;
+
     /// <summary>Finds a prim (any link) by full id in the agent's region.</summary>
     public Primitive? Find(RegionWorld w, UUID id) => w.PrimById(id);
 }
