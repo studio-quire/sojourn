@@ -119,6 +119,9 @@ public sealed partial class MainForm
             ("walk_switch_volume", "Rail switches' volume"),
             // (the blind tester's train ran off the end of its track)
             ("walk_track_end", "Track's end: stop the vehicle when it says the track ends"),
+            // (driving along roads, the blind tester's ask)
+            ("walk_road", "Road warnings while driving: its edge, off it, bends and junctions (walk mode, E)"),
+            ("walk_road_volume", "Road warnings' volume"),
         }),
         new("People and offers", "how names are said, who can reach you, what's turned away or kept, auto responses, arrivals and departures", new (string, string?)[]
         {

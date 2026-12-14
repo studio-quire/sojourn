@@ -15,7 +15,11 @@
 //                                                         is the visitor's, as a viewer reads one), offered to UUID; with
 //                                                         key=, KEY its description, as a viewer's own card for a friend
 //                                                         has (that card is KEY's, whoever made it)
-//   rez NAME X Y Z                                        a 0.5 m box with that name at region coordinates
+//   rez NAME X Y Z [size SX SY SZ] [rot DEG] [texture UUID] [exact]
+//                                                         a box with that name at region coordinates (0.5 m by default),
+//                                                         turned DEG about the vertical (0: its x axis east, 90 north),
+//                                                         every face showing that texture; exact: made in free air and
+//                                                         moved there (the region sets a box made into another on top)
 //   chest NAME X Y Z                                      a linked set with a touch script in a part "Latch"
 //   treasure [NAME] X Y Z                                 a chest (default "Treasure Chest") whose root does nothing on a
 //                                                         touch; only its unnamed lid answers ("chest lid touched by ...")
@@ -109,6 +113,9 @@
 //                                                         Land's step: a parcel divided off and sold to one buyer, passes
 //                                                         sold on one, and tidy: every parcel not its own reclaimed and
 //                                                         the region joined into one again
+//   land name X Y NAME | land access X Y on|off            for the test road: a parcel named, a parcel's access list used
+//                                                         (on, nobody on it: only its owner may enter, others meet ban lines);
+//                                                         refused for a parcel over 4096 square metres (the region's own)
 //   estate manager add|remove UUID | estate unban UUID     the estate owner's (Estate Keeper's) for the estate step
 //   point UUID | point clear | point UUID as SOURCE       select a thing as the official viewer does on a right click:
 //                                                         a PointAt and a LookAt of type select at it (clear: let go);
@@ -515,18 +522,26 @@ static class Program
 
     // ---- land, as the region's owner ----
 
+    static int parcelAsks = 1000;
+
+    /// <summary>The parcel at a point, as the region answers this ask (its own sequence id echoed back) and holding the
+    /// point's cell: not an update sent meanwhile, nor a big parcel whose box merely covers the point (on a lagging grid
+    /// that once put the test road's access list on Atelier East's whole parcel, 2026-12-13).</summary>
     static async Task<Parcel> ParcelAt(float x, float y)
     {
         var sim = client.Network.CurrentSim;
+        int seq = Interlocked.Increment(ref parcelAsks);
+        int cell = Math.Clamp((int)(y / 4), 0, 63) * 64 + Math.Clamp((int)(x / 4), 0, 63);
         var got = new TaskCompletionSource<Parcel>(TaskCreationOptions.RunContinuationsAsynchronously);
         EventHandler<ParcelPropertiesEventArgs> h = (_, e) =>
         {
-            if (e.Simulator == sim && e.Parcel is { } p && p.AABBMin.X <= x && p.AABBMin.Y <= y && p.AABBMax.X >= x && p.AABBMax.Y >= y) got.TrySetResult(p);
+            if (e.Simulator == sim && e.SequenceID == seq && e.Parcel is { } p
+                && (p.Bitmap is not { Length: 512 } bm || (bm[cell >> 3] >> (cell & 7) & 1) != 0)) got.TrySetResult(p);
         };
         client.Parcels.ParcelProperties += h;
         try
         {
-            client.Parcels.RequestParcelProperties(sim, y + 1, x + 1, y - 1, x - 1, 0, false);
+            client.Parcels.RequestParcelProperties(sim, y + 1, x + 1, y - 1, x - 1, seq, false);
             return await Task.WhenAny(got.Task, Task.Delay(8000)) == got.Task ? got.Task.Result : null;
         }
         finally { client.Parcels.ParcelProperties -= h; }
@@ -576,6 +591,21 @@ static class Program
                 var after = await ParcelAt(F(0), F(1));
                 return after == null ? "ERR the region didn't describe it" : ParcelWords(after);
             }
+            case "name" or "access":
+            {
+                var p = await ParcelAt(F(0), F(1));
+                if (p == null) return "ERR the region didn't describe it";
+                // (a fixture's parcel, never the region's own: a test that meant a small one and got the big one would
+                // shut every other test out of the region)
+                if (p.Area > 4096) return $"ERR not a fixture's parcel: {ParcelWords(p)}";
+                if (sub == "name") p.Name = string.Join(" ", a.Skip(2));
+                else if (a.Length > 2 && a[2] == "on") p.Flags |= ParcelFlags.UseAccessList;
+                else p.Flags &= ~ParcelFlags.UseAccessList;
+                p.Update(client, sim, false);
+                await Task.Delay(1500);
+                var after = await ParcelAt(F(0), F(1));
+                return after == null ? "ERR the region didn't describe it" : ParcelWords(after) + $" flags 0x{(uint)after.Flags:x8}";
+            }
             case "tidy":
             {
                 // a fresh login's list of the region's parcels is the region's as it is now
@@ -598,7 +628,7 @@ static class Program
                 return $"tidied: {parcels.Count} parcels, {reclaimed} reclaimed; now {(whole == null ? "not known" : ParcelWords(whole))}";
             }
         }
-        return "ERR land show|divide|sell|pass|tidy";
+        return "ERR land show|divide|sell|pass|tidy|name|access";
     }
 
     /// <summary>The estate owner's chores (as Estate Keeper) for the estate step: someone made a manager or not, a ban
@@ -699,20 +729,39 @@ static class Program
 
     static async Task<string> Rez(string rest)
     {
-        // rez NAME X Y Z [size SX SY SZ]: a box, half a metre by default
+        // rez NAME X Y Z [size SX SY SZ] [rot DEG] [texture UUID]: a box, half a metre by default; the options after the
+        // place, in any order
+        const string usage = "ERR rez NAME X Y Z [size SX SY SZ] [rot DEG] [texture UUID] [exact]";
+        var w = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        int opts = w.FindIndex(t => t is "size" or "rot" or "texture" or "exact");
+        var o = opts < 0 ? new List<string>() : w.GetRange(opts, w.Count - opts);
+        if (opts >= 0) w.RemoveRange(opts, w.Count - opts);
         var scale = new Vector3(0.5f);
-        if (rest.IndexOf(" size ", StringComparison.Ordinal) is var at and >= 0)
+        float rot = 0;
+        UUID texture = UUID.Zero;
+        bool exact = false;
+        try
         {
-            var s = rest[(at + 6)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (s.Length != 3) return "ERR rez NAME X Y Z size SX SY SZ";
-            scale = new Vector3(float.Parse(s[0]), float.Parse(s[1]), float.Parse(s[2]));
-            rest = rest[..at];
+            for (int i = 0; i < o.Count;)
+                switch (o[i])
+                {
+                    case "size": scale = new Vector3(float.Parse(o[i + 1]), float.Parse(o[i + 2]), float.Parse(o[i + 3])); i += 4; break;
+                    case "rot": rot = float.Parse(o[i + 1]); i += 2; break;
+                    case "texture": texture = UUID.Parse(o[i + 1]); i += 2; break;
+                    case "exact": exact = true; i += 1; break;
+                    default: return usage;
+                }
         }
-        if (NameAndPos(rest, null) is not var (name, pos)) return "ERR rez NAME X Y Z [size SX SY SZ]";
-        var prim = await RezBox(pos, scale);
+        catch (Exception) { return usage; }
+        if (NameAndPos(string.Join(" ", w), null) is not var (name, pos)) return usage;
+        // exact: made in free air 30 m up and moved into place, as the region sets a box made into another on top of it
+        var prim = await RezBox(exact ? pos + new Vector3(0, 0, 30) : pos, scale);
         if (prim == null) return "ERR no object came back";
         var sim = client.Network.CurrentSim;
         Named(prim.LocalID, name);
+        if (exact) client.Objects.SetPosition(sim, prim.LocalID, pos);
+        if (rot != 0) client.Objects.SetRotation(sim, prim.LocalID, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, rot * MathF.PI / 180));
+        if (texture != UUID.Zero) client.Objects.SetTextures(sim, prim.LocalID, new Primitive.TextureEntry(texture));
         client.Objects.DeselectObject(sim, prim.LocalID);
         return $"rezzed {name} local {prim.LocalID} id {prim.ID}";
     }
@@ -1876,8 +1925,12 @@ static class Program
     static void Named(uint localId, string name)
     {
         client.Objects.SetName(client.Network.CurrentSim, localId, name);
-        lock (rezzed) named[localId] = name;
+        lock (rezzed) { named[localId] = name; namedIn[localId] = client.Network.CurrentSim.Handle; }
     }
+
+    // the region each named thing was rezzed in: a local id means something only there, so derez NAME takes only the
+    // current region's (the test road has pieces either side of a border)
+    static readonly Dictionary<uint, ulong> namedIn = new();
 
     // By the name we gave it, not the world's copy: object updates carry no owner and names only come with properties
     // asked for, so matching those found nothing and things meant to be gone stayed out for later steps (a sofa left
@@ -1886,10 +1939,11 @@ static class Program
     {
         var trash = client.Inventory.FindFolderForType(FolderType.Trash);
         List<uint> ids;
+        ulong here = client.Network.CurrentSim.Handle;
         lock (rezzed)
         {
-            ids = named.Where(kv => kv.Value == name).Select(kv => kv.Key).ToList();
-            foreach (var id in ids) { named.Remove(id); rezzed.Remove(id); }
+            ids = named.Where(kv => kv.Value == name && (!namedIn.TryGetValue(kv.Key, out var h) || h == here)).Select(kv => kv.Key).ToList();
+            foreach (var id in ids) { named.Remove(id); rezzed.Remove(id); namedIn.Remove(id); }
         }
         foreach (var id in ids)
             client.Inventory.RequestDeRezToInventory(id, DeRezDestination.AgentInventoryTake, trash, UUID.Random());

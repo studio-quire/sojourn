@@ -47,7 +47,7 @@ public sealed class RoadLog
     // the region the land is in, a neighbour's too); a reply echoes it
     const int AskSeq = -50000;
     // the region's parcels she'd collide with (llparcel.h's collision sequence ids: ParcelLines)
-    static string? Refused(int seq) => seq switch
+    internal static string? Refused(int seq) => seq switch
     {
         ParcelLines.CollisionBanned => "banned", ParcelLines.CollisionNotOnList => "not on its allowed list",
         ParcelLines.CollisionNotInGroup => "not in its group", _ => null,
@@ -57,14 +57,18 @@ public sealed class RoadLog
     readonly AgentSession _s;
     readonly WalkMode _walk;
     readonly LocalCollision _rays;
-    int _lines, _prims, _errors;
+    int _lines, _prims, _errors, _modelErrors;
     bool _capped;
+
+    /// <summary>The road model (RoadModel.cs), made on this log's thread from what it knows of the land.</summary>
+    public RoadModel Model { get; }
 
     public RoadLog(AgentSession session, WalkMode walk, LocalCollision rays)
     {
         _s = session;
         _walk = walk;
         _rays = rays;
+        Model = new RoadModel(session, walk, rays, this);
         lock (AgentSession.ClientHooks) AgentSession.ClientHooks.Add(Hook);
         if (_s.Client is { } c) Hook(c);
         new Thread(Loop) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "road log" }.Start();
@@ -100,6 +104,11 @@ public sealed class RoadLog
             catch (Exception x)
             {
                 if (_errors++ < 3) Write($"(a pass failed: {x.GetType().Name}: {x.Message})");
+            }
+            try { Model.Tick(Environment.TickCount64); }
+            catch (Exception x) when (x is not OutOfMemoryException)
+            {
+                if (_modelErrors++ < 3) Write($"(the road model's pass failed: {x.GetType().Name}: {x.Message})");
             }
         }
     }
@@ -164,6 +173,11 @@ public sealed class RoadLog
         WriteWaiting(c, now);
     }
 
+    /// <summary>Whether the seat runs on rails or shows a throttle (a train), now or as seen this session (the road model
+    /// leaves those alone as the log does).</summary>
+    internal bool OnRails(WalkMode.SeatSeen seen, long now) =>
+        seen.Rails || seen.Body.SeatName is { } name && _trains.Contains(name) || now - _railsAt < RailsFor;
+
     static uint RootOf(IReadOnlySet<uint> linkset) { foreach (var id in linkset) return id; return 0; }
 
     void Stop(long now, string why)
@@ -197,7 +211,9 @@ public sealed class RoadLog
         float yaw = YawOf(b);
         var left = new Vector3(-MathF.Sin(yaw), MathF.Cos(yaw), 0);
         var g = Global(b.Region, b.Pos);
-        bool across = !float.IsNaN(_floor) && now - _acrossAt >= AcrossApart
+        // (the first look's too, its rays placed by a guess of the seat a metre over the floor: waiting for a look that knew
+        // the floor put the first cross-section a second or more into a drive)
+        bool across = now - _acrossAt >= AcrossApart
             && (_acrossFrom is not { } f || Math.Sqrt((g.X - f.X) * (g.X - f.X) + (g.Y - f.Y) * (g.Y - f.Y)) >= AcrossEvery);
         var rays = new List<(Vector3, Vector3, float)> { (b.Pos, -Vector3.UnitZ, UnderMax) };
         // (placed by the last look's floor: the seat rides about as high over it from one second to the next)
@@ -420,7 +436,7 @@ public sealed class RoadLog
 
     // --- parcels -------------------------------------------------------------------------------------------------------
 
-    sealed class Land
+    internal sealed class Land
     {
         public string Name = "";
         public int Per;
@@ -432,7 +448,12 @@ public sealed class RoadLog
         public long AskedAt;
         public int Silences;                     // asks it left unanswered
         public bool AnswerSaid, NoAnswerSaid;
+        public readonly HashSet<int> Shut = new();   // parcels the region said she may not enter (ban lines)
+        public int Version;                      // counts answers, for those who cache what they made of them
     }
+
+    /// <summary>What's known of a region's parcels (the road log's thread only: the road model reads it there).</summary>
+    internal bool TryLand(ulong handle, out Land land) => _land.TryGetValue(handle, out land!);
 
     readonly Dictionary<ulong, Land> _land = new();
     readonly List<(ulong Handle, int Local, long Since)> _parcelsWaiting = new();
@@ -457,6 +478,8 @@ public sealed class RoadLog
             int id = p.LocalID;
             if (id == 0) continue;
             l.Parcels[id] = (p, news.Seq);
+            l.Version++;
+            if (Refused(news.Seq) != null) l.Shut.Add(id);
             if (p.Bitmap is { Length: > 0 } bm)
             {
                 int cells = Math.Min(l.Cells.Length, bm.Length * 8);
@@ -481,20 +504,62 @@ public sealed class RoadLog
         }
     }
 
+    /// <summary>An ask the region hasn't answered in AskWait given up on (the first silence of each region written).</summary>
+    void Expire(Land l, Simulator s, ulong mine, long now)
+    {
+        if (l.AskCell < 0 || now - l.AskedAt <= AskWait) return;
+        if (!l.NoAnswerSaid)
+        {
+            l.NoAnswerSaid = true;
+            Write(Inv($"parcel asked of {l.Name} ({(s.Handle == mine ? "the region she's in" : "a neighbour")}) at {l.AskCell % l.Per * 4 + 2},{l.AskCell / l.Per * 4 + 2}: no answer in {AskWait / 1000} s"));
+        }
+        l.AskCell = -1;
+        l.Silences++;
+    }
+
+    // (a region that has left one unanswered is asked once in 30 s at most: it may not answer from afar at all)
+    static bool MayAsk(Land l, long now) => l.AskCell < 0 && (l.Silences == 0 || now - l.AskedAt > AskSilent);
+
+    void Ask(GridClient c, Simulator s, Land l, int cell, long now)
+    {
+        l.AskCell = cell;
+        l.AskedAt = now;
+        l.Asked[cell] = now;
+        float px = cell % l.Per * 4 + 2, py = cell / l.Per * 4 + 2;
+        try { c.Parcels.RequestParcelProperties(s, py + 1, px + 1, py - 1, px - 1, AskSeq, false); } catch (Exception) { }
+    }
+
+    /// <summary>For the road model: the nearest cell of the region not known yet within reach of a point (the region's own
+    /// frame), what's behind counted 30 m further, asked about when the region has no ask out. True if one was sent.</summary>
+    internal bool AskLand(GridClient c, Simulator s, Vector2 at, Vector2 ahead, float reach, ulong mine, long now)
+    {
+        var l = LandOf(s.Handle, s.Name, s.SizeX);
+        Expire(l, s, mine, now);
+        if (!MayAsk(l, now)) return false;
+        int r = (int)MathF.Ceiling(reach / 4) + 1;
+        int cx = (int)MathF.Floor(at.X / 4), cy = (int)MathF.Floor(at.Y / 4);
+        int ask = -1;
+        float best = float.MaxValue;
+        for (int y = Math.Max(0, cy - r); y <= Math.Min(l.Per - 1, cy + r); y++)
+            for (int x = Math.Max(0, cx - r); x <= Math.Min(l.Per - 1, cx + r); x++)
+            {
+                int i = y * l.Per + x;
+                if (l.Cells[i] != 0 || l.Asked.TryGetValue(i, out var was) && now - was < AskAgain) continue;
+                var d = new Vector2(x * 4 + 2, y * 4 + 2) - at;
+                float len = d.Length();
+                if (len > reach + 2) continue;
+                float score = len + (Vector2.Dot(d, ahead) < 0 ? 30 : 0);
+                if (score < best) (ask, best) = (i, score);
+            }
+        if (ask < 0) return false;
+        Ask(c, s, l, ask, now);
+        return true;
+    }
+
     void Parcels(GridClient c, Simulator s, Vector3 me, ulong mine, long now)
     {
         var l = LandOf(s.Handle, s.Name, s.SizeX);
-        string whose = s.Handle == mine ? "the region she's in" : "a neighbour";
-        if (l.AskCell >= 0 && now - l.AskedAt > AskWait)
-        {
-            if (!l.NoAnswerSaid)
-            {
-                l.NoAnswerSaid = true;
-                Write(Inv($"parcel asked of {l.Name} ({whose}) at {l.AskCell % l.Per * 4 + 2},{l.AskCell / l.Per * 4 + 2}: no answer in {AskWait / 1000} s"));
-            }
-            l.AskCell = -1;
-            l.Silences++;
-        }
+        Expire(l, s, mine, now);
         // the cells within reach of the seat: their parcels written once each, the nearest unknown one asked about
         int r = (int)MathF.Ceiling(ParcelReach / 4) + 1;
         int cx = (int)MathF.Floor(me.X / 4), cy = (int)MathF.Floor(me.Y / 4);
@@ -513,14 +578,9 @@ public sealed class RoadLog
                 }
                 else if (d < askD && !(l.Asked.TryGetValue(i, out var at) && now - at < AskAgain)) (ask, askD) = (i, d);
             }
-        // (a region that has left one unanswered is asked once in 30 s at most: it may not answer from afar at all)
-        if (ask >= 0 && l.AskCell < 0 && _asked < AsksPerScan && (l.Silences == 0 || now - l.AskedAt > AskSilent))
+        if (ask >= 0 && _asked < AsksPerScan && MayAsk(l, now))
         {
-            l.AskCell = ask;
-            l.AskedAt = now;
-            l.Asked[ask] = now;
-            float px = ask % l.Per * 4 + 2, py = ask / l.Per * 4 + 2;
-            try { c.Parcels.RequestParcelProperties(s, py + 1, px + 1, py - 1, px - 1, AskSeq, false); } catch (Exception) { }
+            Ask(c, s, l, ask, now);
             _asked++;
         }
     }
@@ -572,7 +632,7 @@ public sealed class RoadLog
 
     /// <summary>The Lindens' (Linden Lab's own land and things: Governor Linden or any Linden), hers, a group's, a resident's;
     /// null while the owner's name is being looked up (up to OwnerWait).</summary>
-    string? OwnerClass(GridClient c, UUID owner, UUID group, bool groupOwned, long now)
+    internal string? OwnerClass(GridClient c, UUID owner, UUID group, bool groupOwned, long now)
     {
         if (groupOwned || owner != UUID.Zero && owner == group) return "a group's";
         if (owner == UUID.Zero) return "whose not known";
@@ -729,7 +789,7 @@ public sealed class RoadLog
 
     /// <summary>The texture of the face that looks up, for a box with nothing cut or hollowed whose top or bottom does
     /// (faces 0 and 5); else its main texture.</summary>
-    static string Texture(Primitive p, LibreMetaverse.Quaternion rot)
+    internal static string Texture(Primitive p, LibreMetaverse.Quaternion rot)
     {
         if (p.Textures is not { } te) return "no textures sent";
         var d = p.PrimData;

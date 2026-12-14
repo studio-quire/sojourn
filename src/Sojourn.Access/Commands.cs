@@ -78,7 +78,19 @@ public sealed partial class Commands
                 case "unblock": if (Unblock != null) await Unblock(string.Join(" ", rest)); return true;
                 case "blocks": if (Unblock != null) await Unblock(""); return true;
                 case "holdwindow" when Environment.GetEnvironmentVariable("SOJOURN_TEST_HOLD_WINDOW") == "1":
-                    // (the scripted test's: the window's thread held, for WindowWatch)
+                    // (the scripted test's: the window's thread held, for WindowWatch; with "turning", once a drive holds a
+                    // turn key at 4 m/s or more, for the convoy's guard, WalkMode.Convoy.cs > ConvoyGuard. Its start logged
+                    // by the PC's tick count, which the test reads too)
+                    if (rest.Count > 1 && rest[1] == "turning")
+                    {
+                        long until = Environment.TickCount64 + 60_000;
+                        while (WalkMode?.DriveTurning(4f) != true)
+                        {
+                            if (Environment.TickCount64 > until) { _say("No drive turned."); return false; }
+                            await Task.Delay(10);
+                        }
+                        _s.Log.LogInformation("holdwindow: the window's thread held from tick {Tick}", Environment.TickCount64);
+                    }
                     Thread.Sleep(TimeSpan.FromSeconds(double.Parse(rest[0], System.Globalization.CultureInfo.InvariantCulture)));
                     return true;
                 case "blindconvoy" when Environment.GetEnvironmentVariable("SOJOURN_TEST_CONVOY_BLIND") == "1":

@@ -39,6 +39,14 @@ public sealed partial class WalkMode
     // U-turn. ConvoyBraking, the slowing the room to stop is reckoned with, allows for presses only part of the time.
     const float ConvoyBrakeFloor = 2f, ConvoyBacking = 0.8f, ConvoySharp = 1.6f, ConvoyTurnPace = 3f, ConvoyMaxOffset = 1.75f;
     const long ConvoyBackingFor = 4000, ConvoyPressFor = 100, ConvoyAfterBacking = 1500;
+    // The window's thread held (19 times on the blind tester's PC one day, up to 5.4 s): the decisions run there, and
+    // the keys they set stay held till the next one, so a turn held through 5 s at 10 m/s turns for 50 m. The convoy's own
+    // thread lets go of the turn once no tick has driven the keys for ConvoyGuardAfter (six missed: a busy window's ticks
+    // come late by less), and of Up with it (a car coasts straight rather than speeding up blind; a throttle that steps
+    // stays where it is), except where the drive itself holds Up as it was without news (a crossing whose seat isn't sent
+    // yet, in the air, coming to a jump): there Up goes at ConvoyGuardAsWas, as long as the drive keeps it so itself. The
+    // next tick decides afresh (ConvoyResumed).
+    const long ConvoyGuardAfter = 300, ConvoyGuardAsWas = 1500;
     // Speeds by the seat's moves as well as the region's word (her ride of one day: the word swung 0.4 to 12.3 m/s
     // and four times said backward while she covered 4-6 m every 2 s): its velocity over ConvoyMoveWindow by where the
     // region put it. Backward by the word is taken only if the moves over ConvoyQuickWindow don't say forward faster
@@ -103,6 +111,9 @@ public sealed partial class WalkMode
         public bool Backing;                          // backing up without being asked, Up pressed to stop it (logged once)
         public volatile bool PressDown, PressUp;      // a press under way, until PressUntil (let go by ConvoyPresses' thread)
         public long PressUntil;
+        public volatile int UpFor = (int)ConvoyGuardAfter;   // how long Up may stand without a decision (ConvoyGuard)
+        public long LetGoAt;                          // when ConvoyGuard let go of a key since the last decision (0: not)
+        public volatile bool UpLetGo;                 // ... and Up among them
         public int DownPresses, UpPresses, HeldBack;  // since the last log line (HeldBack: ticks a Down was due but too strong)
         // a Down press's effect being measured (ConvoyKick): the press (0: none), and the speed before it and the lowest
         // since, by the region's word and by its moves over a quarter second
@@ -188,6 +199,10 @@ public sealed partial class WalkMode
     /// <summary>What it's driving: "driving after Kestrel", "driving the route"; null when neither.</summary>
     public string? DrivingWords => _convoy?.Doing;
 
+    /// <summary>The scripted test's (//holdwindow SECONDS turning): a drive holds a turn key for her, the seat going at
+    /// least this fast by the region's word.</summary>
+    public bool DriveTurning(float atLeast) => _convoy is { } c && (c.Left || c.Right) && Me() is { } b && Speed(b) >= atLeast;
+
     bool ConvoyDown(K k) => _convoy is { } c && k switch
     {
         K.Fwd => c.Fwd || c.PressUp && Environment.TickCount64 < Volatile.Read(ref c.PressUntil),
@@ -271,9 +286,11 @@ public sealed partial class WalkMode
     }
 
     /// <summary>A convoy's own thread: lets go of a press when its time is up, as the stop's does, whatever the window's
-    /// thread is doing (a stall there would otherwise hold Down on).</summary>
+    /// thread is doing (a stall there would otherwise hold Down on); and of the turn and Up once the window's ticks stop
+    /// driving the keys (ConvoyGuard).</summary>
     void ConvoyPresses(Convoy c)
     {
+        bool turnGone = false, upGone = false;
         while (_convoy == c)
         {
             if ((c.PressDown || c.PressUp) && Environment.TickCount64 >= Volatile.Read(ref c.PressUntil))
@@ -289,8 +306,55 @@ public sealed partial class WalkMode
                         mv.SendUpdate(true);
                     }
                 }
+            if (Environment.TickCount64 - Volatile.Read(ref _drivenAt) < ConvoyGuardAfter) turnGone = upGone = false;
+            else if (!turnGone || !upGone) ConvoyGuard(c, ref turnGone, ref upGone);
             Thread.Sleep(5);
         }
+    }
+
+    /// <summary>No tick has driven the keys for ConvoyGuardAfter (the window's thread held): the turn let go, and Up once
+    /// its time without a decision is up (Convoy.UpFor), sent at once and logged. Each once until a tick drives them again.</summary>
+    void ConvoyGuard(Convoy c, ref bool turnGone, ref bool upGone)
+    {
+        string what;
+        long since;
+        lock (_controlsLock)
+        {
+            since = Environment.TickCount64 - _drivenAt;
+            if (_convoy != c || since < ConvoyGuardAfter || S.Client is not { Network.Connected: true } cl) return;
+            var mv = cl.Self.Movement;
+            bool turn = false, up = false;
+            if (!turnGone)
+            {
+                turnGone = true;
+                turn = mv.YawPos || mv.YawNeg || mv.TurnLeft || mv.TurnRight;
+                mv.YawPos = mv.YawNeg = mv.TurnLeft = mv.TurnRight = false;
+            }
+            if (!upGone && since >= c.UpFor)
+            {
+                upGone = true;
+                up = c.UpLetGo = mv.AtPos;
+                mv.AtPos = false;
+                mv.FastAt = mv.AtNeg;
+            }
+            if (!turn && !up) return;
+            mv.SendUpdate(true);
+            (_lastControls, _sentAt) = (mv.AgentControls, Environment.TickCount64);
+            Interlocked.CompareExchange(ref c.LetGoAt, Environment.TickCount64, 0);
+            what = turn && up ? "the turn and Up" : turn ? "the turn" : "Up";
+        }
+        ConvoyLog($"no decision for {since} ms (the window's thread held up): let go of {what}");
+    }
+
+    /// <summary>Deciding again after the ticks stopped a while, or the guard let go meanwhile: the time between doesn't
+    /// count as backing with Up pressed (none went), nor, where the guard let go of Up, as Up held on a vehicle that isn't
+    /// moving; and a Down's measure that spanned it (coasting in it, or few looks) is dropped.</summary>
+    void ConvoyResumed(Convoy c, long gap, long now)
+    {
+        if (c.Backing) c.BackingSince = now;
+        c.KickAt = 0;
+        if (c.UpLetGo) { c.UpLetGo = false; c.StuckSince = 0; }
+        if (Interlocked.Exchange(ref c.LetGoAt, 0) != 0) ConvoyLog($"deciding again, {gap} ms after the last decision");
     }
 
     long _convoyEndedAt = long.MinValue / 2;
@@ -312,7 +376,9 @@ public sealed partial class WalkMode
     void ConvoyTick(Body b, long now)
     {
         if (_convoy is not { } c || now < c.DecideAt) return;
+        long gap = c.DecideAt == 0 ? 0 : now - (c.DecideAt - ConvoyEvery);
         c.DecideAt = now + ConvoyEvery;
+        if (gap >= ConvoyGuardAfter || Interlocked.Read(ref c.LetGoAt) != 0) ConvoyResumed(c, gap, now);
         bool doubt = SeatInDoubt(b);
         if (!b.Sitting && !doubt) { EndConvoy($"You're off your seat, so no longer {c.Doing}."); return; }
         if (c.Region != null && b.RegionName != c.Region)
@@ -369,6 +435,7 @@ public sealed partial class WalkMode
         if (doubt)
         {
             c.Left = c.Right = false;
+            c.UpFor = (int)ConvoyGuardAsWas;
             c.FarSince = 0;   // (her own crossing between two far sightings isn't "on end")
             if (c.Backing) { c.Backing = false; c.BackingSince = 0; }
             if (now - c.DoubtSince < ConvoyDoubtTrust) { }
@@ -409,6 +476,7 @@ public sealed partial class WalkMode
         }
         else if (!ConvoyAim(c, b, now, me, ground, reach, gx, gy, out aim, out _, out dist)) return;
         bool guessing = c.Lost != null;
+        c.UpFor = (int)(air || approach ? ConvoyGuardAsWas : ConvoyGuardAfter);
 
         // steered by the way it faces, not the way it's going: travel lags the wheel, and steering by it overshoots into a spin.
         // The offset (a seat turned on its vehicle) learned only while Up drives it and no Down has lately: learned while
