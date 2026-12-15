@@ -83,7 +83,14 @@ public sealed partial class MainForm
         var sitItem = _objectMenu.Items[^1];
         Item("&Stand up", t => _ = _cmd.RunAsync("//stand"));
         var standItem = _objectMenu.Items[^1];
-        // what it shows (a cinema's screen, a club's), in her browser (MainForm.Media.cs)
+        // what it shows (a cinema's screen, a club's): played here, its sound from the screen (MainForm.Screen.cs), or in
+        // her browser (MainForm.Media.cs); the one playing here, its page gone into or stopped
+        Item("Pla&y it here", PlayThingPage);
+        var playItem = _objectMenu.Items[^1];
+        Item("Go into its page", _ => ScreenKey());
+        var intoItem = _objectMenu.Items[^1];
+        Item("Stop playing it here", _ => StopScreen("yours"));
+        var stopItem = _objectMenu.Items[^1];
         Item("&Open its web page in your browser", OpenThingPage);
         var pageItem = _objectMenu.Items[^1];
         // her seat for this region, sat on again when she logs in or teleports here (MainForm.AutoSit.cs)
@@ -171,6 +178,9 @@ public sealed partial class MainForm
             var shows = sel == null || others ? null : sel.Page ?? ScreensOn(sel.Id).FirstOrDefault()?.Url;
             pageItem.Visible = shows != null;
             pageItem.Text = OpenWords(shows);
+            bool playingIt = shows != null && PlayingOn(sel!);
+            playItem.Visible = shows != null && !playingIt;
+            intoItem.Visible = stopItem.Visible = playingIt;
             copyItem.Visible = world && sel is { MayCopy: true };
             linkItem.Visible = copySettings.Visible = world && sel is { Mine: true } && LinkableNow(sel);
             if (EditingWorn) linkItem.Visible = false;   // (something worn isn't linked)
@@ -182,12 +192,13 @@ public sealed partial class MainForm
             // its own click action leads, as the viewer's left click does it
             _objectMenu.Items.Remove(payItem);
             _objectMenu.Items.Remove(buyItem);
-            _objectMenu.Items.Remove(pageItem);
+            foreach (var i in new[] { playItem, intoItem, stopItem, pageItem }) _objectMenu.Items.Remove(i);
             int after = _objectMenu.Items.IndexOf(_objectMenu.Items.OfType<ToolStripItem>().First(i => i.Text == "&Sit")) + 1;
             _objectMenu.Items.Insert(after, buyItem);
             _objectMenu.Items.Insert(after, payItem);
             // (first among Media nearby's, where it's what the line is for)
-            _objectMenu.Items.Insert(sel?.Page != null ? 0 : after, pageItem);
+            int at = sel?.Page != null ? 0 : after;
+            foreach (var i in new[] { pageItem, stopItem, intoItem, playItem }) _objectMenu.Items.Insert(at, i);
             if ((sel?.Click == "pay" ? payItem : sel?.Click == "buy" ? buyItem : null) is { Available: true } lead)   // (Visible reads false until the menu shows)
             {
                 _objectMenu.Items.Remove(lead);
@@ -197,13 +208,18 @@ public sealed partial class MainForm
                 Host?.Log.LogInformation("objects: actions on {Name} ({Where}, left click {Click}): {Items}", sel.Name, mine ? "worn" : others ? "worn by someone" : sel.Mine ? "yours, nearby" : "nearby", sel.Click ?? "touch",
                     string.Join(", ", _objectMenu.Items.OfType<ToolStripItem>().Where(i => i.Available).Select(i => i.Text.Replace("&", ""))));
         };
-        KeysOn(_objectMenu, ("&Describe", "Control+D"), ("Deta&ils", "Alt+Enter"), ("&Parts", "Tab"), ("Point at", "Control+P"), ("&Edit (build)", "Control+B"), ("De&lete", "Delete"), ("Take &off", "Delete"), ("&Refresh", "F5"));
+        KeysOn(_objectMenu, ("Go into its page", "F8"), ("Stop playing it here", "Shift+F8"), ("&Describe", "Control+D"), ("Deta&ils", "Alt+Enter"), ("&Parts", "Tab"), ("Point at", "Control+P"), ("&Edit (build)", "Control+B"), ("De&lete", "Delete"), ("Take &off", "Delete"), ("&Refresh", "F5"));
         MenuOn(_objects, _objectMenu);
         _objects.KeyDown += (_, e) => ListKey(_objects, _objectMenu, e, RefreshObjects);
         _objects.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter && _objects.FocusedItem?.Name == MoreRow) { e.Handled = e.SuppressKeyPress = true; MoreObjects(); return; }
-            if (e.KeyCode == Keys.Enter && _objects.FocusedItem?.Name == ParcelMediaRow) { e.Handled = e.SuppressKeyPress = true; OpenParcelMedia(); return; }
+            if ((e.KeyCode is Keys.Enter or Keys.Apps || e.KeyData == (Keys.Shift | Keys.F10)) && _objects.FocusedItem?.Name == ParcelMediaRow)
+            {
+                e.Handled = e.SuppressKeyPress = true;
+                ShowParcelMediaMenu();
+                return;
+            }
             if (e.KeyData == (Keys.Alt | Keys.Enter) && _objects.FocusedItem?.Tag is PersonOps.Thing d) { e.Handled = e.SuppressKeyPress = true; _ = ThingDetailsAsync(d.Id, d.Name); return; }
             if (e.KeyData == (Keys.Control | Keys.P) && _objects.FocusedItem?.Tag is PersonOps.Thing pt) { e.Handled = e.SuppressKeyPress = true; PointThing(pt); return; }
             if (e.KeyData != Keys.Delete || _objects.FocusedItem?.Tag is not PersonOps.Thing t) return;
@@ -212,6 +228,33 @@ public sealed partial class MainForm
             else _ = DeleteThingAsync(t);
         };
         BuildParts();
+    }
+
+    ContextMenuStrip? _parcelMediaMenu;
+
+    /// <summary>The parcel's media line (no thing behind it): its own few actions, as a screen's lead its menu.</summary>
+    void ShowParcelMediaMenu()
+    {
+        if (_parcelMediaMenu == null)
+        {
+            var m = _parcelMediaMenu = new ContextMenuStrip { Name = "parcelMediaMenu", AccessibleName = "Actions" };
+            m.Items.Add(new ToolStripMenuItem("Pla&y it here", null, (_, _) => PlayParcelMedia()));
+            m.Items.Add(new ToolStripMenuItem("Go into its page", null, (_, _) => ScreenKey()));
+            m.Items.Add(new ToolStripMenuItem("Stop playing it here", null, (_, _) => StopScreen("yours")));
+            m.Items.Add(new ToolStripMenuItem("&Open its web page in your browser", null, (_, _) => OpenParcelMedia()));
+            KeysOn(m, ("Go into its page", "F8"), ("Stop playing it here", "Shift+F8"));
+            m.Opening += (_, _) =>
+            {
+                var s = _screens.FirstOrDefault(x => x.OfParcel);
+                bool playing = s != null && PlayingThis(s);
+                m.Items[0].Visible = !playing;
+                m.Items[1].Visible = m.Items[2].Visible = playing;
+                ((ToolStripMenuItem)m.Items[3]).Text = OpenWords(s?.Url);
+            };
+        }
+        if (_objects.FocusedItem is not { } row) return;
+        _parcelMediaMenu.Show(_objects, new Point(row.Bounds.Left + 10, row.Bounds.Bottom));
+        Mnemonics.Fix(_parcelMediaMenu);
     }
 
     /// <summary>A thing in the world into the person's inventory's Objects folder, as the viewer's Take: theirs at once,

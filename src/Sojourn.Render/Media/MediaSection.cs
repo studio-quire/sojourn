@@ -138,6 +138,26 @@ public sealed unsafe class MediaSection : IDisposable
         _lastSeq = 0;
     }
 
+    /// <summary>Sound made in this process rather than by a helper (Sojourn Access's screen played here: what WebView2's
+    /// processes play, captured): interleaved stereo at <paramref name="rate"/>, after what was written before. What
+    /// doesn't fit is dropped, as a helper drops it (a full ring means nobody is reading). One writer at a time.</summary>
+    public void WriteSound(ReadOnlySpan<float> stereo, int rate)
+    {
+        if (Base == null) return;
+        *(int*)(Base + OffAudioRate) = rate;
+        long cap = *(uint*)(Base + OffAudioCap);
+        long w = Volatile.Read(ref *(long*)(Base + OffAudioWrite)), r = Volatile.Read(ref *(long*)(Base + OffAudioRead));
+        int n = (int)Math.Min(stereo.Length / 2, Math.Max(0, cap - (w - r)));
+        float* ring = (float*)(Base + *(long*)(Base + OffAudio));
+        for (int i = 0; i < n; i++)
+        {
+            long at = (w + i) % cap * 2;
+            ring[at] = stereo[2 * i];
+            ring[at + 1] = stereo[2 * i + 1];
+        }
+        Volatile.Write(ref *(long*)(Base + OffAudioWrite), w + n);
+    }
+
     /// <summary>The helper's heartbeat (ms of its uptime clock; 0 before its first frame or sound).</summary>
     public long AliveMs => Base == null ? 0 : Volatile.Read(ref *(long*)(Base + OffAlive));
     public long AudioWritten => Base == null ? 0 : Volatile.Read(ref *(long*)(Base + OffAudioWrite));

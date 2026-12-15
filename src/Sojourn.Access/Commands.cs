@@ -277,7 +277,7 @@ public sealed partial class Commands
         ("unblock", "//unblock NAME", "take someone or something off your block list"),
         ("blocks", "//blocks", "your block list, as Control+Shift+Y: Enter or Delete unblocks one"),
         ("links", "//links", "the links seen in chat, IMs and notices, as Control+Shift+K: Enter opens one"),
-        ("media", "//media | //media open | //media open NAME | //media list", "what the screens nearby show, web pages and video (a cinema's, a club's); open the nearest, or one by name, in your browser; or list them (Alt+Shift+8)"),
+        ("media", "//media | //media play | //media play NAME | //media stop | //media open | //media open NAME | //media list", "what the screens nearby show, web pages and video (a cinema's, a club's); play the nearest, or one by name, here, its sound from the screen, or stop it; open one in your browser; or list them (Alt+Shift+8)"),
         ("chatlog", "//chatlog | //chatlog NAME", "what's been said, kept on this PC: the logs, or the one with that name"),
         ("join", "//join", "join the group whose link you last opened, as its details said"),
         ("logout", "//logout", "log out and go back to the login window, after you say so"),

@@ -68,6 +68,7 @@ public sealed partial class MainForm : Form
         BuildSettings();
         BuildBuild();
         BuildLand();
+        BuildScreen();
         BuildMenu();
         _areas.TabPages.AddRange(new[] { _chatPage, _conversationsPage, _peoplePage, _inventoryPage, _searchPage, _placesPage, _objectsPage, _noticesPage, _assistantPage, _settingsPage, _buildPage, _landPage });
         _statusStrip.Items.Add(_where);
@@ -227,6 +228,7 @@ public sealed partial class MainForm : Form
         StartIncognito();
         AddIncognitoSettings(host.SettingsApi);
         AddMaturitySetting(host.SettingsApi);
+        AddScreenSettings(host.SettingsApi);
         StartVoiceKeys();
         StartDeviceWords();
         AddVoiceSettings(host.SettingsApi);
@@ -441,6 +443,7 @@ public sealed partial class MainForm : Form
         // the session's steps run off the window's thread at login: they finish before it's stopped, never beside it
         if (_starting is { IsCompleted: false } starting)
             try { await starting.WaitAsync(TimeSpan.FromSeconds(10)); } catch { }
+        try { await EndScreenAsync().WaitAsync(TimeSpan.FromSeconds(3)); } catch { }
         _media?.Dispose();
         if (Host is { } h)
         {
@@ -680,7 +683,9 @@ public sealed partial class MainForm : Form
         Alt+0: settings
         Alt+Shift+4: the inventory's second pane
         Alt+Shift+7: what you wear, HUDs first, to touch
-        Alt+Shift+8: media, the screens nearby that show a web page or video (a cinema's, a club's); Enter, then Open its web page, opens it in your browser
+        Alt+Shift+8: media, the screens nearby that show a web page or video (a cinema's, a club's); Enter, then Play it here, plays it here, its sound from the screen; Open its web page opens it in your browser
+        F8: into the page of the screen playing here, and back where you were
+        Shift+F8: stop the screen playing here
         Alt or F10: the menu bar
         Control+Tab or Control+Page Down: the next conversation (IMs and group chats), with Shift or Page Up the one before
         Control+W: close a conversation
@@ -922,9 +927,18 @@ public sealed partial class MainForm : Form
             || LogKeys && (keyData & Keys.Modifiers) != 0)
             Host?.Log.LogInformation("key {Key}", keyData);
         if (TalkDown(keyData)) return true;
+        return CommandKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    /// <summary>The main window's own keys, wherever the focus is in it (and from inside a screen's page, which keys
+    /// never reach the window from: MainForm.Screen.cs).</summary>
+    bool CommandKey(Keys keyData)
+    {
         if (AreaKey(keyData)) return true;
         switch (keyData)
         {
+            case Keys.F8: ScreenKey(); return true;   // a screen played here: into its page and back (MainForm.Screen.cs)
+            case Keys.Shift | Keys.F8: StopScreen("yours"); return true;
             case Keys.Control | Keys.Tab: Ring(+1); return true;
             case Keys.Control | Keys.Shift | Keys.Tab: Ring(-1); return true;
             // the same ring (a tab control would switch only the strip it's in, and not from everywhere)
@@ -979,7 +993,7 @@ public sealed partial class MainForm : Form
             Reader?.ArrivedAgo((keyData & Keys.KeyCode) - Keys.D0);
             return true;
         }
-        return base.ProcessCmdKey(ref msg, keyData);
+        return false;
     }
 
     /// <summary>The assistant's walks (LLAgent startAutoPilot, the session's own autopilot) around what's in the way: the
@@ -1290,6 +1304,7 @@ public sealed partial class MainForm : Form
     void Teleported()
     {
         _teleportedAt = Environment.TickCount64;
+        ScreenTeleported();
         OutfitMoving(login: false);   // (a teleport within the region too: attachments can drop and come back)
         if (_cmd.TeleportingSelf || _ops.Me() is not { } me) return;
         _lastRegion = me.Region;

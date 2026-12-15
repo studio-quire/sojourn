@@ -114,6 +114,12 @@ public sealed class LoginForm : Form
         _grid.SelectedIndexChanged += (_, _) => { _gridUri.Visible = _gridUriLabel.Visible = Picked(_grid) == ""; FillStarts(Picked(_start)); };
         _gridUri.TextChanged += (_, _) => FillStarts(Picked(_start));
         _user.TextChanged += (_, _) => FillStarts(Picked(_start));
+        _user.KeyDown += (_, e) =>
+        {
+            if (e.Modifiers != Keys.None || e.KeyCode is not (Keys.Up or Keys.Down)) return;
+            e.Handled = e.SuppressKeyPress = true;
+            NextSaved(e.KeyCode == Keys.Down ? +1 : -1);
+        };
         _start.SelectedIndexChanged += (_, _) => _place.Visible = _placeLabel.Visible = Picked(_start) == "";
         _showPassword.CheckedChanged += (_, _) => _password.UseSystemPasswordChar = !_showPassword.Checked;
         _remember.CheckedChanged += (_, _) => RememberChanged();
@@ -145,6 +151,7 @@ public sealed class LoginForm : Form
         var grid = Picked(_grid) is { Length: > 0 } g ? g : AccessOptions.GridFor(_gridUri.Text);
         var (first, last) = AccessOptions.SplitName(_user.Text);
         FindRemembered(grid, first, last);
+        DescribeUser(grid);
         _favorites = grid.Length > 0 && first.Length > 0 ? StartPlaces.Load(StartPlaces.StateDir(_baseDir, grid, first, last)) : new();
         var choices = new List<Choice> { new("My last location", "last"), new("Home", "home") };
         choices.AddRange(_favorites.Select(f => new Choice($"{f.Name}, favorites bar", f.Start)));
@@ -183,6 +190,41 @@ public sealed class LoginForm : Form
     }
 
     const string Kept = "Remembered: Enter logs in with it, or type another.";
+
+    /// <summary>The saved accounts on a grid, the last used first: every account logged in with Remember ticked, its
+    /// password kept or since forgotten.</summary>
+    List<SavedAccount> SavedOn(string grid)
+    {
+        if (grid.Length == 0) return new();
+        var key = Grids.KeyOf(Grids.Normalise(grid) ?? grid);
+        return _store.Accounts().Where(a => Grids.KeyOf(a.Grid) == key).ToList();
+    }
+
+    /// <summary>Up and Down in Username: the grid's saved accounts in turn, the text replaced as Control+Up brings back
+    /// a line in the Say box, so the screen reader reads the name as it reads any line it moves to; nothing past either
+    /// end. A password typed for the account before goes, as it was for that one.</summary>
+    void NextSaved(int dir)
+    {
+        var saved = SavedOn(Picked(_grid) is { Length: > 0 } g ? g : AccessOptions.GridFor(_gridUri.Text));
+        if (saved.Count == 0) return;
+        var (first, last) = AccessOptions.SplitName(_user.Text);
+        int at = saved.FindIndex(a => a.First.Equals(first, StringComparison.OrdinalIgnoreCase) && a.Last.Equals(last, StringComparison.OrdinalIgnoreCase));
+        int next = at < 0 ? (dir > 0 ? 0 : saved.Count - 1) : Math.Clamp(at + dir, 0, saved.Count - 1);
+        if (next == at) { _user.SelectionStart = _user.TextLength; return; }
+        _password.Text = "";
+        _user.Text = saved[next].Name;
+        _user.SelectionStart = _user.TextLength;
+    }
+
+    /// <summary>Username's description says Up and Down go through the saved accounts, where there's more than one: as
+    /// the password box's, both the description and the placeholder (UI Automation's help text).</summary>
+    void DescribeUser(string grid)
+    {
+        var words = SavedOn(grid).Count > 1 ? "Up and Down arrow go through your saved accounts." : null;
+        if (_user.AccessibleDescription == words) return;
+        _user.AccessibleDescription = words;
+        _user.PlaceholderText = words ?? "";
+    }
 
     /// <summary>Remember unticked on an account whose password is kept: forgotten at once, as the VR client's login does.</summary>
     void RememberChanged()
