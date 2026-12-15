@@ -199,9 +199,10 @@ public sealed partial class WalkMode
     /// <summary>What it's driving: "driving after Kestrel", "driving the route"; null when neither.</summary>
     public string? DrivingWords => _convoy?.Doing;
 
-    /// <summary>The scripted test's (//holdwindow SECONDS turning): a drive holds a turn key for her, the seat going at
-    /// least this fast by the region's word.</summary>
-    public bool DriveTurning(float atLeast) => _convoy is { } c && (c.Left || c.Right) && Me() is { } b && Speed(b) >= atLeast;
+    /// <summary>The scripted test's (//holdwindow SECONDS turning): a drive holds a turn key for her, or a step turn of
+    /// the vehicle she drives does (WalkMode.SeatTurn.cs), the seat going at least this fast by the region's word.</summary>
+    public bool DriveTurning(float atLeast) => (_convoy is { } c && (c.Left || c.Right) || _seatTurn is { Holding: true })
+        && Me() is { } b && Speed(b) >= atLeast;
 
     bool ConvoyDown(K k) => _convoy is { } c && k switch
     {

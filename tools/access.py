@@ -1807,6 +1807,7 @@ def step_list(run, nonce, tester_id, procs):
         ("her own deletes, quick and twice", lambda: own_deletes(run, nonce)),
         ("an item's properties", lambda: item_properties(run, nonce)),
         ("pasting into what's inside an object, and copying all of it out", lambda: paste_into_contents(run, nonce, tester_id)),
+        ("marking several things inside an object, copied and removed at once", lambda: contents_marking(run, nonce)),
         ("inventory", lambda: inventory(run, nonce)),
         ("notecards with things in them", lambda: notecards_embedded(run, nonce, tester_id)),
         ("a no-modify notecard", lambda: notecard_no_modify(run, nonce, tester_id)),
@@ -1881,6 +1882,7 @@ def step_list(run, nonce, tester_id, procs):
         ("driving after someone lost at a border", lambda: driving_after_lost(run)),
         ("driving after someone, the seat not sent over a border", lambda: driving_after_doubt(run)),
         ("driving with the window held mid-turn", lambda: driving_window_held(run)),
+        ("turning a vehicle a step", lambda: vehicle_turn_steps(run)),
         ("recording a drive and driving it again", lambda: drive_recording(run)),
         ("road lines in the log while driving", lambda: road_logging(run)),
         ("the road model on a test road", lambda: road_model(run)),
@@ -2629,6 +2631,100 @@ def paste_into_contents(run, nonce, tester_id):
         time.sleep(1)
         scripts = api("LLInventory", "getBasicFolderID", ft_name="lsltext")["id"]
         left = list(dict.fromkeys([i for f in (notes, scripts, root) for i in called(f, "Paste ")] + folders_called(boxname)))
+        if left:
+            gated(run, "the step's things deleted", "TesselInventory", "delete", 30, ids=left, purge=True)
+
+
+def contents_marking(run, nonce):
+    """Marking several things inside an object, as in the inventory (the blind tester put eleven sounds in twice, 2026-12-14,
+    and each Delete in Contents was its own confirmation and wait): four cards in her box; Space marks and unmarks, said
+    as how many, the row's words ending ", marked"; the Applications key says how many Copy and Delete take, with Unmark
+    all; Copy takes the two marked into Notecards, said once, and the marks go; Delete with three marked asks once,
+    naming how many and which, and once confirmed all three go together, said once, the fourth staying."""
+    notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+    cards = [f"Marking Card {c} {nonce}" for c in "ABCD"]
+    boxname = f"Marking Box {nonce}"
+    ids = [api("TesselInventory", "createNotecard", name=n, text="mark me", folder_id=notes)["item_id"] for n in cards]
+    x, y, z, _ = tester_where()
+    box = api("TesselBuild", "create", 20, shape="box", pos=[x + 1.5, y - 0.6, z], scale=[0.4, 0.4, 0.4], name=boxname)["id"]
+    api("TesselBuild", "addToContents", 40, id=box, item_ids=ids)
+
+    def inside():
+        return [i.get("name") for i in api("TesselBuild", "contents", 20, id=box, running=False).get("items", [])]
+
+    def rows():
+        return [d["name"] for d in find("type=ListItem;name~=Marking Card")]
+
+    def copies(name):
+        r = api("LLInventory", "getDirectDescendants", folder_id=notes)
+        return sum(1 for val in (r.get("items") or {}).values() if val.get("name") == name)
+
+    def space_on(card, said):
+        select_in("id=buildRows", f"{card}, notecard")
+        m = mark()
+        key("space")
+        return run.expect(f"Space on {card[:14]}: {said}", [said], m, 4)
+
+    try:
+        if not run.check("(four cards in her box)", wait(lambda: all(n in inside() for n in cards), 10), "; ".join(inside())):
+            return
+        key("alt+7")
+        wait_focus(lambda d: d["id"] == "objects" or d["type"] == "ListItem", 4)
+        key("f5")
+        object_row(boxname)
+        if not run.check("(the box selected)", select_in("id=objects", boxname), selected_text("id=objects")):
+            return
+        key("apps")
+        wait(lambda: find("type=MenuItem;name~=Contents"), 4)
+        key("n")
+        if not run.check("(Contents: the cards in the list)", wait(lambda: len(rows()) == 4, 15), "; ".join(rows())):
+            return
+        space_on(cards[0], "1 marked.")
+        run.check("the marked row's words end \", marked\"", selected_text("id=buildRows").endswith(f"{cards[0]}, notecard, marked"), selected_text("id=buildRows"))
+        space_on(cards[1], "2 marked.")
+        space_on(cards[2], "3 marked.")
+        space_on(cards[2], "2 marked.")
+        run.check("Space again unmarks it", selected_text("id=buildRows").endswith(f"{cards[2]}, notecard"), selected_text("id=buildRows"))
+
+        # copied out: the two marked, each into the folder for its type
+        key("apps")
+        names = menu_names()
+        if not run.check("its menu says how many Copy and Delete take, with Unmark all",
+                         "Copy the 2 marked into your inventory" in names and "Delete the 2 marked" in names and "Unmark all" in names, "; ".join(names)):
+            key("esc")
+            return
+        m = mark()
+        key("c")
+        run.expect("Copy takes the two marked into Notecards, said once", ["Copied the 2 items into your Notecards folder"], m, 25)
+        run.check("both copied, the unmarked one not", wait(lambda: copies(cards[0]) == 2 and copies(cards[1]) == 2, 8) and copies(cards[2]) == 1,
+                  f"{copies(cards[0])}, {copies(cards[1])}, {copies(cards[2])}")
+        run.check("and the marks went with it", not any(r.endswith(", marked") for r in rows()), "; ".join(rows()))
+
+        # removed: three marked, one confirmation, all at once
+        for card, said in ((cards[0], "1 marked."), (cards[1], "2 marked."), (cards[3], "3 marked.")):
+            space_on(card, said)
+        m = mark()
+        key("del")
+        said = wait(lambda: next((e for e in said_since(m) if "Enter confirms" in (e.get("text") or "")), None), 15)
+        text = said["text"] if said else "; ".join(e.get("text") or "" for e in said_since(m))
+        if not run.check("Delete asks once, naming how many and which",
+                         said and "Remove 3 items from inside" in text and all(cards[i] in text for i in (0, 1, 3)) and cards[2] not in text, text):
+            return
+        time.sleep(1.2)
+        m = mark()
+        key("enter")
+        run.expect("confirmed: all three removed together, said once", [f"Removed 3 items from inside {boxname}."], m, 20)
+        run.check("only the unmarked card is left inside", wait(lambda: inside() == [cards[2]], 8), "; ".join(inside()))
+        time.sleep(1)
+        again = [e.get("text") or "" for e in said_since(m) if "Enter confirms" in (e.get("text") or "")]
+        run.check("nothing else asked", not again, "; ".join(again))
+        run.check("and the list shows it alone, unmarked", wait(lambda: rows() == [f"{cards[2]}, notecard"], 6), "; ".join(rows()))
+    finally:
+        back_to_chat()
+        api("TesselBuild", "take", 30, ids=[box], folder_id=notes)
+        time.sleep(1)
+        r = api("LLInventory", "getDirectDescendants", folder_id=notes)
+        left = [k for k, val in (r.get("items") or {}).items() if (val.get("name") or "").startswith("Marking ")]
         if left:
             gated(run, "the step's things deleted", "TesselInventory", "delete", 30, ids=left, purge=True)
 
@@ -9299,7 +9395,7 @@ def scripts_editing(run, nonce):
     Control+L saying the line and column, Control+F, F3 and Shift+F3 finding round the ends, Control+G a line, Replace and files
     (replace_and_files). Inside her own box: Contents reaching it, Enter opening it from the object, a syntax error saved through
     her confirmation, the errors said and F8 placing the caret on one, a fix saved and compiled; Mono, Running and Reset
-    (script_switches); Space stopping and starting it. Its script's error on the debug channel read
+    (script_switches); Space marking it, still running, and its menu stopping and starting it. Its script's error on the debug channel read
     out, once for the same words in half a minute, not with the switch off, and another's never."""
     near_visitor()
     x, y, z, _ = tester_where()
@@ -9427,12 +9523,25 @@ def scripts_editing(run, nonce):
             d = wait_focus(lambda d: d["id"] == "buildRows" or d["type"] == "ListItem", 6)
             run.check("closed, back in the contents", d, focus_label())
             select_in("id=buildRows", name)
+            # Space marks it, as it marks anything there (2026-12-14, the blind tester marking sounds to take out);
+            # running and stopping are the menu's
             m = mark()
             key("space")
-            run.expect("Space stops it", ["not running"], m, 10)
+            run.expect("Space marks the script, as in the inventory", ["1 marked."], m, 4)
+            row = selected_text("id=buildRows")
+            run.check("its row says marked, and it's still running", row.endswith(", marked") and ", running" in row and "not running" not in row, row)
             m = mark()
             key("space")
-            run.expect("Space starts it", [f"{name}: running"], m, 10)
+            run.expect("Space again unmarks it", ["Nothing marked."], m, 4)
+            for item, said in (("Stop running", "not running"), ("Start running", f"{name}: running")):
+                key("apps")
+                names = menu_names()
+                if not run.check(f"its menu has {item}", item in names, "; ".join(names)):
+                    key("esc")
+                    break
+                m = mark()
+                key("r")
+                run.expect(f"{item} on its menu: {said}", [said], m, 10)
         key("esc")
         # its errors
         time.sleep(2)
@@ -16818,6 +16927,229 @@ def driving_window_held(run):
             pass
 
 
+def vehicle_turn_steps(run):
+    """Turning a vehicle she drives a step a tap (Walk/WalkMode.SeatTurn.cs; the blind tester's motorbike, which she
+    couldn't turn reliably, 2026-12-14), in the visitor's kart on the gentlest patch of Atelier East, facing east. First
+    a short press of Up and the kart left to roll to a stop, no speed said before: "Stopped." all the same, on a vehicle
+    she drives (her motorbike rolled to a stop unsaid at Sanctuary Oasis). Then standing, in walk mode: a tap of Left
+    from east aims at 22.5, the next point round the compass, and where it faces is said once it settles; two taps at
+    once aim two points on with one line; Right, one and two, said too. Standing, OpenSim's kart goes on turning 10-20
+    degrees a second for seconds after a let-go (said ", still turning." at 2.5 s), so where those land is only printed.
+    The kart told to turn only while it moves (as hers): a tap standing still lets go within 2.5 s and says so ("...
+    doesn't turn standing still ..."), H the same as before; the next tap says so at once, nothing pressed. Driving at
+    3 m/s or more, a tap of Left and one of Right each land within half a step of where they aimed. Last, with `//holdwindow 2 turning` (the window's
+    thread held 2 s once a step holds the turn at 4 m/s), a tap of Right as it coasts: its own thread lets go all the
+    same, so from 0.6 s into the hold to its end the kart turns no more than its own spin with no key held (under 40
+    degrees; held, 86 a second), sampled from the agent API by the PC's tick count. The log has each step's lines and
+    a coast learned. Needs no renderer."""
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    k32.GetTickCount64.restype = ctypes.c_ulonglong
+    patch = course_patch(run)
+    if not patch:
+        return
+    x0, y, gz = patch
+    kart = "Turn Kart"
+    setting("walk_drive_turn_step", "22.5")
+    v(f"tp {COURSE_REGION} {x0 + 1} {y + 12} {gz + 1.5}", timeout=40)
+    time.sleep(2)
+    made = v(f"kart {kart} {x0 + 5} {y + 12} {gz + 0.4} facing 0", timeout=60)
+    kid = re.search(r" id ([0-9a-f-]{36})", made)
+    if not run.check("(the visitor's kart is out)", made.startswith("kart") and kid, made):
+        return
+    kid = kid[1]
+    v(f"tp {COURSE_REGION} {x0 + 20} {y + 3} {gz + 1.5}", timeout=40)   # (in chat range of the kart, out of its way)
+    asked = held = None
+
+    def apart(a, b):
+        return abs((a - b + 180) % 360 - 180)
+
+    def facing_said(m, secs):
+        e = walk_said(m, ["Facing "], secs)
+        g = e and re.match(r"Facing [a-z-]+, (\d+) degrees(?:, still turning)?\.$", e.get("text") or "")
+        return (int(g[1]) if g else None), e
+
+    def tap(keys, what, landing):
+        """Taps; where it faces said once it settles (within half a step of where the log says the last tap aimed, with
+        landing); one line for taps together. The aims, in order."""
+        start = len(latest_app_log())
+        m = mark()
+        for i, k in enumerate(keys):
+            if i:
+                time.sleep(0.15)
+            key(k)
+        got, e = facing_said(m, 6)
+        aims = [float(a) for a in re.findall(r"seat turn: (?:Left|Right)[^:]*: to ([\d.]+),", latest_app_log()[start:])]
+        to = aims[-1] if aims else None
+        said = f"{(e or {}).get('text', 'nothing said')} (aimed at {to})"
+        if landing:
+            run.check(f"{what}: where it faces said once it settles, within half a step of where it aimed",
+                      got is not None and to is not None and apart(got, to) <= 11.25, said)
+        else:
+            run.check(f"{what}: where it faces said once it settles", got is not None, said)
+        time.sleep(1)
+        lines = [x.get("text") for x in said_since(m) if (x.get("text") or "").startswith("Facing ")]
+        if len(keys) > 1:
+            run.check(f"{what}: one line for the taps together", len(lines) == 1, " | ".join(lines) or "none")
+        return aims
+
+    try:
+        go_tp(run, "(the tester beside the kart)", x0 + 4, y + 10, gz + 1.5)
+        m = mark()
+        say_in_app(f"//sit {kart}")
+        run.expect("(sitting in the kart)", [f"Sitting on {kart}"], m, 10)
+        if not run.expect("(the kart's script takes the keys)", ["kart controls taken"], m, 15):
+            return
+        time.sleep(3)   # (the region's word that the keys are taken can come after the script's line)
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+
+        # a short press of Up and the kart left to roll to a stop: "Stopped.", by the rule for a vehicle she drives where
+        # no speed was said before it (a speed said while it coasts makes it the rule every seat has, printed)
+        m = mark()
+        walked = (OUT / "walk.log").stat().st_size if (OUT / "walk.log").exists() else 0
+        u("keydown focus | 38")
+        time.sleep(0.3)
+        u("keyup focus | 38")
+        rest = kart_still(25)
+        stopped = walk_said(m, ["Stopped."], 8) if rest else None
+        texts = [e.get("text") or "" for e in said_since(m)]
+        run.check("rolled to a stop after a short press of Up: \"Stopped.\"", stopped, " | ".join(texts) or ("nothing said" if rest else "it never came to rest"))
+        if any(re.match(r"\d+ metres? a second", t) for t in texts):
+            print(f"     (a speed was said as it coasted, so its Stopped. is every seat's: {' | '.join(texts)})")
+        elif stopped:
+            with open(OUT / "walk.log", encoding="utf-8", errors="replace") as f:
+                f.seek(walked)
+                rule = re.search(r"stopped, having gone [\d.]+ m/s since the last speed said: said", f.read())
+            run.check("no speed said before it: by the rule for a vehicle she drives (the walk log)", rule, rule[0] if rule else "not in the walk log")
+
+        m = mark()
+        key("h")
+        h0, e = facing_said(m, 5)
+        if not run.check("(H says where the kart faces: east)", h0 is not None and apart(h0, 0) < 5, (e or {}).get("text", "nothing said")):
+            return
+        # standing: OpenSim's kart goes on turning for seconds after a let-go there (10-20 degrees a second), so where
+        # standing taps land is only printed; what's checked is the aim, taps adding up, and the line
+        aims = tap(["left"], "a tap of Left standing", landing=False)
+        run.check("a tap of Left from east: aimed at the next point round the compass, 22.5", aims and aims[0] == 22.5, f"aims {aims}")
+        aims = tap(["left", "left"], "two taps of Left standing", landing=False)
+        run.check("the second of two taps aims a point on from the first's", len(aims) == 2 and aims[1] == aims[0] + 22.5, f"aims {aims}")
+        tap(["right"], "a tap of Right standing", landing=False)
+        tap(["right", "right"], "two taps of Right standing", landing=False)
+        log = latest_app_log()
+        settled = re.findall(r"seat turn: settled facing .*", log)
+        coast = re.findall(r"its coast ([\d.]+) s by that", log)
+        print(f"     (standing, settled: {' / '.join(s[len('seat turn: settled facing '):][:100] for s in settled[-4:])})")
+        run.check("the log has each step settled, and a coast learned from them", len(settled) >= 4 and coast, f"{len(settled)} settled, coasts {coast}")
+
+        # turning only while it moves, as hers: let go and said, standing; then at once
+        v("sayon 7134 turn moving")
+        time.sleep(1.5)
+        m = mark()
+        key("h")
+        before, _ = facing_said(m, 5)
+        m, pressed = mark(), time.time() * 1000
+        key("left")
+        still = walk_said(m, ["doesn't turn standing still"], 4)
+        run.check("standing still on a kart that turns only while moving: let go and said, within 2.5 s",
+                  still and still["t"] - pressed <= 2500 and still["text"] == f"{kart} doesn't turn standing still: drive it forward a little, then turn.",
+                  f"{still['text']} ({still['t'] - pressed:.0f} ms on)" if still else " | ".join(e.get("text") or "" for e in said_since(m)) or "nothing said")
+        time.sleep(1)
+        m = mark()
+        key("h")
+        after, _ = facing_said(m, 5)
+        run.check("and it faces as it did", before is not None and after is not None and apart(before, after) <= 3, f"{before} then {after}")
+        m, pressed = mark(), time.time() * 1000
+        key("left")
+        again = walk_said(m, ["doesn't turn standing still"], 2)
+        unpressed = "on a seat seen not to turn standing still: nothing pressed" in latest_app_log()
+        run.check("the next tap standing still: said at once, nothing pressed (the log)", again and again["t"] - pressed <= 600 and unpressed,
+                  (f"{again['text']} ({again['t'] - pressed:.0f} ms on)" if again else "nothing said") + ("" if unpressed else "; not logged as unpressed"))
+        time.sleep(1)
+
+        # driving
+        u("keydown focus | 38")
+        try:
+            fast = wait(lambda: math.hypot(*api("SojournWalk", "status")["vel"][:2]) >= 3 or None, 5, 0.1)
+            run.check("(the kart up to 3 m/s)", fast, json.dumps(api("SojournWalk", "status").get("vel")))
+            tap(["left"], "a tap of Left driving", landing=True)
+            tap(["right"], "a tap of Right driving", landing=True)
+            settled = re.findall(r"seat turn: settled facing .*", latest_app_log())
+            print(f"     (driving, settled: {' / '.join(s[len('seat turn: settled facing '):][:140] for s in settled[-2:])})")
+        finally:
+            u("keyup focus | 38")
+        key("space")
+        kart_still(15)
+
+        # the window's thread held while a step holds the turn: let go by its own thread
+        back_to_chat()
+        start = len(latest_app_log())
+        m = mark()
+        say_in_app("//holdwindow 2 turning")
+        asked = m
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+
+        def heading(o):
+            qx, qy, qz, qw = o["rot"]
+            return math.degrees(math.atan2(2 * (qx * qy + qw * qz), 1 - 2 * (qy * qy + qz * qz)))
+
+        samples = []
+
+        def sample():
+            try:
+                o = api("TesselObjects", "get", ids=[kid], fetch=False)["objects"][0]
+                samples.append((k32.GetTickCount64(), heading(o), math.hypot(*(o.get("vel") or [0, 0])[:2])))
+            except Exception:
+                pass
+
+        # (Up let go first: the kart coasts on at about its speed, and doesn't run off the patch through the hold)
+        u("keydown focus | 38")
+        try:
+            wait(lambda: (sample(), samples and samples[-1][2] >= 6 or None)[1], 6, 0.05)
+        finally:
+            u("keyup focus | 38")
+        key("right")
+        end = time.time() + 4
+        while time.time() < end:
+            sample()
+            time.sleep(0.03)
+        key("space")
+        log = latest_app_log()[start:]
+        held = re.search(r"holdwindow: the window's thread held from tick (\d+)", log)
+        if not run.check("(the window's thread held as the step turned at speed)", held, " | ".join(re.findall(r"seat turn: .*", log)[-4:])[:600] or "no step logged"):
+            return
+        h = int(held[1])
+
+        def at(k):
+            return min(samples, key=lambda s: abs(s[0] - (h + k)))
+
+        seg = [s for s in samples if h + 600 <= s[0] <= h + 1950]
+        late = max((apart(s[1], seg[0][1]) for s in seg), default=None)
+        near = [at(k) for k in range(-400, 2401, 200)] if samples else []
+        print("     (every 0.2 s from 0.4 s before the hold: " + " ".join(f"{(s[0] - h) / 1000:+.1f}:{s[1]:.0f}/{s[2]:.1f}" for s in near) + ")")
+        run.check("from 0.6 s into the hold to its end, no more than its own spin: the turn let go by the step's own thread",
+                  late is not None and len(seg) >= 10 and late < 40, f"{late if late is None else round(late)} degrees over {len(seg)} samples (held, 86 degrees a second)")
+        lapsed = re.search(r"seat turn: (no tick for \d+ ms \(the window's thread held up\)|let go between ticks at the time foreseen).*", log)
+        run.check("logged: the turn let go by its own thread", lapsed, lapsed[0] if lapsed else " | ".join(re.findall(r"seat turn: .*", log))[:600])
+        said = facing_said(asked, 6)[1]
+        run.check("and where it faces said after the hold", said, " | ".join(e.get("text") or "" for e in said_since(asked))[-300:])
+    finally:
+        if asked and not held:
+            walk_said(asked, ["No drive turned"], 60)
+        try:
+            v("sayon 7134 turn still")
+        except Exception:
+            pass
+        back_to_chat()
+        say_in_app("//stand")
+        time.sleep(1.5)
+        try:
+            v(f"derez {kart}", timeout=15)
+        except Exception:
+            pass
+
+
 def drive_recording(run):
     """A route recorded while driving, and driven again (Walk/RouteRecorder.cs > a drive, Walk/DriveTrack.cs,
     Walk/WalkMode.Replay.cs; for the blind tester's grid drive with jumps, 2026-12-04). Seated in a kart on Atelier's
@@ -17101,7 +17433,8 @@ ROAD_MIDDLE = [(-28, 64), (6, 64), (20, 50), (20, 40)]
 ROAD_CROSS = [(2, 40), (46, 40)]    # the T's top, west to east
 ROAD_J = (20, 40)
 ROAD_TOP = 21.02                    # every piece's top (Atelier East's ground is 21.0; Atelier's lower, under a deck)
-ROAD_TEXTURE = "5748decc-f629-461c-9a36-a35a221fe21f"        # the pieces' (the library's blank)
+ROAD_TEXTURE = "beb169c7-11ea-fff2-efe5-0f24dc881df2"        # the pieces' (the default rock terrain texture: one that says
+                                   # something; blank, plywood, transparent and media say nothing to the road model)
 ROAD_LAND_TEXTURE = "8b5fec65-8d8d-9dc5-cda8-8fdf2716e361"   # the T's east arm's: unnamed and unlike the rest
 ROAD_LAND_NAME = "Route Nine"
 ROAD_HOUSE = (28, 48, 38, 58)       # the house beside it, west, south, east, north

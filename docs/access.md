@@ -2598,8 +2598,50 @@ them links them, by hand they're linked like the clothes, or Add to outfit takes
 On the line (#676): since she can log in with more than one account, can more than one be saved. They already were,
 each with its own password when Remember is ticked, but only typing the username found one. Told her (#678) so, and
 that Up and Down in Username would go through them. Built (Claude Opus 5.5): `docs/access-app.md` > Login; the
-remember-password step 25 of 25. Not released yet: she'd just installed 1507 (#677) and was going skiing, then for a
-motorbike ride, a log after it asked for.
+remember-password step 25 of 25. She'd just installed 1507 (#677) and was going skiing, then for a motorbike ride, a
+log after it asked for; 0.1.0.1515 (with her friend's screens played here) sent to her (#680) for whenever suits, 1507
+fine for the ride.
+
+### Turning her motorbike, on her own road (the blind tester, 0.1.0.1507, 2026-12-14 evening)
+
+On the line (#685, 19:50): struggling to turn reliably. `tester-20261215T005703-441488` (sent 19:57), her note: driving
+on her own road, then at Sanctuary Oasis. Read with `tools/ridelog.py` (Claude Opus 5.5): ten ski rides at Kanin (chair
+and slope, 20 crossings, all clean), then Blind Driver, her motorbike, at Concinna (19:46-19:51) and Sanctuary Oasis.
+- Standing still she pressed Left about 20 times (19:46:57-19:47:09) and its facing stayed 86-87: it doesn't turn
+  unmoving. Rolling under 1 m/s, Lefts swung it about 50 degrees and it swung back about 40 by itself, twice
+  (19:48:31-19:48:45, by the facing said); at 4 m/s the Lefts pressed turned it about 225 degrees in 3 s (19:48:45-50).
+  How long each key was held isn't in the log (`seated key` lines are the presses). Told her (#687) what it showed, and
+  asked whether a tap that turns a vehicle by a set step, held until it has (the app closing the loop on its facing),
+  saying when it can't turn standing still, would help, and at 22 or 45 degrees. She liked it (#688); told her (#689)
+  it starts at 22 a tap with 45 a setting on Alt+0. Being built by an agent of the session.
+- Route 1 at Concinna (not hers, she said, #690: "SL's land"; in the log a group's parcel, resident-owned "Curved top road" pieces, so likely the Moles' mainland road): the road model's
+  first real reading, measured by an agent of the session (8821951): right off the road on the grass, wrong on it (17
+  to 35 m wide, the middle up to 9 m off, 12 false junctions): a resident's car park reaching onto Route 1's parcel and
+  the rez zone, "Route" in its name, counted as road by land, and its textures learned; the verge as road once (told
+  her the road was right when it was left, 19:50:31-33); a parked Jaguar's roof taken for the floor. Fixed in
+  `Walk/RoadModel.cs`; checked by a replay of the model over her logged scene (`tools/roadreplay.py`, for every road log
+  from now): on the road within 0.3 m of the middle by hand, 9.3-11.5 m wide, no false junctions. Mainland confirmed
+  (Governor Linden's Abandoned Land beside it, the Lindens' protected flags). `docs/access-roads.md`. Steering can be
+  built now on the test road (the agent's view, agreed): only reaching her waits.
+- Sanctuary Oasis: a sky track (z 504), no road read; she shifted up to sixth gear facing a wall 7 m ahead.
+- Her second log, the same session to 20:13 (`tester-20261215T011329-0c6dbf`, her note: driving the bike and getting
+  stuck, then the partial route). The stop (19:53:45-53): 2.8 m/s, Gear 2 at 19:53:48, rolled to 0 over 3 s, 7 m short
+  of a wall; then Gears 3 to 6 standing still and "Am I moving?" typed. No Up press after 19:53:45, but releases
+  aren't logged: asked her (#697), and she wasn't holding anything, taking the engine's sound for moving (#698). Told
+  her (#699) the app will say when a vehicle she drives stops; asked of the step-turn agent, with a release line.
+  Her recorded route of 12-06 at Sanctuary Oasis played whole (19:59-20:12): 9543 of 9546 m, up to 22 m/s, seven jumps,
+  a median 0.7 m off the track, nine in ten within 1.9, 8.9 at most; the tunnel stall of 12-06 gone. Told her (#697).
+
+### Eleven sounds into an object, and out again (the blind tester, 2026-12-14 evening)
+
+On the line (#703): could she copy 11 sounds into an item at once. Told her (#704): Space marks in the inventory,
+Control+C, Control+V in the item's Contents puts them all in; into something worn, only copy, modify and transfer. She
+had them in twice and wanted them out (#705): Contents has no marking and each Delete asks its own confirmation. Told
+her (#707) one at a time for tonight, and that Contents will mark as the inventory does. Being built by an agent of the
+session: Space marks there (scripts too; running moves to the menu), Delete and Copy take the marked, one confirmation.
+Built (145ed53, an agent of the session): `docs/access-app.md` > Marking several; the new step "marking several things
+inside an object" and the scripts, deletes and paste steps 184 of 184. Its menu Start/Stop running now updates the row
+before speaking, likely the scripts step's flaky second Space of 12-07 and 12-09 (not proven). No Mark all yet.
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 
@@ -2699,6 +2741,13 @@ media yet, only a place's music (Radegast neither), and that it's to be built: `
   (an agent of the evening's session): WebView2 in Access's window (her screen reader reaches the page; Edge's codecs,
   which CEF lacks for pluto.tv and plain H.264 pages in her logs), its sound placed through world audio if Windows'
   process loopback capture allows, else panned and rolled off by its audio session.
+- Built (an agent of the evening's session, Claude Opus 5.5): Play it here on a screen's menu, F8 into its page and
+  back, Shift+F8 stops; the capture works, the page's own output held at -80 dB and put back after
+  (`docs/access-app.md` > Screens and web pages). In 0.1.0.1515 (package check 55 of 55), sent to her (#179) with how
+  to use it, a log from a real screen asked for either way. Checked only on a test page with H.264 and AAC: her
+  pages (YouTube, pluto.tv, kosmi.io, stream.mycloud.gg, Seanchai's launch button), her screen reader inside the page,
+  and her laptop's load while a film plays are what her log says. Her log's `media: playing` line names her Windows
+  version, and a `panned` line means the capture was refused there.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 

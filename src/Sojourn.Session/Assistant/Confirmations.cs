@@ -345,6 +345,8 @@ public sealed partial class Confirmations
                 return Ids(a).Count == 1
                     ? (Lang.F("Return {0} to its owner", await ObjectsAsync(a)), Join(await OwnerNoteAsync(a), Lang.T("It leaves the world and goes to its owner's Lost and Found; only the owner can put it back.")))
                     : (Lang.F("Return {0} to their owners", await ObjectsAsync(a)), Join(await OwnerNoteAsync(a), Lang.T("They leave the world and go to their owners' Lost and Found; only the owners can put them back.")));
+            case ("TesselBuild", "removeFromContents") when a.Has("item_ids"):
+                return await RemoveSeveralAsk(a);
             case ("TesselBuild", "removeFromContents"):
             {
                 var (obj, item) = await TaskItemAsync(a);
@@ -651,6 +653,33 @@ public sealed partial class Confirmations
             return (await NameAsync(prim.ID), $"\"{item.Name}\" ({Lang.T(AgentInventory.AssetTypeLabel(item.AssetType), "type")})");
         }
         catch { return (await NameAsync(ContentsOps.PrimId(a)), Lang.T("an item (not found: this will likely fail)")); }
+    }
+
+    /// <summary>Several things removed from inside an object together: how many and which, as the op will find them (one
+    /// found is asked as one is).</summary>
+    async Task<(string Title, string Detail)> RemoveSeveralAsk(JsonObject a)
+    {
+        string obj;
+        List<InventoryItem> items;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            (var prim, items) = await _s.Contents.ResolveSeveralAsync(a, cts.Token);
+            obj = await NameAsync(prim.ID);
+        }
+        catch
+        {
+            obj = await NameAsync(ContentsOps.PrimId(a));
+            items = new();
+        }
+        if (items.Count <= 1)
+        {
+            var item = items.Count == 1 ? $"\"{items[0].Name}\" ({Lang.T(AgentInventory.AssetTypeLabel(items[0].AssetType), "type")})"
+                : Lang.T("an item (not found: this will likely fail)");
+            return (Lang.F("Remove {0} from inside {1}", item, obj), Lang.T("It's deleted from the object."));
+        }
+        return (Lang.F("Remove {0} items from inside {1}: {2}", items.Count, obj, Listed(items.Select(i => $"\"{i.Name}\"").ToList(), 6, "items")),
+            Lang.T("They're deleted from the object, not moved to your Trash."));
     }
 
     async Task<string> ParcelAsync()

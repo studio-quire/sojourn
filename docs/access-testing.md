@@ -451,7 +451,8 @@ docstring with its checks in full):
   landing in the Content tab's list, Enter opening it from the object, a syntax error saved through the confirmation, back in the
   editor, the errors said and F8 on one; fixed, compiled; Mono ticked with its description, Alt+M turning it off (said, the focus left in
   the text) and a save, the `vm` the grid then reports printed (the local grid says Mono whatever was asked); Alt+R stopping and running it, the grid asked; Alt+E resetting it, its
-  `state_entry` heard again by the visitor; Mono back on and Escape asking first; Space stopping and starting it; `//touch` making it say a line on the debug channel,
+  `state_entry` heard again by the visitor; Mono back on and Escape asking first; Space marking it (still running) and unmarking
+  it, its menu's Stop running and Start running; `//touch` making it say a line on the debug channel,
   read out and in the history, not said again for the same words, nothing with the switch off, said with it on (its third touch on
   says other words, so the half minute the same words stay unsaid isn't sat out; that they're said again after it isn't checked); the visitor's `whoops`
   never read out. Second Life's compiler has its own wording and numbers its lines from nought, which the code allows for without
@@ -831,6 +832,19 @@ docstring with its checks in full):
   held: coming into the bend the drive has often just let go of it) let go 0.3-0.5 s after the last decision and deciding
   again after the hold; the drive goes on to its end; nothing said. Prints the degrees turned in each part, the speeds,
   and the heading and speed every 0.2 s through the hold.
+- **turning a vehicle a step** (about 2 minutes, no renderer needed; Claude Opus 5.5, 2026-12-14): the "Turn Kart" on the
+  gentlest patch of Atelier East, facing east. A short press of Up and the kart left to roll to a stop: "Stopped.", and
+  where no speed was said while it coasted, by the rule for a vehicle she drives (the walk log; a speed said first is
+  printed instead). Standing, a tap of Left from east aims at 22.5 (the log's `seat turn: Left: to ...`) and where it
+  faces is said; two taps at once aim two points on, one line; Right, one and two, said. Where standing taps land is only
+  printed: OpenSim's kart, standing, goes on turning 10-20 degrees a second for seconds after a let-go (26-34 past, said
+  ", still turning.", 2026-12-14). The log has each settled and a coast learned. Then the kart's script told to turn
+  only while it moves (`sayon 7134 turn moving`, as her motorbike): a tap standing still is let go of and said within
+  2.5 s, H the same before and after, and the next said at once with nothing pressed (the log). Driving at 3 m/s or more,
+  a tap of Left and one of Right each land within half a step of where they aimed (1-7 degrees off on 2026-12-14). Last,
+  `//holdwindow 2 turning` (held once a step holds the turn at 4 m/s), Up let go at 6 m/s and Right tapped as it coasts:
+  from 0.6 s into the hold to its end the kart turns under 40 degrees (its own run-down spin; held it would be 86 a
+  second), the log has the turn let go by its own thread, and where it faces is said after.
 - **recording a drive and driving it again** (about 2 minutes, no renderer needed; Claude Opus 5.5, 2026-12-04, for the blind tester's
   grid drive with jumps): seated in a kart on Atelier's east strip (`border_kart`, three rows south), `//record`, then in
   walk mode a held Up east with a turn left and back right 6 m on, let go 3 m past the border so the kart coasts to a stop

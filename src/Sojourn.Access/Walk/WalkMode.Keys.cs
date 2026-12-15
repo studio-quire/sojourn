@@ -16,7 +16,8 @@ public sealed partial class WalkMode
     // send nothing): a short step walking, a nudge of a vehicle's steering
     readonly long[] _until = new long[8];
     readonly Dictionary<Keys, K> _pressedAs = new();
-    bool Down(K k) => _k[(int)k] || Environment.TickCount64 < _until[(int)k] || (k == K.Back && StopHolding) || (k == K.Fwd && StopHoldingUp) || ConvoyDown(k);
+    bool Down(K k) => (k is K.TurnL or K.TurnR && _seatTurnKey ? SeatTurnDown(k) : _k[(int)k] || Environment.TickCount64 < _until[(int)k])
+        || (k == K.Back && StopHolding) || (k == K.Fwd && StopHoldingUp) || ConvoyDown(k);
     bool Held => Enumerable.Range(0, 8).Any(i => Down((K)i));
     bool HeldMove => Down(K.Fwd) || Down(K.Back) || Down(K.SideL) || Down(K.SideR);
     int Get(K k) => Down(k) ? 1 : 0;
@@ -46,6 +47,7 @@ public sealed partial class WalkMode
         Home: fly or land
         Space: stop; seated on something moving, stop it by its controls (also //stop)
         Seated on a vehicle, the arrows drive it: to the vehicle, Up and Down are W and S, Left and Right are A and D, Page Up and Page Down are E and C
+        Driving it, a tap of Left or Right turns it a step, then says where it faces; held, it turns while the key is down (the step: Alt+0, Driving and trains)
         A HUD or anything else that has taken keys gets them here the same way (a HUD that says to press Page Down or C: Page Down)
         Enter: the mouse button, for a vehicle or weapon that takes clicks, held as long as Enter is
 
@@ -115,6 +117,9 @@ public sealed partial class WalkMode
         Array.Clear(_until);
         _pressedAs.Clear();
         _turnSmooth = false;
+        if (_seatTurn is { } turn) TurnEnd(turn, "every key let go (walk mode left, the window, or a stop)");
+        foreach (var p in _seatedPressed.Values) SeatedLetGo(p, " with every key (walk mode left, the window, or a stop)");
+        _seatedPressed.Clear();
         if (_click) Click(false);
         if (moving) StartBrake();
     }
@@ -141,16 +146,28 @@ public sealed partial class WalkMode
             {
                 _turnSince = now;
                 _turnSmooth = _set.WalkTurnStep <= 0;
+                _seatTurnKey = false;
                 if (!_turnSmooth && Me() is { } b && !Driving(b)) Step(key == K.TurnL ? -1 : +1, b);
             }
             if (key is K.Fwd or K.Back or K.SideL or K.SideR && !HeldMoveBefore(key)) { _moveSince = now; _toldBlocked = false; }
             if (key is K.Fwd or K.Back or K.TurnL or K.TurnR && _convoy is { } convoy) EndConvoy($"The wheel's yours: no longer {convoy.Doing}.");
             if (key is K.Fwd or K.Back && Me() is { Sitting: true }) CountThrottle(key);
             if (Me() is { Sitting: true } on)
+            {
                 // which of her keys a seat was sent and when, so a log can say whether a vehicle's change was her press
-                // (her train idling by itself at Concinna, 2026-11-30: its instant idle is Shift+Right)
-                S.Log.LogInformation("seated key: {Key} on {Seat}", (shift ? "Shift+" : "") + code, on.SeatName ?? _seatName ?? "a seat");
+                // (her train idling by itself at Concinna, 2026-11-30: its instant idle is Shift+Right), and when it was let
+                // go (KeyUp: whether Up was still held as her motorbike rolled to a stop, 2026-12-14)
+                string name = (shift ? "Shift+" : "") + code, seatName = on.SeatName ?? _seatName ?? "a seat";
+                S.Log.LogInformation("seated key: {Key} on {Seat}", name, seatName);
+                _seatedPressed[code] = (now, name, seatName);
+            }
             if (key is not (K.Up or K.Down) && Me() is { Sitting: true } seated) { KeysPressed(seated, now); SeatKeyPressed(); }
+            if (key is K.TurnL or K.TurnR && Me() is { } driven && SeatSteps(driven))
+            {
+                _seatTurnKey = true;
+                _turnSmooth = false;
+                SeatTurnTap(key == K.TurnL ? 1 : -1, driven, now);
+            }
             if (key == K.Fwd) _fwdSince = now;
             return true;
         }
@@ -195,10 +212,18 @@ public sealed partial class WalkMode
 
     bool HeldMoveBefore(K pressed) => Enumerable.Range(0, 8).Any(i => i != (int)pressed && (K)i is K.Fwd or K.Back or K.SideL or K.SideR && _k[i]);
 
+    readonly Dictionary<Keys, (long At, string Name, string Seat)> _seatedPressed = new();
+
+    void SeatedLetGo((long At, string Name, string Seat) p, string how = "") =>
+        S.Log.LogInformation("seated key let go: {Key} on {Seat}, held {Secs} s{How}", p.Name, p.Seat,
+            ((Environment.TickCount64 - p.At) / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), how);
+
     public void KeyUp(Keys code)
     {
         if (code == Keys.Enter) { if (_click) Click(false); return; }
         if (!_pressedAs.Remove(code, out var k)) return;
+        // (its own words, not "seated key: ": tools/ridelog.py reads those as presses, the seat's name to the end)
+        if (_seatedPressed.Remove(code, out var p)) SeatedLetGo(p);
         bool wasMoving = _k[(int)K.Fwd] || _k[(int)K.Back] || _k[(int)K.SideL] || _k[(int)K.SideR];
         _k[(int)k] = false;
         if (k == K.Fwd) _fwdHeldFor = Environment.TickCount64 - _fwdSince;

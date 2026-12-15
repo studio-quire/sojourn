@@ -18,8 +18,14 @@ the app warns at the edges. The car version of her train: the road as its track,
   they're called, how wide they are. Built to work from any of several signals, so a wrong guess costs tuning, not a
   rebuild.
 - Steering reaching her waits on the model reading her real roads right (its silent reading in her logs, checked over
-  the map tiles by `tools/roadlog.py`): a wrong road steers her car wrong. Warnings can reach her sooner, off by
-  default: a wrong one costs a false sound.
+  the map tiles by `tools/roadlog.py`, and the model run again over a log's drive by `tools/roadreplay.py`): a wrong
+  road steers her car wrong. Building it doesn't wait (on the test road, off by default, as the warnings were). Warnings
+  can reach her sooner, off by default: a wrong one costs a false sound.
+- What the model reads right now (2026-12-14, one road: Route 1 at Concinna, below): a mainland road of named pieces
+  with a resident's paving flush beside it, its width and middle within about half a metre, her on or off it, the
+  paving and the verge not road, no false junctions; its bends as far as the replay can tell (below). Not yet seen: Linden roads of other kinds ("Atoll Road",
+  "LDPW_...", Bellisseria's), a real junction, a road whose pieces aren't named, the first seconds in a new region (names
+  come late: the land signal carries them), and residents' paving that shares the road's texture.
 - The window-thread guard is built (2026-12-13; `docs/access-app.md` > Driving after someone > The window's thread
   held): a drive's turn and Up are let go from its own thread after 0.3 s without a tick, so mode 1, on the convoy's
   machinery, has it.
@@ -29,11 +35,16 @@ the app warns at the edges. The car version of her train: the road as its track,
 - Land: Linden roads sit on Linden-owned protected parcels, often named ("Route 3" at Tridens, auto-return on): about
   85% sure. The parcel overlay gives each 4 m cell's ownership kind and parcel borders; parcel properties by point give
   name, owner, category, flags and the parcel's cells. Ban-lined parcels beside a road are hard edges. Too coarse alone:
-  a diagonal road is a stepped strip of 4 m cells.
+  a diagonal road is a stepped strip of 4 m cells. Her first log (below) has a mainland road's parcel held by a group,
+  not Governor Linden ("Route 1", flags as the Lindens' protected land's; the log's one sure Linden rez zone, Voss
+  Lakeside's, is a group's too), so "the Lindens'" can't be counted on: the name carries it there. Residents' builds
+  reach over onto road parcels.
 - Pieces: surface parts named as road. Heterocera's are "Atoll Road" variants ("Atoll Road (2x SM) lush cobble", "Arch
   Road Skin 1 -atoll", "Horisme Ramp 3"), "LDPW_..." pieces, Bellisseria's "LH - Med - Road ... Straight 1 10m v2.0",
-  residents' kits ("Rustic Road V2 ...", "Road-16", "mesh road section"). Who owns them isn't known; Sansara's naming
-  isn't known.
+  residents' kits ("Rustic Road V2 ...", "Road-16", "mesh road section"); Route 1 at Concinna's are "Curved top road",
+  10 m boxes with curved tops, a resident's (the Moles, who build mainland roads, have accounts that look like
+  residents'), with "SIM CROSSING" helpers at a region's edge and plain "Object" kerb strips flush with the road.
+  Sansara's naming isn't known.
 - The collision model: what stands on or beside the road (barriers, kerbs, vehicles, people, houses).
 - Not pictures: the view out of sight on her PC takes 18 to 25 s for a first frame and 0.4 to 3.6 s a picture, and only
   a vision model could read one. Rasterising up-facing surfaces on the processor gives the same labels for almost
@@ -54,9 +65,29 @@ the app warns at the edges. The car version of her train: the road as its track,
   - Floors are followed out from the car's (a step of 0.45 m at most a cell, as `PathPlanner` follows them), not height
     bands: a bridge over the road, or a road climbing, is a floor of its own without a band to guess.
   - The texture signal takes the top textures of pieces found road by name or land (kept for the session), never the
-    default plywood, which says nothing about what a thing is.
-  - Bare ground on road land is road only 8 m or more from a road piece: as far as is known mainland roads are pieces,
-    and a road parcel wider than its pieces takes in a verge. How wide parcels are next to their pieces is for her log.
+    default plywood, blank, transparent or media, which say nothing about what a thing is (a SIM CROSSING helper's
+    blank made a floor piano road on her first road). Learning from land carries the first seconds, before names come:
+    learned from names alone, the test road's piece that's road by texture alone wasn't for its first seconds.
+  - On road land means where a part's middle and its object's root's middle stand (2026-12-14), not the share of its
+    cells on it: a neighbour's paving reaching over a road's parcel isn't the road's, and a big part only partly in the
+    raster read either way from one second to the next.
+  - A parcel is road land by two of: the Lindens', named as a road, long and narrow; named as something else ("Route 1
+    Rez Zone", abandoned land) never (2026-12-14). Names saying something else: sidewalk, kerb, sign, fence, wall,
+    lawn and the like, rez, parking, abandoned.
+  - Bare ground on road land is road only 8 m or more from a road piece, and only on a parcel without road pieces
+    (2026-12-14): her road's parcel reaches up to 9 m past its pieces (90% of its cells within 5 m), and from ground
+    0.55 m under the road the pieces weren't on her floor, so the verge read as road.
+  - A part's top within 15 cm of the ground is kept over it (the higher was kept before, 2026-12-14): ground a few
+    centimetres over a road's piece is still the road, and taking it frayed the road's edges (8.5 m read where her road
+    is 10).
+  - The floor under the car is what a ray down from the seat meets unless that's under 60% of how high the seat rides
+    over its floor (followed from build to build, per seat), when the surface under the car nearest that height is taken:
+    on her road the ray met a parked car's roof she'd driven into, 0.8 m under a seat that rides 2.1 m up, and the model
+    had no road within 10 m for a second.
+  - Off the road, the trace starts from the middle of the road's cross-section on the line from her to it, and wherever
+    it starts the road's way is sought over the whole half circle, then the way along it nearer her heading
+    (2026-12-14): from the road's edge, and within 60 degrees of her heading only, sat across her road in the rez zone it
+    went the other way along it, or across it, with a "bend" of 90 degrees at 0 m.
   - A parcel only its list may enter (and she's not its owner) counts as shut, as one the region reports she may not
     enter does: ban lines are hard edges.
   - Each build asks one parcel at most, through the road log's own asks and what it knows (`RoadLog.AskLand`): a parcel is
@@ -81,7 +112,47 @@ the app warns at the edges. The car version of her train: the road as its track,
   texture alone, the T's east arm by land alone; its parcels divided off and named by the estate's owner (another
   account); a house beside it and a parcel only its list may enter. The visitor's `rez` turns and textures pieces (`rot`,
   `texture`, `exact`); Atelier East's land is put back to one parcel by the grid console's `land clear`.
+- **The replay** (`tools/roadreplay.py`, `Walk/RoadReplay.cs`; Claude Opus 5.5, 2026-12-14): the model's build run
+  again offline at each place a log's `road: model` lines had her, on the scene the log's road lines saw (parts with
+  their boxes, names and top textures; parcels with their cells; the ground from the rays), through the same code as
+  in the session (`RoadModel.Build` reads the world through `IRoadWorld`, `Walk/RoadWorld.cs`). About a second for a
+  drive; prints the log's reading and the replay's for each place, and pictures of the labels with the parts and the
+  middle traced. What it can't know: parts the log didn't write (under 2 m, off the road's level, beyond 25 m), cut
+  shapes (her road's pieces have curved tops whose cut isn't logged: the wedges between pieces on a curve stay open in
+  the replay), meshes' own shapes, the ground under parts, and which names hadn't come at the time. So it settles what
+  the model does with what was around her, not centimetres at the road's edge.
 - **Steering** (mode 1): not built; it waits on the model reading her real roads right (above).
+
+## Her first road (Route 1 at Concinna, 2026-12-14)
+
+Her log of 0.1.0.1507 (`tester-20261215T005703-441488`, ride 11, 19:46-19:51) has her motorbike on Route 1 at Concinna:
+mainland (Governor Linden's abandoned land beside it; Route 1's parcel has the Lindens' protected land's flags, though a
+group holds it), not her own road. Its pieces, "Curved top road", are 10 by 10 m boxes, a resident's, laid one wide
+(a 10 m road), with two more beside them at the "Route 1 Rez Zone" lay-by, mostly under other paving now. Route 1's
+parcel is about 25 m wide. South-east of the road a resident's car park (Blackwater Landing's flat "Object" platforms,
+dark on the map tile) lies flush with the road, 2 cm lower, its linksets reaching onto Route 1's parcel and the rez zone;
+a Jaguar was parked on it. She started in the rez zone facing north, crossed the road onto the grass north of it, came
+back, turned south across it onto the car park and into the Jaguar, then drove west along the road for 80 m and off its
+north side.
+
+What the model (0.1.0.1507) read, against the pieces' boxes:
+- Right: off the road on the grass north of it, by 2-4 m and on the right side (16 readings, 19:47:49-19:48:48), and
+  just off its edge at 19:50:27.
+- Wrong: on the road it had the road 17-35 m wide where it's 10, its middle up to 9 m off (19:50:24: "7.8 m right of its
+  middle, 24.5 m wide" with her 0.6 m right of the middle), junctions where there were none (12 readings), and the car
+  park as road, 29 m wide. Why: the car park's parts reaching onto Route 1's parcel and the rez zone (named as a road
+  by "Route") were road by land; their textures were then learned as road textures, and every platform of the car park
+  (the biggest 24 by 50 m) and a floor piano (blank, learned from a SIM CROSSING helper) became road by texture.
+- Wrong: at 19:50:31-33, 5-7 m off the road's north side, it had her off with the road 2.3 m to her right, then on a
+  road 0.5 m wide: the parcel's bare ground 8 m or more from the pieces, on ground 0.55 m under the road.
+- Wrong for a second (19:48:58): no road within 10 m, its floor the Jaguar's roof.
+
+After the changes above, replayed over the same drive: on the road her place within 0.3 m of the pieces' geometry (0.5
+at the lay-by; e.g. 19:49:52, 4.4 m left of the middle where it's 4.3), widths 9.3-11.5 m, no junctions, the trace along the
+middle for 60 m; the car park off the road, or no road within 10 m where she was more than 10 m from it; off the
+road's north side at the right distances and on the right side; the ski runs and the sky track earlier in the log no
+road, as before. The replay can't judge bends on her curves (the open wedges, above): changing how bends are read was
+tried and dropped, as it read the lay-by and those wedges as bends.
 
 ## The road model (as proposed; what changed is above)
 

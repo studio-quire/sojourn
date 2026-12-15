@@ -20,7 +20,7 @@ public sealed partial class WalkMode
     /// <summary>Seated: what's been met ahead, by object, with how far it was when first met (to tell what the vehicle
     /// is closing on from what stays ahead of it round a curve), when it was last met and when it was last warned of.</summary>
     readonly Dictionary<string, (float D0, long T0, long Seen, long Warned)> _ahead = new();
-    float _lastSpeedTold;
+    float _lastSpeedTold, _topSinceTold;
     long _speedToldAt;
 
     /// <summary>The way the avatar is going: its velocity's, else the held keys' (relative to the facing), else ahead.</summary>
@@ -158,20 +158,27 @@ public sealed partial class WalkMode
 
         // driving: the speed said once it settles at a new one. A vehicle's reported velocity swings from update to update
         // (a train read 19, 6, 13, 8 metres a second three seconds apart), so it's the distance travelled over 2 s, said
-        // after holding within 15% for 2 s, and only when it differs from the last said by 3 m/s and a third.
+        // after holding within 15% for 2 s, and only when it differs from the last said by 3 m/s and a third. Come to rest,
+        // "Stopped." where the last said was 1 m/s or more, or, on a vehicle she drives herself, where it has gone 1.5 m/s
+        // since the last said: her motorbike rolled to a stop at 2.5 m/s after "Stopped." had been said, nothing was, and
+        // its engine's sound going on, she took it to be moving (Sanctuary Oasis, 2026-12-14); a crawl's pauses aren't said
         if (b.Sitting && TrackedSpeed(b, now) is float s)
         {
+            _topSinceTold = MathF.Max(_topSinceTold, s);
+            bool driven = SeatDriven && _convoy == null;
             if (Math.Abs(s - _settling) > Math.Max(1f, _settling * 0.15f)) { _settling = s; _settlingSince = now; }
             // (not while stopping it: the stop says "Stopped." itself)
             else if (now - _settlingSince > 2000 && now - _speedToldAt > 4000 && _vstop == null
-                && (s < 0.3f ? _lastSpeedTold >= 1f : Math.Abs(s - _lastSpeedTold) > Math.Max(3f, _lastSpeedTold * 0.35f)))
+                && (s < 0.3f ? _lastSpeedTold >= 1f || driven && _topSinceTold >= 1.5f : Math.Abs(s - _lastSpeedTold) > Math.Max(3f, _lastSpeedTold * 0.35f)))
             {
+                if (s < 0.3f && _lastSpeedTold < 1f) Log($"stopped, having gone {_topSinceTold:0.0} m/s since the last speed said: said");
                 _lastSpeedTold = s;
                 _speedToldAt = now;
+                _topSinceTold = 0;
                 if (_set.WalkSpeed) ByItself(s < 0.3f ? "Stopped." : $"{SpeedWords(s)}.");
             }
         }
-        else if (!b.Sitting && _track.Count > 0) { _track.Clear(); _lastSpeedTold = _settling = 0; }
+        else if (!b.Sitting && _track.Count > 0) { _track.Clear(); _lastSpeedTold = _settling = _topSinceTold = 0; }
     }
 
     /// <summary>Seated: a warning only for what the vehicle is closing on, at about its own speed, met for 0.4 s or more,

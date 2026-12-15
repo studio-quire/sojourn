@@ -102,20 +102,23 @@ public sealed record RoadSnapshot(ulong Region, string RegionName, Vector2 Origi
 ///
 /// How: the collision model's solid triangles over a square 100 m across, its middle 20 m ahead of the car, at the road's
 /// level (a few metres either way, more where the ground climbs); each cell's surfaces that face up (the ground among
-/// them); the floor followed out from the car's, a step at most 0.45 m a cell, so a bridge over the road or a road under
-/// it is a floor of its own; what stands on the floor from 0.5 to 2 m over it is in the way. Each surface is road by any
-/// of three signals, so a wrong guess about Second Life costs tuning, not a rebuild: its name or its object's says road
-/// ("Atoll Road", "Route 3", "LDPW_..."; not "sidewalk", "kerb", "sign"); it lies on road land (a parcel the Lindens own
-/// that's long and narrow, or one named as a road); its top texture is one a road surface by name or land has. Bare
-/// ground on road land is road 8 m or more from road pieces (nearer, it's their verge). A parcel the region says she may
-/// not enter (or one only its list may enter) is shut. What stands on the road counts as road for its shape. Gaps
-/// between road pieces up to a metre are closed. Then the road's middle traced from the car every 2 m (the middle of the
-/// cross-section, which gives the width), a junction where the cross-section widens (its ways by runs out from its
-/// middle: 3.5 m wide or more, running on 15 m or more; one way only is a bend; its middle where the ways meet), an
-/// open area where it stays wide.
+/// them, a part's top within 15 cm of it kept over it); the floor followed out from the car's, a step at most 0.45 m a
+/// cell, so a bridge over the road or a road under it is a floor of its own; what stands on the floor from 0.5 to 2 m
+/// over it is in the way. The floor under the car is what a ray down from the seat meets, unless that's much nearer than
+/// the seat rides over its floor (a parked car she's driven against). Each surface is road by any of three signals, so
+/// a wrong guess about Second Life costs tuning, not a rebuild: its name or its object's says road ("Atoll Road", "Route
+/// 3", "LDPW_..."; not "sidewalk", "kerb", "sign", "rez"); its middle and its object's lie on road land (a parcel the
+/// Lindens own that's long and narrow, or one named as a road, never one named as something else); its top texture is one
+/// a surface road by name or land has. Bare ground on road land is road 8 m or more from road pieces, and only on a parcel that
+/// has none (a road's parcel is wider than its pieces). A parcel the region says she may not enter (or one only its list
+/// may enter) is shut. What stands on the road counts as road for its shape. Gaps between road pieces up to a metre are
+/// closed. Then the road's middle traced from the car every 2 m (the middle of the cross-section, which gives the width),
+/// a junction where the cross-section widens (its ways by runs out from its middle: 3.5 m wide or more, running on 15 m
+/// or more; one way only is a bend; its middle where the ways meet), an open area where it stays wide.
 ///
-/// The numbers are proposals (docs/access-roads.md > What's built): change them when measurement says so.
-/// Claude Opus 5.5, 2026-12-13.
+/// The numbers are proposals (docs/access-roads.md > What's built): change them when measurement says so, and check a
+/// change against her drives with tools/roadreplay.py (the same build over a log's scene, offline: Walk/RoadReplay.cs).
+/// Claude Opus 5.5, 2026-12-13; her first road on Second Life read again and the signals changed, 2026-12-14.
 /// </summary>
 public sealed class RoadModel
 {
@@ -123,13 +126,13 @@ public sealed class RoadModel
     internal const float Cell = 0.5f, Side = 100f, Ahead = 20f;
     internal const int N = (int)(Side / Cell);
     const int K = 4;                        // surfaces kept over a cell
-    const float Merge = 0.15f;              // two surfaces nearer than this over a cell are one, the higher kept
+    const float Merge = 0.15f;              // two surfaces nearer than this over a cell are one, the higher kept (a part over the ground)
     const float Step = 0.45f;               // the most the floor rises or falls from a cell to the next
     const float Clear = 0.5f, Body = 2f;    // solid from this over the floor up to this is in the way
     const float UpFacing = 0.8f;            // a triangle at most 37 degrees from flat is a surface to drive on
     // when
     const long Every = 1000, Idle = 5000, LogEvery = 3000, ActiveAfterMoving = 10_000;
-    const int LineCap = 2500, NameAsks = 4, SpareUnder = 8;
+    const int LineCap = 2500;
     // the trace
     const float TraceStep = 2f, MaxAhead = 60f, MaxHalf = 20f, WayMin = 3.5f, WayRun = 15f, OpenAfter = 30f;
     const float GroundAway = 8f;            // bare ground on road land is road only this far from road pieces
@@ -149,7 +152,7 @@ public sealed class RoadModel
         @"(?<![a-z])(road|roads|roadway|street|route|highway|hwy|freeway|motorway|avenue|boulevard|blvd|asphalt|tarmac|intersection|crossroads?|ldpw|rd)(?![a-z])",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
     static readonly Regex NotRoadWords = new(
-        @"(?<![a-z])(sidewalk|pavement|kerb|curb|sign|signs|lamp|light|barrier|fence|rail|railing|wall|bench|cone|tree|grass|verge|lawn)(?![a-z])",
+        @"(?<![a-z])(sidewalk|pavement|kerb|curb|sign|signs|lamp|light|barrier|fence|rail|railing|wall|bench|cone|tree|grass|verge|lawn|rez|parking|carpark|abandoned)(?![a-z])",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>Whether a name says road (true), says something beside one (false), or neither (null).</summary>
@@ -160,18 +163,27 @@ public sealed class RoadModel
         return RoadWords.IsMatch(name) ? true : null;
     }
 
-    readonly AgentSession _s;
-    readonly WalkMode _walk;
-    readonly LocalCollision _rays;
-    readonly RoadLog _log;
+    // (the session's: none in a replay, which calls Build alone)
+    readonly AgentSession _s = null!;
+    readonly WalkMode _walk = null!;
+    readonly RoadLog _log = null!;
+    readonly IRoadWorld _world;
 
     public RoadModel(AgentSession s, WalkMode walk, LocalCollision rays, RoadLog log)
     {
         _s = s;
         _walk = walk;
-        _rays = rays;
         _log = log;
+        _world = new SessionRoadWorld(s, rays, log);
     }
+
+    /// <summary>A model over another world: a scene rebuilt from a log (RoadReplay), built by Build alone.</summary>
+    internal RoadModel(IRoadWorld world) => _world = world;
+
+    /// <summary>The last build's surfaces (a replay's report): each part whose top was some cell's floor, how many cells and
+    /// how many of them on road land, its name's say, its texture, whether it was road and by what.</summary>
+    internal IEnumerable<(ulong Region, uint Local, int Cells, int LandCells, bool? Says, string? Texture, bool Road, string Basis)> Surfaces() =>
+        _surfaces.Where(s => s.Cells > 0).Select(s => (s.Region, s.Local, s.Cells, s.LandCells, s.Says, s.Texture, s.Road, s.Basis));
 
     /// <summary>The latest model (null when she isn't on anything it's made for, or it hasn't been made yet).</summary>
     public RoadSnapshot? Current => _current;
@@ -209,7 +221,7 @@ public sealed class RoadModel
         if (now - _builtAt < Every) return;
         _builtAt = now;
         RoadSnapshot? snap = null;
-        try { snap = Build(c, sim, b, now); }
+        try { snap = Build(b, sim.Handle, now); }
         catch (Exception x) when (x is not OutOfMemoryException) { Write($"(a build failed: {x.GetType().Name}: {x.Message})"); }
         _current = snap;
         if (snap != null)
@@ -223,7 +235,8 @@ public sealed class RoadModel
                 Write(Line(snap, b.RegionName));
             }
         }
-        AskNames(now);
+        // names for the surfaces whose names haven't come, nearest and ahead first
+        _world.AskNames(_surfaces.Where(x => x.Cells > 0 && !x.Named && x.Known).OrderBy(x => x.Near + (x.Ahead ? 0 : 30)).Select(x => (x.Region, x.Local)), now);
     }
 
     void Off(long now)
@@ -257,6 +270,7 @@ public sealed class RoadModel
     float[] _level = [];
     int[] _queue = [];
     byte[] _regionOf = [], _level2 = [];
+    int[] _parcelOf = [];                   // each cell's parcel: the region's place in _regions, and its local id; -1 not known
     readonly List<Vector3> _tris = new();
     readonly List<uint> _ids = new();
     readonly List<(int From, ulong Region)> _holders = new();
@@ -281,6 +295,7 @@ public sealed class RoadModel
         _queue = new int[N * N];
         _regionOf = new byte[N * N];
         _level2 = new byte[N * N];
+        _parcelOf = new int[N * N];
     }
 
     // the surfaces met this build (a prim whose top is some cell's floor), by region and local id
@@ -288,28 +303,31 @@ public sealed class RoadModel
     {
         public ulong Region;
         public uint Local;
-        public RegionWorld? World;
+        public bool Known;
         public int Cells, LandCells;
         public float Near = float.MaxValue;
         public bool Ahead;
         public bool? Says;
         public bool Named;
         public string? Texture;
-        public bool Road;
+        public bool Road, OnRoadLand;
         public string Basis = "";
     }
 
     readonly List<Surface> _surfaces = new();
+    readonly HashSet<int> _paved = new();
     readonly Dictionary<(ulong, uint), int> _surfaceIndex = new();
     // top textures of surfaces found road by their names or land this session (the texture signal), newest kept
     readonly LinkedList<string> _roadTextures = new();
 
     // the regions over the raster this build
-    readonly List<(RegionWorld W, Vector2 Off, float Water)> _regions = new();
+    readonly List<RoadRegion> _regions = new();
 
     // --- building ----------------------------------------------------------------------------------------------------
 
-    RoadSnapshot? Build(GridClient c, Simulator sim, WalkMode.Body b, long now)
+    /// <summary>One build from where the car is (b, in the frame of her region, mine), or null when there's no floor under it
+    /// or nothing can be said. The session's thread (Tick) or a replay's.</summary>
+    internal RoadSnapshot? Build(WalkMode.Body b, ulong mine, long now)
     {
         long t0 = Stopwatch.GetTimestamp();
         Arrays();
@@ -319,12 +337,13 @@ public sealed class RoadModel
         var car = new Vector2(b.Pos.X, b.Pos.Y);
         (_carForAsk, _headingForAsk) = (car, heading);
 
+        // the regions over the raster: her region's first
+        var regions = _world.Regions().ToList();
+
         // the floor under the car: a ray down from the seat (the vehicle itself left out), else the ground
-        var ray = _rays.CollideManyAsync([(b.Pos, -Vector3.UnitZ, 8f)], b.Linkset);
-        float? floor = null;
-        if (ray.Wait(2000) && ray.Result is { } got && got.Region == b.Region && got.Hits[0] is { } hit) floor = b.Pos.Z - hit.Distance;
-        var here = _s.World.Region(_s.GridKey, b.Region);
-        if (here?.TerrainHeight(b.Pos.X, b.Pos.Y) is { } gz && (floor is not { } f0 || gz > f0) && b.Pos.Z - gz < 8f) floor = gz;
+        float? floor = _world.Down(b.Region, b.Pos, 8f, b.Linkset) is { } down ? b.Pos.Z - down : null;
+        var here = regions.FirstOrDefault(r => r.Handle == b.Region);
+        if (here?.Ground(b.Pos.X - here.Off.X, b.Pos.Y - here.Off.Y) is { } gz && (floor is not { } f0 || gz > f0) && b.Pos.Z - gz < 8f) floor = gz;
         if (floor is not { } fl) return null;   // in the air or nothing known under it
         _floor = fl;
 
@@ -332,19 +351,17 @@ public sealed class RoadModel
         _ox = MathF.Floor((mid.X - Side / 2) / Cell) * Cell;
         _oy = MathF.Floor((mid.Y - Side / 2) / Cell) * Cell;
 
-        // the regions over the raster, and the ground's range there (the box for the triangles)
+        // the ground's range over the raster (the box for the triangles)
         _regions.Clear();
         Array.Fill(_regionOf, (byte)255);
         float gLo = fl, gHi = fl;
-        foreach (var w in _s.VisibleRegions().ToList())
+        foreach (var w in regions)
         {
-            var off3 = _s.FrameOffset(w);
-            var off = new Vector2(off3.X, off3.Y);
-            float sx = w.SizeX == 0 ? 256 : w.SizeX, sy = w.SizeY == 0 ? 256 : w.SizeY;
+            var off = w.Off;
+            float sx = w.Size.X, sy = w.Size.Y;
             if (off.X >= _ox + Side || off.Y >= _oy + Side || off.X + sx <= _ox || off.Y + sy <= _oy) continue;
             if (_regions.Count >= 254) break;
-            float water = w.Simulator?.WaterHeight ?? 20f;
-            _regions.Add((w, off, water));
+            _regions.Add(w);
             byte ri = (byte)(_regions.Count - 1);
             int i0 = Math.Max(0, (int)MathF.Ceiling((off.X - _ox) / Cell - 0.5f)), i1 = Math.Min(N - 1, (int)MathF.Floor((off.X + sx - _ox) / Cell - 0.5f));
             int j0 = Math.Max(0, (int)MathF.Ceiling((off.Y - _oy) / Cell - 0.5f)), j1 = Math.Min(N - 1, (int)MathF.Floor((off.Y + sy - _oy) / Cell - 0.5f));
@@ -352,10 +369,10 @@ public sealed class RoadModel
                 for (int i = i0; i <= i1; i++) _regionOf[j * N + i] = ri;
             for (float y = MathF.Max(off.Y, _oy); y < MathF.Min(off.Y + sy, _oy + Side); y += 10)
                 for (float x = MathF.Max(off.X, _ox); x < MathF.Min(off.X + sx, _ox + Side); x += 10)
-                    if (w.TerrainHeight(x - off.X, y - off.Y) is { } g) { gLo = MathF.Min(gLo, g); gHi = MathF.Max(gHi, g); }
+                    if (w.Ground(x - off.X, y - off.Y) is { } g) { gLo = MathF.Min(gLo, g); gHi = MathF.Max(gHi, g); }
         }
         float zMin = MathF.Max(fl - 30, MathF.Min(fl, gLo) - 3), zMax = MathF.Min(fl + 30, MathF.Max(fl, gHi) + 4);
-        if (!_rays.SolidsInto(new Vector3(_ox, _oy, zMin), new Vector3(_ox + Side, _oy + Side, zMax), b.Linkset, _tris, _ids, _holders))
+        if (!_world.Solids(new Vector3(_ox, _oy, zMin), new Vector3(_ox + Side, _oy + Side, zMax), b.Linkset, _tris, _ids, _holders))
             return null;
 
         Array.Clear(_count);
@@ -378,19 +395,22 @@ public sealed class RoadModel
             RasterUp(a, bb, cc, n, surf);
         }
         // the ground
-        foreach (var (w, off, _) in _regions)
+        foreach (var w in _regions)
         {
-            float sx = w.SizeX == 0 ? 256 : w.SizeX, sy = w.SizeY == 0 ? 256 : w.SizeY;
+            var off = w.Off;
+            float sx = w.Size.X, sy = w.Size.Y;
             int i0 = Math.Max(0, (int)MathF.Ceiling((off.X - _ox) / Cell - 0.5f)), i1 = Math.Min(N - 1, (int)MathF.Floor((off.X + sx - _ox) / Cell - 0.5f));
             int j0 = Math.Max(0, (int)MathF.Ceiling((off.Y - _oy) / Cell - 0.5f)), j1 = Math.Min(N - 1, (int)MathF.Floor((off.Y + sy - _oy) / Cell - 0.5f));
             for (int j = j0; j <= j1; j++)
                 for (int i = i0; i <= i1; i++)
-                    if (w.TerrainHeight(_ox + (i + 0.5f) * Cell - off.X, _oy + (j + 0.5f) * Cell - off.Y) is { } g) Insert(j * N + i, g, -1);
+                    if (w.Ground(_ox + (i + 0.5f) * Cell - off.X, _oy + (j + 0.5f) * Cell - off.Y) is { } g) Insert(j * N + i, g, -1);
         }
 
         // the floor followed out from the car's
         int start = CellOf(car);
-        if (start < 0 || !Follow(start, fl)) return null;
+        if (start < 0) return null;
+        fl = _floor = Riding(start, b, fl);
+        if (!Follow(start, fl)) return null;
 
         // what stands on the floor
         holder = 0;
@@ -404,10 +424,14 @@ public sealed class RoadModel
         }
 
         // land, then each surface's signals, then each cell's label
-        Land(c, now);
+        Land(mine, now);
         CountSurfaces(car, heading);
         var basis = Classify();
         NearRoadPieces();
+        // the road parcels that carry road pieces: their bare ground is the verge, whatever its distance from the pieces
+        _paved.Clear();
+        for (int k = 0; k < N * N; k++)
+            if ((_flags[k] & Reached) != 0 && _parcelOf[k] >= 0 && _candSurf[k * K + _chosen[k]] is var sf and >= 0 && _surfaces[sf].Road) _paved.Add(_parcelOf[k]);
         var labels = new byte[N * N];
         for (int k = 0; k < N * N; k++)
         {
@@ -416,8 +440,10 @@ public sealed class RoadModel
             if ((_flags[k] & Reached) != 0)
             {
                 int surf = _candSurf[k * K + _chosen[k]];
-                // (bare ground on road land only away from road pieces: beside them it's the verge their parcel takes in)
-                road = surf >= 0 ? _surfaces[surf].Road : _land[k] == LandRoad && _tmp[k] == 0;
+                // (bare ground on road land only away from road pieces, and on a parcel without any: a road parcel is
+                // wider than its pieces, up to 9 m beyond them on her road, and from ground 0.55 m under the road the
+                // pieces weren't on her floor, so the verge's ground read as far from them, and as road)
+                road = surf >= 0 ? _surfaces[surf].Road : _land[k] == LandRoad && _tmp[k] == 0 && !_paved.Contains(_parcelOf[k]);
                 label = road ? Road : NotRoad;
                 if (_regionOf[k] != 255 && _level[k] < _regions[_regionOf[k]].Water - 0.05f) { label = Water; road = false; }
                 if ((_flags[k] & Blocked) != 0) label = InTheWay;
@@ -440,6 +466,30 @@ public sealed class RoadModel
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         return new RoadSnapshot(b.Region, b.RegionName, new Vector2(_ox, _oy), labels, edge, now, car, heading, fl, speed, position, line,
             junctions, bends, known, ends, basis, ms, _tris.Count / 3);
+    }
+
+    // how high her seat rides over its floor (the car's own height, steady as it drives), and on which seat
+    float _rides = float.NaN;
+    string? _ridesOn;
+
+    /// <summary>The floor under the car, from the ray down from the seat: one meeting something much nearer than the seat
+    /// usually rides over its floor is what the car is against, not on (a parked car she drove into, 0.8 m under her seat
+    /// where her motorbike rides 2.1 m over the road: the model took its roof for the floor and had no road within 10 m),
+    /// and the surface under the car nearest the usual height is taken instead, when there's one.</summary>
+    float Riding(int start, WalkMode.Body b, float fl)
+    {
+        if (b.SeatName != _ridesOn) (_rides, _ridesOn) = (float.NaN, b.SeatName);
+        float over = b.Pos.Z - fl;
+        if (!float.IsNaN(_rides) && over < _rides * 0.6f)
+        {
+            int best = -1;
+            float bd = 0.5f;
+            for (int i = 0; i < _count[start]; i++)
+                if (MathF.Abs(b.Pos.Z - _cand[start * K + i] - _rides) is var d && d < bd) (best, bd) = (i, d);
+            if (best >= 0) return _cand[start * K + best];
+        }
+        _rides = float.IsNaN(_rides) ? over : _rides * 0.8f + over * 0.2f;
+        return fl;
     }
 
     int CellOf(Vector2 p)
@@ -489,7 +539,10 @@ public sealed class RoadModel
         for (int i = 0; i < n; i++)
             if (MathF.Abs(_cand[at + i] - z) < Merge)
             {
-                if (z > _cand[at + i]) { _cand[at + i] = z; _candSurf[at + i] = surf; }
+                // (the higher kept, but never the ground over a part: the ground comes in last, and a part's top within
+                // Merge of it is what's there to drive on; ground a few centimetres over a road's piece is still the road,
+                // and taking it frayed the road's edges)
+                if (z > _cand[at + i] && !(surf < 0 && _candSurf[at + i] >= 0)) { _cand[at + i] = z; _candSurf[at + i] = surf; }
                 return;
             }
         if (n < K)
@@ -601,15 +654,15 @@ public sealed class RoadModel
 
     /// <summary>Each cell's land from the parcels the regions have described (the road log's knowledge, shared: a parcel is
     /// asked about once), and one more parcel asked about where the raster's land isn't known, nearest the car first.</summary>
-    void Land(GridClient c, long now)
+    void Land(ulong mine, long now)
     {
         _asksThisBuild = 0;
-        var sims = c.Network.Simulators.ToArray();
-        var mine = c.Network.CurrentSim?.Handle ?? 0;
+        Array.Fill(_parcelOf, -1);
         for (int ri = 0; ri < _regions.Count; ri++)
         {
-            var (w, off, _) = _regions[ri];
-            if (_log.TryLand(w.Handle, out var l))
+            var w = _regions[ri];
+            var off = w.Off;
+            if (_world.Land(w.Handle) is { } l)
             {
                 for (int k = 0; k < N * N; k++)
                 {
@@ -617,32 +670,40 @@ public sealed class RoadModel
                     float x = _ox + (k % N + 0.5f) * Cell - off.X, y = _oy + (k / N + 0.5f) * Cell - off.Y;
                     int cx = Math.Clamp((int)(x / 4), 0, l.Per - 1), cy = Math.Clamp((int)(y / 4), 0, l.Per - 1);
                     int id = l.Cells[cy * l.Per + cx];
-                    _land[k] = id == 0 ? LandUnknown : ClassOf(c, w.Handle, l, id, now);
+                    _land[k] = id == 0 ? LandUnknown : ClassOf(w.Handle, l, id);
+                    _parcelOf[k] = id == 0 ? -1 : ri << 16 | id;
                 }
             }
             // one ask a build across the regions, where the raster has land not known
-            if (_asksThisBuild == 0 && sims.FirstOrDefault(s => s.Handle == w.Handle && s.Connected) is { } sim)
+            if (_asksThisBuild == 0)
             {
                 var car = _carForAsk - off;
                 var centre = new Vector2(_ox + Side / 2, _oy + Side / 2) - off;
-                var size = new Vector2(w.SizeX == 0 ? 256 : w.SizeX, w.SizeY == 0 ? 256 : w.SizeY);
+                var size = w.Size;
                 // (asked about from the car's place clamped into the region: its nearest land first)
                 var at = Vector2.Clamp(car, Vector2.Zero, size - Vector2.One);
                 float reach = Vector2.Distance(at, Vector2.Clamp(centre, Vector2.Zero, size)) + Side / 2;
-                if (_log.AskLand(c, sim, at, _headingForAsk, MathF.Min(reach, 70f), mine, now)) _asksThisBuild++;
+                if (_world.AskLand(w.Handle, at, _headingForAsk, MathF.Min(reach, 70f), mine, now)) _asksThisBuild++;
             }
         }
     }
 
     Vector2 _carForAsk, _headingForAsk;
 
-    byte ClassOf(GridClient c, ulong handle, RoadLog.Land l, int id, long now)
+    /// <summary>The land's class at a point of a region (its frame): not known outside it or before its parcel's known.</summary>
+    byte ClassAt(ulong region, Vector2 p)
+    {
+        if (_world.Land(region) is not { } l || p.X < 0 || p.Y < 0 || p.X >= l.Per * 4 || p.Y >= l.Per * 4) return LandUnknown;
+        int id = l.Cells[(int)(p.Y / 4) * l.Per + (int)(p.X / 4)];
+        return id == 0 ? LandUnknown : ClassOf(region, l, id);
+    }
+
+    byte ClassOf(ulong handle, RoadLand l, int id)
     {
         if (l.Shut.Contains(id)) return LandShut;
         if (_parcelClass.TryGetValue((handle, id), out var known) && known.Version == l.Version) return known.Class;
-        if (!l.Parcels.TryGetValue(id, out var pp)) return LandUnknown;
-        var p = pp.P;
-        var whose = _log.OwnerClass(c, p.OwnerID, p.GroupID, p.IsGroupOwned, now);
+        if (_world.Parcel(handle, id) is not { } p) return LandUnknown;
+        var whose = p.Whose;
         if (whose == null) return LandOther;   // (its owner's name on its way: worked out again next build)
         bool hers = whose == "hers";
         // only those on its list may enter, and she's not its owner: ban lines for her, most likely
@@ -654,8 +715,12 @@ public sealed class RoadModel
         float score = 0;
         var why = new List<string>();
         if (whose == "the Lindens'") { score += LindensWeight; why.Add("the Lindens'"); }
-        if (SaysRoad(p.Name) == true) { score += ParcelNameWeight; why.Add("named as a road"); }
+        var says = SaysRoad(p.Name);
+        if (says == true) { score += ParcelNameWeight; why.Add("named as a road"); }
         if (Narrow(l, id)) { score += NarrowWeight; why.Add("long and narrow"); }
+        // (named as something else, it isn't a road's land whoever holds it: "Route 1 Rez Zone" beside her road, and on the
+        // mainland abandoned land is the Lindens' and can be long and narrow)
+        if (says == false) { score = 0; why.Add("named as something else"); }
         byte cls = score >= RoadLandAt ? LandRoad : LandOther;
         _parcelClass[(handle, id)] = (l.Version, cls, string.Join(", ", why));
         return cls;
@@ -663,7 +728,7 @@ public sealed class RoadModel
 
     /// <summary>A parcel no wider than about 28 m anywhere (no cell more than three cells from its edge) and at least 32 m
     /// long: a road's strip.</summary>
-    static bool Narrow(RoadLog.Land l, int id)
+    static bool Narrow(RoadLand l, int id)
     {
         int per = l.Per;
         int minX = per, maxX = -1, minY = per, maxY = -1, cells = 0;
@@ -725,35 +790,41 @@ public sealed class RoadModel
         foreach (var s in _surfaces)
         {
             if (s.Cells == 0) continue;
-            s.World = _s.World.Region(_s.GridKey, s.Region);
-            if (s.World is not { } w || !w.Prims.TryGetValue(s.Local, out var p)) continue;
-            var root = _s.Objects.RootOf(w, p);
-            s.Named = Named(p) && Named(root);
+            var p = _world.Part(s.Region, s.Local);
+            s.Known = p != null;
+            if (p == null) continue;
+            // (on road land by where it and its object stand, not by the share of its cells on it: a neighbour's paving
+            // reaching over a road's parcel isn't the road's, and a big one only partly in the raster reads alike)
+            s.OnRoadLand = ClassAt(s.Region, p.Middle) == LandRoad && ClassAt(s.Region, p.RootMiddle) == LandRoad;
+            s.Named = p.Name != null && p.RootName != null;
             if (!s.Named) unnamed++;
-            var own = Named(p) ? SaysRoad(p.Properties!.Name) : null;
-            var its = Named(root) && root.LocalID != p.LocalID ? SaysRoad(root.Properties!.Name) : null;
+            var own = SaysRoad(p.Name);
+            var its = p.IsRoot ? null : SaysRoad(p.RootName);
             s.Says = own == false || its == false ? false : own == true || its == true ? true : null;
-            s.Texture = RoadLog.Texture(p, w.RegionRotation(p));
+            s.Texture = p.Texture;
         }
         // names and land first, then textures shared with what those found
         foreach (var s in _surfaces)
         {
-            if (s.Cells == 0 || s.World == null) continue;
+            if (s.Cells == 0 || !s.Known) continue;
             float score = 0;
             var why = new List<string>();
             if (s.Says == true) { score += NameWeight; why.Add("name"); }
-            if (s.LandCells * 2 >= s.Cells && s.Says != false) { score += LandWeight; why.Add("land"); }
+            if (s.OnRoadLand && s.Says != false) { score += LandWeight; why.Add("land"); }
             s.Road = score >= RoadAt;
             s.Basis = string.Join("+", why);
             if (s.Road)
             {
                 if (s.Says == true) byName++; else byLand++;
+                // (learned from land too, which carries the first seconds before names come; on her first road land
+                // judged by a part's cells took a neighbour's paving reaching over the road's parcel, and through its
+                // texture all their paving: judged by where a part stands it doesn't)
                 if (s.Texture is { } t && !t.StartsWith("no ", StringComparison.Ordinal)) Remember(t);
             }
         }
         foreach (var s in _surfaces)
         {
-            if (s.Cells == 0 || s.World == null || s.Road || s.Says == false || s.Texture is not { } tex || !_roadTextures.Contains(tex)) continue;
+            if (s.Cells == 0 || !s.Known || s.Road || s.Says == false || s.Texture is not { } tex || !_roadTextures.Contains(tex)) continue;
             s.Road = TextureWeight >= RoadAt;
             s.Basis = "texture";
             if (s.Road) byTexture++;
@@ -761,17 +832,17 @@ public sealed class RoadModel
         return Inv($"road by name {byName}, by land {byLand}, by texture {byTexture}; ground on road land {{0}} square metres; {unnamed} surfaces' names not in yet");
     }
 
-    // the default texture (plywood) of anything just made says nothing about what it is
-    const string Plywood = "89556747-24cb-43ed-920b-47caed15465f";
+    // textures that say nothing about what a thing is: the default (plywood) of anything just made, blank (white),
+    // transparent, media (a SIM CROSSING helper at a region's edge is blank, and so was a floor piano beside her road)
+    static readonly string[] SayNothing =
+        ["89556747-24cb-43ed-920b-47caed15465f", "5748decc-f629-461c-9a36-a35a221fe21f", "8dcd4a48-2d37-4909-9f78-f7a9eb4ef903", "8b5fec65-8d8d-9dc5-cda8-8fdf2716e361"];
 
     void Remember(string texture)
     {
-        if (_roadTextures.Contains(texture) || texture.EndsWith(Plywood, StringComparison.Ordinal)) return;
+        if (_roadTextures.Contains(texture) || SayNothing.Any(u => texture.EndsWith(u, StringComparison.Ordinal))) return;
         _roadTextures.AddFirst(texture);
         if (_roadTextures.Count > 64) _roadTextures.RemoveLast();
     }
-
-    static bool Named(Primitive p) => p.Properties is { } props && props.ObjectID == p.ID;
 
     /// <summary>_tmp: 1 for cells within GroundAway of a road piece's cell (a breadth-first spread from them).</summary>
     void NearRoadPieces()
@@ -806,35 +877,6 @@ public sealed class RoadModel
             }
         }
     }
-
-    /// <summary>Names asked for the surfaces whose names haven't come, nearest and ahead first, a few a build, only while
-    /// the session's asks have room (ObjectViews.Spare); FetchAsync skips what was asked within 5 s.</summary>
-    void AskNames(long now)
-    {
-        int asked = 0;
-        foreach (var s in _surfaces.Where(x => x.Cells > 0 && !x.Named && x.World != null).OrderBy(x => x.Near + (x.Ahead ? 0 : 30)))
-        {
-            if (asked >= NameAsks || !_s.Objects.Spare(SpareUnder)) break;
-            var w = s.World!;
-            if (!w.Prims.TryGetValue(s.Local, out var p)) continue;
-            if (_askedAt.TryGetValue((s.Region, s.Local), out var at) && now - at < 6000) continue;
-            _askedAt[(s.Region, s.Local)] = now;
-            var root = _s.Objects.RootOf(w, p);
-            var both = new List<Primitive>();
-            if (!Named(p)) both.Add(p);
-            if (root.LocalID != p.LocalID && !Named(root)) both.Add(root);
-            if (both.Count == 0) continue;
-            asked += both.Count;
-            var sim = w.Simulator;
-            _ = Task.Run(async () =>
-            {
-                try { await _s.Objects.FetchAsync(w, both, TimeSpan.Zero, CancellationToken.None, sim: sim); } catch (Exception) { }
-            });
-        }
-        if (_askedAt.Count > 4000) _askedAt.Clear();
-    }
-
-    readonly Dictionary<(ulong, uint), long> _askedAt = new();
 
     // --- road cells ----------------------------------------------------------------------------------------------------
 
@@ -1011,10 +1053,16 @@ public sealed class RoadModel
             if (nearest is not { } np) return (new RoadPosition(false, 0, 0, 0, 0, 0, null, null), line, junctions, bends, 0, "no road within 10 m");
             float side = Vector2.Dot(np - car, new Vector2(heading.Y, -heading.X));
             position = new RoadPosition(false, 0, 0, 0, 0, 0, MathF.Sqrt(bestD), side >= 0 ? "right" : "left");
-            start = np;
+            // (traced from the middle of the road's cross-section on the line from her to it, not from its edge: across an
+            // edge cell the narrowest cut runs along the edge's steps, and the trace set off across the road)
+            var into = Vector2.Distance(np, car) > 0.01f ? Vector2.Normalize(np - car) : heading;
+            start = np + into * (Run(np, into, 2 * MaxHalf) / 2);
         }
 
-        var d = Narrowest(start, heading, 60);
+        // (the road's way across the whole half circle, then along it the way nearer her heading: within 60 degrees of it
+        // only, sat across her road in a rez zone, 62 degrees from it, the trace went the other way along it)
+        var d = Narrowest(start, heading, 90);
+        if (Vector2.Dot(d, heading) < 0) d = -d;
         var c = start;
         float along = 0;
         var widths = new List<float>();
@@ -1261,7 +1309,7 @@ public sealed class RoadModel
 
     /// <summary>`road: model ...`, one line: where, where she is on the road, the middle ahead every 4 m, bends and junctions
     /// ahead, how far it's known and why no further, what made the road road, how long it took.</summary>
-    static string Line(RoadSnapshot s, string region)
+    internal static string Line(RoadSnapshot s, string region)
     {
         var sb = new StringBuilder();
         sb.Append(Inv($"in {region} at {s.Car.X:0.0},{s.Car.Y:0.0} heading {Bearings.Norm(90 - MathF.Atan2(s.Heading.Y, s.Heading.X) * 180 / MathF.PI):0}, {s.Speed:0.0} m/s: "));
