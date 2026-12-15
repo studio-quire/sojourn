@@ -4687,6 +4687,38 @@
     "de": "Es wird aus dem Objekt gelöscht.",
     "zh-Hans": "它会从物体中删除。"
   },
+  "Remove {0} items from inside {1}: {2}": {
+    "_": "confirmation title (bold first line on the assistant's panel, the safety gate the person presses confirm on; sentence case, imperative; up to 4 lines); removing several items from an object's contents at once; {0} how many (2 or more), {1} the object's name, {2} the items' names, comma-separated, possibly ending \"and N more\"",
+    "zh": "從 {1} 裡移除 {0} 個物品：{2}",
+    "it": "Rimuovi {0} elementi dall'interno di {1}: {2}",
+    "es": "Quitar {0} ítems de dentro de {1}: {2}",
+    "pt": "Remover {0} itens de dentro de {1}: {2}",
+    "ja": "{1}の中から{0}個のアイテムを取り除く：{2}",
+    "tr": "{1} nesnesinin içinden {0} öğeyi kaldır: {2}",
+    "fr": "Retirer {0} éléments de {1} : {2}",
+    "da": "Fjern {0} ting fra indholdet af {1}: {2}",
+    "ru": "Удалить из {1} предметы ({0}): {2}",
+    "pl": "Usuń z zawartości {1} przedmioty ({0}): {2}",
+    "az": "{1} obyektindən {0} element silinsin: {2}",
+    "de": "{0} Artikel aus {1} entfernen: {2}",
+    "zh-Hans": "从 {1} 里移除 {0} 个物品：{2}"
+  },
+  "They're deleted from the object, not moved to your Trash.": {
+    "_": "confirmation detail (smaller lines under the title, full sentences); several items removed from an object's contents",
+    "zh": "它們會從物件中刪除，不會移到垃圾桶。",
+    "it": "Vengono eliminati dall'oggetto, non spostati nel Cestino.",
+    "es": "Se borran del objeto, no van a tu Papelera.",
+    "pt": "Eles são excluídos do objeto, não vão para a sua Lixeira.",
+    "ja": "オブジェクトから削除され、ごみ箱には移動しません。",
+    "tr": "Nesneden silinirler, Çöpünüze taşınmazlar.",
+    "fr": "Ils sont supprimés de l'objet, pas mis dans votre Corbeille.",
+    "da": "De slettes fra objektet og flyttes ikke til din papirkurv.",
+    "ru": "Предметы удаляются из объекта, а не переносятся в вашу корзину.",
+    "pl": "Zostaną usunięte z obiektu, a nie przeniesione do Twojego Kosza.",
+    "az": "Onlar obyektdən silinir, Səbətinizə köçürülmür.",
+    "de": "Sie werden aus dem Objekt gelöscht, nicht in Ihren Papierkorb verschoben.",
+    "zh-Hans": "它们会从物体中删除，不会移到垃圾桶。"
+  },
   "Move to Trash: {0}": {
     "_": "confirmation title (bold first line on the assistant's panel, the safety gate the person presses confirm on; sentence case, imperative; up to 4 lines); SL inventory; {0} item names, comma-separated",
     "zh": "移到垃圾桶：{0}",

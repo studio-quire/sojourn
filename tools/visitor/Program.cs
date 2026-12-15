@@ -1229,7 +1229,8 @@ static class Program
     /// <summary>A physical kart (an LSL car vehicle) for seated border crossings: its script takes the sitter's keys,
     /// turns physical while sat on, drives forward at up to 10 m/s and steers (or, as a train, drives itself once started);
     /// "kart controls taken" when it has them. "release" from its owner on channel 7134 lets go of them (said in a long
-    /// line, as a train's script says its own news), "take" takes them again, "unsit" stands the sitter up; with restart 1,
+    /// line, as a train's script says its own news), "take" takes them again, "unsit" stands the sitter up, "turn moving"
+    /// has it turn only while it moves ("turn still" back); with restart 1,
     /// crossing into a region it stops and asks for the keys again, as at a sit.</summary>
     static async Task<string> Kart(string rest)
     {
@@ -1276,7 +1277,7 @@ static class Program
             + "integer STEP = " + step + "; float ENDX = " + endx.ToString(System.Globalization.CultureInfo.InvariantCulture) + "; "
             + "integer thr; integer ended; integer nags; integer nagTicks; integer HOVER = " + (hover ? 1 : 0) + "; integer hoverTicks; "
             + "integer LOSE = " + lose + "; integer START = " + start + "; integer QUIET = " + (quiet ? 1 : 0) + "; integer presses; "
-            + "integer RESTART = " + (restart ? 1 : 0) + "; string REG; "
+            + "integer RESTART = " + (restart ? 1 : 0) + "; string REG; integer STILL_NO_TURN; "
             + "default { state_entry() { llSitTarget(<0, 0, 0.75>, ZERO_ROTATION); "
             + "if (HOVER) llSetText(\"Throttle 0%\\nSpeed 0 km/h\", <1, 1, 1>, 1.0); else llSetText(\"\", ZERO_VECTOR, 0); "
             + "K = CONTROL_FWD | CONTROL_BACK | CONTROL_ROT_LEFT | CONTROL_ROT_RIGHT | CONTROL_LEFT | CONTROL_RIGHT; "
@@ -1287,7 +1288,9 @@ static class Program
             + "listen(integer ch, string n, key id, string msg) { if (msg == \"release\") { llReleaseControls(); "
             + "llSay(0, \"kart controls released, as a train's script lets go of its driver when someone else boards and it asks them for permissions instead\"); } "
             + "else if (msg == \"take\" && llAvatarOnSitTarget() != NULL_KEY) llRequestPermissions(llAvatarOnSitTarget(), PERMISSION_TAKE_CONTROLS); "
-            + "else if (msg == \"unsit\" && llAvatarOnSitTarget() != NULL_KEY) llUnSit(llAvatarOnSitTarget()); } "
+            + "else if (msg == \"unsit\" && llAvatarOnSitTarget() != NULL_KEY) llUnSit(llAvatarOnSitTarget()); "
+            // "turn moving": it turns only while moving, as most vehicles do (the blind tester's motorbike)
+            + "else if (msg == \"turn moving\") STILL_NO_TURN = TRUE; else if (msg == \"turn still\") STILL_NO_TURN = FALSE; } "
             + "changed(integer c) { if (c & CHANGED_LINK) { key who = llAvatarOnSitTarget(); "
             + "if (who != NULL_KEY) { llSetStatus(STATUS_PHYSICS, TRUE); llRequestPermissions(who, PERMISSION_TAKE_CONTROLS); if (LOOP != \"\") llLoopSound(LOOP, 1.0); "
             // (restart: the region looked at every 0.2 s while sat on; OpenSim gave the script nothing usable at a crossing)
@@ -1317,7 +1320,8 @@ static class Program
             + "llSetTimerEvent(0.1); llSay(0, \"kart driving\"); } return; } "
             + "vector m = ZERO_VECTOR; if (level & CONTROL_FWD) m.x = 10; if (level & CONTROL_BACK) m.x = -5; "
             + "llSetVehicleVectorParam(VEHICLE_LINEAR_MOTOR_DIRECTION, m); float t = 0; if (level & (CONTROL_ROT_LEFT | CONTROL_LEFT)) t = 1.5; "
-            + "if (level & (CONTROL_ROT_RIGHT | CONTROL_RIGHT)) t = -1.5; llSetVehicleVectorParam(VEHICLE_ANGULAR_MOTOR_DIRECTION, <0, 0, t>); } }");
+            + "if (level & (CONTROL_ROT_RIGHT | CONTROL_RIGHT)) t = -1.5; if (STILL_NO_TURN && llVecMag(llGetVel()) < 0.5) t = 0; "
+            + "llSetVehicleVectorParam(VEHICLE_ANGULAR_MOTOR_DIRECTION, <0, 0, t>); } }");
         int mark = counter;
         client.Inventory.CopyScriptToTask(box.LocalID, script, true);
         client.Objects.DeselectObject(sim, box.LocalID);

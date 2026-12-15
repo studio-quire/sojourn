@@ -645,7 +645,7 @@ public sealed partial class WalkMode
         if (_thr is { } r && (r.Value <= 0 || ThrottleStep > 0))
             _throttleTaps = r.Value <= 0 ? 0 : Math.Clamp((int)MathF.Round(r.Value / ThrottleStep!.Value), 0, MostTaps);
         // the speed announcer won't say "Stopped." again for this stop
-        _lastSpeedTold = 0;
+        _lastSpeedTold = _topSinceTold = 0;
         _speedToldAt = Environment.TickCount64;
         Log($"stop ended ({s.Why}, {s.Edges} presses): {line}");
         Line(line);

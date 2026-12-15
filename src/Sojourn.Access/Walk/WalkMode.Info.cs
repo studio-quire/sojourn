@@ -15,8 +15,7 @@ public sealed partial class WalkMode
     public void Heading()
     {
         if (Me() is not { } b) { Line("Not in a region yet."); return; }
-        double compass = Compass(b.Sitting ? b.Yaw : (Held || _wasHeld ? _yaw : b.Yaw));
-        Line($"Facing {Bearings.Point(compass)}, {Bearings.ToSl(compass)} degrees.");
+        Line(FacingLine(Compass(b.Sitting ? b.Yaw : (Held || _wasHeld ? _yaw : b.Yaw))));
     }
 
     /// <summary>V: how fast and which way: "Walking, 3 m a second, to the north." Seated: the vehicle's. In a seated

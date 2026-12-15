@@ -109,10 +109,12 @@ public sealed partial class MainForm
             ("walk_audience", "At a show, set down among the audience: teleports to someone up on a stage, and their teleport offers"),
             ("access_walk_history", "Walk mode's answers in the chat history"),
         }),
-        new("Driving and trains", "your speed, what's ahead, rail switches and the track's end", new (string, string?)[]
+        new("Driving and trains", "your speed, how far a tap turns what you drive, what's ahead, rail switches and the track's end", new (string, string?)[]
         {
             ("walk_speed", "Speed while driving, said when it changes (V asks)"),
             ("walk_drive_where", "Warnings while driving say where: side or clock"),
+            // (the blind tester's yes: her motorbike's turning, which she couldn't judge)
+            ("walk_drive_turn_step", "Turning what you drive: degrees a tap of Left or Right turns it"),
             ("walk_crossing_seat", "Crossing a border seated: say you're still on your seat"),
             ("walk_vehicle", "Obstacles ahead while driving"),
             ("walk_vehicle_volume", "Driving sounds' volume"),
@@ -559,6 +561,7 @@ public sealed partial class MainForm
         ("access_names", "both") => "display name and username",
         ("access_names", "written") => "display name as written",
         ("access_names", "username") => "username",
+        ("walk_drive_turn_step", "off") => "off, it turns only while the key is down",
         ("access_menu_order", "as seen") => "as seen, top row first, left to right",
         ("access_menu_order", "as listed") => "as the script lists them, bottom row first, as Radegast reads them",
         _ => value.Replace('_', ' '),

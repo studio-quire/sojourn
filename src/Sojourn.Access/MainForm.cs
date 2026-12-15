@@ -791,7 +791,7 @@ public sealed partial class MainForm : Form
         help in its command box: the build commands; new box makes one
         Tab: its settings, then the tab, then the faces
         On a setting, Enter changes it, Right and Left step it; F5 reads them again
-        In content: Enter opens a script or notecard inside it, Space runs or stops a script, Delete removes one, the Applications key: what you can do with one
+        In content: Enter opens a script or notecard inside it, Space marks one, Delete removes what's marked or the one you're on, the Applications key: what you can do with one (a script's Start or Stop running)
         In content, Control+V: what you copied in your inventory put inside (paste in the command box too)
         undo takes back the last change
         Escape: back where Control+B came from

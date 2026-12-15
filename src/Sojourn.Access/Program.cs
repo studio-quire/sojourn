@@ -17,6 +17,8 @@ static class Program
             ApplicationConfiguration.Initialize();
             return Screen.ScreenRestore.Run(args);
         }
+        // the road model run again over a drive's scene from a log (tools/roadreplay.py): no window, no session
+        if (args.Length > 0 && args[0] == Walk.RoadReplay.Arg) return Walk.RoadReplay.Run(args);
         var opt = AccessOptions.Parse(args);
         // WebView2's sound left held quiet by an app that ended without putting it back (a power cut mid-film)
         Screen.ScreenRestore.AtStart(opt.BaseDir);

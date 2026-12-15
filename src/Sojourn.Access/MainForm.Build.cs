@@ -53,9 +53,16 @@ public sealed partial class MainForm
     ContextMenuStrip _contentMenu = null!;
     ContentItem? _contentMenuItem;
 
+    /// <summary>What Space marked in the Content list (by item id), as in the inventory: what Delete and Copy into your
+    /// inventory take, else the focused item. They belong to the prim being edited (another lets go of them) and to the
+    /// list as last read (what's no longer inside is let go of); an action that took them unmarks them. Space marked
+    /// rather than ran a script from one day, when the blind tester pressed it there to mark eleven sounds to take out.</summary>
+    readonly HashSet<UUID> _contentMarked = new();
+
     /// <summary>What's inside a thing, its actions on the Applications key as Objects' and the inventory's are (the blind
     /// tester found how to delete her teleporter's old landmark only by pressing Enter on it): on the item the
-    /// menu was opened on, whatever the list holds by the time she picks.</summary>
+    /// menu was opened on, whatever the list holds by the time she picks; Copy into your inventory and Delete on what's
+    /// marked, if anything is, and saying so.</summary>
     void BuildContentMenu()
     {
         _contentMenu = new ContextMenuStrip { Name = "contentMenu", AccessibleName = "Actions" };
@@ -67,21 +74,29 @@ public sealed partial class MainForm
         }
         var open = Item("&Open", OpenContentAsync);
         var run = Item("&Run", ContentRunAsync);
-        run.ShortcutKeyDisplayString = "Space";
-        var copyOne = Item("&Copy into your inventory", CopyContentAsync);
+        var copyOne = Item("&Copy into your inventory", CopyChosenContentAsync);
         // (the viewer's Copy to Inventory, in its Open window: the blind tester copied thirteen sounds one by one)
         Item("Copy &all into your inventory", _ => CopyAllContentAsync());
         var paste = Item("&Paste what you copied", _ => PasteIntoContentAsync());
         paste.ShortcutKeyDisplayString = "Control+V";
-        Item("De&lete", RemoveContentAsync);
+        var delete = Item("De&lete", RemoveChosenContentAsync);
+        var unmark = Item("&Unmark all", _ => { UnmarkContents(); Reader?.Answer("Nothing marked.", keep: false); return Task.CompletedTask; });
         _contentMenu.Opening += (_, e) =>
         {
             if ((_contentMenuItem = _buildRows.FocusedItem?.Tag as ContentItem) is not { } c) { e.Cancel = true; return; }
             open.Visible = c.Running != null || c.Type == "notecard";
             run.Visible = c.Running != null;
             run.Text = c.Running == true ? "Stop &running" : "Start &running";
+            var marked = ContentMarked();
             // a no-copy item leaves the object: said before she picks it, as the viewer warns before moving one
-            copyOne.Text = c.Out == "move" ? "&Move into your inventory (it's no-copy)" : "&Copy into your inventory";
+            copyOne.Text = marked.Count switch
+            {
+                0 => c.Out == "move" ? "&Move into your inventory (it's no-copy)" : "&Copy into your inventory",
+                1 => marked[0].Out == "move" ? "&Move the marked one into your inventory (it's no-copy)" : "&Copy the marked one into your inventory",
+                var n => $"&Copy the {n} marked into your inventory",
+            };
+            delete.Text = marked.Count switch { 0 => "De&lete", 1 => "De&lete the marked one", var n => $"De&lete the {n} marked" };
+            unmark.Visible = marked.Count > 0;
             paste.Visible = _invClip.Count > 0;
         };
         KeysOn(_contentMenu, ("&Open", "Enter"), ("De&lete", "Delete"));
@@ -247,7 +262,7 @@ public sealed partial class MainForm
     /// part is asked for.</summary>
     void SetBuildTarget(UUID id, int? face = null, bool onePart = false)
     {
-        if (id != _buildId) { _buildShapes = null; _buildShapesOf = UUID.Zero; }
+        if (id != _buildId) { _buildShapes = null; _buildShapesOf = UUID.Zero; _contentMarked.Clear(); }
         if (id != _buildId || onePart != _buildOnePart) _buildWhere = null;
         _buildId = id;
         _buildFace = face;
@@ -613,7 +628,8 @@ public sealed partial class MainForm
         if (tab == "Content")
         {
             var contents = await ContentsAsync();
-            items = contents == null ? new() : contents.Select(c => (ContentWords(c), "item:" + c.Id, (object)c)).ToList();
+            if (contents != null) _contentMarked.IntersectWith(contents.Select(c => c.Id));
+            items = contents == null ? new() : contents.Select(c => (ContentRowWords(c), "item:" + c.Id, (object)c)).ToList();
             _buildRows.AccessibleName = (l.Whole ? $"Contents of the root of {l.RootName}" : $"Contents of {l.Name}") + (l.WornOn is { } on ? $", worn on {on}" : "");
             bool mayChange = (Host!.Session.State.PrimFlagsOf(l.P) & PrimFlags.ObjectModify) != 0;
             RowsInto(_buildRows, items, contents == null ? "Its contents couldn't be read."
@@ -686,8 +702,8 @@ public sealed partial class MainForm
         if (item?.Tag is ContentItem c)
         {
             if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; _ = GuardedAsync(() => ContentEnterAsync(c), c.Name); }
-            else if (e.KeyCode == Keys.Space && c.Running != null) { e.Handled = e.SuppressKeyPress = true; _ = GuardedAsync(() => ContentRunAsync(c), c.Name); }
-            else if (e.KeyCode == Keys.Delete) { e.Handled = e.SuppressKeyPress = true; _ = GuardedAsync(() => RemoveContentAsync(c), c.Name); }
+            else if (e.KeyData == Keys.Space) { e.Handled = e.SuppressKeyPress = true; ToggleContentMark(item, c); }
+            else if (e.KeyCode == Keys.Delete) { e.Handled = e.SuppressKeyPress = true; _ = GuardedAsync(() => RemoveChosenContentAsync(c), c.Name); }
             return;
         }
         if (item?.Tag is not BuildRow r || e.Control || e.Alt) return;
@@ -1727,30 +1743,106 @@ public sealed partial class MainForm
     static string ContentWords(ContentItem c) => $"{c.Name}, {c.Type}{(c.Running is { } r ? r ? ", running" : ", not running" : "")}"
         + c.Out switch { "move" => ", no-copy", "no" => ", not yours to copy", _ => "" };
 
+    /// <summary>A row's words: "Bell, sound, marked".</summary>
+    string ContentRowWords(ContentItem c) => ContentWords(c) + (_contentMarked.Contains(c.Id) ? ", marked" : "");
+
+    /// <summary>The marked items the list shows, in its order.</summary>
+    List<ContentItem> ContentMarked() => _buildRows.Items.Cast<ListViewItem>().Select(i => i.Tag).OfType<ContentItem>()
+        .Where(c => _contentMarked.Contains(c.Id)).ToList();
+
+    /// <summary>Space: the item marked, or unmarked; how many are marked said, as in the inventory.</summary>
+    void ToggleContentMark(ListViewItem row, ContentItem c)
+    {
+        if (!_contentMarked.Remove(c.Id)) _contentMarked.Add(c.Id);
+        row.Text = ContentRowWords(c);
+        int n = ContentMarked().Count;
+        Reader?.Answer(n == 0 ? "Nothing marked." : $"{n} marked.", keep: false);
+    }
+
+    void UnmarkContents()
+    {
+        if (_contentMarked.Count == 0) return;
+        _contentMarked.Clear();
+        foreach (ListViewItem row in _buildRows.Items)
+            if (row.Tag is ContentItem c && row.Text != ContentWords(c)) row.Text = ContentWords(c);
+    }
+
     /// <summary>Enter on what's inside: a script or notecard opened to read and change, anything else said.</summary>
     async Task ContentEnterAsync(ContentItem c)
     {
         if (c.Running != null || c.Type == "notecard") { await OpenContentAsync(c); return; }
         var take = c.Out == "move" ? "Move into your inventory takes it out of the object, as it's no-copy"
             : c.Out == "no" ? "Copy into your inventory says why it can't come" : "Copy into your inventory puts a copy there";
-        Answer($"{ContentWords(c)}. The Applications key has what you can do with it: {take}, Copy all copies everything inside, Delete removes it.");
+        Answer($"{ContentRowWords(c)}. The Applications key has what you can do with it: {take}, Copy all copies everything inside, Delete removes it. "
+            + "Space marks it, to copy or remove several at once.");
     }
 
-    /// <summary>A script's running switch (Space).</summary>
+    /// <summary>A script's running switch (the menu's Start or Stop running). Its row changes before it's said, so the menu
+    /// opened on hearing it offers the other way: read again only after, it had offered the same switch again (the scripts
+    /// test step's second press, in full runs, 2026-12-07 and 12-09).</summary>
     async Task ContentRunAsync(ContentItem c)
     {
         if (c.Running is not { } running) return;
         var r = await _ops.DoAsync("TesselBuild", "script", new JsonObject { ["id"] = _buildId.ToString(), ["item_id"] = c.Id.ToString(), ["running"] = !running });
-        Answer(PersonOps.Error(r) is { } e ? $"Not changed: {Theirs(e)}" : $"{c.Name}: {(!running ? "running" : "not running")}.");
+        if (PersonOps.Error(r) is { } e) Answer($"Not changed: {Theirs(e)}");
+        else
+        {
+            if (_buildRows.Items.Cast<ListViewItem>().FirstOrDefault(i => i.Tag is ContentItem x && x.Id == c.Id) is { } row)
+            {
+                var now = c with { Running = !running };
+                row.Tag = now;
+                row.Text = ContentRowWords(now);
+            }
+            Answer($"{c.Name}: {(!running ? "running" : "not running")}.");
+        }
         await ShowBuildRowsAsync();
     }
 
-    async Task RemoveContentAsync(ContentItem c)
+    /// <summary>Delete (and the menu's): what's marked, else the item she's on.</summary>
+    async Task RemoveChosenContentAsync(ContentItem focused)
     {
-        if (await ConfirmedAsync("TesselBuild", "removeFromContents", new JsonObject { ["id"] = _buildId.ToString(), ["item_id"] = c.Id.ToString() }) is not { } r) return;
-        Answer(PersonOps.Error(r) is { } e ? $"Not removed: {Theirs(e)}" : $"Removed {c.Name} from it.");
+        var marked = ContentMarked();
+        if (marked.Count > 1) await RemoveContentsAsync(marked);
+        else if (await RemoveContentAsync(marked.Count == 1 ? marked[0] : focused) && marked.Count == 1) UnmarkContents();
+    }
+
+    /// <summary>One thing removed from inside, through her confirmation; whether it went.</summary>
+    async Task<bool> RemoveContentAsync(ContentItem c)
+    {
+        if (await ConfirmedAsync("TesselBuild", "removeFromContents", new JsonObject { ["id"] = _buildId.ToString(), ["item_id"] = c.Id.ToString() }) is not { } r) return false;
+        var error = PersonOps.Error(r);
+        Answer(error is { } e ? $"Not removed: {Theirs(e)}" : $"Removed {c.Name} from it.");
+        await ShowBuildRowsAsync();
+        return error == null;
+    }
+
+    /// <summary>The marked things removed together (the blind tester put eleven sounds in twice, and each Delete was its own
+    /// confirmation and wait): one confirmation naming how many and which, the op's one wait for the listing,
+    /// one answer saying how many went and any that didn't.</summary>
+    async Task RemoveContentsAsync(List<ContentItem> items)
+    {
+        var holder = ContentHolder();
+        var args = new JsonObject
+        {
+            ["id"] = _buildId.ToString(), ["item_ids"] = new JsonArray(items.Select(c => (JsonNode)c.Id.ToString()).ToArray()),
+        };
+        if (await ConfirmedAsync("TesselBuild", "removeFromContents", args) is not { } r) return;
+        if (PersonOps.Error(r) is { } e) { Answer($"Not removed: {Theirs(e)}"); return; }
+        int removed = ContentNames(r["removed"]).Count;
+        var still = ContentNames(r["still_there"]);
+        int notInside = (r["not_inside"] as JsonArray)?.Count ?? 0;
+        var said = new List<string>
+        {
+            removed == items.Count ? $"Removed {removed} items from inside {holder}." : $"Removed {removed} of the {items.Count} items from inside {holder}.",
+        };
+        if (still.Count > 0) said.Add($"Still inside after 10 seconds: {FewNames(still)}. F5 reads what's inside again.");
+        if (notInside > 0) said.Add(notInside == 1 ? "One wasn't inside any more." : $"{notInside} weren't inside any more.");
+        Answer(string.Join(" ", said));
+        UnmarkContents();
         await ShowBuildRowsAsync();
     }
+
+    static string FewNames(List<string> n) => n.Count <= 6 ? AndList(n) : $"{string.Join(", ", n.Take(5))} and {n.Count - 5} more";
 
     async Task RemoveContentNamedAsync(string name)
     {
@@ -1781,6 +1873,46 @@ public sealed partial class MainForm
         if (moved && BuildTabName == "Content") await ShowBuildRowsAsync();
     }
 
+    /// <summary>Copy into your inventory (the menu's): what's marked, else the item she's on.</summary>
+    async Task CopyChosenContentAsync(ContentItem focused)
+    {
+        var marked = ContentMarked();
+        if (marked.Count > 1) { await CopyContentsAsync(marked); return; }
+        await CopyContentAsync(marked.Count == 1 ? marked[0] : focused);
+        if (marked.Count == 1) UnmarkContents();
+    }
+
+    /// <summary>The marked things copied into her inventory together, each into the folder for its type as one is: sent
+    /// at once and said once, with how many came and where, then as Copy all says them: what stayed inside as no-copy,
+    /// what she may not take, what hadn't come.</summary>
+    async Task CopyContentsAsync(List<ContentItem> items)
+    {
+        var holder = ContentHolder();
+        Answer($"Copying {items.Count} items from inside {holder} into your inventory.");
+        var r = await _ops.DoAsync("TesselBuild", "copyFromContents", new JsonObject
+        {
+            ["id"] = _buildId.ToString(), ["item_ids"] = new JsonArray(items.Select(c => (JsonNode)c.Id.ToString()).ToArray()),
+        });
+        if (PersonOps.Error(r) is { } e) { Answer($"Not copied: {Theirs(e)}"); return; }
+        var copied = (r["copied"] as JsonArray ?? new()).OfType<JsonObject>().ToList();
+        var words = new List<string>();
+        if (copied.Count > 0)
+        {
+            var many = copied.Count == items.Count ? $"the {items.Count} items" : $"{copied.Count} of the {items.Count} items";
+            var into = copied.GroupBy(o => o.Str("folder") ?? "").Select(g => (Folder: g.Key, Count: g.Count())).ToList();
+            static string Where(string folder) => folder.Length > 0 ? $"your {folder} folder" : "your inventory";
+            words.Add(into.Count == 1 ? $"Copied {many} into {Where(into[0].Folder)}."
+                : $"Copied {many}: {AndList(into.Select(g => $"{g.Count} into {Where(g.Folder)}").ToList())}.");
+        }
+        else words.Add("Nothing copied.");
+        words.AddRange(ContentLeftWords(r, holder, copied.Count > 0));
+        int notInside = (r["not_inside"] as JsonArray)?.Count ?? 0;
+        if (notInside > 0) words.Add(notInside == 1 ? "One wasn't inside any more." : $"{notInside} weren't inside any more.");
+        Answer(string.Join(" ", words));
+        UnmarkContents();
+        RefreshInventory(copied.Select(o => UUID.TryParse(o.Str("folder_id"), out var f) ? f : UUID.Zero).Where(f => f != UUID.Zero).Distinct().ToArray());
+    }
+
     /// <summary>The prim whose contents the list shows, by name.</summary>
     string ContentHolder() => Host?.Session.Region?.PrimById(_buildId)?.Properties?.Name is { Length: > 0 } n ? n : "the object";
 
@@ -1806,14 +1938,13 @@ public sealed partial class MainForm
         if (Store?.RootFolder is { } root) RefreshInventory(root.UUID);
     }
 
+    static List<string> ContentNames(JsonNode? n) => (n as JsonArray)?.OfType<JsonObject>().Select(o => o.Str("name") ?? "item").ToList() ?? new();
+
     static string CopiedAllWords(JsonObject r, string holder)
     {
-        static List<string> Names(JsonNode? n) => (n as JsonArray)?.OfType<JsonObject>().Select(o => o.Str("name") ?? "item").ToList() ?? new();
-        static string Few(List<string> n) => n.Count <= 6 ? AndList(n) : $"{string.Join(", ", n.Take(5))} and {n.Count - 5} more";
         int count = r["count"] is JsonValue cv && cv.TryGetValue<int>(out var cn) ? cn : 0;
-        var came = Names(r["copied"]).Count + Names(r["moved"]).Count;
-        var left = Names(r["left"]);
-        var missing = Names(r["missing"]);
+        var came = ContentNames(r["copied"]).Count + ContentNames(r["moved"]).Count;
+        var missing = ContentNames(r["missing"]);
         var words = new List<string>();
         if (count == 0) return $"Nothing inside {holder} to copy.";
         if (came > 0 || missing.Count > 0)
@@ -1827,18 +1958,29 @@ public sealed partial class MainForm
                 words.Add(others == 1 ? "Another folder there has that name too; this one is the newest." : $"{others} other folders there have that name too; this one is the newest.");
         }
         else words.Add("Nothing copied.");
+        words.AddRange(ContentLeftWords(r, holder, came > 0));
+        return string.Join(" ", words);
+    }
+
+    /// <summary>What a copy out of an object left behind, said after what came: no-copy things left inside (and what takes
+    /// one out), what she may not take and why, what hadn't come yet.</summary>
+    static List<string> ContentLeftWords(JsonObject r, string holder, bool cameAny)
+    {
+        var words = new List<string>();
+        var left = ContentNames(r["left"]);
+        var missing = ContentNames(r["missing"]);
         if (left.Count > 0)
-            words.Add($"Left inside, as {(left.Count == 1 ? "it's" : "they're")} no-copy and would move out of {holder}: {Few(left)}. "
+            words.Add($"Left inside, as {(left.Count == 1 ? "it's" : "they're")} no-copy and would move out of {holder}: {FewNames(left)}. "
                 + "Move into your inventory, on one in this list, takes it out.");
         foreach (var g in (r["refused"] as JsonArray ?? new()).OfType<JsonObject>().GroupBy(o => o.Str("why") ?? "you may not"))
         {
             var n = g.Select(o => o.Str("name") ?? "item").ToList();
-            words.Add($"Not copied, {Few(n)}: {g.Key}.");
+            words.Add($"Not copied, {FewNames(n)}: {g.Key}.");
         }
         if (missing.Count > 0)
-            words.Add($"{Few(missing)} hadn't come {(came > 0 ? "10 seconds after the rest" : "after 10 seconds")}; {(missing.Count == 1 ? "it" : "they")} may still, "
+            words.Add($"{FewNames(missing)} hadn't come {(cameAny ? "10 seconds after the rest" : "after 10 seconds")}; {(missing.Count == 1 ? "it" : "they")} may still, "
                 + "so look in the folder before copying again.");
-        return string.Join(" ", words);
+        return words;
     }
 
     /// <summary>What she copied or cut in the inventory (Control+C or Control+X there) put inside what she's editing:

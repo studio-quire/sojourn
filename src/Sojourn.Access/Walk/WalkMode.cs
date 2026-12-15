@@ -314,6 +314,7 @@ public sealed partial class WalkMode
         AirTick(b, now);
         ConvoyTick(b, now);
         RouteEndTick(now);
+        SeatTurnTick(b, now);
         Drive(b, dt, now);
         Steps(b, dt);
         Distance(b, now);

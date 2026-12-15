@@ -336,6 +336,7 @@ public sealed class ContentsOps
     {
         var c = C;
         var prim = Prim(a);
+        if (a.UuidList("item_ids") is { Count: > 0 } ids) return await CopySeveralOutAsync(c, prim, ids, a, ct);
         var item = await TaskItemAsync(prim, a, ct);
         var (how, why) = Out(prim, item);
         if (how == CopyOut.No) throw new LeapError($"{why}, so {item.Name} can't come out");
@@ -379,6 +380,110 @@ public sealed class ContentsOps
             c.Inventory.ItemReceived -= OnItem;
             c.Inventory.TaskItemReceived -= OnTask;
         }
+    }
+
+    /// <summary>
+    /// Several items out of the prim at once (Sojourn Access's marked ones), each into the folder for its type unless
+    /// folder_id says, as one is: all sent together and the replies waited for together, until every one has come or none
+    /// has for `timeout` seconds (10); then what hasn't is looked for in its folder on the grid. Which came is matched by
+    /// folder, type and name (the copy keeps them), then folder and type. As copyAllFromContents has them: a no-copy item
+    /// in an object of mine stays inside unless move: true (copying it would move it out), one the rule refuses isn't
+    /// sent but listed with why; and one no longer inside is listed as such.
+    /// </summary>
+    async Task<JsonObject> CopySeveralOutAsync(GridClient c, Primitive prim, List<UUID> ids, JsonObject a, CancellationToken ct)
+    {
+        var listed = await ListAsync(prim, ct);
+        bool move = a.Bool("move", false);
+        var send = new List<(InventoryItem It, CopyOut How, UUID Folder)>();
+        var left = new JsonArray();
+        var refused = new JsonArray();
+        var notInside = new JsonArray();
+        foreach (var id in ids.Distinct())
+        {
+            if (listed.FirstOrDefault(i => i.UUID == id) is not { } it) { notInside.Add(id.ToString()); continue; }
+            var (how, why) = Out(prim, it);
+            if (how == CopyOut.No) refused.Add(Brief(it, why!));
+            else if (how == CopyOut.Move && !move) left.Add(Brief(it, "no-copy: copying it would move it out of the object"));
+            else send.Add((it, how, a.Uuid("folder_id") ?? _s.Inventory.FolderFor(InventoryOps.FolderForAsset(it.AssetType))));
+        }
+        var o = new JsonObject
+        {
+            ["id"] = prim.ID.ToString(), ["name"] = prim.Properties?.Name ?? "", ["count"] = ids.Distinct().Count(),
+            ["left"] = left, ["refused"] = refused,
+        };
+        if (notInside.Count > 0) o["not_inside"] = notInside;
+        if (send.Count == 0)
+        {
+            o["copied"] = new JsonArray();
+            return o;
+        }
+
+        var before = new Dictionary<UUID, HashSet<UUID>>();
+        foreach (var f in send.Select(s => s.Folder).Distinct())
+        {
+            await _s.Inventory.EnsureLoadedAsync(f, ct);
+            before[f] = c.Inventory.Store!.GetContents(f).Select(n => n.UUID).ToHashSet();
+        }
+        var arrived = new ConcurrentDictionary<UUID, UUID>();   // the new item, the folder it came into
+        var came = new SemaphoreSlim(0);
+        void Got(UUID id, UUID into)
+        {
+            if (before.TryGetValue(into, out var b) && !b.Contains(id) && arrived.TryAdd(id, into)) came.Release();
+        }
+        void OnItem(object? _, ItemReceivedEventArgs e) => Got(e.Item.UUID, e.Item.ParentUUID);
+        void OnTask(object? _, TaskItemReceivedEventArgs e) => Got(e.ItemID, e.FolderID);
+        c.Inventory.ItemReceived += OnItem;
+        c.Inventory.TaskItemReceived += OnTask;
+        try
+        {
+            var sim = c.Network.CurrentSim!;
+            foreach (var s in send) c.Inventory.MoveTaskInventory(prim.LocalID, s.It.UUID, s.Folder, sim);
+            var quiet = TimeSpan.FromSeconds(a.Num("timeout", 10));
+            var end = DateTime.UtcNow + TimeSpan.FromSeconds(60) + TimeSpan.FromMilliseconds(100 * send.Count);
+            while (arrived.Count < send.Count && DateTime.UtcNow < end)
+                if (!await came.WaitAsync(quiet, ct)) break;
+        }
+        finally
+        {
+            c.Inventory.ItemReceived -= OnItem;
+            c.Inventory.TaskItemReceived -= OnTask;
+        }
+        // replies that slipped past the events: the folders as the grid has them
+        if (arrived.Count < send.Count)
+            foreach (var f in before.Keys)
+                foreach (var got in (await c.Inventory.FolderContentsAsync(f, c.Self.AgentID, false, true, InventorySortOrder.ByDate, ct)).OfType<InventoryItem>())
+                    if (!before[f].Contains(got.UUID)) arrived.TryAdd(got.UUID, f);
+
+        var waiting = send.ToList();
+        var news = new List<(UUID Id, InventoryItem Got, UUID Folder)>();
+        foreach (var (id, f) in arrived)
+        {
+            InventoryItem? got = _s.Inventory.Node(id) as InventoryItem;
+            if (got is null)
+                try { got = await _s.Inventory.ItemAsync(id, ct); }
+                catch (Exception) when (!ct.IsCancellationRequested) { }   // (said as missing: they may look in the folder)
+            if (got is not null) news.Add((id, got, f));
+        }
+        var copied = new JsonArray();
+        foreach (bool byName in new[] { true, false })
+            foreach (var n in news.ToList())
+            {
+                int at = waiting.FindIndex(w => w.Folder == n.Folder && w.It.AssetType == n.Got.AssetType && (!byName || w.It.Name == n.Got.Name));
+                if (at < 0) continue;
+                var w = waiting[at];
+                waiting.RemoveAt(at);
+                news.Remove(n);
+                var j = Brief(w.It);
+                j["item_id"] = n.Id.ToString();
+                j["from"] = w.It.UUID.ToString();
+                j["folder_id"] = n.Folder.ToString();
+                if (_s.Inventory.Node(n.Folder) is InventoryFolder fo) j["folder"] = fo.Name;
+                if (w.How == CopyOut.Move) j["moved"] = true;
+                copied.Add(j);
+            }
+        o["copied"] = copied;
+        if (waiting.Count > 0) o["missing"] = new JsonArray(waiting.Select(w => (JsonNode)Brief(w.It)).ToArray());
+        return o;
     }
 
     /// <summary>
@@ -572,10 +677,19 @@ public sealed class ContentsOps
         }
     }
 
+    /// <summary>For the confirmation: the items of item_ids still inside the prim, by name.</summary>
+    public async Task<(Primitive Prim, List<InventoryItem> Items)> ResolveSeveralAsync(JsonObject a, CancellationToken ct)
+    {
+        var prim = Prim(a);
+        var ids = a.UuidList("item_ids").ToHashSet();
+        return (prim, (await ListAsync(prim, ct)).Where(i => ids.Contains(i.UUID)).OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList());
+    }
+
     public async Task<JsonObject> RemoveAsync(JsonObject a, CancellationToken ct)
     {
         var c = C;
         var prim = Prim(a);
+        if (a.UuidList("item_ids") is { Count: > 0 } ids) return await RemoveSeveralAsync(c, prim, ids, ct);
         var item = await TaskItemAsync(prim, a, ct);
         c.Inventory.RemoveTaskInventory(prim.LocalID, item.UUID, c.Network.CurrentSim!);
         var end = DateTime.UtcNow + TimeSpan.FromSeconds(10);
@@ -586,6 +700,43 @@ public sealed class ContentsOps
                 return new JsonObject { ["removed"] = item.UUID.ToString(), ["name"] = item.Name };
         }
         throw new LeapError($"{item.Name} is still there (removing needs modify rights on the object)");
+    }
+
+    /// <summary>
+    /// Several items deleted from the prim at once, as the viewer's Content tab deletes a selection (LLTaskInvFVBridge's
+    /// removeBatch: a RemoveTaskInventory for each, sent together), then one wait of up to 10 s for the listing to show
+    /// them gone, rather than one wait each (Sojourn Access's marked items: the blind tester had 22 to take out). What went, what's still there and what wasn't inside any more are listed; none gone is an error.
+    /// </summary>
+    async Task<JsonObject> RemoveSeveralAsync(GridClient c, Primitive prim, List<UUID> ids, CancellationToken ct)
+    {
+        var listed = await ListAsync(prim, ct);
+        var found = listed.Where(i => ids.Contains(i.UUID)).ToList();
+        var notInside = ids.Distinct().Where(id => listed.All(i => i.UUID != id)).ToList();
+        if (found.Count == 0)
+            throw new LeapError(ids.Count == 1 ? $"no item {ids[0]} in that object" : "none of those items is in that object any more");
+        var sim = c.Network.CurrentSim!;
+        foreach (var it in found) c.Inventory.RemoveTaskInventory(prim.LocalID, it.UUID, sim);
+        var left = found;
+        var end = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (DateTime.UtcNow < end)
+        {
+            await Task.Delay(500, ct);
+            var now = (await ListAsync(prim, ct)).Select(i => i.UUID).ToHashSet();
+            left = found.Where(i => now.Contains(i.UUID)).ToList();
+            if (left.Count == 0) break;
+        }
+        if (left.Count == found.Count)
+            throw new LeapError((found.Count == 1 ? $"{found[0].Name} is" : $"all {found.Count} are") + " still there (removing needs modify rights on the object)");
+        static JsonArray Named(IEnumerable<InventoryItem> items) =>
+            new(items.Select(i => (JsonNode)new JsonObject { ["item_id"] = i.UUID.ToString(), ["name"] = i.Name }).ToArray());
+        var o = new JsonObject { ["id"] = prim.ID.ToString(), ["removed"] = Named(found.Except(left)) };
+        if (left.Count > 0)
+        {
+            o["still_there"] = Named(left);
+            o["note"] = "still there after 10 s (removing needs modify rights on the object)";
+        }
+        if (notInside.Count > 0) o["not_inside"] = new JsonArray(notInside.Select(id => (JsonNode)id.ToString()).ToArray());
+        return o;
     }
 
     /// <summary>A script's running state; set it with running, restart it with reset.</summary>

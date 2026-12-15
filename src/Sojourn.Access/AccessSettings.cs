@@ -229,6 +229,10 @@ public sealed class AccessSettings
     /// <summary>How a warning while driving says where the thing is: side ("on the right", the default) or clock ("one
     /// o'clock"); the blind tester asked for the side and suggested the choice.</summary>
     public bool WalkDriveClock => Walk.TryGetValue("drive_where", out var v) && v == "clock";
+    /// <summary>Degrees a tap of Left or Right turns a vehicle she drives (Walk/WalkMode.SeatTurn.cs); 0: off, a tap only
+    /// a short press of its turn, as before (the blind tester's yes, #688).</summary>
+    public double WalkDriveTurnStep => Walk.TryGetValue("drive_turn_step", out var v)
+        ? (v == "off" ? 0 : double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)) : 22.5;
     public bool WalkTeleportFallback => !Walk.TryGetValue("teleport_fallback", out var v) || v == "on";
     /// <summary>A seated crossing that held says the seat too ("Now in Region 32, still on Yule Flyer."); off, the region's
     /// name alone, the seat said only when the crossing went wrong (the blind tester's ask, #420).</summary>
@@ -428,6 +432,13 @@ public sealed class AccessSettings
             + "is as a side (\"on the right\", \"ahead\") or as a clock position (\"one o'clock\")", string.Join(", ", driveWhere),
             () => WalkDriveClock ? "clock" : "side",
             SettingsApi.Choice("walk_drive_where", driveWhere, i => { Walk["drive_where"] = driveWhere[i]; Save(); changed(); })));
+        string[] driveSteps = { "off", "22.5", "45" };
+        api.Add("walk_drive_turn_step", new SettingsApi.Setting("access", "Sojourn Access walk mode: driving something whose script "
+            + "has your keys (not on rails), degrees a tap of Left or Right turns it: the turn held for you until it faces the next "
+            + "point that far round the compass, then where it faces said; held, it turns while the key is down. off: a tap turns it "
+            + "only while the key is down, as before", string.Join(", ", driveSteps),
+            () => Walk.TryGetValue("drive_turn_step", out var v) ? v : "22.5",
+            SettingsApi.Choice("walk_drive_turn_step", driveSteps, i => { Walk["drive_turn_step"] = driveSteps[i]; Save(); changed(); })));
         api.Add("walk_crossing_seat", new SettingsApi.Setting("access", "Sojourn Access: crossing a border seated, also say you're "
             + "still on your seat (\"Now in Region 32, still on Yule Flyer.\"); off, only the region's name, and the seat only when the "
             + "crossing left you standing or unsure", "on, off", () => WalkCrossingSeat,
