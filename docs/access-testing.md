@@ -380,11 +380,26 @@ docstring with its checks in full):
   nothing selected said; a filter hiding it cleared by Control+Shift+P; a pal's pointing claimed as the visitor's (printed:
   the local grid passes it on); Stop hearing on the menu, then nothing said; `//pointing NAME` saying the last minute's,
   `//pointing`, `//pointing off`.
-- **media nearby: screens and web pages** (`ACCESS_STEPS=media nearby`; under a minute, no renderer needed): the visitor's
-  screens (`media NAME X Y Z URL...`, `mediaurl ID URL...`): the log's sites without the address's key, Alt+Shift+8's lines, Open
-  on the menu, a page changing and one coming on after a touch said, `//media` and `//media open`, Alt+7's mark, the assistant's list
-  and confirmed open; with `python tools/media.py fixtures` on the grid, the parcel's media and the 100 m range. No
-  browser comes up (`SOJOURN_NO_BROWSER`), and no page is loaded, so the sites are made up.
+- **media nearby: screens and web pages** (`ACCESS_STEPS=media nearby`; about a minute, no renderer needed): the visitor's
+  screens (`media NAME X Y Z URL...`, `mediaurl ID URL...`): the log's sites without the address's key, Alt+Shift+8's lines, the
+  menu leading with Play it here then Open, Open on O, a page changing and one coming on after a touch said, `//media` and
+  `//media open`, Alt+7's mark, the assistant's list and confirmed open; with `python tools/media.py fixtures` on the grid,
+  the parcel's media, its line's menu and the 100 m range. No browser comes up (`SOJOURN_NO_BROWSER`), and no page is
+  loaded, so the sites are made up.
+- **a screen played here** (`ACCESS_STEPS=screen played`; about a minute, no renderer needed; starts `tools/media.py`'s
+  test site itself unless `serve` is up; ffmpeg makes its video once): the visitor's screen 5 m to her right showing the
+  site's `screen.mp4` (H.264 and AAC, a 19 kHz tone at -50 dBFS, so nothing anyone could hear leaves the PC's speakers
+  even if WebView2's own output weren't held quiet). Play it here on its menu, said with F8 and Shift+F8; the app's
+  `SojournMedia status`: its sound captured, the page heard; the marker of WebView2's sound held while it plays; the
+  tone in `heard.wav` from her right (19 kHz: the head model's shadow makes the sides far apart); the log naming it and
+  its site, not the address's key, not the app's own navigations as her presses, no "didn't load" for a video whose
+  player cuts its navigation off; ", playing here" on its line. The screen going on to `screen.html`: followed and said,
+  its title said. F8: the focus in its page (a Pane named for its title), its Press me button found by UI Automation in
+  the app's window, F8 posted into the page bringing her back to Say. `//media stop`: said, nothing plays, the marker gone,
+  the tone gone. The assistant's play asking her first, playing once confirmed; Shift+F8 stopping it; `//media play
+  NAME`; a teleport stopping it, said; the screen taken away stopping it, said. Not reached: a real screen reader in the
+  page; the watcher putting WebView2's sound back after a kill (checked by hand, 2026-12-14: `--screen-restore` on a
+  marker left by a dead process, then a new WebView2's session at full).
 - **pointing at something herself** (`ACCESS_STEPS=pointing at something`; about 2 minutes, no renderer needed): the visitor's box behind her
   and a `treasure` chest; Point at on Objects' menu, a UI Automation invoke of it refused and nothing sent; Control+P turning her
   to face the box, said, the visitor's `effects` (its `camera on`, or the region holds back beams) getting a PointAt and a

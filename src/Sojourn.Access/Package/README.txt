@@ -39,6 +39,7 @@ Control+Tab: the next conversation.
 Control+N: the newest notice (menus, offers, questions); 1 to 9, 0, minus and equals press its buttons.
 Control+Shift+H: teleport home.
 F3: walk mode. The arrows walk and turn, with a sound for each step and spoken warnings. Escape leaves it.
+F8: into the page of a screen playing here, and back; Shift+F8 stops it.
 F4 held: talk in voice chat.
 F6: mute what's read out, and again to turn it back on.
 Control+R repeats the last thing read out; Control+1 to Control+9 read the last nine messages, 1 the newest.
@@ -49,6 +50,12 @@ Sound
 World sounds and the parcel's music start quieter than in other viewers, so they don't drown your screen reader. Alt+0 (settings), in the Sounds group, changes their levels.
 
 If Sojourn Access says at login that sounds can't play because Windows' media features are missing, your Windows is an N edition, which leaves them out. Add them, then restart Sojourn Access. On Windows 11: Settings, System, Optional features, View features, then Media Feature Pack. On Windows 10: Settings, Apps, Apps and features, Optional features, Add a feature, then Media Feature Pack. Without them everything works but sound: no world sounds, music, voice chat or walk mode's sounds.
+
+Screens and films
+
+Alt+Shift+8 lists the screens near you that show a web page or a video (a cinema's screen, a club's TV). On one, Enter, then Play it here, plays it in Sojourn Access, its sound coming from where the screen is and fading as you walk away. F8 goes into its page, where your screen reader reads its buttons as in a browser, and F8 again comes back. Shift+F8 stops it. Open its web page in your browser, on the same menu, opens it there instead.
+
+Playing here uses Microsoft Edge WebView2, which is part of Windows 11 and of most Windows 10 PCs. If yours doesn't have it, Sojourn Access says so when you play a screen, and Open its web page in your browser still works. Microsoft's site has it to install: search for WebView2 Runtime.
 
 If your graphics can't run it
 

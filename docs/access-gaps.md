@@ -37,11 +37,15 @@ Sizes as in viewer-gaps: S a day or less, M a few days, L a week or more, for on
 
 ### 25. Media on a prim and parcel video: hearing a film with others (asked for, beyond Radegast)
 Her friend, 2026-12-09 (`docs/access.md` > Watching films). Built 2026-12-10: the screens around her are listed
-(Alt+Shift+8), said (`//media`) and opened in her own browser, where her screen reader reads the page's buttons and the
-browser has the codecs our CEF lacks; why not in the app is in `docs/access-app.md` > Screens and web pages. Left:
-- Whether the pages at Seanchai Cinema work in a plain browser (a page could be made for viewers only): her word, or a
-  log naming its site. The Leopard Prowl's TV (a plain video, 2026-12-10) and Amatsu Shima's parcel media (a live stream
-  page, heard in step with the room, 12-12) did.
+(Alt+Shift+8), said (`//media`) and opened in her own browser. Built 2026-12-14, at her ask for one window and the sound
+from the screen itself: a screen played in Access's own window (WebView2), its sound from the screen's place in world
+audio's mix, faded with distance, F8 into its page for her screen reader and back; her browser still on the same menu
+(`docs/access-app.md` > Screens and web pages, with why WebView2). Left:
+- How the pages in her logs play here (YouTube, pluto.tv, kosmi.io, stream.mycloud.gg, Seanchai Cinema's "Click Here to
+  Launch") and how her screen reader does inside one: her word and a log (its `media:` lines). Checked only on the local
+  grid, the page reached by UI Automation.
+- A Windows without process loopback capture (Windows 10 before 2004) gets the page's own output panned and rolled off
+  instead: not seen yet.
 - Video a browser doesn't play (rtsp and the like), said as such. A radio given as a parcel's media rather than its
   music could play in the app's music stream. Neither asked for.
 
@@ -58,7 +62,7 @@ agent of the evening's session (Claude Opus 5.5): a road can be told by its land
 parcel overlay and a request a parcel), its pieces (surface parts named as road) and the collision model for what
 stands on it or beside it, no picture needed; her logs hold none of the land and no positions off a follow, so what
 they can't settle is now logged (`road:` lines, `docs/access-app.md` > Walk mode > The road in the log), read by
-`tools/roadlog.py` over Second Life's map tiles. Built since (2026-12-13, in no build sent to her yet): the road model, silent (`road: model` lines in her log, read by `tools/roadlog.py`), and road warnings while she steers, off by default (walk_road), both checked on a test road on the local grid; nothing steers yet, which waits on the model reading her real roads right. In 0.1.0.1502 (package check 55 of 55), sent to her (#674), a log from her next drive or ride on mainland roads asked for. The design, and which waits are real (her log tunes the model, it doesn't hold up building it): `docs/access-roads.md`.
+`tools/roadlog.py` over Second Life's map tiles. Built since (2026-12-13): the road model, silent (`road: model` lines in her log, read by `tools/roadlog.py`), and road warnings while she steers, off by default (walk_road), both checked on a test road on the local grid; nothing steers yet, which waits on the model reading her real roads right. The logging went in 0.1.0.1502 (#674); the model, the warnings and the window-thread guard in 0.1.0.1507 (package check 55 of 55), sent to her (#675) to take instead, the warnings hers to try, a log from her next drive or ride on mainland roads asked for either way. The design, and which waits are real (her log tunes the model, it doesn't hold up building it): `docs/access-roads.md`.
 
 ## The sighted-helper list, what isn't closed
 

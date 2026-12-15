@@ -53,6 +53,7 @@ public sealed partial class MainForm
         {
             ("volume", "Overall volume"),
             ("music_volume", "Music volume"),
+            ("media_volume", "Media volume, a screen played here"),
             ("sounds_volume", "World's sounds, volume"),
             ("voice_volume", null),
             ("access_sounds_volume", "Sojourn Access's own sounds, volume"),

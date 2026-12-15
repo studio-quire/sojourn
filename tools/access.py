@@ -402,7 +402,7 @@ def package_build():
         return 1
 
     expected = ["SojournAccess.exe", "nvdaControllerClient.dll", "mscordaccore.dll", "sojourn_voice.dll", "openjp2.dll", "libSkiaSharp.dll",
-                "shaderc_shared.dll", "lavapipe/vulkan_lvp.dll", "lavapipe/lvp_icd.x86_64.json", "Shaders", "Character", "Textures", "Fonts", "linden"]
+                "shaderc_shared.dll", "WebView2Loader.dll", "lavapipe/vulkan_lvp.dll", "lavapipe/lvp_icd.x86_64.json", "Shaders", "Character", "Textures", "Fonts", "linden"]
     if not lean:
         expected += ["python/python.exe", "assistant/main.py"]
     absent = [e for e in expected if not (stage / e).exists()]
@@ -1857,6 +1857,7 @@ def step_list(run, nonce, tester_id, procs):
         ("what a friend points at", lambda: pointing(run, nonce, tester_id)),
         ("pointing at something herself", lambda: own_pointing(run, nonce, tester_id)),
         ("media nearby: screens and web pages", lambda: media_nearby(run, nonce)),
+        ("a screen played here", lambda: screen_played_here(run, nonce)),
         ("one person's worn things and animations", lambda: their_things(run, nonce)),
         ("her own animations and what dances her", lambda: own_animations(run, nonce, tester_id)),
         ("groups: a title, its notices", lambda: groups_menu(run, nonce, tester_id)),
@@ -4953,6 +4954,41 @@ def route_from_before(run, procs):
     delete_by_search(run, name)
 
 
+def saved_accounts(run, procs, store):
+    """Up and Down in Username go through the grid's saved accounts (LoginForm.NextSaved): a second account saved earlier
+    put in the store (no password kept, used before the tester's), the app started again; Down in Username brings it,
+    the password box no longer saying remembered; Up brings the tester back, the box saying it again, Up again staying.
+    Ends with the focus in Username, the tester's name in it, as the remembered login wants."""
+    data = json.loads(store.read_text(encoding="utf-8"))
+    mine = next(a for a in data["accounts"] if a.get("first", "").lower() == TESTER[0].lower())
+    other = dict(mine, first="Otheraccount", last="Resident", used="2026-01-01T00:00:00Z", secret=None)
+    data["accounts"] = [a for a in data["accounts"] if a.get("first") != "Otheraccount"] + [other]
+    store.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    if relaunch(run, procs, drop=("--autologin", "--password")) is None:
+        return
+
+    def user():
+        return re.search(r'value="([^"]*)"', u("get id=user"))
+
+    key("alt+u")
+    wait_focus(lambda d: d["id"] == "user", 5)
+    run.check("Username's description says Up and Down go through the saved accounts",
+              'help="Up and Down arrow go through your saved accounts' in u("get id=user"), u("get id=user"))
+    key("down")
+    got = wait(lambda: (lambda m: m if m and m.group(1) == "Otheraccount" else None)(user()), 3, 0.2)
+    run.check("Down in Username brings the other saved account", got, u("get id=user"))
+    run.check("and the password box no longer says it's remembered", 'help="Remembered' not in u("get id=password"), u("get id=password"))
+    key("down")
+    run.check("(Down at the last stays there)", (lambda m: m and m.group(1) == "Otheraccount")(user()), u("get id=user"))
+    key("up")
+    back = wait(lambda: (lambda m: m if m and m.group(1).lower() == " ".join(TESTER).lower() else None)(user()), 3, 0.2)
+    run.check("Up brings the tester back", back, u("get id=user"))
+    run.check("and the password box says it's remembered again", wait(lambda: 'help="Remembered' in u("get id=password"), 3, 0.2),
+              u("get id=password"))
+    key("up")
+    run.check("(Up at the first stays there)", (lambda m: m and m.group(1).lower() == " ".join(TESTER).lower())(user()), u("get id=user"))
+
+
 def remember_password(run, procs):
     """Re&member password on the login form (LoginForm; the saved logins in the run's own folder, SOJOURN_LOGINS): ticked
     by Alt+M with the password given, kept once the login works; the app started again with no password, the box saying
@@ -4991,6 +5027,7 @@ def remember_password(run, procs):
     pw = u("get id=password")
     run.check("started again with no password: the box says it's remembered, Remember ticked", 'help="Remembered' in pw and ticked(), pw)
     run.check("(the focus in the password box)", wait_focus(lambda d: d["id"] == "password", 5), focus_label())
+    saved_accounts(run, procs, store)
     key("enter")
     if not logged_in("Enter logs in with the remembered password"):
         return
@@ -7867,7 +7904,7 @@ def media_nearby(run, nonce):
         if select_in("id=objects", one):
             key("enter")
             names = menu_names()
-            run.check("Enter's actions lead with opening it, on O", names and names[0] == "Open its web page in your browser", " | ".join(names))
+            run.check("Enter's actions lead with playing it here, then opening it, on O", names[:2] == ["Play it here", "Open its web page in your browser"], " | ".join(names))
             m = mark()
             key("o")
             run.expect("which opens it in her browser, said", ["Opening cinema.example.com in your browser."], m, 6)
@@ -7875,8 +7912,7 @@ def media_nearby(run, nonce):
             key("enter")
             menu_names()
             m = mark()
-            key("down")
-            key("enter")
+            key("o")
             run.expect("one of a thing's pages: the line's own", ["Opening youtube.com in your browser."], m, 6)
         # the next film: said, and opened from anywhere
         back_to_chat()
@@ -7923,7 +7959,7 @@ def media_nearby(run, nonce):
             run.expect("a touch on a thing that shows nothing: the touch alone", [f"Touched {dark}."], m, 6)
             m = mark()
             v(f"mediaurl {out[1]} https://late.example.com/film")
-            run.expect("what it then shows is said, with how to open it", [f"{dark} now shows a web page at late.example.com. //media open opens it."], m, 15)
+            run.expect("what it then shows is said, with how to play it", [f"{dark} now shows a web page at late.example.com. //media play plays it here."], m, 15)
             m = mark()
             say_in_app("//media open")
             run.expect("//media open is that one", ["Opening late.example.com in your browser."], m, 6)
@@ -8012,15 +8048,181 @@ def media_nearby(run, nonce):
         run.check("listed first, and nothing over 100 metres off", rows and rows[0].startswith("This parcel's media, video at parcel.example.net") and not any(nonce in t for t in rows),
                   " | ".join(rows))
         key("home")
-        m = mark()
         key("enter")
-        run.expect("Enter opens the parcel's", ["Opening parcel.example.net in your browser."], m, 6)
+        names = menu_names()
+        run.check("Enter on the parcel's: its menu, Play it here first", names[:2] == ["Play it here", "Open its video in your browser"], " | ".join(names))
+        m = mark()
+        key("o")
+        run.expect("and Open opens the parcel's", ["Opening parcel.example.net in your browser."], m, 6)
     finally:
         back_to_chat()
         say_in_app("/8 screen off")
         key("alt+7")
         back_to_chat()
         near_visitor()
+
+
+def screen_played_here(run, nonce):
+    """A screen played here (docs/access-app.md > Screens and web pages > Played here): the visitor's screen to her right
+    showing a video on the test site (H.264 and AAC, what CEF lacks; a 19 kHz tone at -50 dBFS, so nothing anyone could
+    hear leaves the speakers even if the page's own output weren't held quiet). Its menu leads with Play it here, which
+    plays it, said with F8 and Shift+F8; its sound captured into world audio (the app's status), heard from her right
+    in what the app plays (heard.wav), the marker of WebView2's sound held quiet there while it plays; the log naming it
+    and its site, never the address's key. The screen going on to a page is followed, said, and its title said. F8 into
+    the page: the focus in its document and its button reachable by UI Automation in the app's window; F8 back where she
+    was. //media stop: said, the tone gone, the marker gone (the sound put back to full). The assistant's play asking her
+    first and playing once confirmed; Shift+F8 stopping it. A teleport stops it, said; the screen taken away stops it,
+    said. Needs the test site (started here unless `python tools/media.py serve` is up) and ffmpeg for its video."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import numpy as np
+    import audio
+    import media_fixtures
+    try:
+        srv = media_fixtures.start_server()
+    except OSError:
+        srv = None   # (one serving already)
+    site = f"http://127.0.0.1:{media_fixtures.PORT}"
+    near_visitor()
+    x, y, z, heading = tester_where()
+    b = math.radians(heading + 90)
+    sx, sy = x + math.sin(b) * 5, y + math.cos(b) * 5   # 5 m to her right
+    name = f"Access Cinema {nonce}"
+    key_ = f"s3cret{nonce}"
+    app_dir = OUT / "app"
+
+    def applog():
+        return "".join(p.read_text(encoding="utf-8", errors="replace") for p in (app_dir / "logs").glob("*.log"))
+
+    def status():
+        return api("SojournMedia", "status").get("playing_here") or {}
+
+    def tone_db(secs=1.5):
+        """The 19 kHz tone in what the app played over the last secs (left, right), dBFS."""
+        t0 = api("SojournAudio", "status")["engine"]["render_file_t0"] / 1000
+        time.sleep(0.3)
+        rate, xw = audio.read_wav(HEARD)
+        end = min(len(xw), int((time.time() - t0) * rate))
+        seg = xw[max(0, end - int(secs * rate)):end]
+        if len(seg) < rate // 4:
+            return -200.0, -200.0
+        t = np.arange(len(seg)) / rate
+        ph = np.exp(-2j * np.pi * 19000 * t)
+        return tuple(float(20 * np.log10(max(2 / len(seg) * abs((seg[:, c] * ph).sum()), 1e-10))) for c in (0, 1))
+
+    def held():
+        return list(app_dir.glob("screen-sound-held-*"))
+
+    made = v(f"media {name} {sx:.1f} {sy:.1f} {z + 0.5:.1f} {site}/screen.mp4?key={key_}", timeout=40)
+    got = re.search(r" id ([0-9a-f-]{36})", made)
+    if not run.check("(the visitor's screen is out, to her right)", got, made):
+        return
+    try:
+        wait(lambda: f"media nearby: {name}" in applog(), 30, 1)
+        back_to_chat()
+        key("alt+shift+8")
+        wait_focus(lambda d: d["id"] == "objects" or d["type"] == "ListItem", 5)
+        if not run.check("(its line in Media nearby)", select_in("id=objects", name), focus_label()):
+            return
+        key("enter")
+        names = menu_names()
+        run.check("its menu leads with Play it here, then Open in your browser", names[:2] == ["Play it here", "Open its video in your browser"], " | ".join(names))
+        m = mark()
+        menu_pick("Play it here")
+        run.expect("Play it here plays it, said with its keys", [f"Playing {name} here.", "F8 goes into its page and back, Shift+F8 stops it."], m, 8)
+        st = wait(lambda: (lambda s: s if s.get("sound") == "captured" and s.get("heard") else None)(status()), 30, 1) or status()
+        run.check("its sound captured into world audio, the page heard (H.264 and AAC)", st.get("sound") == "captured" and st.get("heard")
+                  and st.get("sessions_held", 0) >= 1, json.dumps(st))
+        run.check("WebView2's own sound held quiet meanwhile (its marker there)", held(), str(held()))
+        time.sleep(3)
+        left, right = tone_db()
+        run.check("heard from the screen, at her right", right > -78 and right > left + 3, f"19 kHz: left {left:.1f} dBFS, right {right:.1f}")
+        log = applog()
+        run.check("the log names it and its site", f"media: playing {name} here, video at 127.0.0.1" in log, " | ".join(l for l in log.splitlines() if "media: " in l)[-400:])
+        run.check("never the address's key", key_ not in log)
+        run.check("the app's own navigations not taken for her presses", "by her own press" not in log,
+                  " | ".join(l for l in log.splitlines() if "by her own press" in l)[-300:])
+        run.check("a video that's the page itself, cut off as its player takes over, not said as failing",
+                  not any("didn't load" in (e.get("text") or "") for e in said_since(m)), " | ".join(e.get("text") or "" for e in said_since(m))[-300:])
+        key("f5")   # (a list she's in never changes under her by itself)
+        run.check("Media nearby's line says it plays here", wait(lambda: any(name in d["name"] and "playing here" in d["name"] for d in find("type=ListItem")), 8),
+                  " | ".join(d["name"] for d in find("type=ListItem") if name in d["name"]))
+        # the next film: a page, followed and said, its title said
+        back_to_chat()
+        m = mark()
+        v(f"mediaurl {got[1]} {site}/screen.html?key={key_}")
+        run.expect("the screen going on to a page: followed, said", [name, "went on to something new", "web page at 127.0.0.1", "playing here"], m, 25)
+        run.expect("and its title said", [f"{name}: Sojourn screen test."], m, 25)
+        st = wait(lambda: (lambda s: s if s.get("heard") and s.get("title") == "Sojourn screen test" else None)(status()), 20, 1) or status()
+        run.check("playing the page, heard", st.get("heard") and st.get("site") == "127.0.0.1", json.dumps(st))
+        # into the page and back
+        before = focused() or {}
+        key("f8")
+        inside = wait_focus(lambda d: d["id"] != before.get("id") and d["type"] in ("Document", "Pane", "Button", "Group", "Custom"), 8)
+        run.check("F8 goes into its page", inside, focus_label())
+        btn = wait(lambda: find("type=Button;name=Press me"), 8)
+        run.check("its button there for a screen reader, by UI Automation in the app's window", btn, str(btn)[:200])
+        key("f8")
+        back = wait_focus(lambda d: d["id"] == before.get("id"), 6)
+        run.check("F8 from inside the page: back where she was", back, f"{focus_label()} (was {before.get('id')})")
+        # stopped by //media stop
+        m = mark()
+        say_in_app("//media stop")
+        run.expect("//media stop stops it, said", [f"Stopped {name}."], m, 6)
+        run.check("nothing plays", wait(lambda: not status(), 5), json.dumps(status()))
+        run.check("WebView2's sound put back to full (the marker gone)", wait(lambda: not held(), 5), str(held()))
+        time.sleep(2)
+        left, right = tone_db(1.0)
+        run.check("the tone gone", max(left, right) < -95, f"19 kHz: left {left:.1f}, right {right:.1f}")
+        # the assistant's play, asked of her first
+        result = {}
+
+        def ask():
+            try:
+                result["r"] = api("SojournMedia", "play", 60, media=name)
+            except Exception as e:
+                result["r"] = str(e)
+        m = mark()
+        threading.Thread(target=ask, daemon=True).start()
+        if run.expect("the assistant playing one asks her first", [f"Play {name} here", "Enter confirms"], m, 8):
+            key("ctrl+n")
+            wait_focus(lambda d: d["id"] == "notices" or d["type"] == "ListItem", 4)
+            time.sleep(0.6)
+            m = mark()
+            key("enter")
+            run.expect("confirmed, it plays", [f"Playing {name} here."], m, 8)
+            run.check("and the assistant's told", wait(lambda: isinstance(result.get("r"), dict), 6) and result["r"].get("playing") == name, str(result))
+        back_to_chat()
+        wait(lambda: status().get("sound") == "captured", 20, 1)
+        m = mark()
+        key("shift+f8")
+        run.expect("Shift+F8 stops it", [f"Stopped {name}."], m, 6)
+        # a teleport stops it
+        m = mark()
+        say_in_app(f"//media play {name}")
+        run.expect("//media play NAME plays it", [f"Playing {name} here."], m, 6)
+        wait(lambda: status().get("sound") == "captured", 20, 1)
+        m = mark()
+        say_in_app(f"//tp {REGION}/{x + (12 if x < 200 else -12):.0f}/{y:.0f}/{z:.0f}")
+        run.expect("a teleport stops it, said", [f"{name} stopped, as you teleported."], m, 25)
+        near_visitor()
+        # the screen taken away stops it
+        m = mark()
+        say_in_app(f"//media play {name}")
+        if run.expect("(played again)", [f"Playing {name} here."], m, 8):
+            wait(lambda: status().get("sound") == "captured", 20, 1)
+            m = mark()
+            v(f"derez {name}", timeout=20)
+            run.expect("the screen taken away stops it, said", [f"{name} stopped: it isn't showing anything now."], m, 15)
+        run.check("WebView2's sound back to full at the end", wait(lambda: not held(), 5), str(held()))
+    finally:
+        say_in_app("//media stop")
+        back_to_chat()
+        key("alt+7")
+        back_to_chat()
+        v(f"derez {name}", timeout=20)
+        if srv:
+            srv.shutdown()
+            srv.server_close()
 
 
 def own_pointing(run, nonce, tester_id):

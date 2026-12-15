@@ -2593,6 +2593,14 @@ Then (#171) keeping heads and bodies: Replace outfit takes off every attachment 
 (`Wardrobe.WearOutfitAsync`), so a mesh head and body need to be in it; told her (#172) a `//saveoutfit` made wearing
 them links them, by hand they're linked like the clothes, or Add to outfit takes nothing off. Nothing built.
 
+### More than one account saved (the blind tester, 0.1.0.1507, 2026-12-14 evening)
+
+On the line (#676): since she can log in with more than one account, can more than one be saved. They already were,
+each with its own password when Remember is ticked, but only typing the username found one. Told her (#678) so, and
+that Up and Down in Username would go through them. Built (Claude Opus 5.5): `docs/access-app.md` > Login; the
+remember-password step 25 of 25. Not released yet: she'd just installed 1507 (#677) and was going skiing, then for a
+motorbike ride, a log after it asked for.
+
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 
 `tester-friend-3-20261210T031316-8c19d3` (sent 22:13, after the session had closed), her note: not sure how to get the
@@ -2680,6 +2688,17 @@ media yet, only a place's music (Radegast neither), and that it's to be built: `
   the popcorn's scripts, that its "Eat Popcorn Animate" was animating her. What the list held isn't in the log; a worn
   thing's animation is listed with the thing's name but not the animation's, and a popcorn's eating is often a one-shot
   on a timer, so both can have been true. Nothing built.
+- Films "in world" (#173, 00:58 2026-12-14, after the evening's session had closed): watching at the Leopard Prowl or the
+  Dickens Project's opera house with friends. Told her (#174) that Alt+Shift+8 and Open already do it in her browser (as
+  at the Leopard Prowl), and asked what playing in the app should give that the browser doesn't (one window, the sound
+  from the screen's place, else), and a log if the opera house's screen won't open. Why her browser, and WebView2 as the
+  thing to try if two windows are the trouble: `docs/access-app.md` > Screens and web pages.
+- Her answer (#175, #176, 01:15 the same night): one window, Sojourn Access's, and the sound from the screen itself;
+  and did others watch in their browsers or in the viewer. Told her (#177, 2026-12-14 evening) they watch inside the
+  viewer, and that playing a screen in Access with its sound from the screen's place is being looked at. Building it
+  (an agent of the evening's session): WebView2 in Access's window (her screen reader reaches the page; Edge's codecs,
+  which CEF lacks for pluto.tv and plain H.264 pages in her logs), its sound placed through world audio if Windows'
+  process loopback capture allows, else panned and rolled off by its audio session.
 
 ### A review against screen-reader and Radegast conventions (2026-10-30)
 

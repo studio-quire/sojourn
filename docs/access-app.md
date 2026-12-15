@@ -59,8 +59,9 @@ about 730 MB each; a released build's zip is on the front door).
   `Licences/` (notices for NVDA's client, the viewer's LGPL parts, libwebrtc, OpenJPEG, Archivo, Mesa's lavapipe with
   the LLVM inside it (`Package/licences/Mesa lavapipe.txt`), every NuGet package
   with files in the build read from the publish's `project.assets.json`, the .NET runtime packs; texts not found
-  elsewhere in `Package/licences/`). Web and video media (CEF, libVLC) aren't in it: only the VR client uses them (why:
-  Screens and web pages).
+  elsewhere in `Package/licences/`). `WebView2Loader.dll` (Microsoft.Web.WebView2's loader, beside the program: a screen
+  played here uses Windows' own WebView2, nothing of it packaged; its licence and notice come with the NuGet packages').
+  The VR client's web and video media (CEF, libVLC) aren't in it (why: Screens and web pages).
 - **The assistant in it** (`bundle_assistant`): `python/`, python.org's embeddable CPython 3.12.10 (fetched once into
   `local/dist/python-embed`, checked by its SHA-256), with the venv's `claude-agent-sdk` and everything it needs in
   `python/Lib/site-packages` (31 distributions, copied by their RECORD files, the extras asked of each followed: mcp
@@ -144,6 +145,15 @@ the form every viewer sends, of the first 16 characters on Linden's grids as the
 Password box, still empty, says "Remembered: Enter logs in with it, or type another."; a password typed there wins.
 Unticking forgets it at once ("Password forgotten."), and a login with it unticked forgets it too. Before, the password
 was never kept, typed at every start and every time the session gave up logging in again (gap 11, closed 2026-11-08).
+Every account logged in with Remember ticked is kept, each with its own password, so any number can be. **Up and Down
+in Username** go through the grid's saved accounts, the last used first, nothing past either end (`NextSaved`; the blind
+tester's ask, 2026-12-14: she logs in with more than one): the name replaces the text as Control+Up brings back a line
+in the Say box, so the screen reader reads it as the line it moves to, and the password box then says whether that
+one's is remembered; a password typed meanwhile goes. With more than one saved, Username's description (and its
+placeholder, UI Automation's help text) says so. The official viewer and Firestorm give a combo box of saved usernames;
+an editable combo reads here as a combo and then an unnamed edit (the class comment), hence the keys. Not built:
+taking an account off the list (unticking Remember forgets only its password; it stays to pick). Checked by the
+remember-password step (`saved_accounts`).
 What's kept is the account itself to anything that runs as the person on that PC, as with every viewer's saved login;
 the assistant's file tools and shell can't reach either folder (`assistant/harness.py` > `secret_paths`). The scripted
 test keeps its own (`SOJOURN_LOGINS`).
@@ -2723,51 +2733,140 @@ around you, and unnamed "Object" is the commonest thing a resident meets).
 
 ### Screens and web pages
 
-`MainForm.Media.cs` (Claude Opus 5.5, 2026-12-10, for a tester's friend who wants to watch films with others at clubs;
-`docs/access.md` > Watching films). What the screens around her show: web pages and video on objects' faces (media on a
-prim) and the parcel's media, within 100 m in her region.
+`MainForm.Media.cs` (the list, `//media`, her browser), `MainForm.Screen.cs` and `Screen/` (played here) (Claude Opus
+5.5, 2026-12-10 and 12-14, for a tester's friend who watches films with others at clubs and cinemas; `docs/access.md` >
+Watching films). What the screens around her show: web pages and video on objects' faces (media on a prim) and the
+parcel's media, within 100 m in her region.
 - **Alt+Shift+8** (Show's fourth choice, "Media: screens and web pages"): a line for each page a thing shows, nearest
-  first, the parcel's media above them all. A screen that's part of a bigger thing says so ("part of Opera House"), and
-  the line's place (and Walk to's) is the screen's own. Enter's menu leads with Open its web page (or video) in your
-  browser, on O; the parcel's line opens on Enter. Alt+7's lines say ", web page" or ", video", and the menu there has
-  Open too. Not listed: others' attachments and what's blocked, as the viewer doesn't show them.
-- **`//media`** says what's showing; `//media open` opens the one opened (or said) last, else the nearest; `//media open
-  NAME`, by the thing's name or the site; `//media list` is Alt+Shift+8.
+  first, the parcel's media above them all, ", playing here" on the one playing. A screen that's part of a bigger thing
+  says so ("part of Opera House"), and the line's place (and Walk to's) is the screen's own. Enter's menu leads with
+  Play it here (Y), then Open its web page (or video) in your browser (O); on the one playing, Go into its page (F8) and
+  Stop playing it here (Shift+F8) in Play's place. The parcel's line has those in a menu of its own (Enter, or the
+  Applications key). Alt+7's lines say ", web page" or ", video", and the menu there has them too, after Sit. Not
+  listed: others' attachments and what's blocked, as the viewer doesn't show them.
+- **`//media`** says what plays here, then what's showing; `//media play` plays the one played, opened or said last,
+  else the nearest, and `//media play NAME` one by the thing's name or the site; `//media stop`; `//media open` and
+  `//media open NAME` the same in her browser; `//media list` is Alt+Shift+8.
 - **Said by itself**: a screen she opened going on to another page (the next film), once it's stayed 3 s, at most twice a
-  minute; and a screen that comes on within 20 s of her touching it ("Cinema Screen now shows a web page at ...").
-  The first Touch on something that shows a page says Open is on its menu, as "click the screen" is what people tell her.
+  minute; and a screen that comes on within 20 s of her touching it ("Cinema Screen now shows a web page at ...
+  //media play plays it here."). The first Touch on something that shows a page says Play it here is on its menu, as
+  "click the screen" is what people tell her.
+- **Played here** (2026-12-14, her ask: one window, Sojourn Access's, and the sound from the screen itself): one at a
+  time, only by her press or the assistant's once she's confirmed it; another played in its place stops it.
+  - Said: "Playing Cinema Screen here." (the first time in a session with "F8 goes into its page and back, Shift+F8
+    stops it."); its page's title once loaded ("Cinema Screen: Casablanca - YouTube."; not a video that's the page
+    itself, whose title is its file's name, a piece of the address); "Nothing heard from Cinema Screen yet: its page
+    may want a press. F8 goes into it." 12 s after loading with no sound (Seanchai's "Click Here to Launch"); a page that
+    didn't load, why in a few words (a video that's the page itself reports its connection cut off as its player takes
+    over the download, so that's said only if nothing's heard in 5 s).
+  - **F8** goes into its page: the Screen area ("Cinema Screen, playing here"), the focus in the page, where her screen
+    reader reads it as in a browser (NVDA's browse mode). F8 there comes back where she was ("Back from the page."). The
+    main window's own keys work from inside it too (Alt and a number, F6, Control+R, Control+N ...: WebView2 hands keys
+    with Control or Alt and the function keys out through AcceleratorKeyPressed, `MainForm.CommandKey` takes what's its
+    own); the page keeps Escape, Tab, the arrows and Control+C, V, X, A, Z, Y and F; Alt+Left and Alt+Right are its back and
+    forward. Tab past its last control stays in it. F8 with nothing playing says so, and where Play it here is.
+  - **Followed**: the screen going on to another address (the next film) once it's stayed 3 s, as the viewer follows it,
+    said at most twice a minute ("Cinema Screen went on to something new, a web page at youtube.com, playing here."),
+    its title then. Her own presses in the page are hers alone: nothing goes to the region (no ObjectMediaNavigate),
+    and a page she reaches herself stays until the screen itself changes.
+  - **Stopped**, said: Shift+F8, `//media stop`, the menu; leaving its region ("Cinema Screen stopped: you left its
+    region."); a teleport ("..., as you teleported."); the screen out of range (100 m, where it leaves the list) or
+    showing nothing; its page's processes failing.
+  - **Its sound**: from where the screen is, in world audio's mix, so voice's echo canceller hears it; the viewer's
+    loudness for media (0.3 at Media volume 1) and its roll-off (full to 40 m, nothing at 80); from the face's two sides
+    (the prim's longer side across it, at most 1.5 m each way, turned so its left is on her left as she faces it: the VR
+    client takes the face's own frame from the renderer, which Access doesn't run each frame); the parcel's media and
+    something worn centred. Alt+0's Sounds: "Media volume, a screen played here" (`media_volume`, 0 to 2: VrSettings'
+    MediaVolume, the VR client's own setting, registered here since its MediaWiring isn't).
+  - **In the log**: "media: playing Cinema Screen here, video at example.com (Windows 10.0.19045.0)", its page loaded (in
+    how long) or not and why, its title, its sound first heard (how long after) or nothing heard in 12 s, it going on to
+    a site, her own presses' sites, stopped and why and after how long; the sound's own lines (captured, or panned and
+    why; its audio sessions held and put back). The site, never the address's words.
 - **In the log**: "media nearby: Cinema Screen, 12 m off at 120,40,23, face 4: web page at example.com (...), plays by
   itself", once a screen, the site and the address's shape but never its words: a shared room's address holds its key.
-- **The assistant** (`SojournMedia` here: `list`, and `open`, which waits for her confirmation, and opens the site she was
-  told or nothing, if the screen goes on to another meanwhile): its media tool in Access is only those two. It can't see or press what's in her browser, and doesn't need to.
+- **The assistant** (`SojournMedia` here: `list`, which says which plays here; `play` and `open`, each waiting for her
+  confirmation, which shows the site and what it does, and doing what she was told or nothing if the screen goes on to
+  another site meanwhile; `stop`; `status`, what plays: site, title, how its sound comes, whether it's heard, the
+  captured level): its tool in Access is list, play, stop and open. It can't see or press what's in the page.
 - MediaManager (`docs/media.md`) runs with `Enabled` off, so it only looks: nothing is loaded, no helper starts, and no
-  site learns of her until she opens it. `Within` and `LookEveryMs` keep it light (an ObjectMedia request a second at
-  most, only for screens within 100 m).
+  site learns of her until she plays or opens it. `Within` and `LookEveryMs` keep it light (an ObjectMedia request a
+  second at most, only for screens within 100 m).
 - **A page kept in the object itself** (a data: address, its own text encoded; `KeptPage.cs` in Sojourn.Session/Media) goes
-  by the web page it sends you to or holds (a redirect, a framed player, else its first link), which is what's listed
-  and opened; with none, opening it reads out its words. An address a script finishes by joining (`'https://www.youtube.com/embed/'
-  + id`) isn't taken: only its start is written, a bare player or an error opened alone. Looked through as text only, never run or given to the browser:
+  by the web page it sends you to or holds (a redirect, a framed player, else its first link), which is what's listed,
+  played and opened; with none, playing or opening it reads out its words. An address a script finishes by joining (`'https://www.youtube.com/embed/'
+  + id`) isn't taken: only its start is written, a bare player or an error opened alone. Looked through as text only, never run or given to a browser:
   as a file it could reach the PC's other files and Windows shares, and browsers refuse data: addresses. The log's
   media line for one with no web page found gives its kind, tags of note and the sites of any web addresses in it,
   scripts included, never its words ("data:, 668 characters; html: script, img; sites youtube.com"): the links found
   are only a few forms, and a page building its address by script often still names its site in it.
-- YouTube's embedded player opened on its own refuses to play, so it's opened as its watch page, from the same second.
+- YouTube's embedded player opened on its own refuses to play, so it's played and opened as its watch page, from the
+  same second.
 
-**Why her own browser, not pages playing in the app** (the calls behind this, so they can be argued with):
-- A screen's page is a page: every viewer loads it for itself, and what keeps a room in time is the page's own server.
-  Opened in her browser it's the same page, in time the same way. (A screen showing a plain video's address has no such
-  server: each viewer plays it from the start as it loads, the Leopard Prowl's TV, 2026-12-10, so nobody there is sure
-  to be in time, she no more than they.)
-- "A way through the page's buttons without seeing them" is what a screen reader in a browser already is, better than
-  anything we'd build: headings, buttons, fields, the player's own keys.
-- Her browser has the H.264 and AAC most film pages use; our CEF has neither (`docs/media.md` > H.264 and AAC in pages),
-  so playing in the app would fail on much of what she wants, whatever we built round it.
-- It costs the package nothing (CEF is 361 MB unpacked, over half again what it is), and memory only while a page is open.
-- What it gives up: the sound isn't placed, nor in our mix (so with an open mic on speakers voice's echo canceller doesn't
-  hear it, and others would), its volume is the browser's, and she goes between two windows. WebView2 (already on
-  Windows 11, with the codecs) would be the thing to try if the two windows turn out to be the trouble, not CEF.
-- She presses for herself only: going somewhere on a page in the browser never changes the screen for everyone, as it can
-  in a viewer.
+**How a screen plays here** (`Screen/`; Claude Opus 5.5, 2026-12-14, each point measured on this PC that day unless it
+says otherwise):
+- **The page** (`ScreenPage`): Edge's WebView2 in the main window's Screen area, an area with no Alt number that's in the
+  tab strip only while something plays. Held by its controller rather than WebView2's WinForms control, which ties the
+  page's visibility to the control's: Chromium defers a hidden frame's media until it's first shown (a page hidden from
+  its start sat paused; shown, it played; hidden again, it played on). So a page is visible to Chromium, though off
+  screen, until it has played sound 3 s, then goes to the background, where it plays on with its video track off
+  (Chromium's own), and is visible again while she's in it. Edge's codecs (H.264 and AAC: the test's video is both),
+  its accessibility tree in the app's window (UI Automation finds the page's button). `--disable-gpu`: she doesn't see
+  the picture, and her Intel UHD lost its device three times in ten minutes at one club, so drawing and decoding are on
+  the processor, and WebView2 never adds to that GPU's load. `--autoplay-policy=no-user-gesture-required`: it plays as
+  a viewer's media does once she's started it. The user agent is the VR client's CEF's (Chrome's own, Edge's mark taken
+  off, " Sojourn/0.1" after). No developer tools, browser shortcuts, downloads, saved passwords or autofill; every
+  permission refused; a new window her press opens comes into the page instead, one a script opens alone nowhere;
+  navigations under MediaUrls' rules (no file:, no private addresses off the local grid; a secondlife:// link handed to
+  the app as one in chat). Its data in the account's state folder (`screen-web`), cookies kept as a browser keeps
+  them. Made at each play and closed at each stop with its processes (a hundred or more megabytes idle, on a PC that's
+  short of memory; starting them takes about a second).
+- **Its sound** (`ScreenSound`, on its own MTA thread): Windows' process loopback capture (Windows 10 2004 and later) of
+  WebView2's browser process and everything under it (its audio service among them), written into a media stream's
+  ring (`MediaSection.WriteSound`; Session's `MediaNative` is public for it) and placed and gained by world audio's mixer
+  (`sv_media_*`, stream 15: Access's MediaManager never attaches one). The capture is taken after the page's audio
+  session's own volume: a session muted, at volume 0, or with its channels at 0 captured silence, exactly as its output
+  went silent (a probe, a 19 kHz tone at -60 dBFS). So the page's session's channels are held at 1e-4 (-80 dB: under
+  hearing, and masked by the placed copy) and the capture multiplied back up, which is exact in Windows' float mix (the
+  tone came back 126 to 206 dB above what was left over; in the test, the page's -53 dBFS measured -53.7 in our ring). A
+  page of silence (an AudioContext) loads before the screen's address, so the session is held before anything's heard;
+  a session that appears later is held from Windows' notice of it (IAudioSessionNotification), and a packet too loud to
+  be the held page (a moment before it's held) goes into the mix as silence, not made up 80 dB.
+- **Putting WebView2's sound back**: Windows keeps an audio session's volume and channels for the next session of the
+  same program, and every app's WebView2 is the one program (msedgewebview2.exe: a second host app with its own data
+  folder started at our 1e-4). Another app's session started while ours is held starts at full; ours ending while held
+  would leave the next WebView2 of any app (Teams, new Outlook) near silent. So the channels go back to full before ours
+  ends: at every stop (the page muted and blanked first, so nothing is heard at full) and as the app ends. For a crash or
+  a kill (the window watch's Control+Shift+Q among them), a marker (`screen-sound-held-PID` in the data folder) is there
+  while a session is held, and this program again as a watcher (`--screen-restore PID BASEDIR`, started at the
+  session's first play, `ScreenRestore`) waits for the app to end; if the marker's still there, it opens a page of
+  silence in WebView2, puts its session's channels to full and closes, so the session that ends last, and is kept, is
+  at full (`logs/screen-restore.txt` says it did). At the app's start, a marker of an app no longer running (a power
+  cut takes the watcher too) gets a restorer of its own. The master volume, the one Windows' volume mixer shows, is
+  never touched.
+- **Where the capture can't start** (Windows 10 before 2004 refuses it; no world audio in this session) the page's own
+  output is the sound, its channels set for a pan toward the screen (constant power by its bearing from her facing) and
+  for the roll-off, under the overall volume: placed only left and right, not in our mix (no echo cancelling), and the
+  same putting back. Logged with why. Not seen yet: this PC has the capture.
+- Checked on the local grid (`docs/access-testing.md`, the step "a screen played here"); not checkable here: a real
+  screen reader inside the page (UI Automation shows the focus in its document and its button reachable), the pages
+  in her logs (YouTube, pluto.tv, kosmi.io, stream.mycloud.gg, Seanchai's), her laptop's processor while one plays,
+  and the fallback.
+
+**Why in the app now, and why WebView2** (the calls behind this, so they can be argued with):
+- Her own browser served first (2026-12-10 to 13: films at the Leopard Prowl and Amatsu Shima), and still does, on the
+  same menu: a screen's page is a page, the same in her browser as in the app, kept in time with the room by the page's
+  own server (a plain video's address has none: each viewer plays it from its start). What it couldn't give is what
+  she asked for on 2026-12-14: one window, Sojourn Access's, and the sound from the screen itself.
+- WebView2, not the VR client's CEF and libVLC helpers (`docs/media.md`): CEF's minimal build has no H.264 or AAC
+  (`docs/media.md` > H.264 and AAC in pages), which pluto.tv, plain H.264 pages and a plain video like the Leopard
+  Prowl's need, where WebView2 has Edge's; CEF draws off screen with no accessibility tree, so a page wanting a press
+  would have needed a page reader of our own, where WebView2's tree is her screen reader's as in a browser; and WebView2
+  is already on Windows 11 and most 10s, where CEF is 361 MB the package doesn't carry.
+- What it gave up and got back: the VR client's sound in the mix (placed, rolled off, under the echo canceller) is
+  WebView2's too, by the capture above. What it costs: WebView2's processes while one plays; the session held quiet and
+  put back (a power cut mid-film leaves other apps' WebView2 quiet until Sojourn Access starts again); on a Windows
+  without the capture, a pan in place of the head model, and no echo cancelling.
+- She presses for herself only: going somewhere on a page never changes the screen for everyone, as it can in a viewer.
 
 ### Parts and faces
 
@@ -4095,7 +4194,7 @@ it).
   `MainForm.GroupPeople.cs` and `MainForm.GroupNotice.cs` (a group's menu, its members and chat, a new notice),
   `MainForm.GroupSettings.cs` and `GroupRows.cs` (a group's settings and roles), `MainForm.Estate.cs` and `EstateRows.cs`
   (the estate's tools, About Land's Estate tab),
-  `MainForm.Describe.cs` (describing), `MainForm.Parts.cs` and `Linkset.cs` (parts and faces), `MainForm.Pointing.cs` (what a friend points at), `MainForm.PointAt.cs` (pointing at something yourself), `MainForm.TheirThings.cs` (one person's worn things and animations), `MainForm.Huds.cs` (HUD faces and buttons), `MainForm.Place.cs` and
+  `MainForm.Describe.cs` (describing), `MainForm.Parts.cs` and `Linkset.cs` (parts and faces), `MainForm.Pointing.cs` (what a friend points at), `MainForm.PointAt.cs` (pointing at something yourself), `MainForm.TheirThings.cs` (one person's worn things and animations), `MainForm.Huds.cs` (HUD faces and buttons), `MainForm.Media.cs`, `MainForm.Screen.cs` and `Screen/` (screens: listed, played here, opened in her browser), `MainForm.Place.cs` and
   `PlaceWords.cs` (placing by words), `MainForm.Outfit.cs`, `MainForm.Incognito.cs`, `MainForm.Voice.cs`,
   `MainForm.Menu.cs` (the menu bar), `MainForm.Session.cs` (a session's log, the cache, another window), `MainForm.Builders.cs` and `BuildersLine.cs` (the builders' tab and its relay
   calls), `MainForm.Upload.cs` (uploading and its window), `MainForm.Exports.cs` (export and import), `MainForm.AutoSit.cs` (auto-sit), `MainForm.Build.cs`, `BuildRows.cs` and
@@ -4616,6 +4715,8 @@ it).
     reading Radegast's XML export (`Backups.Read`); Session's `Building/Collada.cs` (an export as a Collada model). None
     takes a path from the agent API: Access writes where the person chose.
   - For auto-sit (2026-11-09): nothing outside Access (`PersonOps.SetUpAsync` is Access's own).
+  - For a screen played here (2026-12-14): Render's `MediaSection.WriteSound` (sound written into a media stream's ring
+    in this process, not by a helper), Session's `MediaNative` public.
 
 ## Testing
 

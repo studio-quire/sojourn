@@ -89,9 +89,26 @@ BIG = """<!doctype html><html><head><meta charset="utf-8"><title>A long page</ti
     f"sphinx of black quartz, judge my vow.</p>" for i in range(1, 80)) + "</body></html>"
 
 
+# Sojourn Access's screen played here (tools/access.py's step): a page whose video plays a 19 kHz tone at -50 dBFS (AAC
+# keeps it), so nothing a person could hear comes out of the PC's speakers even if the page's own output weren't held quiet
+SCREEN_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Sojourn screen test</title></head>
+<body style="font: 30px Segoe UI; margin: 40px"><h1>Sojourn screen test</h1>
+<button id="press" onclick="document.getElementById('n').textContent = ++n">Press me</button> <span id="n">0</span>
+<video src="/screen.mp4" autoplay loop width="320" height="180"></video>
+<script>let n = 0;</script></body></html>
+"""
+
+
 def make_site():
     SITE.mkdir(parents=True, exist_ok=True)
     (SITE / "page.html").write_text(PAGE, encoding="utf-8")
+    (SITE / "screen.html").write_text(SCREEN_PAGE, encoding="utf-8")
+    screen = SITE / "screen.mp4"
+    if not screen.exists():
+        subprocess.run([FFMPEG, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=15", "-f", "lavfi",
+                        "-i", "sine=frequency=19000:sample_rate=48000", "-filter:a", "volume=-32dB", "-ac", "2", "-t", "30",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-c:a", "aac", "-b:a", "256k", "-cutoff", "20000",
+                        str(screen)], check=True, creationflags=0x00004000)
     (SITE / "page2.html").write_text(PAGE2, encoding="utf-8")
     (SITE / "big.html").write_text(BIG, encoding="utf-8")
     video = SITE / "video.mp4"

@@ -8,7 +8,7 @@ using Sojourn.Render.Media;
 namespace Sojourn.Session.Media;
 
 /// <summary>Media sound's half of sojourn_voice.dll (world.cpp): a surface's sound ring mixed as one of 16 streams.</summary>
-static unsafe partial class MediaNative
+public static unsafe partial class MediaNative
 {
     const string Lib = "sojourn_voice";
     public const int Streams = 16;

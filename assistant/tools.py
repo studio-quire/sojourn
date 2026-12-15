@@ -676,21 +676,27 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
             return error(str(e))
 
     @tool("media", "What the screens around the person show: web pages and video on objects (a cinema's or a club's screen, a TV, "
-          "a board) and the parcel's media. Their app draws and plays none of it (a screen looks blank in your pictures): it "
-          "opens a screen's page in their own web browser, where they hear it and their screen reader reads its buttons; a film "
-          "shown to a room is the same page for everyone there. action: list (what's showing, nearest first, and the site); open "
-          "(media: the object's id or words for its name or site; none: the nearest), which waits for the person's confirmation. "
-          "They can do it themselves: Alt+Shift+8 lists them, Enter on one. You can't see or press what's in their browser.",
-          {"type": "object", "properties": {"action": {"type": "string", "enum": ["list", "open"]}, "media": {"type": "string"}}, "required": ["action"]})
+          "a board) and the parcel's media, and playing one. Their app draws none of it (a screen looks blank in your pictures). "
+          "action: list (what's showing, nearest first, the site, and which plays in their app); play (media: the object's id or "
+          "words for its name or site; none: the nearest) plays it in their app, its sound from the screen's place, one at a "
+          "time; open (the same) opens its page in their own web browser instead; both wait for the person's confirmation; "
+          "stop stops what plays in their app. A film shown to a room is the same page for everyone there. They can do it "
+          "themselves: Alt+Shift+8 lists them, Enter on one; F8 takes them into the page playing in their app, where their "
+          "screen reader reads its buttons, and Shift+F8 stops it. You can't see or press what's in the page.",
+          {"type": "object", "properties": {"action": {"type": "string", "enum": ["list", "play", "stop", "open"]}, "media": {"type": "string"}}, "required": ["action"]})
     async def screens(args):
         try:
-            if args["action"] == "list":
+            act = args["action"]
+            if act == "list":
                 return text(await kit.call("SojournMedia", "list", 10))
+            if act == "stop":
+                kit.did("stopping it")
+                return text(await kit.call("SojournMedia", "stop", 10))
             which = args.get("media") or ""
             if which in ("that", "this", "it") and kit.target and kit.target.get("id"):
                 which = kit.target["id"]
-            kit.did("opening it in your browser")
-            return text(await kit.call("SojournMedia", "open", GATED_TIMEOUT, media=which))
+            kit.did("playing it here" if act == "play" else "opening it in your browser")
+            return text(await kit.call("SojournMedia", "play" if act == "play" else "open", GATED_TIMEOUT, media=which))
         except ApiError as e:
             return error(str(e))
 

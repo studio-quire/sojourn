@@ -11,7 +11,15 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // this program again as the watcher of a screen's sound (Screen/ScreenRestore.cs): nothing else of the app
+        if (args.Length > 0 && args[0] == Screen.ScreenRestore.Arg)
+        {
+            ApplicationConfiguration.Initialize();
+            return Screen.ScreenRestore.Run(args);
+        }
         var opt = AccessOptions.Parse(args);
+        // WebView2's sound left held quiet by an app that ended without putting it back (a power cut mid-film)
+        Screen.ScreenRestore.AtStart(opt.BaseDir);
         // the cache cleared when asked last time (Help > Clear the cache at the next start), before anything uses it
         CacheClear.StartIfMarked(opt.BaseDir);
         // Studio Quire's relay as the assistant's provider is Access's alone (the people the studio covers are here); the

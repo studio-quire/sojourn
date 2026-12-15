@@ -15,11 +15,11 @@ namespace Sojourn.Access;
 
 /// <summary>
 /// Media nearby (docs/access-app.md > Screens and web pages): what's on the screens around her (a cinema's, a club's: web
-/// pages and video on objects' faces, the parcel's media), listed in Objects by Alt+Shift+8 and said by //media, and
-/// opened in her own browser. The page is the same one everyone there has, so a film a page plays for a room full of
-/// people is heard in time with them, and in her browser her screen reader reads its buttons as it reads any page's.
-/// MediaManager looks and never plays here, so nothing is loaded and no site learns of her until she opens it.
-/// Claude Opus 5.5, 2026-12-10, after a tester's friend asked to watch films with others.
+/// pages and video on objects' faces, the parcel's media), listed in Objects by Alt+Shift+8 and said by //media, played
+/// here (MainForm.Screen.cs) or opened in her own browser. The page is the same one everyone there has, so a film a page
+/// plays for a room full of people is heard in time with them. MediaManager looks and never plays here, so nothing is
+/// loaded and no site learns of her until she plays or opens it.
+/// Claude Opus 5.5, 2026-12-10, after a tester's friend asked to watch films with others; played here 2026-12-14.
 /// </summary>
 public sealed partial class MainForm
 {
@@ -67,12 +67,15 @@ public sealed partial class MainForm
         _cmd.Media = words => (Task)Invoke(() => MediaWordsAsync(words));
         host.Session.Api.Register(new ScreensApi(host.Session, this));
         host.Assistant.Confirmations.Cases.Add(new Confirmations.Case(
-            (pump, op, a) => pump == "SojournMedia" && op == "open" && FindScreen(a.Str("media")) != null ? "open" : null,
-            (_, _, a) =>
+            // (a page played here is opened for her as much as one in her browser: the same kind, worded by the op)
+            (pump, op, a) => pump == "SojournMedia" && op is "open" or "play" && FindScreen(a.Str("media")) != null ? "open" : null,
+            (_, op, a) =>
             {
-                if (FindScreen(a.Str("media")) is not { } s) return Task.FromResult(("Open a web page", ""));
+                if (FindScreen(a.Str("media")) is not { } s) return Task.FromResult((op == "play" ? "Play a screen here" : "Open a web page", ""));
                 _screensAsked.AddOrUpdate(a, s);
-                return Task.FromResult(($"Open {Site(s.Url)} in your browser", $"What {(s.OfParcel ? "this parcel" : s.Called)} shows. The site sees your address."));
+                return Task.FromResult(op == "play"
+                    ? ($"Play {s.Called} here", $"Its {PageWords(s.Url)}, its sound from the screen. The site sees your address.")
+                    : ($"Open {Site(s.Url)} in your browser", $"What {(s.OfParcel ? "this parcel" : s.Called)} shows. The site sees your address."));
             }));
     }
 
@@ -84,10 +87,10 @@ public sealed partial class MainForm
     /// opened having gone on to another page).</summary>
     void WatchMedia()
     {
-        if (_media is not { } m || Host?.Session is not { } s || _ops?.Client?.Network.CurrentSim is not { } sim || _ops.Me() is not { } me) { _screens = []; return; }
+        if (_media is not { } m || Host?.Session is not { } s || _ops?.Client?.Network.CurrentSim is not { } sim || _ops.Me() is not { } me) { _screens = []; ScreenTick(false); return; }
         m.Listen(sim.Handle, new(me.Pos.X, me.Pos.Y, me.Pos.Z), System.Numerics.Vector3.UnitX);
         long now = Environment.TickCount64;
-        if (now - _mediaLookedAt < 1000 || s.Region is not { } w) return;
+        if (now - _mediaLookedAt < 1000 || s.Region is not { } w) { ScreenTick(false); return; }
         _mediaLookedAt = now;
         var items = m.Locked(() => m.ItemsUnlocked
             .Where(i => i.Url.Length > 0 && !i.Url.StartsWith("about:") && !i.OnOthers && i.Kind != MediaItemKind.Page && i.Region == sim.Handle)
@@ -113,6 +116,7 @@ public sealed partial class MainForm
         NoteScreens(now);
         FollowOpened(now);
         SayStarted(now);
+        ScreenTick(true);
     }
 
     /// <summary>A screen's site and kind in the log, once (and again when its site changes): which services cinemas and
@@ -196,9 +200,11 @@ public sealed partial class MainForm
         return new PersonOps.Nearby(list.OrderBy(t => t.Dist).ToList(), 0, 0);
     }
 
-    string ScreenLine(PersonOps.Thing t) => $"{t.Called}, {(t.Hud ? t.Text : _ops.Where(t.Pos))}, {PageWords(t.Page!)}{(t.Touch || t.PartTouch ? ", touchable" : "")}";
+    string ScreenLine(PersonOps.Thing t) => $"{t.Called}, {(t.Hud ? t.Text : _ops.Where(t.Pos))}, {PageWords(t.Page!)}{(t.Touch || t.PartTouch ? ", touchable" : "")}"
+        + (_playing is { } p && p.Thing == t.Id && p.Url == t.Page ? ", playing here" : "");
 
-    string? ParcelMediaLine => _screens.FirstOrDefault(s => s.OfParcel) is { } s ? $"This parcel's media, {PageWords(s.Url)}. Enter opens it in your browser." : null;
+    string? ParcelMediaLine => _screens.FirstOrDefault(s => s.OfParcel) is { } s
+        ? $"This parcel's media, {PageWords(s.Url)}{(PlayingThis(s) ? ", playing here" : "")}. Enter: play it here or open it in your browser." : null;
 
     List<Screen> ScreensOn(UUID thing) => _screens.Where(s => s.Thing == thing).DistinctBy(s => s.Url).ToList();
 
@@ -208,13 +214,35 @@ public sealed partial class MainForm
         else Answer("This parcel has no media now.");
     }
 
+    void PlayParcelMedia()
+    {
+        if (_screens.FirstOrDefault(s => s.OfParcel) is { } s) PlayScreen(s);
+        else Answer("This parcel has no media now.");
+    }
+
     /// <summary>A thing's menu: what it shows opened, the line's own page where it shows several.</summary>
     void OpenThingPage(PersonOps.Thing t)
     {
-        var on = ScreensOn(t.Id);
-        if ((on.FirstOrDefault(s => s.Url == t.Page) ?? (on.Count == 1 ? on[0] : null)) is { } s) OpenScreen(s);
-        else Answer(on.Count == 0 ? $"{t.Name} isn't showing anything now." : $"{t.Name} shows {on.Count} pages. Alt+Shift+8 lists each.");
+        if (ScreenOf(t) is { } s) OpenScreen(s);
     }
+
+    void PlayThingPage(PersonOps.Thing t)
+    {
+        if (ScreenOf(t) is { } s) PlayScreen(s);
+    }
+
+    /// <summary>The screen a line or a thing's menu is about (the line's own page where the thing shows several), or said
+    /// why there's none.</summary>
+    Screen? ScreenOf(PersonOps.Thing t)
+    {
+        var on = ScreensOn(t.Id);
+        if ((on.FirstOrDefault(s => s.Url == t.Page) ?? (on.Count == 1 ? on[0] : null)) is { } s) return s;
+        Answer(on.Count == 0 ? $"{t.Name} isn't showing anything now." : $"{t.Name} shows {on.Count} pages. Alt+Shift+8 lists each.");
+        return null;
+    }
+
+    /// <summary>The thing's screen playing here (its menu has Go into its page and Stop in place of Play).</summary>
+    bool PlayingOn(PersonOps.Thing t) => _playing is { } p && p.Thing == t.Id && (t.Page == null || p.Url == t.Page);
 
     readonly HashSet<UUID> _screensTouched = new();
 
@@ -225,7 +253,7 @@ public sealed partial class MainForm
     {
         _screensAwaited[thing] = (Environment.TickCount64 + 20_000, ScreensOn(thing).Select(s => s.Url).ToHashSet());
         return _screens.FirstOrDefault(s => s.Thing == id || s.Prim == id) is { } s && MediaUrls.Parse(s.Url).Host.Length > 0 && _screensTouched.Add(id)
-            ? $" It shows a {PageWords(s.Url)}: {OpenWords(s.Url).Replace("&", "")}, on its menu, opens that." : "";
+            ? $" It shows a {PageWords(s.Url)}: Play it here, on its menu, plays it, its sound from the screen." : "";
     }
 
     readonly Dictionary<UUID, (long Until, HashSet<string> Had)> _screensAwaited = new();
@@ -238,9 +266,9 @@ public sealed partial class MainForm
             var s = _screens.FirstOrDefault(s => s.Thing == thing && !t.Had.Contains(s.Url));
             if (s == null && now < t.Until) continue;
             _screensAwaited.Remove(thing);
-            if (s == null || _screensOpened.ContainsKey(s.Key)) continue;   // (one she opened is FollowOpened's to say)
+            if (s == null || _screensOpened.ContainsKey(s.Key) || PlayingThis(s)) continue;   // (one she opened is FollowOpened's to say, one playing here ScreenWatch's)
             _screenLast = s.Key;
-            Announce($"{s.Called} now shows {(MediaUrls.Parse(s.Url).Host.Length > 0 ? "a " : "")}{PageWords(s.Url)}. //media open opens it.");
+            Announce($"{s.Called} now shows {(MediaUrls.Parse(s.Url).Host.Length > 0 ? "a " : "")}{PageWords(s.Url)}. //media play plays it here.");
         }
     }
 
@@ -301,6 +329,7 @@ public sealed partial class MainForm
         foreach (var (key, o) in _screensOpened.ToList())
         {
             if (_screens.FirstOrDefault(s => s.Key == key) is not { } s) { _screensOpened.Remove(key); continue; }
+            if (PlayingThis(s)) continue;   // (followed and said where it plays: ScreenWatch)
             if (s.Url == o.Url) { if (o.Next != null) _screensOpened[key] = o with { Next = null }; continue; }
             if (s.Url != o.Next) { _screensOpened[key] = o with { Next = s.Url, Since = now }; continue; }
             if (now - o.Since < 3000 || now - o.SaidAt < 30_000) continue;
@@ -312,28 +341,34 @@ public sealed partial class MainForm
 
     // --- //media --------------------------------------------------------------------------------------------------------
 
-    /// <summary>//media: what's showing around her; //media open: the one she opened last, else the nearest (else the
-    /// parcel's); //media open NAME; //media list.</summary>
+    /// <summary>//media: what's showing around her (what plays here first); //media play and //media open: the one she
+    /// played, opened or was told of last, else the nearest (else the parcel's), or one by NAME; //media stop; //media
+    /// list.</summary>
     Task MediaWordsAsync(string words)
     {
         var w = words.Trim();
         var verb = w.Split(' ', 2)[0].ToLowerInvariant();
         var rest = w.Length > verb.Length ? w[verb.Length..].Trim() : "";
-        if (verb == "open")
+        if (verb is "open" or "play")
         {
             var s = rest.Length == 0 ? _screens.FirstOrDefault(x => x.Key == _screenLast) ?? FindScreen(null) : FindScreen(rest);
-            if (s != null) OpenScreen(s);
-            else Answer(rest.Length == 0 ? MediaEmpty : $"No screen nearby called {rest}. Alt+Shift+8 lists what there is.");
+            if (s == null) Answer(rest.Length == 0 ? MediaEmpty : $"No screen nearby called {rest}. Alt+Shift+8 lists what there is.");
+            else if (verb == "play") PlayScreen(s);
+            else OpenScreen(s);
         }
+        else if (verb == "stop") StopScreen("yours");
         else if (verb == "list") GoMedia();
-        else if (w.Length > 0) Answer("//media says what's on the screens nearby, //media open opens the nearest in your browser, //media open NAME one by name, //media list lists them.");
+        else if (w.Length > 0) Answer("//media says what's on the screens nearby, //media play plays the nearest here, //media play NAME one by name, "
+            + "//media stop stops it, //media open opens one in your browser, //media list lists them.");
         else
         {
             var shown = _screens.DistinctBy(s => (s.Thing, s.Url)).ToList();
-            if (shown.Count == 0) { Answer(MediaEmpty); return Task.CompletedTask; }
+            var here = _playing is { } p ? $"Playing here: {p.Called}. " : "";
+            if (shown.Count == 0) { Answer(here + MediaEmpty); return Task.CompletedTask; }
             var said = shown.Take(3).Select(s => s.OfParcel ? $"This parcel's media, {PageWords(s.Url)}." : $"{s.Called}, {(s.Worn ? "worn" : _ops.Where(s.Pos))}, {PageWords(s.Url)}.");
-            Answer(string.Join(" ", said) + (shown.Count > 3 ? $" And {shown.Count - 3} more." : "")
-                + " Alt+Shift+8 lists " + (shown.Count == 1 ? "it" : "them") + ", and //media open opens " + (shown.Count == 1 ? "it." : "the nearest."));
+            Answer(here + string.Join(" ", said) + (shown.Count > 3 ? $" And {shown.Count - 3} more." : "")
+                + " Alt+Shift+8 lists " + (shown.Count == 1 ? "it" : "them") + ", //media play plays " + (shown.Count == 1 ? "it" : "the nearest")
+                + " here, and //media open opens " + (shown.Count == 1 ? "it" : "the nearest") + " in your browser.");
         }
         return Task.CompletedTask;
     }
@@ -350,24 +385,31 @@ public sealed partial class MainForm
             ?? (w.Contains("parcel", StringComparison.OrdinalIgnoreCase) ? all.FirstOrDefault(s => s.OfParcel) : null);
     }
 
-    /// <summary>SojournMedia in Sojourn Access, for the assistant: what's showing around her, and one opened in her browser
-    /// (asked of her first). The VR client's plays them itself and has far more.</summary>
+    /// <summary>SojournMedia in Sojourn Access, for the assistant: what's showing around her, one played here or opened in
+    /// her browser (each asked of her first), and stopping it. The VR client's has far more.</summary>
     sealed class ScreensApi : LeapApi
     {
         public override string Name => "SojournMedia";
-        public override string Desc => "what the screens around the person show (web pages and video), and opening one in their own browser";
+        public override string Desc => "what the screens around the person show (web pages and video), playing one in their app (its sound from the screen) or opening it in their own browser";
 
         public ScreensApi(AgentSession s, MainForm form) : base(s)
         {
-            Op("list", "-> {media: [{name, object_id?, of: object|parcel, dist?, shows: web page|video, site}], still_asking}: nearest first", _ => new JsonObject
+            Op("list", "-> {media: [{name, object_id?, of: object|parcel, dist?, shows: web page|video, site, playing_here?}], still_asking, playing_here?}: nearest first", _ =>
             {
-                ["media"] = new JsonArray(form._screens.DistinctBy(x => (x.Thing, x.Url)).Take(30).Select(x =>
+                var playing = form._playing;
+                var r = new JsonObject
                 {
-                    var o = new JsonObject { ["name"] = x.Called, ["of"] = x.OfParcel ? "parcel" : "object", ["shows"] = IsVideo(x.Url) ? "video" : "web page", ["site"] = Site(x.Url) };
-                    if (!x.OfParcel) { o["object_id"] = x.Thing.ToString(); o["dist"] = MathF.Round(x.Dist, 1); }
-                    return (JsonNode)o;
-                }).ToArray()),
-                ["still_asking"] = form._media?.Locked(() => form._media.UnfetchedUnlocked) ?? 0,
+                    ["media"] = new JsonArray(form._screens.DistinctBy(x => (x.Thing, x.Url)).Take(30).Select(x =>
+                    {
+                        var o = new JsonObject { ["name"] = x.Called, ["of"] = x.OfParcel ? "parcel" : "object", ["shows"] = IsVideo(x.Url) ? "video" : "web page", ["site"] = Site(x.Url) };
+                        if (!x.OfParcel) { o["object_id"] = x.Thing.ToString(); o["dist"] = MathF.Round(x.Dist, 1); }
+                        if (playing?.Key == x.Key) o["playing_here"] = true;
+                        return (JsonNode)o;
+                    }).ToArray()),
+                    ["still_asking"] = form._media?.Locked(() => form._media.UnfetchedUnlocked) ?? 0,
+                };
+                if (playing != null) r["playing_here"] = playing.Called;
+                return r;
             });
             Op("open", "{media?: an object's id, or words for its name or site; none: the nearest} -> {opened, site}: in the person's own browser, "
                 + "once they've confirmed it", a =>
@@ -378,6 +420,37 @@ public sealed partial class MainForm
                 form.BeginInvoke(() => form.OpenScreen(s));
                 return new JsonObject { ["opened"] = s.Called, ["site"] = Site(s.Url) };
             });
+            Op("play", "{media?: as open} -> {playing, site}: plays it in the person's app, its sound from the screen's place, once they've confirmed it; "
+                + "one at a time (another playing stops); they reach its page by F8", a =>
+            {
+                if (!form._screensAsked.TryGetValue(a, out var asked)) throw new LeapError("no screen nearby fits that: list shows what there is");
+                if (form._screens.FirstOrDefault(x => x.Key == asked.Key) is not { } s || Site(s.Url) != Site(asked.Url))
+                    throw new LeapError($"{asked.Called} has gone, or on to another site, since they were asked, so nothing plays: list shows what there is");
+                form.BeginInvoke(() => form.PlayScreen(s));
+                return new JsonObject { ["playing"] = s.Called, ["site"] = Site(s.Url) };
+            });
+            Op("stop", "-> {stopped}: stops what plays in the person's app", _ =>
+            {
+                if (form._playing is not { } p) throw new LeapError("nothing is playing in their app");
+                form.BeginInvoke(() => form.StopScreen("yours"));
+                return new JsonObject { ["stopped"] = p.Called };
+            });
+            Op("status", "-> {playing_here?: {name, site, title?, sound: captured|panned|starting, heard, level_db?, sessions_held, page_background}}: what plays in the person's app", _ =>
+                (JsonObject)form.Invoke(() =>
+                {
+                    if (form._playing is not { } p || form._page?.Core is not { } core) return new JsonObject();
+                    var sound = form._screenSound;
+                    return new JsonObject
+                    {
+                        ["playing_here"] = new JsonObject
+                        {
+                            ["name"] = p.Called, ["site"] = Site(core.Source), ["title"] = core.DocumentTitle,
+                            ["sound"] = sound?.Mode ?? "none", ["heard"] = core.IsDocumentPlayingAudio,
+                            ["level_db"] = sound == null ? null : Math.Round(sound.LevelDb, 1), ["frames"] = sound?.FramesCaptured,
+                            ["sessions_held"] = sound?.SessionsHeld ?? 0, ["page_background"] = form._page.Background,
+                        },
+                    };
+                }));
         }
     }
 }
