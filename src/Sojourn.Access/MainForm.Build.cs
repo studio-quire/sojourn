@@ -874,7 +874,7 @@ public sealed partial class MainForm
         LibreMetaverse.Quaternion? q = null;
         if (a.Nums("rot") is { Length: 4 } ra) q = new LibreMetaverse.Quaternion((float)ra[0], (float)ra[1], (float)ra[2], (float)ra[3]);
         else if (a.Nums("rot_euler") is { Length: 3 } ea)   // (degrees, as BuildOps reads them)
-            q = LibreMetaverse.Quaternion.CreateFromEulers((float)(ea[0] * Math.PI / 180), (float)(ea[1] * Math.PI / 180), (float)(ea[2] * Math.PI / 180));
+            q = Sojourn.Core.Agents.BuildOps.FromDegrees(ea[0], ea[1], ea[2]);
         if (q is { } rq)
         {
             var local = LibreMetaverse.Quaternion.Normalize(isRoot ? rq : rq * LibreMetaverse.Quaternion.Conjugate(root.Rotation));
@@ -1101,8 +1101,20 @@ public sealed partial class MainForm
             }
             // what she typed back in the box to fix, rather than typed again
             if (_buildCommand.Text.Length == 0) { _buildCommand.Text = text.Trim(); _buildCommand.SelectionStart = _buildCommand.Text.Length; }
+            // a word it knows with what it can't read after it ("rotation 0 0 rotaiton 0 0 145" was told there's no
+            // rotation and asked if she meant rotation): what the word takes
+            var takes = verb switch
+            {
+                "rotation" => "Rotation takes three numbers of degrees, X, Y and Z: rotation 0 0 145.",
+                "position" or "pos" => "Position takes three numbers of metres, X, Y and Z, in the region: position 128 128 25.",
+                "size" => "Size takes one number of metres for all three, or three, X, Y and Z: size 0.5, or size 1 2 0.5.",
+                _ => null,
+            };
             var guess = Typos.Closest(verb, BuildVerbs.Concat(BuildRows.Words));
-            Answer($"No build command or setting {verb}.{(guess != null ? $" Did you mean {guess}?" : " help lists them.")} It's back in the box to correct.");
+            if (takes == null && guess != null && guess.Equals(verb, StringComparison.OrdinalIgnoreCase))
+                takes = $"{Cap(verb)} didn't take what came after it: help says what each takes.";
+            Answer(takes != null ? $"{takes} It's back in the box to correct."
+                : $"No build command or setting {verb}.{(guess != null ? $" Did you mean {guess}?" : " help lists them.")} It's back in the box to correct.");
             return;
         }
         if (m.Value.Length == 0)

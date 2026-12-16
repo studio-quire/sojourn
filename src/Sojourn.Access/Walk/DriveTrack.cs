@@ -37,7 +37,7 @@ public sealed class DriveTrack
     const float SpeedWeight = 0.6f;     // a metre a second counts as this many metres: about 0.8 m/s of speed within the tolerance
     const float HeightWeight = 0.25f;   // a metre of height counts as this many: heights within 2 m between points
     const float MostApart = 30f;        // a point at least this often
-    const double StillWithin = 1.5;     // a stop: within this of one place ...
+    public const double StillWithin = 1.5;   // a stop: within this of one place ...
     const long StillFor = 2000;         // ... for at least this long
     const int MostPoints = 3000;        // past that the speed counts for less, then the tolerance doubles (a notecard holds 64 KB)
     const float MostTolerance = 8f;     // ... up to this
@@ -166,6 +166,7 @@ public sealed class DriveTrack
             if (raw[i].Air != raw[i - 1].Air) { forced[i] = true; if (!drop[i - 1]) forced[i - 1] = true; }
         }
         var idx = Enumerable.Range(0, last + 1).Where(i => !drop[i]).ToList();
+        if (idx.Count < 2) return null;   // (all one stop: it went nowhere, however far it jiggled)
 
         // over the budget, the pace is let go before the line (counted half as much each time, then not at all), and only
         // then the line: off the track is what costs her, and the takeoffs, landings and stops keep their speeds anyway

@@ -246,6 +246,9 @@ public sealed partial class MainForm
         "access_im_sounds", "access_muted_sources", "access_view_size", "away", "do_not_disturb", "alert_sound", "ao_lock_folders",
         "ao_lockmeister", "ao_opencollar", "chat_bubbles", "crash_reports", "hover_tips", "hover_tip_delay", "lip_sync", "selection_beams",
         "stats_hardware_ids", "tag_friend_colour", "tag_group_titles", "tags_through_walls", "walk_track_end_phrases",
+        // (steering along roads, off and kept out of Alt+0 until it reaches testers: rows in Driving and trains then,
+        // docs/access-roads.md)
+        "walk_road_steer", "walk_road_keep",
     };
 
     void BuildSettings()

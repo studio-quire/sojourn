@@ -97,8 +97,9 @@ public sealed partial class WalkMode
         public readonly float Gap = gap;
         public readonly SeatLearned Learned = learned;
         public RouteRun? Route;                       // a route's drive: the track in place of someone ahead (WalkMode.Replay.cs)
-        /// <summary>"driving after Kestrel", "driving the route": what it's doing, for its words.</summary>
-        public string Doing => Route != null ? "driving the route" : $"driving after {Name}";
+        public RoadRun? Road;                         // steering along the road: a lane along it in place of someone ahead (WalkMode.RoadDrive.cs)
+        /// <summary>"driving after Kestrel", "driving the route", "steering along the road": what it's doing, for its words.</summary>
+        public string Doing => Route != null ? "driving the route" : Road != null ? "steering along the road" : $"driving after {Name}";
         public readonly Queue<Vector2> Way = new();   // where they went, in the grid's metres, so a crossing moves nothing
         public int Guesses;                           // the last this many of Way are the way on guessed while they're lost
         public Vector2? Last, PaceFrom;
@@ -194,8 +195,8 @@ public sealed partial class WalkMode
 
     Convoy? _convoy;
 
-    /// <summary>Who it's driving after (null for a route's drive).</summary>
-    public string? DrivingAfter => _convoy is { Route: null } c ? c.Name : null;
+    /// <summary>Who it's driving after (null for a route's drive or steering along the road).</summary>
+    public string? DrivingAfter => _convoy is { Route: null, Road: null } c ? c.Name : null;
     /// <summary>What it's driving: "driving after Kestrel", "driving the route"; null when neither.</summary>
     public string? DrivingWords => _convoy?.Doing;
 
@@ -229,7 +230,7 @@ public sealed partial class WalkMode
             return;
         }
         if (_seatLearned?.Seat != b.SeatName) _seatLearned = new SeatLearned(b.SeatName);
-        if (_convoy is { Route: not null }) EndConvoy($"No longer driving the route: driving after {name} instead.");
+        if (_convoy is { Route: not null } or { Road: not null }) EndConvoy($"No longer {_convoy.Doing}: driving after {name} instead.");
         _convoy = new Convoy(name, id, gap ?? ConvoyGap, _seatLearned!);
         // the seat's name on a line of its own: a log sent leaves out any line repeating words someone wrote, and one
         // day that took every line naming her scooter (its name was most likely in an IM she was sent)
@@ -361,13 +362,14 @@ public sealed partial class WalkMode
     long _convoyEndedAt = long.MinValue / 2;
 
     /// <summary>Lets go of the keys (the next Drive clears them), saying why if there's a why; a route's drive hands the
-    /// why to the route playing it, which says it with how to go on (Commands).</summary>
-    public void EndConvoy(string? line)
+    /// why to the route playing it, which says it with how to go on (Commands). <paramref name="why"/>: for the log,
+    /// where the line doesn't say (Space, which says its own).</summary>
+    public void EndConvoy(string? line, string? why = null)
     {
         if (_convoy is not { } c) return;
         _convoy = null;
         _convoyEndedAt = Environment.TickCount64;
-        ConvoyLog($"ended {c.Doing}: {line ?? "quietly"}");
+        ConvoyLog($"ended {c.Doing}: {line ?? "quietly"}{(why != null ? $" ({why})" : "")}{(c.Road is { } rr ? Inv($", {rr.Driven:0} m driven") : "")}");
         if (c.Route is { } r) r.Done.TrySetResult(new RouteDriveEnd(line, r.Along, false));
         else if (line != null) Line(line);
     }
@@ -441,6 +443,7 @@ public sealed partial class WalkMode
             if (c.Backing) { c.Backing = false; c.BackingSince = 0; }
             if (now - c.DoubtSince < ConvoyDoubtTrust) { }
             else if (c.Route is { } dr) RouteByReckoning(c, dr, now);
+            else if (c.Road is { } rr) RoadByReckoning(c, rr, now);
             else ConvoyByMap(c, b, now);
             return;
         }
@@ -470,12 +473,16 @@ public sealed partial class WalkMode
         float dist = 0, target = 0;
         bool approach = false, waiting = false;
         var route = c.Route;
+        var road = c.Road;
         if (route != null)
         {
             if (!RouteAim(c, route, b, now, me, ground, reach, out aim, out target, out approach, out bool routeAir, out waiting)) return;
             air |= routeAir;
         }
+        else if (road != null) { if (!RoadAim(c, road, b, now, me, ground, reach, out aim, out target, out waiting)) return; }
         else if (!ConvoyAim(c, b, now, me, ground, reach, gx, gy, out aim, out _, out dist)) return;
+        // (a route's drive and steering along the road go at a pace asked, not after someone)
+        bool paced = route != null || road != null;
         bool guessing = c.Lost != null;
         c.UpFor = (int)(air || approach ? ConvoyGuardAsWas : ConvoyGuardAfter);
 
@@ -537,8 +544,8 @@ public sealed partial class WalkMode
         // a route's drive: slowed where it's over the pace asked for by 1.5 m/s, not coming to a jump or in the air; driving
         // after someone, closing on them within the room to slow. Either, over a turn's pace by 2
         bool mayBrake = !backing && !air && fwdLow > ConvoyBrakeFloor && now - c.BackedAt > ConvoyAfterBacking;
-        bool slower = mayBrake && (route != null
-            ? !approach && (fwd > target + 1.5f || fwd > most + 2f)
+        bool slower = mayBrake && (paced
+            ? !approach && (fwd > target + (road is { Stopping: true } ? 0.8f : 1.5f) || fwd > most + 2f)
             : closing > 1f && dist < c.Gap + room * 0.6f || fwd > most + 2f);
         // a press, then a wait for its news: longer the slower it goes. A Down only once the last one's effect is in, and only
         // as long as what one takes off leaves a margin (held back: it coasts with Up let go)
@@ -551,7 +558,7 @@ public sealed partial class WalkMode
         // overshoot doesn't cost the jump its speed), not waiting out a stop; driving after someone, while further than the
         // gap and the room to slow
         c.Fwd = air ? c.Fwd && !backing
-            : route != null ? !backing && !waiting && fwd < target + (approach ? 1.5f : 0.3f) && fwdHigh < most
+            : paced ? !backing && !waiting && (road == null || target >= 0.3f) && fwd < target + (approach ? 1.5f : 0.3f) && fwdHigh < most
             : !backing && dist > c.Gap + roomUp && fwdHigh < most;
         if (c.Back) ConvoyBrake(c, now, fwdSaid, fwdQuick);
         else if (backing && press) ConvoyPress(c, up: true, now);
@@ -574,7 +581,7 @@ public sealed partial class WalkMode
         }
         else c.StuckSince = 0;
 
-        if (route == null && _set.WalkText("follow") && !guessing)
+        if (!paced && _set.WalkText("follow") && !guessing)
         {
             if (close && ground < 0.5f && !c.ToldWith) { c.ToldWith = true; Line($"With {c.Name}, {Bearings.Metres(dist)} away."); }
             if (dist > c.Gap * 2) c.ToldWith = false;
@@ -590,8 +597,8 @@ public sealed partial class WalkMode
             string moves = fwdMoved is { } fm ? $", by its moves {MathF.Abs(fm):0.0}{(fm < -0.3f ? " backward" : "")}" : "";
             string where = $"at {speed:0.0} m/s{(fwdSaid < -0.3f ? " backward" : "")}{moves}, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0},{b.Pos.Z:0},";
             string steer = $" aim {err * 180 / MathF.PI:0} degrees off ({Vector2.Distance(aim, me):0} m on)";
-            var state = route != null
-                ? $"{RouteState(route, approach, air, waiting)}, {where}{steer}, keys {(keys.Length > 0 ? keys : "none")}{presses}"
+            var state = paced
+                ? $"{(route != null ? RouteState(route, approach, air, waiting) : RoadState(road!) + (air ? ", in the air" : ""))}, {where}{steer}, keys {(keys.Length > 0 ? keys : "none")}{presses}"
                 : $"{dist:0.0} m from {seen} (their pace {c.Pace:0.0} m/s) {where}{steer}, {c.Way.Count} points ahead, keys {(keys.Length > 0 ? keys : "none")}{presses}"
                   + (air ? ", in the air" : "");
             // (every 2 s while anything changes; waiting still behind them, every 15 s)

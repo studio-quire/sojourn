@@ -13,7 +13,8 @@ is the text the app sends by Help > Send a log, fetched by `relay.py logs`. For 
 
   what and when     the seat, from when to when, how it ended, the regions in order
   driven            the seated keys walk mode sent, commands typed (builds that log them), a command said aloud in nearby
-                    chat instead (a line of hers starting with a slash), driving after someone, a recorded route played
+                    chat instead (a line of hers starting with a slash), driving after someone, a recorded route played,
+                    the app steering along the road (how far, how near its lane, her paces, each junction, pick and stop)
   crossings         how many; the clean ones as medians and worst (the region's reply, the seat first sent, the thread
                     pool's and our own threads' waits, hard faults); each one that wasn't clean with all its numbers and
                     what the app said of it. Not clean: a script let go of or took keys in the crossing, no reply or a
@@ -520,7 +521,7 @@ def driven_section(log, seat, evs):
     if aloud:
         out.append("said aloud in nearby chat, not run or sent to a channel: " + ", ".join(f'"{cut(what, 40)}" {hms(t)}' for t, what in aloud[:8]))
 
-    # driving after someone, or a recorded route played
+    # driving after someone, a recorded route played, or the app steering along the road
     drive = None
     drives = []
     for e in evs:
@@ -528,12 +529,29 @@ def driven_section(log, seat, evs):
             continue
         x = e.text[8:]
         if m := re.match(r"^driving (after .*?|the route.*?)(?:, in .*)?$", x):
-            drive = {"what": m[1], "t0": e.t, "off": [], "pace": [], "along": [], "ended": None, "t1": None}
+            drive = {"what": "driving " + m[1], "t0": e.t, "off": [], "pace": [], "along": [], "ended": None, "t1": None}
             drives.append(drive)
-        elif m := re.match(r"^ended driving .*?: (.*)$", x):
+        elif m := re.match(r"^steering along the road from (.*?) -?\d+,-?\d+ heading", x):
+            drive = {"what": f"steering along the road from {m[1]}", "t0": e.t, "off": [], "pace": [], "along": [], "ended": None, "t1": None,
+                     "road": True, "driven": 0, "hers": [], "junctions": [], "stops": []}
+            drives.append(drive)
+        elif m := re.match(r"^ended (?:driving|steering) .*?: (.*)$", x):
             if drive:
                 drive["ended"], drive["t1"] = m[1], e.t
+                if dm := re.search(r", (\d+) m driven$", m[1]):
+                    drive["driven"] = int(dm[1])
             drive = None
+        elif drive and drive.get("road") and (m := re.match(r"^road: (\d+) m driven, ([\d.]+) m (?:left|right) of the lane.*?\bat ([\d.]+) m/s", x)):
+            drive["driven"] = int(m[1])
+            drive["off"].append(float(m[2]))
+            drive["pace"].append(float(m[3]))
+        elif drive and drive.get("road") and (m := re.match(r"^road: her pace (\d+) m/s", x)):
+            drive["hers"].append(int(m[1]))
+        elif drive and drive.get("road") and (m := re.match(r"^road: junction \d+ m ahead .*?: (.*)$", x)):
+            drive["junctions"].append(f"{hms(e.t)} {m[1]}")
+        elif drive and drive.get("road") and (m := re.match(r"^road: ((?:Left|Right): .*|at the junction .*|out of the junction.*|stopped.*|something in the road .*"
+                                                            r"|.* slowing to stop there|the road's end reached.*|.* off the road for .*)$", x)):
+            drive["stops"].append(f"{hms(e.t)} {m[1]}")
         elif drive and (m := re.match(r"^route: (\d+) m along of (\d+), ([\d.]+) m off it.*?\bat ([\d.]+) m/s", x)):
             drive["along"].append((int(m[1]), int(m[2]), e.t))
             drive["off"].append(float(m[3]))
@@ -542,8 +560,16 @@ def driven_section(log, seat, evs):
             drive["off"].append(float(m[1]))
             drive["pace"].append(float(m[2]))
     for d in drives:
-        line = f"{hms(d['t0'])} to {hms(d['t1']) if d['t1'] else 'its end'}: driving {cut(d['what'], 90)}"
-        if d["along"]:
+        line = f"{hms(d['t0'])} to {hms(d['t1']) if d['t1'] else 'its end'}: {cut(d['what'], 90)}"
+        if d.get("road"):
+            off = sorted(d["off"])
+            line += f"; {d['driven']} m driven"
+            if off:
+                line += (f"; off the lane a median {med(off):.1f} m, nine in ten within {off[max(0, int(len(off) * 0.9) - 1)]:.1f}, {off[-1]:.1f} at most; "
+                         f"up to {max(d['pace']):.0f} m/s")
+            if d["hers"]:
+                line += f"; her pace set {', '.join(str(p) for p in d['hers'][:12])} m/s"
+        elif d["along"]:
             off = sorted(d["off"])
             line += (f"; {d['along'][0][0]} to {d['along'][-1][0]} m along of {d['along'][0][1]}; off the track a median {med(off):.1f} m, "
                      f"nine in ten within {off[int(len(off) * 0.9) - 1]:.1f}, {off[-1]:.1f} at most; up to {max(d['pace']):.0f} m/s")
@@ -556,6 +582,10 @@ def driven_section(log, seat, evs):
         if d["ended"]:
             line += f"; ended: \"{cut(d['ended'], 80)}\""
         out.append(line)
+        for j in d.get("junctions", [])[:8]:
+            out.append(f"  junction {cut(j, 150)}")
+        for x in d.get("stops", [])[:12]:
+            out.append(f"  {cut(x, 150)}")
     air = sum(1 for e in evs if e.kind == "log" and e.text.startswith("air: the seat"))
     if air:
         out.append(f"in the air {many(air, 'time')} (the seat higher over the floor than usual)")
@@ -914,7 +944,7 @@ def ride_text(log, seat, number, a):
 
 
 TIMELINE_SKIP = re.compile(r"^switch: (found |rails near |track from |lines (part|join) |now (part|join) |.* now \"|.*: part of |.*: a switch of its own)"
-                           r"|^convoy: (route: |[\d.]+ m from )|^crossing into .*: on its circuit|^own avatar in |^voice|^webrtc|^audio: sounds of objects"
+                           r"|^convoy: (route: |[\d.]+ m from |road: \d+ m driven)|^crossing into .*: on its circuit|^own avatar in |^voice|^webrtc|^audio: sounds of objects"
                            r"|^allocations |^collision: |^physics shapes|^inventory|^notice (not )?said again|^assistant: |^favorites |^person op ")
 
 

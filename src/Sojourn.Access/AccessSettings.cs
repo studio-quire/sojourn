@@ -233,6 +233,12 @@ public sealed class AccessSettings
     /// a short press of its turn, as before (the blind tester's yes, #688).</summary>
     public double WalkDriveTurnStep => Walk.TryGetValue("drive_turn_step", out var v)
         ? (v == "off" ? 0 : double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)) : 22.5;
+    /// <summary>Steering along the road (Walk/WalkMode.RoadDrive.cs, Shift+E in walk mode, //road): off by default and
+    /// not in Alt+0 until the road model has read more of her real roads right (docs/access-roads.md > Dependencies).</summary>
+    public bool WalkRoadSteer => Walk.TryGetValue("road_steer", out var v) && v == "on";
+    /// <summary>Where on the road it steers: right (the default: keep right on roads 7 m wide or more, the middle on
+    /// narrower), middle, or left (the same, mirrored). The blind tester's to choose once it reaches her.</summary>
+    public string WalkRoadKeep => Walk.TryGetValue("road_keep", out var v) && v is "middle" or "left" ? v : "right";
     public bool WalkTeleportFallback => !Walk.TryGetValue("teleport_fallback", out var v) || v == "on";
     /// <summary>A seated crossing that held says the seat too ("Now in Region 32, still on Yule Flyer."); off, the region's
     /// name alone, the seat said only when the crossing went wrong (the blind tester's ask, #420).</summary>
@@ -439,6 +445,15 @@ public sealed class AccessSettings
             + "only while the key is down, as before", string.Join(", ", driveSteps),
             () => Walk.TryGetValue("drive_turn_step", out var v) ? v : "22.5",
             SettingsApi.Choice("walk_drive_turn_step", driveSteps, i => { Walk["drive_turn_step"] = driveSteps[i]; Save(); changed(); })));
+        api.Add("walk_road_steer", new SettingsApi.Setting("access", "Sojourn Access walk mode: steering along roads (Shift+E, or "
+            + "//road): the app steers what you drive along the road while you set the pace with Up and Down, Left and Right picking "
+            + "the way at a junction; Shift+E again gives you the wheel. Still being tried on a test road: off", "on, off", () => WalkRoadSteer,
+            SettingsApi.Switch("walk_road_steer", on => { Walk["road_steer"] = on ? "on" : "off"; Save(); changed(); })));
+        string[] roadKeeps = { "right", "middle", "left" };
+        api.Add("walk_road_keep", new SettingsApi.Setting("access", "Sojourn Access walk mode: steering along roads, where on the "
+            + "road: right keeps to the right on roads 7 m wide or more and to the middle on narrower ones; middle, always the middle; "
+            + "left, as right mirrored", string.Join(", ", roadKeeps), () => WalkRoadKeep,
+            SettingsApi.Choice("walk_road_keep", roadKeeps, i => { Walk["road_keep"] = roadKeeps[i]; Save(); changed(); })));
         api.Add("walk_crossing_seat", new SettingsApi.Setting("access", "Sojourn Access: crossing a border seated, also say you're "
             + "still on your seat (\"Now in Region 32, still on Yule Flyer.\"); off, only the region's name, and the seat only when the "
             + "crossing left you standing or unsure", "on, off", () => WalkCrossingSeat,

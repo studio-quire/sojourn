@@ -154,9 +154,16 @@ public sealed class BuildOps
     static Quaternion? RotFrom(JsonObject a, string quatKey, string eulerKey)
     {
         if (a.Nums(quatKey) is { Length: 4 } q) return Quaternion.Normalize(new Quaternion((float)q[0], (float)q[1], (float)q[2], (float)q[3]));
-        if (a.Nums(eulerKey) is { Length: 3 } e)
-            return Quaternion.CreateFromEulers((float)(e[0] * Math.PI / 180), (float)(e[1] * Math.PI / 180), (float)(e[2] * Math.PI / 180));
+        if (a.Nums(eulerKey) is { Length: 3 } e) return FromDegrees(e[0], e[1], e[2]);
         return null;
+    }
+
+    /// <summary>A rotation from degrees about X, Y and Z, each taken round to 0-360 first: LibreMetaverse refuses an angle
+    /// over 2 pi, and the build editor's row stepped 359.9 (a 0 the region sent back) up to 375 (the blind tester).</summary>
+    public static Quaternion FromDegrees(double x, double y, double z)
+    {
+        static float R(double d) => (float)(((d % 360 + 360) % 360) * Math.PI / 180);
+        return Quaternion.CreateFromEulers(R(x), R(y), R(z));
     }
 
     // ---------- modify ----------

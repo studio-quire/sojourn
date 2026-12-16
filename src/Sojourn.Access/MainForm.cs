@@ -221,6 +221,7 @@ public sealed partial class MainForm : Form
         // driving along roads, she steers and the app warns, behind walk_road (off by default), on a thread of its own
         _roadWarnings ??= new Sojourn.Access.Walk.RoadWarnings(host.Session, _walk, _roadLog.Model, _set);
         _walk.RoadWhere = _roadWarnings.WhereWords;
+        _walk.Road = _roadLog.Model;   // (steering along the road, behind walk_road_steer: off by default)
         host.Session.Api.Register(new Sojourn.Access.Walk.GoApi(host.Session, _cmd));   // (the assistant's walks and hops, the app's own way)
         _set.Register(host.SettingsApi, () => BeginInvoke(() => { RefreshHistories(); _walk?.ApplyFootsteps(); }), view, host.Audio?.Sounds,
             (() => host.Session.Camera.FarClip, f => { host.Settings.DrawDistance = f; host.SaveSettings(); host.Session.Camera.SetFarClip(f); }));
