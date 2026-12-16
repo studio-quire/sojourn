@@ -182,7 +182,13 @@ public sealed partial class Commands
                 }
             }
         }
-        catch (Exception e) { _say($"//{verb} didn't work: {e.Message}"); return false; }
+        catch (Exception e)
+        {
+            // (the stack in the log: her //record's "Index was outside the bounds of the array" of one day had none)
+            _s.Log.LogWarning("//{Verb} threw {Error}", verb, e.ToString());
+            _say($"//{verb} didn't work: {e.Message}");
+            return false;
+        }
     }
 
     IEnumerable<string> CommandWords => All.Select(u => u.Name);
@@ -247,7 +253,7 @@ public sealed partial class Commands
         ("text", "//text | //text NAME", "floating text: what you're sitting on shows (Shift+V in walk mode), or the nearest thing with that name within 30 metres"),
         ("outfit", "//outfit", "what you're wearing, by name from the worn list: clothing, attachments and where, HUDs, body parts"),
         ("saveoutfit", "//saveoutfit NAME", "save what you're wearing as an outfit: a folder NAME in My Outfits with a link to each thing, as the official viewer's Save Outfit"),
-        ("build", "//build | //build COMMAND (hollow 50, colour red, new box, undo, help)",
+        ("build", "//build | //build COMMAND (hollow 50, colour red, rotation 0 0 145, new box, undo, help)",
             "the build editor (Control+B), or one of its commands on what you're editing"),
         ("land", "//land | //land COMMAND (options, fly off, ban NAME, for sale 500, buy, help)",
             "About Land (Control+L) on the parcel you're on, or one of its commands"),
@@ -298,10 +304,38 @@ public sealed partial class Commands
 
     void Help(string word)
     {
-        var hits = All.Where(c => word.Length == 0 || c.Name.Contains(word, StringComparison.OrdinalIgnoreCase)).ToList();
+        var hits = HelpHits(word);
+        string taken = "";
+        // a slip in a word (her "//help build roation"): each word taken as the nearest the commands use
+        if (hits.Count == 0 && word.Length > 0)
+        {
+            var known = All.SelectMany(c => HelpWords($"{c.Name} {c.Usage} {c.Desc}")).ToHashSet();
+            var words = HelpWords(word).ToList();
+            var fixedUp = words.Select(w => known.Contains(w) ? w : Typos.Closest(w, known) is { } g && !g.Contains(' ') ? g : w).ToList();
+            if (!fixedUp.SequenceEqual(words) && HelpHits(string.Join(" ", fixedUp)) is { Count: > 0 } again)
+            {
+                hits = again;
+                taken = $"Taking {string.Join(" ", words)} as {string.Join(" ", fixedUp)}. ";
+            }
+        }
         if (hits.Count == 0) { _say($"No command with {word} in it."); return; }
-        _say(string.Join(" ", hits.Select(c => word.Length == 0 ? $"//{c.Name}: {c.Desc}." : $"//{c.Name}: {c.Desc}. Usage: {c.Usage}.")));
+        _say(taken + string.Join(" ", hits.Select(c => word.Length == 0 ? $"//{c.Name}: {c.Desc}." : $"//{c.Name}: {c.Desc}. Usage: {c.Usage}.")));
     }
+
+    /// <summary>`//help WORDS`: the commands whose name has the words in it, as before; or failing that, those with every
+    /// word in their name, usage or description ("//help rotation" finds //build).</summary>
+    static List<(string Name, string Usage, string Desc)> HelpHits(string word)
+    {
+        if (word.Length == 0) return All.ToList();
+        var byName = All.Where(c => c.Name.Contains(word, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (byName.Count > 0) return byName;
+        var words = HelpWords(word).ToList();
+        if (words.Count == 0) return byName;
+        return All.Where(c => HelpWords($"{c.Name} {c.Usage} {c.Desc}").ToHashSet() is var has && words.All(has.Contains)).ToList();
+    }
+
+    static IEnumerable<string> HelpWords(string text) =>
+        System.Text.RegularExpressions.Regex.Matches(text.ToLowerInvariant(), "[a-z]{3,}").Select(m => m.Value);
 
     // --- go -------------------------------------------------------------------------------------------------------
 

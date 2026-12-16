@@ -784,7 +784,31 @@ public sealed class RoadLog
         bool phantom = (_s.State.PrimFlagsOf(p) & PrimFlags.Phantom) != 0;
         return Inv($"prim {w.Name} {p.LocalID} {Name(p)} ({linkset}) {whose}: {ObjectViews.ShapeName(p)} {p.Scale.X:0.00} x {p.Scale.Y:0.00} x {p.Scale.Z:0.00} ")
             + Inv($"at {pos.X:0.00},{pos.Y:0.00},{pos.Z:0.00} rot {rot.X:0.000},{rot.Y:0.000},{rot.Z:0.000},{rot.W:0.000}, top {pos.Z + ext.Z:0.00} (floor {_floor:0.00}), ")
-            + Inv($"{Texture(p, rot)}, {physics}{(phantom ? ", phantom" : "")}{(why.Length > 0 ? $", {why}" : "")}");
+            + Inv($"{Texture(p, rot)}, {physics}{(phantom ? ", phantom" : "")}{Volume(p)}{(why.Length > 0 ? $", {why}" : "")}");
+    }
+
+    /// <summary>", volume N N ...": a prim's shape as the region sends it (ObjectUpdate's 18 numbers, in the order of
+    /// VolumeParams.FromWire: path curve, begin, end, scale x and y, shear x and y, twist, twist begin, radius offset, taper x
+    /// and y, revolutions, skew; profile curve with its hole, begin, end, hollow), so a replay builds the shape the collision
+    /// model does (tools/roadreplay.py): a hollowed, cut or bent prim's box says little of where its surfaces are (a sky
+    /// track's hairpin is a tube, its straights hollowed boxes). Nothing for a mesh or sculpt, nor a plain box, cylinder or
+    /// prism (a straight path, nothing cut, hollowed, sheared, twisted or tapered).</summary>
+    internal static string Volume(Primitive p)
+    {
+        if (p.Sculpt is { } sc && sc.SculptTexture != UUID.Zero) return "";
+        var c = p.PrimData;
+        byte path = (byte)c.PathCurve, profile = (byte)((byte)c.ProfileCurve | (byte)c.ProfileHole);
+        ushort pb = Primitive.PackBeginCut(c.PathBegin), pe = Primitive.PackEndCut(c.PathEnd);
+        byte sx = Primitive.PackPathScale(c.PathScaleX), sy = Primitive.PackPathScale(c.PathScaleY);
+        sbyte hx = Primitive.PackPathShear(c.PathShearX), hy = Primitive.PackPathShear(c.PathShearY);
+        sbyte tw = Primitive.PackPathTwist(c.PathTwist), tb = Primitive.PackPathTwist(c.PathTwistBegin), ro = Primitive.PackPathTwist(c.PathRadiusOffset);
+        sbyte tx = Primitive.PackPathTaper(c.PathTaperX), ty = Primitive.PackPathTaper(c.PathTaperY);
+        byte rev = Primitive.PackPathRevolutions(c.PathRevolutions);
+        sbyte sk = Primitive.PackPathTwist(c.PathSkew);
+        ushort fb = Primitive.PackBeginCut(c.ProfileBegin), fe = Primitive.PackEndCut(c.ProfileEnd), fh = Primitive.PackProfileHollow(c.ProfileHollow);
+        bool plain = path == 0x10 && pb == 0 && pe == 0 && sx == 100 && sy == 100 && hx == 0 && hy == 0 && tw == 0 && tb == 0 && ro == 0 && tx == 0 && ty == 0
+                     && sk == 0 && (profile & 0x0f) is 0 or 1 or 3 && fb == 0 && fe == 0 && fh == 0;
+        return plain ? "" : $", volume {path} {pb} {pe} {sx} {sy} {hx} {hy} {tw} {tb} {ro} {tx} {ty} {rev} {sk} {profile} {fb} {fe} {fh}";
     }
 
     /// <summary>The texture of the face that looks up, for a box with nothing cut or hollowed whose top or bottom does
