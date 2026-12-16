@@ -1309,7 +1309,7 @@ window and every viewer send them); the local collision model only tells you wha
 | S | the sonar: walls on four sides, openings by clock face, doors by name; the words and a sweep of sound (below) |
 | T | touch what's ahead within 3 m, where the ray met it (a door opens): "Touched Blue Door." |
 | W / Shift+W | the next rail switch and how it's set: "Switch 35 metres ahead, set to the main line, North Station. Main line: North Station; branch: East Yard."; along a track whose rails say, which side it takes you or whether it's set for you ("Switch 60 metres ahead, set to the main line, Hill Line: it takes you left; the branch, East Yard, goes right. ..."); Shift+W throws it, saying the new setting once it has changed (Rail switches, below) |
-| E | with road warnings on (Road warnings, below), driving: where you are on the road and what's next on it, "On the road, 1 metre right of its middle, 8 metres wide. Bend right in 30 metres. Junction in 55 metres: left and right." / "Off the road: it's 3 metres to your left."; with them off, says so and where to turn them on |
+| E | with road warnings on (Road warnings, below), driving: where you are on the road and what's next on it, "On the road, 1 metre right of its middle, 8 metres wide. Bend right in 30 metres. Junction in 55 metres: left and right." / "Off the road: it's 3 metres to your left."; with them off, says so and where to turn them on; while the app steers along the road, how that's going. Shift+E: the app steers along the road while you set the pace, or gives you the wheel back (off and out of Alt+0 while it's tried: Steering along the road, below) |
 | D | doors and gates by name within 15 m: "Garden Gate, 6 m, two o'clock." |
 | O | the marks: doors, seats and touchable things within 12 m, said and sounded from where they are (below) |
 | B / Shift+B | where the beacon is ("Beacon on Bench, 4 metres, twelve o'clock." / "Heading to 54, 41, ..."); Shift+B takes one you put on off |
@@ -1656,7 +1656,7 @@ Rail Consortium's free tools follow), and first met on real track on 2026-11-02 
 
 **Menu letters** (`Mnemonics.cs`): once a menu is open, no two of its items share a letter: an item keeps its own if it's free, else takes the next free letter in its words, else has none. Windows moves to the first of two items on one letter and runs neither, so a press did nothing, unsaid (Play and Paste as link, then Play and Copy to, 2026-11-08); menus are built for what's selected, so any pairing can clash.
 
-**A mistyped command**: the build box puts a word it doesn't know back in the box to correct, with what it most likely was (`Typos.cs`: a known word with the space left out, or a slip or two away: "Did you mean hollow?"); `//` commands say the same, and Control+Up brings the line back (the blind tester's building, 2026-11-06).
+**A mistyped command**: the build box puts a word it doesn't know back in the box to correct, with what it most likely was (`Typos.cs`: a known word with the space left out, or a slip or two away: "Did you mean hollow?"); `//` commands say the same, and Control+Up brings the line back (the blind tester's building, 2026-11-06). A word it knows with what it can't read after it says what that word takes ("Rotation takes three numbers of degrees, X, Y and Z: rotation 0 0 145."; position and size the same, any other known word "didn't take what came after it"), where it had said there was no such word and offered it back (her "rotation 0 0 rotaiton 0 0 145", 2026-12-15). A rotation row stepped past 360 is taken round (Right from 359.9, a 0 the region sent back, is 15, not 375, which LibreMetaverse refuses), and every rotation in degrees is taken round to 0-360 before it's made (`BuildOps.FromDegrees`).
 
 **A newer build** (`MainForm.Updates.cs`): once after logging in, a packaged build asks GitHub for its front door's newest release, and says so if that's newer, with the page in the history and Control+Shift+K's list; silent when it can't tell. Test builds are folders, and the blind tester went on running older ones without knowing, once while saving a notecard on a build that lost what's embedded.
 
@@ -2459,7 +2459,13 @@ note when played), then the steps in order. `//go xyz X,Y` is written with a ten
 in the frame of the region the step before it ended in, as a played route will be in that region when it starts the
 line (so past a border it runs over 256 or below 0); Z only where the level changed by more than a metre (otherwise
 `//go xyz` keeps her height, as her routes do). Everything but `//sit`, `//touch`, `//pause` and `//drive` (ours) and the
-SLurl teleport (Control+G) runs in Radegast line by line.
+SLurl teleport (Control+G) runs in Radegast line by line. A walked point is kept inside its own region (clamped to 0.5
+to 255.5): crossing on foot, the avatar is still in the region left for a moment past its edge, and a point kept there
+(the blind tester's route of 2026-12-15, through 0.1.0.1527) left the recorder's frame on the region left while playing
+moved on, so the line after was read a region off. Playing, such a line is read in the frame before when read in hers
+its point is outside her region and read in that one inside it (`Commands.InFrameBefore`, `route: line N (...) read in
+the frame of the step before` in the log): a route written right never meets that, so routes recorded before play as
+they are.
 
 **A drive** (`Walk/DriveTrack.cs`, `Walk/WalkMode.Replay.cs`; Claude Opus 5.5, 2026-12-04, before the blind tester
 rode a grid drive with jumps after her partner, to record it and ride it on her own; `docs/access.md` has her ask).
@@ -2653,7 +2659,121 @@ her keys), never on rails, on a thread of their own ten times a second, from the
 mode last had her carried on at her speed (nothing past 1.5 s of a held window): the cues in the road row of the table
 above, and E (Keys, above). Sound is never the only channel: with walk_road on both (or text) each has its words; on
 sound alone, E still says where she is. Its test: "road warnings while driving on a test road"
-(`docs/access-testing.md`); not yet on Second Life.
+(`docs/access-testing.md`); not yet on Second Life. While the app steers along the road (below) they call only bends: the
+drive says its own junctions, the road's end and coming off it.
+
+**Steering along the road** (`Walk/WalkMode.RoadDrive.cs`; Claude Opus 5.5, 2026-12-15, for the blind tester's ask to
+drive along roads on her own, `docs/access-roads.md` > Mode 1): the app steers what she drives along the road the model
+reads, and she sets the pace. Off by default and kept out of Alt+0 (`walk_road_steer` on SojournSettings, in
+`MainForm.Settings.cs`' NotRows; `walk_road_keep` the same), out of F1's keys and `//help`'s list, until the model has
+read more of her real roads right: then rows in Alt+0 > Driving and trains, a line in F1 (`WalkMode.Help`) and `//road` in
+`Commands.All`. With it off, Shift+E says "Steering along roads is off: it's still being tried."
+- **Starting**: Shift+E in walk mode, or `//road` anywhere, seated on something she drives (its script has her keys; not
+  on rails or a throttle), the model fresh and her on the road or within 3 m of it: "Steering along the road. Up sets
+  off: Up and Down set the pace, Left and Right pick the way at a junction, Shift+E gives you the wheel, Space stops."
+  (moving already, "Steering along the road at 6 metres a second. ...", her pace the step nearest how fast she's going;
+  from the Say box, "In walk mode, ..."). Else why not: "You're not seated: ...", "I can't steer along the road: Kart
+  hasn't taken your keys, so you're riding it, not driving it." (or runs on rails, on a throttle), "The road isn't known
+  here yet. Try again in a moment.", "You're not on a road: the nearest is 6 metres to your left.", "There's no road
+  within 10 metres.", "I can't tell which way the road goes here.". It ends driving after someone or a route's drive
+  ("No longer driving the route: steering along the road instead."), and a stop under way, quietly.
+- **Her keys while it steers** (walk mode), nothing of them sent to the vehicle: Up and Down her pace a step (0, 2, 4, 6,
+  8, 10, 13, 16, 20 m/s): "6 metres a second." / "Stopping. Up sets off again." / "20 metres a second, the most.". Left
+  and Right the way at the next junction (below). Shift+E (or `//road off`) gives her the wheel: "The wheel's yours: no
+  longer steering along the road." Space (or `//stop`) stops it by its controls and ends it: "Stopping; no longer
+  steering along the road." (still: "Stopped; no longer steering along the road."). E says how it's going: "Steering
+  along the road at 5 metres a second, your pace 6 metres a second, slower for the bend ahead. On the road, 2 metres
+  right of its middle, 8 metres wide. Junction in 30 metres: left and right; turning left." (`//road` with nothing after
+  it, the same). Leaving walk mode leaves it steering, as driving after someone does; `//follow stop`, `//stand`,
+  `//follow NAME` and a route's drive end it.
+- **How it steers**: driving after someone's machinery (above: the keys held for her by the way the seat faces with its
+  learned offset, never backward, Down only in measured presses, its crossings and the seat not sent, in the air, the
+  window's thread held, the vehicle not moving for 6 s with Up held) with a lane where the one ahead would be, as a
+  route's drive has its track; aimed a second ahead along it (5 m at least). The lane: the model's traced middle, every
+  metre, smoothed across 2 m each way, kept a quarter of the road's width right of the middle on roads 7 m wide or more
+  (the middle of the right half: 2 m on the test road's 8 m) and to the middle on narrower ones (`walk_road_keep`: right,
+  middle, or left, as right mirrored). It's built afresh from each new model (once a second), in the grid's metres, so a
+  model a second old still steers right as she goes and a crossing moves nothing. A model with the road known ending more
+  than 10 m sooner than the lane she's on has it (or no middle traced at all) is held back till the next one says so
+  too, the lane she's on kept meanwhile: at the test road's border one model had the road 0.8 m wide and ending there
+  (its pieces' names gone for a moment), the next was right, and the drive had stopped and given back the wheel.
+- **The pace asked**: the lowest of hers; each bend's on the lane ahead (the turn between the 4 m before a point and the
+  4 m after, at 2.5 m/s² across, 2.5 m/s at least), braked to at 2.5 m/s² after 0.3 s as a route's drive brakes to its
+  points; the turn the car is making toward where it aims (the radius that reaches it from here: a car turned from its
+  lane swings back slowly, never hard at speed; the test's kart spun when the lane jumped 14 m aside at 8 m/s);
+  stopping within what's known of the road (the model's trace reaches 60 m, so about 16 m/s at most); stopping at the
+  road's end or short of a junction with nothing picked; and stopping 6 m short of what's in the road on her lane (within
+  0.9 m either side). Stops are planned at 1.5 m/s², gentler than the rest, and Down goes from 0.8 m/s over the pace
+  asked rather than 1.5: the test's kart can't be pressed under 6.7 m/s (a press of its Down takes 5.9 off) and coasts at
+  about 2.5 m/s², and planned like the rest it ran 2.3 m into the T, 0.8 m past the road's end and 1.7 m nearer a box
+  than meant (at 2 m/s², still 2.5 m past a stop just after a bend once). What's in the road: the model's "in the way", and what rays along the lane at bumper height meet (0.3 m over the car's
+  floor, the middle and 0.7 m either side, from just ahead of the car 3 m at a time as far as it takes to stop and 6 m
+  more, and from just ahead of the car straight to where it aims, five times a second, a face turned up to drive onto not
+  counting, a person counting). The ones to where it aims are for rejoining the lane from off it (a start, a junction's
+  way out, the lane moved): the test's kart, turned as it crept to rest at a box, cut through the box rejoining a lane
+  moved aside. The rays are for what the
+  model counts as floor: a kart 0.45 m tall left on the test road's east arm (another step's, 2026-12-15) has its top a
+  step up from the road and nothing standing the 0.5 m over its floor that the model's "in the way" needs, and two drives
+  ran into it. What set the pace is said by E ("slower for the bend ahead", "the turn at the junction", "the turn it's
+  making", "the junction", "something in the road", "the road's end", "what's known of the road").
+- **Junctions**: the model's first junction ahead, said when it's first read (as far as 60 m ahead): "Junction in 40
+  metres: left and right. Left or Right picks the way, or I'll stop there." (with a way straight on, "... Going straight
+  on; Left or Right picks another way."; picked before it was known, "... Turning left, as you picked."; the hint only at
+  a drive's first junction, after it "Nothing picked: I'll stop there." / "Going straight on."). Left and Right go round
+  its ways as at a rail switch, the next way left or right, past the last round to the other end (from none picked, the
+  nearest that side): "Left at the junction." With none known yet, or once she's into a junction's turn, they pick for
+  the next one, round left, straight on and right: "Left at the next junction."; read, the next junction takes the way
+  left nearest a right angle (right the same; straight on within 30 degrees), else straight on, else nothing ("There's no
+  way left."). Read again each second, it's the same junction within 10 m, and the way picked is kept by its direction
+  (within 40 degrees). Picked: the lane runs up to half its ways' width short of its middle, then a curve through where
+  the two lanes meet onto the way out's lane; straight on, through. Nothing picked and no way straight on: the lane ends
+  3 m short of that, and it stops there and waits, "Stopped at the junction: left and right. Left or Right picks the
+  way.", her pick setting it off. From 6 m short of the junction's mouth the lane is held from the last model that had the
+  junction, waiting too, until she's out on the way picked (3 m past where the way out's lane starts): from its mouth the
+  test road's T read as a bend into one of its arms, and the lane went with it. A model made before she was out isn't
+  taken (its trace from inside a junction can set off any way); a turn under way 20 s without getting out takes the model
+  again.
+- **What ends it**: the road ending ahead (the model's "the road known ends", as far as it can tell; "an open area"
+  too), said once it sets the pace, "The road ends in 10 metres, as far as I can tell: I'll stop there and give you the
+  wheel.", and within 2.5 m of 2 m short of its last traced middle, on the road (off it, the rule for that says so),
+  stopped by its controls and ended: "The road ends
+  here, as far as I can tell: stopping, and the wheel's yours." (still: "..., so I've stopped. The wheel's yours."). Off
+  the road by more than 3 m (by the newest model's labels where she is: road, or what stands on it, is on) for 1.5 s:
+  "You've come off the road, 4 metres from it, so I've let go of the keys and I'm stopping." The model not made for 8 s:
+  "I've lost track of the road, so I've let go of the keys and I'm stopping."; no lane for 3 s: "I can't tell which way
+  the road goes here, so I've let go of the keys." Something in the road: said once, "Something in the road, 15 metres
+  ahead: I'll stop short of it.", then "Stopped: something's in the road ahead. It goes on once it's clear; Shift+E gives
+  you the wheel to go round it.", and it goes on when the way clears. Over a crossing whose seat isn't sent for 1.5 s,
+  where she'd be by now along the lane, and Up let go if it turns 25 degrees within 10 m there or the pace asked is slower.
+- **The log** (the convoy's `convoy:` lines, so `tools/ridelog.py` shows a drive's start, end and the rest under
+  "driven"): `convoy: steering along the road from REGION X,Y heading H: on the road, 0.1 m left of its middle, 7.8 m
+  wide; her pace 0 m/s; keeping right on roads 7 m wide or more`, the seat on its own line; every 2 s `convoy: road: 31 m
+  driven, 0.3 m right of the lane (2.3 m right of the middle, 8.3 m wide), the pace asked 4.1 m/s (hers 6; the bend
+  ahead), known 6 m then the junction, the junction ahead: nothing picked` with the convoy's speeds, aim and keys
+  (`, held through the junction`, `, N m off the road`, `, the model 2.1 s old` past 1.5 s); `road: her pace 6 m/s (Up)`;
+  `road: junction 37 m ahead at 276,41 (Atelier): left and right; nothing picked, no way straight on: stopping before it`
+  (or `left, as she picked`, `straight on, as it comes`); each pick (`road: Left: left at the junction (5 m off), of left
+  and right`); `road: at the junction (20,41, 9 m off): nothing picked, the lane held till she's out`; `road: stopped at
+  the junction, 4.6 m from its middle, nothing picked`; `road: out of the junction, 8 m past its middle, 0.1 m right of
+  the lane`; `road: something low in the road 9.5 m ahead on the lane (by rays 0.3 m up)`; `road: a model has the road
+  known for 0 m (the road known ends) where the lane has 41: held till the next says so too`; `road: the road known ends 8 m
+  ahead, slowing to stop there`; each end with why and how far driven (`convoy: ended steering along the road: The road
+  ends here, ... (the road's end), 61 m driven`).
+- **Tested** (`tools/access.py`, "steering along a test road", `docs/access-testing.md`): on the local grid only, in the
+  visitor's kart (10 m/s at most, turning 1.5 rad/s at any speed, its Down a strong reverse, almost no friction
+  forward), at her pace 6 m/s on the test road's 8 m Route Nine; not yet on Second Life, and she hasn't had it. Its last
+  two runs (2026-12-15, the main PC, nothing else running on the grid): away from the bends and the T, the kart's middle
+  a median 0.17 and 0.45 m from the lane (2 m right of the road's middle), 0.54 at most, and never over 2.6 m from the
+  middle on the way (the road's edge is 4); along the T's east arm a median 0.12 and 0.52, 0.70 at most; up to 6.0-6.8
+  m/s on the first stretch and 4.3-4.9 at its slowest through each bend; nothing picked at the T, stopped 7.6-8.6 m from
+  its middle (4 m before its crossing road), said, then Right and Left round its ways and through it at up to 5-8 m/s,
+  never over the road's edge; stopped 4.6-5.2 m short of the low box (the kart's middle to its face), said, on again
+  once it was taken away; stopped at x 41.4 and 45.3 where the arm ends at 46, said, the wheel handed back; the T taken
+  left at speed (4.3-4.6 m/s at its slowest); run off by the test's lane moved 14 m aside, let go 8.0-8.6 m off the road;
+  Space at 6 m/s stopped it in about 5 m. Earlier runs the same day found what's in the bullets above: the lane going
+  with a model read from the T's mouth, a bend at the lane's start without a pace, the kart spinning on a hard swerve,
+  stops running long, one bad model at the border handing back the wheel, a stray kart of another step's on the east arm
+  that the model counted as floor.
 
 **Recording a ride** (`Walk/RideRecorder.cs`, `MainForm.Rides.cs`, `Walk/RideApi.cs`; Claude Opus 5.5, 2026-11-01, after
 the blind tester wished to ride a carnival waterslide, "arrow keys make you go faster, sometimes so fast you fly off",

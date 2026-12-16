@@ -908,6 +908,28 @@ docstring with its checks in full):
   with its ways left and right, the edge's rumble from the right with its words once, off the road and back on with
   sounds and words, E stopped saying she's on the road and how wide; walk_road off again after. Cues by SojournWalk
   status' record of those sent, words by what the reader was told.
+- **steering along a test road** (about 2.5 minutes, no renderer needed; Claude Opus 5.5, 2026-12-15, for driving along
+  roads, `docs/access-roads.md` > Mode 1, `Walk/WalkMode.RoadDrive.cs`): the same test road and kart. Shift+E in walk mode
+  says steering is off by default; walk_road_steer on for the step (off again after). Shift+E from standing, Up three
+  times ("6 metres a second."), Space a few metres on (stopped, no longer steering); Shift+E and Up three times again,
+  along Route Nine over the border, both bends and the short stretch south to the T, nothing picked: the T said ahead
+  with its ways and that it'll stop, stopped in the stem short of the T's top, said; Right then Left (round its two ways
+  to left), east along the T's east arm to the visitor's low box there (`Road Test Box`, 1.6 by 1 by 0.4 m at x 40.5 on
+  the lane, rezzed before: its top a step up from the road, which the model counts as floor): said ahead and stopped
+  clear of it (the kart's middle 1.5 to 8 m short), still steering; the box taken away, on again, to the arm's end: said
+  ahead, stopped on the arm within 7 m of its end, the wheel handed back. Then a fresh kart at the west end (`road_kart`,
+  she's taken to Atelier first): Left at once (the T is known from the start, 50 m on: "Left at the junction."), the pace
+  on the first stretch and slower through each bend, the T taken left without stopping (over 1.5 m/s within 7 m of its
+  middle), and once out of it `//roadtest lane 14` (the test's, with
+  SOJOURN_TEST_CONVOY_BLIND=1: the lane moved 14 m right) runs it off the arm's south side: said, stopped and let go,
+  over 3 m past the edge. Where the kart was, every 0.15 s or so (LLAgent getPosition), against the road's middle (the
+  T taken left): how far from the lane (2 m right of the middle on the 8 m road) away from the bends and the T (within
+  0.75 m nine times in ten, 1.5 at most), never over 4 m from the middle on the way, within 1.5 m of the lane along the
+  east arm, speeds over a second; the log's start, 2 s lines, the junction, the held lane, the road's end and running
+  off. The run prints the places, the speeds and the drive's log lines. The step
+  ends with the kart off the road, which `test_road`'s end takes away. A stray kart of another step's left on the east arm
+  (2026-12-15, a "Walk Kart" driven over the border, whose derez by the visitor can't reach it there) stopped two
+  drives dead: `show object pos` in the grid console finds such a thing, `delete object name` takes it.
 - **driving after someone lost at a border** (about 2 minutes, no renderer needed): the same kart and strip a row over,
   the visitor walking east from 8 m inside Atelier East as the kart sets off, and `//blindconvoy 0.5 6` (the test's own
   command: the convoy doesn't see them from half a second on, for 6 s, since nothing on the local grid hides someone):

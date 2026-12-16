@@ -99,9 +99,13 @@ public sealed class RoadWarnings
         if (k < 0) return;
         float speed = vel.Length();
         var heading = speed > 0.5f ? vel / speed : new Vector2(MathF.Cos(b.Yaw), MathF.Sin(b.Yaw));
-        OnAndOff(snap, p, heading, b, snap.Labels[k] == RoadModel.Road, now);
-        if (_on == true && speed >= MinSpeed) Edge(snap, p, vel, heading, b, now);
-        Ahead(snap, p, speed, heading, b, now);
+        // (the app steering along the road says its own junctions, the road's end and coming off it; bends are still
+        // called, as what it slows for)
+        bool steering = _walk.RoadSteering;
+        if (steering) Reset();
+        else OnAndOff(snap, p, heading, b, snap.Labels[k] == RoadModel.Road, now);
+        if (!steering && _on == true && speed >= MinSpeed) Edge(snap, p, vel, heading, b, now);
+        Ahead(snap, p, speed, heading, b, now, junctions: !steering);
         foreach (var old in _called.Where(kv => now - kv.Value > CalledFor).Select(kv => kv.Key).ToList()) _called.Remove(old);
     }
 
@@ -157,7 +161,7 @@ public sealed class RoadWarnings
         _walk.RoadCue(CueSounds.Cue.RoadEdge, b, side, words, urgent: true);
     }
 
-    void Ahead(RoadSnapshot snap, Vector2 p, float speed, Vector2 heading, WalkMode.Body b, long now)
+    void Ahead(RoadSnapshot snap, Vector2 p, float speed, Vector2 heading, WalkMode.Body b, long now, bool junctions)
     {
         // (the snapshot is up to a second old: what's ahead is that much nearer)
         float travelled = Vector2.Distance(snap.Car, p);
@@ -172,7 +176,7 @@ public sealed class RoadWarnings
         foreach (var j in snap.Junctions)
         {
             float d = j.Along - travelled;
-            if (d < 4 || d > reach + 10 || !Call('j', snap, j.At, now)) continue;
+            if (!junctions || d < 4 || d > reach + 10 || !Call('j', snap, j.At, now)) continue;
             var words = j.Open ? Inv($"An open area ahead, {Metres(d, true)}.") : Inv($"Junction, {Metres(d, true)}: {Ways(j.Ways)}.");
             _walk.RoadCue(CueSounds.Cue.RoadJunction, b, 0, words, urgent: false);
         }
@@ -192,7 +196,7 @@ public sealed class RoadWarnings
     }
 
     /// <summary>A junction's ways, left to right: "left and right", "left, straight on and right".</summary>
-    static string Ways(IReadOnlyList<RoadWay> ways)
+    internal static string Ways(IReadOnlyList<RoadWay> ways)
     {
         var words = ways.OrderBy(w => w.Turn).Select(w => RoadModel.WayWord(w.Turn)).ToList();
         return words.Count switch
@@ -211,7 +215,7 @@ public sealed class RoadWarnings
         return (Vector2.Distance(p, q), Vector2.Dot(q - p, right) >= 0 ? 1 : -1);
     }
 
-    static string Metres(float d, bool round = false)
+    internal static string Metres(float d, bool round = false)
     {
         if (round) d = d < 50 ? MathF.Round(d / 5) * 5 : MathF.Round(d / 10) * 10;
         int m = Math.Max(1, (int)MathF.Round(d));

@@ -19,8 +19,8 @@ the app warns at the edges. The car version of her train: the road as its track,
   rebuild.
 - Steering reaching her waits on the model reading her real roads right (its silent reading in her logs, checked over
   the map tiles by `tools/roadlog.py`, and the model run again over a log's drive by `tools/roadreplay.py`): a wrong
-  road steers her car wrong. Building it doesn't wait (on the test road, off by default, as the warnings were). Warnings
-  can reach her sooner, off by default: a wrong one costs a false sound.
+  road steers her car wrong. Built and staged (2026-12-15, below), off by default. Warnings can reach her sooner, off by
+  default: a wrong one costs a false sound.
 - What the model reads right now (2026-12-14, one road: Route 1 at Concinna, below): a mainland road of named pieces
   with a resident's paving flush beside it, its width and middle within about half a metre, her on or off it, the
   paving and the verge not road, no false junctions; its bends as far as the replay can tell (below). Not yet seen: Linden roads of other kinds ("Atoll Road",
@@ -121,7 +121,40 @@ the app warns at the edges. The car version of her train: the road as its track,
   shapes (her road's pieces have curved tops whose cut isn't logged: the wedges between pieces on a curve stay open in
   the replay), meshes' own shapes, the ground under parts, and which names hadn't come at the time. So it settles what
   the model does with what was around her, not centimetres at the road's edge.
-- **Steering** (mode 1): not built; it waits on the model reading her real roads right (above).
+- **Steering** (mode 1, `Walk/WalkMode.RoadDrive.cs`; Claude Opus 5.5, 2026-12-15): built and staged on the test road,
+  off by default and kept out of Alt+0, F1 and `//help` (`walk_road_steer`, `walk_road_keep` on SojournSettings);
+  reaching her waits on the model reading more of her real roads right (above). What she'd meet, and the log:
+  `docs/access-app.md` > Walk mode > Steering along the road; its test, "steering along a test road". Shift+E starts it
+  and gives the wheel back (`//road`, `//road off`); Up and Down her pace in steps; Left and Right the way at the next
+  junction, round its ways, or for the next one before it's known (left, straight on, right). Where it went from the plan
+  below, and why:
+  - The convoy's machinery took a road aim cleanly: a `RoadRun` beside the route drive's `RouteRun`, its `RoadAim` beside
+    `RouteAim`, the tick's pace and keys shared by the two ("paced"). So it has the crossings, the seat not sent, in the
+    air, the window's thread held and never backward without anything new.
+  - It follows a lane, not the traced middle: the middle moved right a quarter of the width on roads 7 m or wider, each
+    model's every metre, smoothed, in the grid's metres, so a model a second old still steers right and a crossing moves
+    nothing. Through a junction, a curve from her lane through where it meets the way out's.
+  - Two paces the plan didn't have: a bend's (the lane's curvature, 2.5 m/s² across), and the turn the car is making
+    toward its aim (the test's kart spun swerving at 8 m/s when the lane jumped aside). Stops are planned at 1.5 m/s² and
+    a few metres back, as the kart, whose Down can't be pressed under 6.7 m/s, coasted past each planned like the rest.
+  - At a junction the lane is held from the last model that had it, from 6 m before its mouth till she's out on the way
+    picked: from the test road's T's mouth the model read a bend into one arm, and the lane went with it. And a model with
+    the road ending over 10 m sooner than the lane has it waits for the next to agree: at the test road's border one model
+    had the road 0.8 m wide and ending there, its pieces' names gone for a moment. Both are the model reading wrong for a
+    second, which her real roads may do in other ways (her logs' `road: a model has the road known for` lines will say).
+  - What's in the road: the model's "in the way", and rays along the lane at bumper height (0.3 m) for what it counts as
+    floor. A kart 0.45 m tall left on the test road (another step's) was road by land, its top a step up from the road and
+    nothing of it the 0.5 m over its floor that "in the way" needs; two drives ran into it. The model's own thresholds
+    were left (her pieces' curved tops would read differently, and the replay can't show it).
+  - Backing off when stuck wasn't brought over: stuck on a road most likely means the model's wrong or something's in
+    the way, so the convoy's own end stands (not moving for 6 s with Up held: let go, said).
+  - Defaults for her questions (below): keep right on roads 7 m or wider (a setting, `walk_road_keep`: right, middle,
+    left), Shift+E gives the wheel back, gears not touched.
+  - Left (the building agent's list, 2026-12-15): nothing steers while Space's stop or the road's end brakes (the kart
+    drifted up to 1.2 m off its lane); the road warnings and E have no low rays, so a thing under 0.5 m whose top is a
+    small step up from the road reads as road to them; the model builds bad snapshots in a crossing's first second (the
+    drive's guards hold through them, the warnings don't); the pace is capped about 16 m/s by the 60 m the model knows
+    ahead; and stop distances are a kart's (strong reverse, little coasting), not a car's.
 
 ## Her first road (Route 1 at Concinna, 2026-12-14)
 
@@ -186,9 +219,11 @@ in the road, and stopping within the road known. Left and Right pick the way at 
 switch; with nothing picked and no way straight on, it stops at the junction. Space stops; a key gives the wheel back.
 Off the road by more than about 3 m for 1.5 s: stops and lets go, as a route drive running wide does. The road unknown
 ahead: slows to stop within what's known, says so, and hands the keys back. Keep right on roads 7 m or wider, the middle
-on narrower, a setting.
+on narrower, a setting. Built 2026-12-15 (What's built > Steering, above, for where it went from this).
 
 ## Questions for her, when it comes to them
 
-Keep right or to the middle; which key gives the wheel back once Left and Right pick junctions; the edge as clicks only
-or a centring tone too; whether steering shifts her car's gears (it's slow in first and rolled back on Horisme Ramp 3).
+Keep right or to the middle (built: right on roads 7 m or wider, a setting); which key gives the wheel back once Left and
+Right pick junctions (built: Shift+E, which also starts it); whether Left and Right should go round a junction's ways or
+stop at its ends; her pace's steps (built: 0, 2, 4, 6, 8, 10, 13, 16, 20 m/s); the edge as clicks only or a centring tone
+too; whether steering shifts her car's gears (it's slow in first and rolled back on Horisme Ramp 3; built: not touched).

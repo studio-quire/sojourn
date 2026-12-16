@@ -569,7 +569,7 @@ public static class BuildRows
                 if (!Number(out var n)) return No($"{label}: a number of degrees.");
                 var e = Euler(l.Rot);
                 var r = new[] { (double)e.X, e.Y, e.Z };
-                r[key[^1] - 'x'] = n;
+                r[key[^1] - 'x'] = (n % 360 + 360) % 360;   // (Right from 359.9 is 375: said as 15)
                 return Ok(new JsonObject { ["rot_euler"] = Arr(r) });
             }
             case "material":

@@ -51,7 +51,7 @@ public sealed class WalkApi : LeapApi
         }).ToArray()) : null,
         ["stopping"] = _walk.Stopping, ["throttle_taps"] = _walk.ThrottleTaps, ["throttle"] = _walk.Throttle,
         // seated, the seat in the air now (a jump, by its height over the floor), and driving after someone or a route's drive
-        ["seated"] = me?.Sitting, ["airborne"] = _walk.Airborne, ["driving"] = _walk.DrivingWords,
+        ["seated"] = me?.Sitting, ["airborne"] = _walk.Airborne, ["driving"] = _walk.DrivingWords, ["road_drive"] = _walk.RoadDriveStatus(),
         ["sound"] = _walk.Sounds.Available, ["lines"] = new JsonArray(_walk.RecentLines.Select(x => (JsonNode?)x).ToArray()),
         // M4: the cues sent lately with where they were placed (degrees clockwise from facing, metres from the head),
         // the beacon's target and the marks last sounded

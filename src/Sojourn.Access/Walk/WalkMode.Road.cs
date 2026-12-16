@@ -16,8 +16,9 @@ public sealed partial class WalkMode
     /// <summary>Where she is on the road, in words (RoadWarnings.WhereWords), for E.</summary>
     public Func<string>? RoadWhere { get; set; }
 
-    /// <summary>E: where she is on the road.</summary>
-    void RoadLine() => Line(RoadWhere?.Invoke() ?? "The road isn't known here.", history: false);
+    /// <summary>E: where she is on the road; steering along it, how that's going (WalkMode.RoadDrive.cs).</summary>
+    void RoadLine() => Line(_convoy is { Road: { } r } c && Me() is { } b ? RoadDriveWords(c, r, b)
+        : RoadWhere?.Invoke() ?? "The road isn't known here.", history: false);
 
     /// <summary>A road warning (RoadWarnings, from its own thread) by the road cue's setting: its sound from the side
     /// (side -1 left, 1 right, 0 ahead) a few metres off, and its words: urgent ones (the edge, off the road and back) at

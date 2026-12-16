@@ -2613,7 +2613,12 @@ and slope, 20 crossings, all clean), then Blind Driver, her motorbike, at Concin
   How long each key was held isn't in the log (`seated key` lines are the presses). Told her (#687) what it showed, and
   asked whether a tap that turns a vehicle by a set step, held until it has (the app closing the loop on its facing),
   saying when it can't turn standing still, would help, and at 22 or 45 degrees. She liked it (#688); told her (#689)
-  it starts at 22 a tap with 45 a setting on Alt+0. Being built by an agent of the session.
+  it starts at 22 a tap with 45 a setting on Alt+0. Built (01db962, an agent of the session): `docs/access-app.md` >
+  Walk mode > Turning a vehicle a step; "Stopped." when a vehicle she drives rolls to rest from 1.5 m/s unsaid; key
+  releases logged (`seated key let go:`); the step "turning a vehicle a step" 28 of 28 (a kart that turns only moving),
+  settings, walk mode and drive recording 296 of 296. What her bike does after a let-go, at a crawl, and how soon its
+  facing settles is for her next log's `seat turn:` lines. With marking in Contents and the road model's fixes in
+  0.1.0.1527 (package check 55 of 55), sent to her (#730).
 - Route 1 at Concinna (not hers, she said, #690: "SL's land"; in the log a group's parcel, resident-owned "Curved top road" pieces, so likely the Moles' mainland road): the road model's
   first real reading, measured by an agent of the session (8821951): right off the road on the grass, wrong on it (17
   to 35 m wide, the middle up to 9 m off, 12 false junctions): a resident's car park reaching onto Route 1's parcel and
@@ -2642,6 +2647,80 @@ session: Space marks there (scripts too; running moves to the menu), Delete and 
 Built (145ed53, an agent of the session): `docs/access-app.md` > Marking several; the new step "marking several things
 inside an object" and the scripts, deletes and paste steps 184 of 184. Its menu Start/Stop running now updates the row
 before speaking, likely the scripts step's flaky second Space of 12-07 and 12-09 (not proven). No Mark all yet.
+
+### A hairpin on the sky track, driven by hand (the blind tester, 0.1.0.1527, 2026-12-15 evening)
+
+`tester-20261215T235345-b33abe` (sent 18:53), her note: driving part of the route on her own with the arrow keys, a
+track thought easier, but tricky. Read with `tools/ridelog.py` and by hand (Claude Opus 5.5): Blind Driver, her
+motorbike, on Sanctuary Oasis's sky track (z 505-525), 18:48-18:53, eleven seated keys. The track's pieces are a
+resident's numbered prims ("20", a straight 20 m wide and 64 long with a curved floor; "19", a tube 45 by 43 m: a
+hairpin bending left from north to south), one texture, so the road model read no road throughout (nothing named,
+land or learned).
+- Up the straight at 13.4 m/s into the hairpin (18:49:32): it carried her round from north to west with no turn key
+  (heading 359 to 266 in 3 s), then on its outer wall she slowed to 2 m/s with Up held ("Gear 1" by itself at
+  18:49:38), the bike moving one way and facing another (18:49:39: heading 21, facing 251 by the compass): sliding back.
+- 18:49:42-58: the seat 0.8 to 1.6 m over the tube where it rides 2.3 to 2.6, and the facing swung 186 degrees in about
+  a second (18:49:47-48) with no turn key down: most likely on its side (the log has no tilt). Her three taps then
+  (Right twice, Left once) met a bike thrown about: 70 past the point after the first, two "turned the other way, so I
+  let go" (-13 and -56 in the press), 60 degrees from one Left. "Stopped." at 18:49:58, facing east, across the track;
+  "Turning got weird", she told her partner.
+- After: two Right taps at 0.3 and 5.8 m/s, the second settling 5 past its point (21 for 22.5, coast 0.72 s learned),
+  then south at 4.4 m/s down the hairpin's other leg (the track's way, by its pieces) for 75 m, "Stopped." at 18:51:32.
+Told her (#733) what it showed, that slower into bends would most likely keep it upright, that road warnings can't see
+this track (numbered pieces, nothing says road), and asked whether calling its bends and edges would help. What's
+open: a track like this as road where nothing else is (the floor she's on, bounded by drops and walls), and the
+vehicle's tilt in the log (a step turn could hold off while it's over, and say so); neither built. She answered
+(#734): calling the bends would help on that track (she'd forgotten to turn the warnings on, which wouldn't have
+spoken there).
+
+### Recording a route to a club, and her bike's rotation (the blind tester, 0.1.0.1527, 2026-12-15 evening)
+
+`tester-20261216T000553-0924b0` (sent 19:05, the same session), her note: recording a route to a club; couldn't set her
+bike's rotation to 0 0 145; following her partner worked, then both got stuck, his bike still revving. Read (Claude
+Opus 5.5):
+- The rotation: in the build box she typed "rotation 0 0 rotaiton 0 0 145" and was told there was no command
+  "rotation", did she mean rotation (the box's `rotation X Y Z` didn't read the numbers, and the fall-through offered the
+  word back); then stepped the rows. At 19:01:35 a step threw in `BuildOps.RotFrom` ("Euler angles must be in radians"),
+  said as "something went wrong": a row's Right goes to the next multiple of 15, and an axis the region sends back as
+  359.9 (its rotations come quantised) went to 375, which LibreMetaverse refuses over 2 pi; Left 3 s later gave 345.
+- `//record` at 19:02:07 said "Index was outside the bounds of the array": recording from 19:00:31, seated, turning the
+  bike she sat on swung the seat round its root, metres of moves within a metre of the start; `DriveTrack.FromSamples`
+  took it all as one stop, kept no point, and the status's step count threw building the track. Shown with HEAD's code
+  (the same words on a seat jiggled within a metre); the next `//record`, 30 m into a follow, was fine, and the route
+  saved (2 steps, the drive).
+- Fixed (5e65ce6): degrees taken round to 0-360 before any rotation is made (`BuildOps.FromDegrees`, the rows too); a
+  drive counts only once it's been more than a stop's 1.5 m from where it began, and a track of one point is none; the
+  box says what rotation, position and size take when it can't read what follows (and a known word otherwise
+  "didn't take what came after it"). Not yet in a build. Left: `Commands.cs`'s catch says only the exception's message
+  and logs nothing, so the next one like this has no stack in her log; `//help` takes no typos ("No command with build
+  roation in it").
+- Stuck in Moneta (19:03:25-38): over the border from Rivula the seat came 3.8 s after the crossing (median +468 ms on
+  her other three), the bike ran on 39 m at 14.5 m/s past where her partner had turned off or stopped, and then sat at 0
+  m/s with Up and Right held, 33 m from him, on the Lindens' protected land by The Unknown Theme Park; his bike stuck
+  too. Not ours, by what the log shows.
+Told her (#737) how to type the rotation, that both were bugs being fixed, and what the log showed of Moneta; she
+agreed it was the place (#738). She went on to try the route on a wearable horse (#735).
+
+### Her club route played, stopped after its first border (the blind tester, 0.1.0.1527, 2026-12-15 evening)
+
+`tester-20261216T002930-65efd9` (sent 19:29, the same session), her note: recorded a route to the club, walked it, stuck
+at step 11. Read (Claude Opus 5.5): "Home to Fuzzy route", 171 steps, recorded 19:09-19:23 walking as a wearable horse
+after her partner over about a dozen borders (Concinna, Sponsa, Lunalis, Rivula, Moneta, Berbera, Diloba, Citrago,
+Dicycla, Ocellata and on). Played from home at 19:24:50: steps 1-10 fine (step 10, 40 m to 69.8,-0.4, took her over into
+Sponsa at 19:26:04), then step 11 "Walking 258 metres to 67.3, -3", 50 m south through Sponsa to a road piece, "didn't
+cross into the next region", and the same at each of five resumes.
+- Why: a route's `//go xyz` is written in the frame of the region the step before it was recorded in, and played in the
+  frame of the region the step before left her in (`RouteRecorder.LinesOf`'s `frame = s.Region`; `PlayLinesAsync`'s
+  `frame = Here()`). Recording, "the edge of Concinna" was kept at y -0.4, past the edge (the avatar is still in the
+  region left for a moment after crossing on foot), so the recorder's frame stayed Concinna and step 11 ("into Sponsa",
+  67.3,253 there) was written as 67.3,-3 in Concinna's; playing, step 10 itself crossed, the frame became Sponsa, and
+  step 11 was read there, 258 m off. Steps written right (an edge point inside its region) agree on both sides.
+- Fixed (b954825, Claude Opus 5.5): the recorder keeps every walked point inside its own region's square (`Keep`); the player
+  reads a `//go xyz` line in the frame before when read in hers it falls outside her region and read in that one it
+  falls inside (a route written right never meets that: the frame before is the same one, or puts the point outside
+  too), so her saved route plays as it is. The border step plays a route written that way to its last point (0.0 m
+  off, the frame-before line in the log). Told her (#739) why, `//route skip` past each stop just after a border for
+  tonight, and that the fix comes in the next build.
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 
@@ -2766,6 +2845,15 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
 
 ### Open threads (ours, not hers to answer)
 
+- Steering along roads (mode 1 of `docs/access-roads.md`; built 2026-12-15, Claude Opus 5.5): the app steers what she
+  drives along the road while she sets the pace (Shift+E, `//road`; `docs/access-app.md` > Walk mode > Steering along the
+  road), staged on the test road and passing its step ("steering along a test road"), off by default and out of Alt+0,
+  F1 and `//help`. Left before it reaches her: the model reading more of her real roads right (one so far, Route 1, by
+  `tools/roadreplay.py`; not yet a real junction, Linden roads of other kinds, a road without named pieces); then rows in
+  Alt+0 > Driving and trains, F1's line and `//road` in `//help`, and her calls on the questions at the end of
+  access-roads.md (keep right, the give-back key, going round a junction's ways, her pace's steps, gears). Not checked
+  anywhere real: a real car's turning and braking (the local grid's kart turns 1.5 rad/s at any speed and its Down is a
+  strong reverse), roads wider or narrower than 8 m, the stop distances on a car that coasts further than the kart.
 - Steering keys held while the window's thread is held (found by the road survey, 2026-12-13; built the same evening,
   Claude Opus 5.5): driving after someone and a route's drive decide on the window's thread, and the turn keys stayed as
   last set until the next tick (her window was held 19 times on 12-12, up to 5.4 s: 54 m at 10 m/s with a turn held).
@@ -2779,8 +2867,12 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
 
 - From the evening of 2026-12-10, what a next log says (1443 to 1468): a `pool:` line at a stall naming what held the
   pool (her start-over at Nessus): on her PC of 12-12 it came and couldn't read the threads (no memory for the
-  snapshot), being reworked; Favorites after a ride: they stayed (12-12), though a capability most regions lack was
-  asked for again at nearly every crossing, being reworked; `X came off: stopped the N animations it left on me`; her
+  snapshot); reworked in 1478 to read Windows' scheduler instead, and on 1488 (12-13, 19:25:11) it did: a 552 ms wait
+  as the view first drew what's around at login, 17 of 21 workers busy (15 ready), the PC's processors 100% busy, 24
+  hard faults, so the processor, not paging; none at a crossing yet. Favorites after a ride: they stayed (12-12). A
+  capability most regions lack asked for at nearly every crossing (65 of her crossings on 1449, the railroad's
+  continent): since 1478 not waited for again once lacking; her 20 crossings on 1507 (Kanin, Bydalen, Voss) asked no
+  seed again, though whether those regions lack it isn't known, so a train ride says. `X came off: stopped the N animations it left on me`; her
   friend's: whether a plain video in her browser is in time with the room (#133; a live stream page is, her film of
   12-12), what the Reading is Fundamental panel's words said (asked #149; on 1453 no web page was found in it, and
   1468's media line gives its shape), and `sitting:` lines from a group mover.

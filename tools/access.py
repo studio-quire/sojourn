@@ -1887,6 +1887,7 @@ def step_list(run, nonce, tester_id, procs):
         ("road lines in the log while driving", lambda: road_logging(run)),
         ("the road model on a test road", lambda: road_model(run)),
         ("road warnings while driving on a test road", lambda: road_warnings(run)),
+        ("steering along a test road", lambda: road_steering(run)),
         ("a seat letting go of the keys", lambda: seat_keys(run)),
         ("a seat's script starting over at a border", lambda: seat_restart(run)),
         ("a worn copy of what she sits on", lambda: worn_twin(run)),
@@ -17719,6 +17720,269 @@ def road_warnings_drive(run, start):
         api("SojournSettings", "set", walk_road="off")
 
 
+def road_steering(run):
+    """Steering along the road (Walk/WalkMode.RoadDrive.cs; docs/access-roads.md > Mode 1) on the test road (`test_road`).
+    Off by default: Shift+E in walk mode says so; walk_road_steer on for the step. Shift+E from standing, Up three times
+    (6 m/s), and Space a few metres on: stopped, no longer steering. Shift+E and Up three times again: along Route Nine
+    over the border, through both bends and down the short stretch to the T (its ways left and right, none straight on),
+    nothing picked: stopped at its mouth and said; Right, then Left (round its two ways to the left), and east along the
+    T's east arm to a low box (0.4 m: the model counts its top as floor) on its lane: said ahead and stopped short of; the
+    box taken away, on again to the arm's end: said ahead, stopped there and the wheel handed back. Then a fresh kart at
+    the west end: Left pressed at once (for the next junction, or the T if it's already known), the T taken left without
+    stopping, and once out of it the lane moved 14 m to the right (the test's //roadtest lane): off the road, stopped and
+    let go. Measured from where the kart was every 0.15 s or so: how far from the lane (2 m right of the middle on the 8 m
+    road) and from the middle away from the bends and the T, the speeds through the bends and the T, where each stop
+    came. walk_road_steer off again after. Needs no renderer."""
+    test_road(run, lambda start: road_steering_drive(run, start))
+
+
+STEER_LINE = ROAD_MIDDLE + [(46, 40)]   # the road's middle as steered: the T taken left, east along its east arm
+ROAD_BOX = "Road Test Box"            # something low left in the road (Walk/WalkMode.RoadDrive.cs > RoadLowRays)
+
+
+def road_lateral(x, y, line=STEER_LINE):
+    """Where a point (Atelier East's frame) is against a polyline: how far right of it (left negative, by the way it
+    runs), how far along it, and how far from its nearest corner or end."""
+    best, along = None, 0.0
+    for a, b in zip(line, line[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy)
+        t = max(0.0, min(1.0, ((x - a[0]) * dx + (y - a[1]) * dy) / (length * length)))
+        px, py = a[0] + t * dx, a[1] + t * dy
+        d = math.hypot(x - px, y - py)
+        if best is None or d < best[0]:
+            best = (d, -d if dx * (y - py) - dy * (x - px) > 0 else d, along + t * length)
+        along += length
+    return best[1], best[2], min(math.dist((x, y), v) for v in line)
+
+
+def road_steering_drive(run, start):
+    p = api("LLAgent", "getPosition")
+    # (Atelier East's corner: she's in Atelier, 256 m west of it)
+    east = (p["global"][0] - p["region"][0] + 256, p["global"][1] - p["region"][1])
+
+    def drive(until, secs):
+        """Where the kart is (Atelier East's frame) and the drive's state, every 0.15 s or so, until until(samples)."""
+        out, t0 = [], time.time()
+        while time.time() - t0 < secs:
+            try:
+                g = api("LLAgent", "getPosition")["global"]
+                st = api("SojournWalk", "status")
+            except Exception:
+                time.sleep(0.2)
+                continue
+            out.append({"t": time.time(), "x": g[0] - east[0], "y": g[1] - east[1], "rd": st.get("road_drive"), "driving": st.get("driving")})
+            if until(out):
+                break
+            time.sleep(0.15)
+        for i, s in enumerate(out):   # (speed over the ground across about a second: the region sends places in steps)
+            j = i
+            while j > 0 and s["t"] - out[j - 1]["t"] <= 1.0:
+                j -= 1
+            s["v"] = math.dist((s["x"], s["y"]), (out[j]["x"], out[j]["y"])) / max(0.05, s["t"] - out[j]["t"]) if j < i else 0.0
+        return out
+
+    def bend_speeds(ss):
+        return {name: min((s["v"] for s in ss if math.dist((s["x"], s["y"]), at) <= 4), default=None) for name, at in (("the first bend", (6, 64)), ("the second", (20, 50)))}
+
+    def still(ss, secs=1.5):
+        recent = [s for s in ss if ss[-1]["t"] - s["t"] <= secs]
+        return len(ss) > 5 and ss[-1]["t"] - ss[0]["t"] > secs and math.dist((recent[0]["x"], recent[0]["y"]), (ss[-1]["x"], ss[-1]["y"])) < 0.2
+
+    def lane_stats(ss, label):
+        # away from the bends, the T and the ends (6 m and more from the line's corners), moving
+        pts = [(s, *road_lateral(s["x"], s["y"])) for s in ss if s["v"] > 1.5]
+        away = [lat for s, lat, along, near in pts if near >= 6]
+        off_lane = sorted(abs(lat - 2.0) for lat in away)
+        print(f"     ({label}: {len(away)} places away from the bends, the T and the ends: from the lane a median "
+              f"{off_lane[len(off_lane) // 2] if off_lane else 0:.2f} m, nine in ten within {off_lane[int(len(off_lane) * 0.9) - 1] if off_lane else 0:.2f}, "
+              f"at most {off_lane[-1] if off_lane else 0:.2f}; right of the middle a median {sorted(away)[len(away) // 2] if away else 0:.2f} m; "
+              f"from the middle anywhere at most {max((abs(lat) for _, lat, _, _ in pts), default=0):.2f} m)")
+        return off_lane, [abs(lat) for _, lat, _, _ in pts]
+
+    # a low box on the east arm's lane (0.4 m tall: its top a step up from the road, which the model counts as floor; the
+    # rays along the lane meet it)
+    v(f"tp {COURSE_REGION} 40 30 22.5", timeout=40)
+    time.sleep(1.5)
+    box = v(f"rez {ROAD_BOX} 40.5 38 {ROAD_TOP + 0.2} size 1.6 1.0 0.4 exact", timeout=30)
+    v(f"tp {COURSE_REGION} 14 84 22.5", timeout=40)
+    if not run.check("(a low box on the east arm's lane)", box.startswith("rezzed"), box):
+        return
+    key("f3")
+    if not run.check("(walk mode)", wait_focus(lambda d: d["id"] == "walkPad", 5), focus_label()):
+        return
+    m = mark()
+    key("shift+e")
+    run.expect("off by default: Shift+E says so", ["Steering along roads is off"], m, 5)
+    api("SojournSettings", "set", walk_road_steer="on")
+    try:
+        # --- Space a few metres on ---
+        m = mark()
+        key("shift+e")
+        run.expect("Shift+E from standing: steering along the road, Up sets off", ["Steering along the road", "Up sets off"], m, 5)
+        for _ in range(3):
+            key("up")
+            time.sleep(0.3)
+        run.expect("Up three times: 6 metres a second", ["6 metres a second."], m, 5)
+        ss = drive(lambda ss: ss[-1]["x"] < 0 and ss[-1]["x"] > -14 or ss[-1]["driving"] is None, 25)
+        m = mark()
+        key("space")
+        run.expect("Space: stopping, no longer steering", ["Stopping", "no longer steering along the road"], m, 5)
+        ss = drive(lambda ss: still(ss), 15)
+        st = api("SojournWalk", "status")
+        run.check("Space ended the steering and stopped the kart", st.get("driving") is None and still(ss),
+                  f"driving: {st.get('driving')}; stopped at {ss[-1]['x']:.1f},{ss[-1]['y']:.1f}" if ss else "")
+
+        # --- along Route Nine to the T, nothing picked ---
+        m = mark()
+        key("shift+e")
+        run.expect("Shift+E again: steering", ["Steering along the road"], m, 5)
+        for _ in range(3):
+            key("up")
+            time.sleep(0.3)
+        t_m = mark()
+        ss = drive(lambda ss: ss[-1]["driving"] is None or ss[-1]["y"] < 53 and ss[-1]["x"] > 14 and still(ss), 60)
+        said = [e.get("text") or "" for e in said_since(m)]
+        print(f"     (said: {[t for t in said if 'unction' in t or 'road' in t or 'metres a second' in t]})")
+        run.check("the T said ahead: its ways left and right, nothing picked, it'll stop there",
+                  any(re.match(r"Junction in \d+ metres: left and right\. Left or Right picks the way, or I'll stop there\.", t) for t in said), " | ".join(said)[-300:])
+        last = ss[-1] if ss else {"x": 0, "y": 0, "driving": None}
+        run.check("stopped at the T's mouth, still steering (in the stem, not past the T's top edge at 44, 7 m from it at most)",
+                  last["driving"] and 44 <= last["y"] <= 51 and 15 <= last["x"] <= 22, f"at {last['x']:.1f},{last['y']:.1f}; driving {last['driving']}")
+        run.expect("stopped at the junction: said, with how to pick", ["Stopped at the junction: left and right", "Left or Right picks the way"], t_m, 5)
+        print(f"     (the way to the T, every 4th place: {[(round(x['x'], 1), round(x['y'], 1), round(x['v'], 1)) for x in ss[::4]]})")
+        off_lane, mid = lane_stats(ss, "to the T")
+        run.check("away from the bends: within 0.75 m of the lane nine times in ten, 1.5 m at most",
+                  off_lane and off_lane[int(len(off_lane) * 0.9) - 1] <= 0.75 and off_lane[-1] <= 1.5, f"{len(off_lane)} places")
+        run.check("never off the road on the way (within 4 m of the middle, the road 8 m wide)", mid and max(mid) <= 4.0, f"at most {max(mid, default=0):.2f}")
+        print(f"     (speeds: slowest in {json.dumps({k: round(v, 1) if v else v for k, v in bend_speeds(ss).items()})})")
+
+        # --- Right, then Left: round its two ways to the left; east along the arm to a low box, and on to its end ---
+        m = mark()
+        key("right")
+        run.expect("Right: right at the junction", ["Right at the junction."], m, 4)
+        time.sleep(0.4)
+        key("left")
+        run.expect("Left again: round to left at the junction", ["Left at the junction."], m, 4)
+        ss2 = drive(lambda ss: ss[-1]["driving"] is None or ss[-1]["x"] > 28 and still(ss), 40)
+        print(f"     (the T and the east arm to the box, every 3rd place: {[(round(x['x'], 1), round(x['y'], 1), round(x['v'], 1)) for x in ss2[::3]]})")
+        run.expect("the low box said ahead", ["Something in the road", "I'll stop short of it"], m, 1)
+        run.expect("and stopped short of it, said", ["Stopped: something's in the road ahead"], m, 3)
+        last = ss2[-1] if ss2 else {"x": 0, "y": 0, "driving": None}
+        # (planned 6 m short of it, the kart coasting past what's planned as its Down can't be pressed under 6.7 m/s: clear of
+        # it is what counts, the kart's middle 1.5 m or more from it)
+        run.check("stopped clear of the box (its near side at 39.7, the kart's middle 1.5 to 8 m short), still steering",
+                  last["driving"] and 31.7 <= last["x"] <= 38.2, f"at {last['x']:.1f},{last['y']:.1f}, {39.7 - last['x']:.1f} m short; driving {last['driving']}")
+        turn = [s for s in ss2 if math.dist((s["x"], s["y"]), ROAD_J) <= 8]
+        print(f"     (through the T: {len(turn)} places, from its middle {min((math.dist((s['x'], s['y']), ROAD_J) for s in turn), default=0):.1f} m at the nearest, "
+              f"up to {max((s['v'] for s in turn), default=0):.1f} m/s, the edge of the road at most "
+              f"{max((max(0, abs(s['y'] - 40) - 4) if s['y'] < 44 else max(0, abs(s['x'] - 20) - 4) for s in turn), default=0):.1f} m over)")
+        # the box taken away: it goes on once the way's clear, to the arm's end
+        m = mark()
+        v(f"derez {ROAD_BOX}", timeout=15)
+        on = drive(lambda ss: ss[-1]["driving"] is None or ss[-1]["x"] > last["x"] + 1.5, 10)
+        run.check("the box taken away, it goes on", on and on[-1]["driving"] and on[-1]["x"] > last["x"] + 1.5,
+                  f"at {on[-1]['x']:.1f},{on[-1]['y']:.1f}; driving {on[-1]['driving']}" if on else "")
+        ss2 += on + drive(lambda ss: ss[-1]["driving"] is None and still(ss), 30)
+        print(f"     (on to the arm's end, every 3rd place: {[(round(x['x'], 1), round(x['y'], 1), round(x['v'], 1)) for x in ss2[-24::3]]})")
+        said = [e.get("text") or "" for e in said_since(m)]
+        print(f"     (said: {[t for t in said if 'road' in t or 'wheel' in t]})")
+        run.check("the road's end said ahead", any(re.match(r"The road ends in \d+ metres, as far as I can tell: I'll stop there and give you the wheel\.", t) for t in said), " | ".join(said)[-300:])
+        run.check("stopped where it ends, the wheel handed back",
+                  any(t.startswith("The road ends here, as far as I can tell") and "wheel's yours" in t for t in said), " | ".join(said)[-300:])
+        end = ss2[-1] if ss2 else {"x": 0, "y": 0, "driving": "?"}
+        # (on the arm: rolling to rest under the stop's own presses nothing steers, and the kart drifted 1.2 m off its lane)
+        run.check("stopped on the east arm (36 to 44), within 7 m of its end (46)",
+                  end["driving"] is None and 39 <= end["x"] <= 46 and 36 <= end["y"] <= 44, f"at {end['x']:.1f},{end['y']:.1f}; driving {end['driving']}")
+        arm = sorted(abs(road_lateral(s["x"], s["y"])[0] - 2.0) for s in ss2 if 28 < s["x"] < 41 and s["v"] > 1)
+        print(f"     (the east arm: {len(arm)} places, from the lane a median {arm[len(arm) // 2] if arm else 0:.2f} m, at most {arm[-1] if arm else 0:.2f})")
+        run.check("driving along the east arm, within 1.5 m of its lane (38)", arm and arm[-1] <= 1.5, f"{len(arm)} places, at most {arm[-1] if arm else None}")
+
+        # --- a fresh kart: Left at once, the T taken without stopping, then off the road ---
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
+        if not road_kart(run):
+            return
+        key("f3")
+        if not run.check("(walk mode again)", wait_focus(lambda d: d["id"] == "walkPad", 5), focus_label()):
+            return
+        m = mark()
+        key("shift+e")
+        key("left")
+        for _ in range(3):
+            key("up")
+            time.sleep(0.3)
+        got = run.expect("Left at once: for the next junction (or the T, already known)", [" at the", "junction."], m, 5)
+        print(f"     (Left: {(got or {}).get('text')})")
+        # (out of the T on to the east arm: the lane moved at once, where the arm has room before its end)
+        ss3 = drive(lambda ss: ss[-1]["driving"] is None or ss[-1]["x"] > 25 and ss[-1]["y"] < 42 and ss[-1]["rd"] and not ss[-1]["rd"].get("held"), 60)
+        key("esc")
+        m4 = mark()
+        say_in_app("//roadtest lane 14")
+        said = [e.get("text") or "" for e in said_since(m)]
+        fast = [s["v"] for s in ss3 if s["x"] < -4]
+        bends = bend_speeds(ss3)
+        print(f"     (speeds: the first stretch up to {max(fast, default=0):.1f} m/s; slowest in {json.dumps({k: round(v, 1) if v else v for k, v in bends.items()})}; "
+              f"the way, every 4th place: {[(round(x['x'], 1), round(x['y'], 1), round(x['v'], 1)) for x in ss3[::4]]})")
+        run.check("the pace held on the first stretch (5 to 7.5 m/s) and slower through each bend (under 5.5 m/s)",
+                  fast and 5 <= max(fast) <= 7.5 and all(v is not None and v < 5.5 for v in bends.values()), f"{max(fast, default=0):.1f}; {bends}")
+        print(f"     (said: {[t for t in said if 'unction' in t]})")
+        run.check("the T said with its ways and left picked",
+                  any(re.match(r"Junction in \d+ metres: left and right\. Turning left, as you picked\.", t) for t in said)
+                  or "Left at the junction." in said, " | ".join(said)[-300:])
+        near = [s["v"] for s in ss3 if math.dist((s["x"], s["y"]), ROAD_J) <= 7]
+        run.check("the T taken left without stopping (over 1.5 m/s within 7 m of its middle), on to the east arm",
+                  near and min(near) > 1.5 and ss3[-1]["x"] > 25, f"slowest {min(near, default=0):.1f} m/s; at {ss3[-1]['x']:.1f},{ss3[-1]['y']:.1f}")
+        ss4 = drive(lambda ss: ss[-1]["driving"] is None and still(ss), 25)
+        print(f"     (off the road, every 2nd place: {[(round(x['x'], 1), round(x['y'], 1), round(x['v'], 1)) for x in ss4[::2]]})")
+        run.expect("off the road: let go and stopping, said", ["You've come off the road", "let go of the keys"], m4, 3)
+        last = ss4[-1] if ss4 else {"x": 0, "y": 0, "driving": "?"}
+        run.check("stopped off the road south of the east arm (its edge at 36, over 3 m past it)", last["driving"] is None and last["y"] < 33,
+                  f"at {last['x']:.1f},{last['y']:.1f}; driving {last['driving']}")
+        lines = re.findall(r"convoy: (?:steering along|ended steering|road: (?!\d+ m driven)).*", latest_app_log()[start:])
+        for l in lines[:40]:
+            print(f"     ({l[:260]})")
+        states = re.findall(r"convoy: road: \d+ m driven.*", latest_app_log()[start:])
+        run.check("the log: the drive's start, its 2 s lines, the junction, the turn and each end",
+                  "convoy: steering along the road from" in latest_app_log()[start:] and states and any("road: junction" in l for l in lines)
+                  and any("road: at the junction" in l for l in lines) and any("road's end reached" in l for l in lines)
+                  and any("off the road for" in l for l in lines), f"{len(states)} state lines, {len(lines)} others")
+    finally:
+        api("SojournSettings", "set", walk_road_steer="off")
+        try:
+            say_in_app("//roadtest lane 0")
+            v(f"derez {ROAD_BOX}", timeout=15)
+        except Exception:
+            pass
+
+
+def road_kart(run):
+    """A fresh kart on the test road's west end, the tester seated in it and its model made (as `test_road` does): she's
+    stood up and taken to Atelier first, as a kart rezzed while she's in Atelier East never reaches her session by name."""
+    back_to_chat()
+    say_in_app("//stand")
+    time.sleep(1.5)
+    clear_kart(MODEL_KART)
+    m = mark()
+    say_in_app(f"//tp {REGION}/230/100/30")
+    if not run.expect("(to Atelier again)", ["Arrived", REGION], m, 40):
+        return False
+    v(f"tp {REGION} 242 71 23", timeout=40)
+    time.sleep(1.5)
+    got = v(f"kart {MODEL_KART} 232 64 {ROAD_TOP + 0.4} facing 0", timeout=60)
+    v(f"tp {COURSE_REGION} 14 84 22.5", timeout=40)
+    if not run.check("(a fresh kart on the road's west end)", got.startswith("kart"), got):
+        return False
+    time.sleep(1)
+    go_tp(run, "(the tester beside it)", 229, 61, ROAD_TOP + 1.5)
+    m = mark()
+    say_in_app(f"//sit {MODEL_KART}")
+    run.expect("(sitting in it)", [f"Sitting on {MODEL_KART}"], m, 10)
+    if not run.expect("(its script takes the keys)", ["kart controls taken"], m, 15):
+        return False
+    return run.check("(its road model made)", wait(lambda: (road_now() or {}).get("position"), 15, 0.5), "")
+
+
 def test_road(run, drive):
     """The test road (`road_pieces`, `road_land_rects`) made, the tester seated in the visitor's kart at its west end, the
     road model made and the land around known (the banned parcel said shut); then drive(start), start the session log's
@@ -19801,7 +20065,8 @@ def route_crossing(run):
     the first after, the one after in the coordinates of the region before, past 256) and played back by //route
     (Commands: a //go xyz past the edge walked straight and judged arrived in the frame of the region it set out from):
     held Up north from Atelier East into Atelier Northeast, //record save NAME, back by //tp, //route, arriving where the
-    walk ended (the ground there is flat at 21 m across the border). Needs no renderer."""
+    walk ended (the ground there is flat at 21 m across the border). Then a route written as 0.1.0.1527 recorded hers on
+    Second Life, its edge's point past the border (Commands.InFrameBefore), played to its last point. Needs no renderer."""
     x0 = 236
     back_to_chat()
     m = mark()
@@ -19859,6 +20124,28 @@ def route_crossing(run):
         if not done:
             print("     (said: " + " | ".join(e.get("text") or "" for e in said_since(m))[-1500:] + ")")
         delete_by_search(run, name)
+        # a route as 0.1.0.1527 recorded one on Second Life (the blind tester's of 2026-12-15): the edge's point kept past
+        # the border she'd just crossed, so the point after it is in the frame before too, and the one after that in the
+        # new region's; played, the second was read in the new region's and sent her 256 m off
+        if routes:
+            old = f"Old route {uuid.uuid4().hex[:6]}"
+            api("TesselInventory", "createNotecard", name=old, folder_id=routes,
+                text=f"Starts in {COURSE_REGION}, at {x0}, 245, 22.\n//go xyz {x0},256.4\n//go xyz {x0},259\n//go xyz {x0},8")
+            m = mark()
+            say_in_app(f"//tp {COURSE_REGION}/{x0}/245/25")
+            run.expect("(back to the start, for a route recorded past the edge)", ["Arrived", COURSE_REGION], m, 40)
+            time.sleep(2)
+            m = mark()
+            say_in_app(f"//route {old}")
+            done = run.expect("a route with its edge's point past the border plays to its end", [f"Route finished: {old}"], m, 90)
+            time.sleep(1.5)
+            here = api("LLAgent", "getPosition")["global"]
+            want = (start[0] - (start[0] % 256) + x0, start[1] - (start[1] % 256) + 256 + 8)
+            off = math.dist(here[:2], want)
+            run.check("its last point, 8 m into the region north", done and off < 3, f"{off:.1f} m from it")
+            if not done:
+                print("     (said: " + " | ".join(e.get("text") or "" for e in said_since(m))[-1500:] + ")")
+            delete_by_search(run, old)
     finally:
         back_to_chat()
         say_in_app("//record discard")   # (a recording left going by a step that stopped early)

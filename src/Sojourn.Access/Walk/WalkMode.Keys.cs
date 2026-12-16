@@ -135,6 +135,13 @@ public sealed partial class WalkMode
         };
         if (k is { } key)
         {
+            // steering along the road: Up and Down set her pace, Left and Right pick the way at a junction (nothing sent
+            // to the vehicle: the drive holds its keys)
+            if (!shift && key is K.Fwd or K.Back or K.TurnL or K.TurnR && _convoy is { Road: { } road } rc)
+            {
+                if (!repeat) RoadKey(rc, road, key);
+                return true;
+            }
             if (repeat || _pressedAs.ContainsKey(code)) return true;   // held: the key's repeats change nothing
             _pressedAs[code] = key;
             CancelStop();
@@ -197,6 +204,7 @@ public sealed partial class WalkMode
             case Keys.M: DistanceLine(); return true;
             case Keys.W when shift: _ = ThrowSwitchAsync(); return true;
             case Keys.W: _ = SwitchLineAsync(); return true;
+            case Keys.E when shift: SteerRoad(fromWalk: true); return true;
             case Keys.E: RoadLine(); return true;
             case Keys.R when shift: RecordKey?.Invoke("save"); return true;
             case Keys.R: RecordKey?.Invoke(""); return true;
@@ -331,13 +339,13 @@ public sealed partial class WalkMode
         Line(fly ? "Flying." : "Not flying: landing.");
     }
 
-    void StopAll()
+    void StopAll(string line = "Stopped.")
     {
         StopOthers?.Invoke();
         if (S.Client is { } c && S.Motion.Moving) { S.Motion.StopAutoPilot(c, false); S.Motion.Stop(c); }
         ReleaseAll();
         StartBrake();
-        Line("Stopped.");
+        Line(line);
     }
 
     /// <summary>Held keys to the region, every tick (the flags are sent at least every 100 ms while held, as the

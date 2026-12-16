@@ -111,6 +111,10 @@ public sealed partial class Commands
                     // (the scripted test's: the next crossing's seat counted as not sent for a while)
                     WalkMode?.DoubtConvoy(double.Parse(rest[0], System.Globalization.CultureInfo.InvariantCulture));
                     return true;
+                case "roadtest" when Environment.GetEnvironmentVariable("SOJOURN_TEST_CONVOY_BLIND") == "1" && rest.Count == 2 && rest[0] == "lane":
+                    // (the scripted test's: steering along the road, its lane moved that far right, to run off the road)
+                    WalkMode?.RoadTestLane(float.Parse(rest[1], System.Globalization.CultureInfo.InvariantCulture));
+                    return true;
                 case "awaybyitself" when Environment.GetEnvironmentVariable("SOJOURN_TEST_AWAY_BY_ITSELF") == "1":
                     // (the scripted test's: away as five minutes without her sets it, which its posted keys can't wait for)
                     _s.Presence.SetAway(true, auto: true);
@@ -123,6 +127,9 @@ public sealed partial class Commands
                 case "sit": await SitAsync(rest); return true;
                 case "stand" or "unsit": await StandAsync(); return true;
                 case "follow": await FollowAsync(rest); return true;
+                // (steering along the road, Shift+E in walk mode: behind walk_road_steer, off by default, and not in //help's
+                // list until it reaches testers, docs/access-roads.md)
+                case "road": if (WalkMode is { } roadWalk) roadWalk.RoadCommand(string.Join(" ", rest).ToLowerInvariant()); else _say("Not in a region yet."); return true;
                 case "tp": return await TeleportAsync(rest);
                 case "status": await StatusAsync(rest); return true;
                 case "route": await RouteAsync(rest); return true;
@@ -2643,6 +2650,7 @@ public sealed partial class Commands
             _routeAt = (name, lines, i, at);
             if (!_skipping) _say(said);
         }
+        ulong before = 0;   // (the frame the step before was read in)
         try
         {
             for (int i = from; i < lines.Count; i++)
@@ -2677,6 +2685,11 @@ public sealed partial class Commands
                 }
                 _pointEnd = null;
                 ulong at = frame, began = Here();
+                if (!drive && before != 0 && before != at && InFrameBefore(line, at, before))
+                {
+                    WalkNote($"route: line {i + 1} ({line.Trim()}) read in the frame of the step before, as its point is outside the region it's in and inside it from there");
+                    at = before;
+                }
                 bool ok = drive ? await DriveAsync(Split(line.TrimStart()[2..].TrimStart('/')).Skip(1).ToList(), at, driveFrom) : await RunAsync(line, LineFrame(at));
                 // (what ended a drive: the route says it, with how to go on from where it got to)
                 string why = drive && _driveEnd?.Why is { } w ? " " + w : "";
@@ -2700,6 +2713,7 @@ public sealed partial class Commands
                 }
                 // the next line is in the coordinates of the region this step left her in, as Radegast reads it in the
                 // one she's in (a wait while seated on a ride counts, carried across a border)
+                before = at;
                 if (Moves(line) || Here() != began) frame = Here();
                 await Task.Delay(300);
             }
@@ -2799,6 +2813,21 @@ public sealed partial class Commands
     }
 
     ulong Here() => _ops.Client?.Network.CurrentSim?.Handle ?? 0;
+
+    /// <summary>A `//go xyz` line written in the frame of the step before's region rather than the one that step left her
+    /// in: read in <paramref name="at"/> its point is outside that region, read in <paramref name="before"/> inside it.
+    /// Routes recorded through 0.1.0.1527 kept a point past a border she'd just walked over (still in the region left,
+    /// for a moment), so the recorder's frame stayed there while playing it moved on: the line after was read 256 m off
+    /// (her route of 2026-12-15, step 11). A route written right never meets this: there the frame before is the same,
+    /// or puts the point outside too.</summary>
+    bool InFrameBefore(string line, ulong at, ulong before)
+    {
+        if (LineVerb(line) != "go" || GoPoint(Split(line.TrimStart()[2..].TrimStart('/')).Skip(1).ToList()) is not { } p) return false;
+        var w = _s.VisibleRegions().FirstOrDefault(r => r.Handle == at);
+        float sx = w?.SizeX ?? 256, sy = w?.SizeY ?? 256;
+        bool Inside(Vector3 v) => v.X >= 0 && v.X < sx && v.Y >= 0 && v.Y < sy;
+        return !Inside(p) && Inside(InFrame(p, before, at));
+    }
 
     /// <summary>The frame a route's line is run in (RunAsync): the region whose coordinates it's in, when she's in another
     /// and that one is in view (a neighbour); 0 otherwise, the line taken in hers, as before (gone far, by a teleport

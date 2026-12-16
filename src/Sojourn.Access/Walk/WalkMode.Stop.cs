@@ -109,7 +109,9 @@ public sealed partial class WalkMode
     /// as well) everything the app was walking stops.</summary>
     void StopKey(Body? b)
     {
-        if (_convoy is { } convoy) EndConvoy($"The wheel's yours: no longer {convoy.Doing}.");
+        // (steering along the road: the stop's own line says it's no longer steering)
+        bool road = _convoy is { Road: not null };
+        if (_convoy is { } convoy) EndConvoy(road ? null : $"The wheel's yours: no longer {convoy.Doing}.", road ? "Space or //stop" : null);
         // in a seated crossing's first moments the new region hasn't sent her seat yet: asked again each tick until it has,
         // 5 s at most (read as standing, Space would only stop walks and say "Stopped." with the vehicle going on)
         if (b is { } crossing && SeatInDoubt(crossing))
@@ -125,14 +127,14 @@ public sealed partial class WalkMode
         if (b is { Sitting: true } seated && Moving(seated))
         {
             SeatKeyPressed();
-            bool heldUp = DrivenByHolding();
+            bool heldUp = road || DrivenByHolding();
             StopOthers?.Invoke();
             ReleaseAll();
             if (_vstop != null) { Line("Still stopping."); return; }
-            Line(StartVehicleStop(seated, "manual", heldUp) ?? "Stopping.");
+            Line(StartVehicleStop(seated, "manual", heldUp) ?? (road ? "Stopping; no longer steering along the road." : "Stopping."));
             return;
         }
-        StopAll();
+        StopAll(road ? "Stopped; no longer steering along the road." : "Stopped.");
     }
 
     // moving enough to stop by its controls: a train at its lowest throttle creeps at 0.5 m/s
@@ -651,15 +653,16 @@ public sealed partial class WalkMode
         Line(line);
     }
 
-    /// <summary>An arrow pressed during a stop: the controls are the person's again.</summary>
-    void CancelStop()
+    /// <summary>An arrow pressed during a stop: the controls are the person's again (quiet: steering along the road takes
+    /// them, and says so).</summary>
+    void CancelStop(bool quiet = false)
     {
         _stopAsked = null;   // (one waiting out a crossing too)
         _stopWaitingSince = 0;
         if (_vstop is not { } s) return;
         _vstop = null;
         _throttleTaps = Math.Max(0, _throttleTaps - s.Edges);
-        Line("Stop cancelled: the keys are yours.");
+        if (!quiet) Line("Stop cancelled: the keys are yours.");
     }
 
     /// <summary>The back control as the stop holds it (Down(K.Back) reads it); Up, a tap putting a throttle back to 0.</summary>

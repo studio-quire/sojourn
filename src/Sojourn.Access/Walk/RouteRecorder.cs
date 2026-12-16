@@ -49,8 +49,13 @@ public sealed class RouteRecorder
         public readonly List<DriveTrack.Sample> Raw = new();
         public WalkMode.Body Last;
         public int Moves, Driven;
-        public double Along;
+        public double Along, Reach;   // (Reach: the farthest it's been from where it started)
         public long RejectSince, Shift;
+
+        /// <summary>A drive to keep: over 5 m along and out of a stop's reach of where it began (turning a vehicle she
+        /// sits on swings the seat round its root, metres of moves without going anywhere: a //record then made a track
+        /// of one point, 2026-12-15), the seat hers to drive for most of its moves.</summary>
+        public bool IsDrive => Raw.Count >= 2 && Along >= 5 && Reach > DriveTrack.StillWithin && Driven * 2 >= Moves;
     }
 
     const float Tolerance = 0.8f;      // a stretch may stray this far from the walk before a point is kept
@@ -295,7 +300,7 @@ public sealed class RouteRecorder
     public Step? LastPlace() => _steps.LastOrDefault(s => s.Kind is Kind.Go or Kind.Teleport or Kind.Sit or Kind.Stand or Kind.Drive);
 
     /// <summary>A drive being recorded now: how far it's gone (null when there's none, or it isn't one yet).</summary>
-    public float? DriveSoFar => _drive is { } d && d.Along >= 5 && d.Driven * 2 >= d.Moves ? (float)d.Along : null;
+    public float? DriveSoFar => _drive is { IsDrive: true } d ? (float)d.Along : null;
 
     // --- the tick ------------------------------------------------------------------------------------------------------
 
@@ -425,13 +430,14 @@ public sealed class RouteRecorder
             d.RejectSince = 0;
         }
         d.Raw.Add(new DriveTrack.Sample(now, x, y, _walk.Airborne, b.Pos.Z));
+        d.Reach = Math.Max(d.Reach, Math.Sqrt((x - d.Raw[0].X) * (x - d.Raw[0].X) + (y - d.Raw[0].Y) * (y - d.Raw[0].Y)));
         d.Last = b;
     }
 
     /// <summary>The drive so far as a step, when it was one: over 5 m, the seat hers to drive for most of its moves.</summary>
     Step? DriveStep()
     {
-        if (_drive is not { Raw.Count: >= 2 } d || d.Along < 5 || d.Driven * 2 < d.Moves) return null;
+        if (_drive is not { IsDrive: true } d) return null;
         return DriveTrack.FromSamples(d.Raw) is { } track ? new Step(Kind.Drive, d.Last.Region, d.Last.RegionName, d.Last.Pos, _seat, Track: track) : null;
     }
 
@@ -441,7 +447,7 @@ public sealed class RouteRecorder
     public Func<List<string>> LinesLater()
     {
         var steps = _steps.ToList();
-        if (_drive is not { Raw.Count: >= 2 } d || d.Along < 5 || d.Driven * 2 < d.Moves) return () => LinesOf(steps);
+        if (_drive is not { IsDrive: true } d) return () => LinesOf(steps);
         var (raw, last, seat) = (d.Raw.ToArray(), d.Last, _seat);
         return () => LinesOf(DriveTrack.FromSamples(raw) is { } track
             ? [.. steps, new Step(Kind.Drive, last.Region, last.RegionName, last.Pos, seat, Track: track)] : steps);
@@ -540,6 +546,10 @@ public sealed class RouteRecorder
 
     bool Keep(ulong region, string regionName, Vector3 pos, string why)
     {
+        // a point inside its own region: just after a crossing on foot the avatar is still in the region left for a
+        // moment, past its edge, and a point kept there was played as the next region's, the step after it read in the
+        // wrong one (her route of 2026-12-15, step 11 sent 258 m off)
+        pos = new Vector3(Math.Clamp(pos.X, 0.5f, 255.5f), Math.Clamp(pos.Y, 0.5f, 255.5f), pos.Z);
         if (LastPlace() is { } l && Vector2.Distance(Global(l.Region, l.Pos), Global(region, pos)) < MinGap) return false;
         _steps.Add(new Step(Kind.Go, region, regionName, pos, Why: why));
         _walk.PointCue($"Step {CountSteps()}: {why}.");
