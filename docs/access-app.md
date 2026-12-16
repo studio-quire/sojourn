@@ -942,7 +942,7 @@ Radegast's syntax, so blind residents' notecard routes run as they are; typed in
 | `//log` | read a session's log, as Send a log would send it (The session itself, below) |
 | `//clearcache` / `//clearcache cancel` | clear the cache when the app next starts; take that back |
 | `//newwindow` | another account, in a window of its own at the login |
-| `//help [word]` | the commands |
+| `//help [words]` | the commands; with words, those whose name has them, else those with every word in their name, usage or description, a slip in a word taken as the nearest word the commands use ("Taking build roation as build rotation." then //build) |
 
 On the local grid (2026-11-08) `//siminfo` says CPU class 9 and a CPU of its own (OpenSim gives no data centre),
 `//parcelinfo` the traffic and, on the tester's own parcel, both lists' sizes, and `//scriptinfo parcel` gets an answer
@@ -2603,8 +2603,10 @@ train's first seconds out may still be written once (the scripted test's rail ca
   there, `w` water, `-` nothing within the rays' reach; repeats as `TOKEN*N`.
 - Once a part, `road: prim REGION ID "NAME" (a root, N parts) WHOSE: box 10.00 x 20.00 x 0.50 at X,Y,Z rot
   QX,QY,QZ,QW, top T (floor F), top texture UUID, physics prim` (`root R "NAME", N parts` for a part of a linkset;
-  `texture UUID`, the main one, where no face of a plain box looks up; `, phantom`; `, under her` or `, across` for one
-  a ray met): every part under the seat or met across, and those at the road's level, their top within 1.5 m of the
+  `texture UUID`, the main one, where no face of a plain box looks up; `, phantom`; `, volume N N ...` for any prim but
+  a plain box, cylinder or prism, its shape as the region sends it, 18 numbers in the order of `VolumeParams.FromWire`,
+  so the replay builds a tube or a hollowed box as the collision model does (`RoadLog.Volume`, 2026-12-15); `, under her`
+  or `, across` for one a ray met): every part under the seat or met across, and those at the road's level, their top within 1.5 m of the
   floor, 2 m across or more and within 25 m (kerbs, fences, lawns and drives as well as the road's pieces), nearest
   and ahead first, 12 new a scan. Written once its names are in, else after 8 s without; asked only while the
   session's asks have room (ObjectViews' `Spare`: under 8 of the second's 20 gone), 6 a scan, so it waits behind the
@@ -2646,7 +2648,10 @@ X,Y X,Y ...` (the road's middle traced ahead, every 4 m, in the region's frame, 
 in 28 m`; `junction in 48 m at X,Y: left 8 m wide, 26 m seen, right 8 m wide, 18 m seen` (or `an open area`); `known 60
 m, then the trace's reach` (or `the road known ends`, `the model's edge`, `a junction with no way straight on`); what made
 its surfaces road (`road by name 3, by land 1, by texture 1; ground on road land 0 square metres; 2 surfaces' names not
-in yet`); how long the build took and over how many triangles. At most 2500 a session. For her drives these say whether
+in yet`); where nothing else is road and she's on a part, whether the floor she's on was taken as the road (`her floor a
+track: 3 parts, its edges 100% drops or walls, 10 m from them at most, running 69 m from her`, or `her floor not a
+track: its edges 3% drops or walls, ...`: `docs/access-roads.md` > What's built, A track in the sky); how long the build
+took and over how many triangles. At most 2500 a session. For her drives these say whether
 the model reads her roads: where it has her on or off the road against where she drove, its middle against the map
 tiles, and which signal carried each road. `python tools/roadreplay.py LOG` runs the model again over a log's drive,
 offline, on the scene the road lines saw, and prints each place's logged reading beside the replay's, so a change to

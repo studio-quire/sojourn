@@ -25,7 +25,10 @@ the app warns at the edges. The car version of her train: the road as its track,
   with a resident's paving flush beside it, its width and middle within about half a metre, her on or off it, the
   paving and the verge not road, no false junctions; its bends as far as the replay can tell (below). Not yet seen: Linden roads of other kinds ("Atoll Road",
   "LDPW_...", Bellisseria's), a real junction, a road whose pieces aren't named, the first seconds in a new region (names
-  come late: the land signal carries them), and residents' paving that shares the road's texture.
+  come late: the land signal carries them), and residents' paving that shares the road's texture. And since 2026-12-15 a
+  resident's racetrack in the sky where nothing else marks a road (Sanctuary Oasis's, below): read in the replay on the
+  track's spiral, with its tubes' and boxes' shapes guessed from her rays; what the session makes of it, and of the
+  track's mesh pieces higher up, waits for her next drive there.
 - The window-thread guard is built (2026-12-13; `docs/access-app.md` > Driving after someone > The window's thread
   held): a drive's turn and Up are let go from its own thread after 0.3 s without a tick, so mode 1, on the convoy's
   machinery, has it.
@@ -46,6 +49,9 @@ the app warns at the edges. The car version of her train: the road as its track,
   residents'), with "SIM CROSSING" helpers at a region's edge and plain "Object" kerb strips flush with the road.
   Sansara's naming isn't known.
 - The collision model: what stands on or beside the road (barriers, kerbs, vehicles, people, houses).
+- The floor she's on, where nothing else says road (2026-12-15): a resident's track in the sky is pieces named by number,
+  one texture, on a parcel that isn't road land, so none of the signals above fire; its edges are drops and walls, where
+  ground-level paving meets other ground (A track in the sky, below).
 - Not pictures: the view out of sight on her PC takes 18 to 25 s for a first frame and 0.4 to 3.6 s a picture, and only
   a vision model could read one. Rasterising up-facing surfaces on the processor gives the same labels for almost
   nothing. Pictures might matter later for private regions whose roads are painted on one big mesh.
@@ -104,6 +110,33 @@ the app warns at the edges. The car version of her train: the road as its track,
   - No model is made in the moment over a border when walk mode and the session disagree about her region: one made then
     sat a region off, and said her off the road for a second.
   - Signals, weights and every number are constants at the top of `RoadModel.cs`, to tune from her logs.
+  - The floor she's on as the road (`TrackFloor`; 2026-12-15, after her hairpin on Sanctuary Oasis's sky track, which
+    read no road at all): only where nothing in the build is road by name, land or texture and no road land is reached
+    (beside Route 1 the car park and a parked car were floors she drove onto, and the replay had her on "a road" 2.5 m
+    wide there before this was added), from the cell under the car when it's a part not named as something else: that
+    part and those sharing its texture (by id: a tilted or cut piece's is its main texture, a plain box's its top),
+    followed out at its level a step of 0.45 m at most a cell, as the floor is. The road when its edges are mostly drops
+    and walls (35% open at most: open is other ground or paving reached at its level; closed is something standing at the
+    edge, the floor dropping or stepping away, water, a shut parcel), no cell over 15 m from its edge (the raster's edge
+    counted as one: counted as floor going on, a straight cut lengthwise by it measured 17 m) and it runs 25 m from her
+    at least. Cell by cell, not part by part: a part's cells at another level aren't the road. Texture, not just level,
+    because the sky track starts from a 256 m platform flush with its foot, which would otherwise be one floor with it
+    (and the platform itself, when she's on it, fails on depth and edges: no road). `; her floor a track: ...` or `not a
+    track: ...` on the model line, with its numbers, whenever it was weighed.
+  - What's in the way is judged by the part of a triangle over each cell (clipped to it), not the whole triangle's
+    heights (2026-12-15): a ceiling over a ramp (a tunnel's, or a hollowed box's top, as the sky track's straights may
+    have) is two triangles the length of the ramp, and judged by all their heights a straight climbing 11 m in 64 m was in
+    the way from end to end.
+  - The trace starts a little in from the edge when she's within 1.5 m of it (up the distance from the edge to 3 m in),
+    as off the road it starts from the middle: from the edge cell the narrowest cut runs along the edge's steps, and her
+    bike carried to the hairpin's outer wall had the road 1 m wide and ending there.
+  - Which way the road runs (Axis, Narrowest) takes it as going on past the model's edge, and a bend running into the
+    model's edge is unsure, as one into a junction or the road's end is (2026-12-15): cut at the edge, runs slanting
+    across it were longer than those straight at it, and the trace leant along the edge into bends of 25-43 degrees that
+    weren't there (four on Route 1 at 50-54 m, one after each of the sky track's hairpins, where the trace heads back
+    toward the edge 30 m behind her).
+  - One bend straight after another the same way (10 m apart at most) is one bend: the hairpin read as 138 degrees
+    through its wide part, then 35 more from the middle traced after it.
 - **Road warnings** (mode 2, `Walk/RoadWarnings.cs`): built, off by default (walk_road on Alt+0 > Driving and trains), on a
   thread of their own, ten passes a second. What she meets: `docs/access-app.md` > Walk mode > Road warnings.
 - **The test road** on the local grid (`tools/access.py` `test_road`, `docs/access-testing.md` > the road model): Route
@@ -117,10 +150,18 @@ the app warns at the edges. The car version of her train: the road as its track,
   their boxes, names and top textures; parcels with their cells; the ground from the rays), through the same code as
   in the session (`RoadModel.Build` reads the world through `IRoadWorld`, `Walk/RoadWorld.cs`). About a second for a
   drive; prints the log's reading and the replay's for each place, and pictures of the labels with the parts and the
-  middle traced. What it can't know: parts the log didn't write (under 2 m, off the road's level, beyond 25 m), cut
-  shapes (her road's pieces have curved tops whose cut isn't logged: the wedges between pieces on a curve stay open in
-  the replay), meshes' own shapes, the ground under parts, and which names hadn't come at the time. So it settles what
-  the model does with what was around her, not centimetres at the road's edge.
+  middle traced. What it can't know: parts the log didn't write (under 2 m, off the road's level, beyond 25 m), meshes'
+  own shapes, the ground under parts, and which names hadn't come at the time. So it settles what the model does with
+  what was around her, not centimetres at the road's edge. Since 2026-12-15 (Claude Opus 5.5): a prim's shape is in its
+  `road: prim` line (`, volume ...`, the 18 numbers the region sends, for anything but a plain box, cylinder or prism),
+  and the replay builds it as the collision model does (the viewer's volume code at LOD 2; its hull where its physics is
+  one): checked to give the same triangles as the prim's own construction data for a cut hollow tube, a cut hollow box, a
+  twisted sheared cylinder and a torus. Older logs' cut shapes stay boxes or are left out (her road's curved tops: the
+  wedges between pieces on a curve stay open), unless `--shapes` guesses them. The replay also casts each of the log's
+  cross-sections again in the scene and says how many rays agree (97% on Route 1), puts the seat over the floor nearest
+  the nearest `at` line's (on a ramp that line's own height, a second off, put the seat over a tunnel's roof), takes
+  prims whole where their sphere meets the build's box as the session does, and in the sky, where no ray met the ground,
+  puts the ground far below (it had been the drive's middling floor, over the track).
 - **Steering** (mode 1, `Walk/WalkMode.RoadDrive.cs`; Claude Opus 5.5, 2026-12-15): built and staged on the test road,
   off by default and kept out of Alt+0, F1 and `//help` (`walk_road_steer`, `walk_road_keep` on SojournSettings);
   reaching her waits on the model reading more of her real roads right (above). What she'd meet, and the log:
@@ -186,6 +227,71 @@ middle for 60 m; the car park off the road, or no road within 10 m where she was
 road's north side at the right distances and on the right side; the ski runs and the sky track earlier in the log no
 road, as before. The replay can't judge bends on her curves (the open wedges, above): changing how bends are read was
 tried and dropped, as it read the lay-by and those wedges as bends.
+
+## A track in the sky (Sanctuary Oasis, 2026-12-15)
+
+Her hairpin of 12-15 (`tester-20261215T235345`, 18:48-18:53; `docs/access.md` > A hairpin on the sky track) and her
+recorded route played whole along the same track on 12-14 (`tester-20261215T011329`, 19:59-20:12). Claude Opus 5.5.
+
+The track, from the log's prim lines and cross-sections: a resident's racetrack over a 256 m platform at 500.5 m
+("Track Platform"; the start pad on it), on a group's parcel ("Sanctuary Oasis - Christmas", Hangout): not road land.
+A spiral of prims climbs from it to about 600 m: straights 64 m long, each a floor box 0.08 m thick and 19.8 wide tilted
+10 degrees (11 m of climb) inside a hollowed box whose inner walls stand 3.8 m (19.75 m apart), alternately north at x
+217.8 and south at x 195.25, 2.75 m apart with a drop between; at each end a hairpin, two tubes 45 by 43 m cut to a half,
+its floor a half disc about 21 m across round a hub of a metre or two, walled round the outside. Pieces named by number
+("20" down to "1"), one texture for all. Over it, mesh pieces ("1" to "67") on platforms at 599 to 725 m. None of
+name, land or texture could fire, so the model read no road on any of it.
+
+What it reads now, by the replay with the tubes' and hollowed boxes' shapes guessed (`--shapes
+local/roadreplay/sanctuary-oasis-shapes.json`: tubes cut 0.25-0.75, hollow 0.94, hole 1 by 0.5; boxes hollow 0.95;
+fitted to her cross-sections, 95-98% of rays agreeing on the spiral; the logs of those days have no volumes):
+- Her route's 21 places on the straights (12-14, 2 to 11 m/s): on the road at all 21, her place across within 0.1 m of
+  the pieces' (median 0.05) but at the first straight's foot (2.9 m left where she was 2.0 right, 12.3 m wide: the
+  track ends 2 m behind her there, at the pad), 19.3-19.5 m wide where the walls are 19.75 apart. The hairpin ahead
+  where it is (its start within 2 m at 13-45 m; at 50-55 m read at 58-60, the trace's reach), turning 70-100 degrees
+  seen from 40-60 m, 138-168 from 30 m and nearer (it's 180).
+- Her hairpin tonight: 44 m short of it at 11.8 m/s, on the road 5.6 m right of the middle (the pieces say 5.6), "bend
+  left 78 degrees in 42 m", which the warnings at that speed call at once: "Sharp bend left, 40 metres.", about 3 s
+  before it; at its mouth against the outer wall 9.6 m right of the middle and the bend 173 degrees; down the next
+  straight 9.4 m left of the middle (9.45), the south hairpin ahead at 44, 34, 20 m. Stopped across the hairpin facing
+  the wrong way (18:49:42), it read a junction 22 m ahead in the half disc ("right, straight on"): a wide hairpin seen
+  across.
+- Standing on the platform or the pad, no road ("not a track": edges 3% drops or walls). Rolling off the first straight's
+  foot onto the platform, "The road ends ahead" and then off the road: the track's own end, by texture.
+
+What the replay can't settle, and her next drive there has to: the real shapes (the guesses fit her rays, not
+necessarily the cut, the hollow or whether the straights are roofed; her next log's prim lines carry each prim's volume
+and the replay then builds them exactly); the session's own readings (`road: model` lines: `her floor a track` or not,
+widths, the bend's distance and turn as she nears it); the mesh pieces above 599 m, whose physics shapes a log can't
+carry (the replay's boxes there are useless: only her model lines will say); and with road warnings on (Alt+0 > Driving
+and trains), whether "Sharp bend left" came early enough at her speed.
+
+What the same changes did elsewhere (replayed on the same scene before and after; the steps on the local grid): Route 1
+on or off at every place as before, no junction gained or lost, the four bends at the model's edge gone, the narrowest
+widths at the trace's far end no longer 2 m, her place across within 0.15 m of the pieces' (median; one place, standing
+at the lay-by 0.9 m from the edge, read 4.5 m from the middle where it's 4.1, which before read 4.3); the floor never
+weighed there (road by name all round). The test road: its two bends of 45 degrees, under 10 m apart, now one of 73;
+the middle a median 0.06 m off (0.04 before), 0.21 at worst; the road model, road warnings and steering steps 28, 22
+and 47 of theirs.
+
+What it might take for a track wrongly, by the rules above: a floor in the sky she drives on that's mostly bounded by
+drops or walls, under 30 m across and running 25 m from her (a sky deck or terrace, a club floor or a house's rooms if
+she drives into them, a pier or an unnamed bridge over water, a parking deck's upper floor). On the ground it needs walls
+nearly all round, as paving meets other ground. What that costs: warnings say "road" for it, rumble at its real edges
+(drops, mostly worth knowing) and may call its ends "The road ends ahead"; steering, hidden and off, would follow it.
+Silent misses: a track whose pieces have several textures (the road ends at each change) or the blank or plywood
+texture (one piece at a time), one sitting flush on a platform of the same texture (too deep), anything in a build that
+also has road by name, land or a learned texture, a track at ground level without walls, and ones whose pieces are
+meshes with hull physics.
+
+Left (2026-12-15): the texture signal compares textures' words, so a plain box's "top texture X" and a cut piece's
+"texture X" differ (the floor signal compares ids; changing the old one would move Route 1's readings); the raster holds
+one floor a cell, so on a stacked spiral a straight's far part can be taken at the platform's level (first come in the
+floor's spread) and the road read as ending there, not seen within the trace's 60 m; in the sky the build looks only 4
+m over her floor (no ground to widen it), so a climbing track of small pieces would be cut off ahead (her spiral's
+pieces are big enough to be taken whole); a wide hairpin seen across, stopped, reads as a junction; the first metres of
+a track at its foot read narrow and slanted; the build there takes a median 18 ms (3 on Route 1); walks' planner judges
+what's in the way by whole triangles as the model did (`PathPlanner`, not touched).
 
 ## The road model (as proposed; what changed is above)
 

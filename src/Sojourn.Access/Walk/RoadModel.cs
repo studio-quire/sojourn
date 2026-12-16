@@ -109,8 +109,9 @@ public sealed record RoadSnapshot(ulong Region, string RegionName, Vector2 Origi
 /// a wrong guess about Second Life costs tuning, not a rebuild: its name or its object's says road ("Atoll Road", "Route
 /// 3", "LDPW_..."; not "sidewalk", "kerb", "sign", "rez"); its middle and its object's lie on road land (a parcel the
 /// Lindens own that's long and narrow, or one named as a road, never one named as something else); its top texture is one
-/// a surface road by name or land has. Bare ground on road land is road 8 m or more from road pieces, and only on a parcel that
-/// has none (a road's parcel is wider than its pieces). A parcel the region says she may not enter (or one only its list
+/// a surface road by name or land has. Where none of these finds a road and she's on a part, the floor she's on is the road
+/// when it's bounded as a sky track is, by drops and walls (TrackFloor). Bare ground on road land is road 8 m or more from
+/// road pieces, and only on a parcel that has none (a road's parcel is wider than its pieces). A parcel the region says she may not enter (or one only its list
 /// may enter) is shut. What stands on the road counts as road for its shape. Gaps between road pieces up to a metre are
 /// closed. Then the road's middle traced from the car every 2 m (the middle of the cross-section, which gives the width),
 /// a junction where the cross-section widens (its ways by runs out from its middle: 3.5 m wide or more, running on 15 m
@@ -118,7 +119,9 @@ public sealed record RoadSnapshot(ulong Region, string RegionName, Vector2 Origi
 ///
 /// The numbers are proposals (docs/access-roads.md > What's built): change them when measurement says so, and check a
 /// change against her drives with tools/roadreplay.py (the same build over a log's scene, offline: Walk/RoadReplay.cs).
-/// Claude Opus 5.5, 2026-12-13; her first road on Second Life read again and the signals changed, 2026-12-14.
+/// Claude Opus 5.5, 2026-12-13; her first road on Second Life read again and the signals changed, 2026-12-14; the floor she's
+/// on as a track, what's in the way by the part of a triangle over each cell, the trace's start in from the edge and its
+/// way past the model's edge, 2026-12-15 (her hairpin on Sanctuary Oasis's sky track).
 /// </summary>
 public sealed class RoadModel
 {
@@ -139,6 +142,10 @@ public sealed class RoadModel
     // the signals' weights: a surface or a parcel is road at RoadAt
     const float NameWeight = 2f, LandWeight = 2f, TextureWeight = 2f, RoadAt = 2f;
     const float LindensWeight = 1.5f, ParcelNameWeight = 2f, NarrowWeight = 1f, RoadLandAt = 2f;
+    // the floor she's on as the road where no signal makes one (a resident's track in the sky): a track when at most this
+    // share of its edges is open to other ground or paving at its level, and none of it is further than this from an edge
+    // and it runs on at least this far from her (a car or a bench she's driven onto isn't a road)
+    const float TrackOpenAtMost = 0.35f, TrackDeepAtMost = 15f, TrackRunsOn = 25f;
 
     /// <summary>A cell's label.</summary>
     public const byte Nothing = 0, Road = 1, NotRoad = 2, Shut = 3, InTheWay = 4, Water = 5;
@@ -183,7 +190,7 @@ public sealed class RoadModel
     /// <summary>The last build's surfaces (a replay's report): each part whose top was some cell's floor, how many cells and
     /// how many of them on road land, its name's say, its texture, whether it was road and by what.</summary>
     internal IEnumerable<(ulong Region, uint Local, int Cells, int LandCells, bool? Says, string? Texture, bool Road, string Basis)> Surfaces() =>
-        _surfaces.Where(s => s.Cells > 0).Select(s => (s.Region, s.Local, s.Cells, s.LandCells, s.Says, s.Texture, s.Road, s.Basis));
+        _surfaces.Where(s => s.Cells > 0).Select(s => (s.Region, s.Local, s.Cells, s.LandCells, s.Says, s.Texture, s.Road || s.Floor, s.Floor && !s.Road ? "floor" : s.Basis));
 
     /// <summary>The latest model (null when she isn't on anything it's made for, or it hasn't been made yet).</summary>
     public RoadSnapshot? Current => _current;
@@ -276,7 +283,7 @@ public sealed class RoadModel
     readonly List<(int From, ulong Region)> _holders = new();
     float _ox, _oy, _floor;
 
-    const byte Reached = 1, Blocked = 2;
+    const byte Reached = 1, Blocked = 2, Track = 4;   // Track: a cell of the floor she's on, taken as the road (TrackFloor)
     // a cell's land: not known, others', road, shut
     const byte LandUnknown = 0, LandOther = 1, LandRoad = 2, LandShut = 3;
 
@@ -311,6 +318,7 @@ public sealed class RoadModel
         public bool Named;
         public string? Texture;
         public bool Road, OnRoadLand;
+        public bool Floor;   // some of it is the floor she's on, taken as the road (TrackFloor)
         public string Basis = "";
     }
 
@@ -426,7 +434,7 @@ public sealed class RoadModel
         // land, then each surface's signals, then each cell's label
         Land(mine, now);
         CountSurfaces(car, heading);
-        var basis = Classify();
+        var basis = Classify() + TrackFloor(start);
         NearRoadPieces();
         // the road parcels that carry road pieces: their bare ground is the verge, whatever its distance from the pieces
         _paved.Clear();
@@ -443,7 +451,7 @@ public sealed class RoadModel
                 // (bare ground on road land only away from road pieces, and on a parcel without any: a road parcel is
                 // wider than its pieces, up to 9 m beyond them on her road, and from ground 0.55 m under the road the
                 // pieces weren't on her floor, so the verge's ground read as far from them, and as road)
-                road = surf >= 0 ? _surfaces[surf].Road : _land[k] == LandRoad && _tmp[k] == 0 && !_paved.Contains(_parcelOf[k]);
+                road = surf >= 0 ? _surfaces[surf].Road || (_flags[k] & Track) != 0 : _land[k] == LandRoad && _tmp[k] == 0 && !_paved.Contains(_parcelOf[k]);
                 label = road ? Road : NotRoad;
                 if (_regionOf[k] != 255 && _level[k] < _regions[_regionOf[k]].Water - 0.05f) { label = Water; road = false; }
                 if ((_flags[k] & Blocked) != 0) label = InTheWay;
@@ -460,7 +468,7 @@ public sealed class RoadModel
         basis = basis.Replace("{0}", Inv($"{ground * Cell * Cell:0}"));
         // gaps between road pieces up to a metre closed (dilated, then eroded, a cell each way)
         Close(labels);
-        var edge = EdgeCells();
+        var edge = _edge = EdgeCells();
 
         var (position, line, junctions, bends, known, ends) = Trace(car, heading);
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
@@ -599,8 +607,10 @@ public sealed class RoadModel
         return true;
     }
 
-    /// <summary>A triangle that doesn't face up (a wall, a kerb's side, a ceiling) blocks the floor's cells its shadow
-    /// crosses where it reaches from Clear to Body over that floor.</summary>
+    /// <summary>A triangle that doesn't face up (a wall, a kerb's side, a ceiling) blocks the floor's cells where the part
+    /// of it over the cell reaches from Clear to Body over that floor. Its part over each cell, not the whole triangle's
+    /// heights: a tunnel's ceiling or a ramp's underside is two triangles the length of the ramp, and judged by all its
+    /// heights a straight climbing 11 m in 64 m under a ceiling 3.7 m over it was in the way from end to end.</summary>
     void RasterBlock(Vector3 a, Vector3 b, Vector3 c)
     {
         float zLo = MathF.Min(a.Z, MathF.Min(b.Z, c.Z)), zHi = MathF.Max(a.Z, MathF.Max(b.Z, c.Z));
@@ -609,7 +619,6 @@ public sealed class RoadModel
         int i0 = Math.Max(0, (int)MathF.Floor((minX - _ox) / Cell)), i1 = Math.Min(N - 1, (int)MathF.Floor((maxX - _ox) / Cell));
         int j0 = Math.Max(0, (int)MathF.Floor((minY - _oy) / Cell)), j1 = Math.Min(N - 1, (int)MathF.Floor((maxY - _oy) / Cell));
         if (i0 > i1 || j0 > j1) return;
-        Vector2 p = new(a.X, a.Y), q = new(b.X, b.Y), r = new(c.X, c.Y);
         for (int j = j0; j <= j1; j++)
             for (int i = i0; i <= i1; i++)
             {
@@ -617,33 +626,42 @@ public sealed class RoadModel
                 if ((_flags[k] & (Reached | Blocked)) != Reached) continue;
                 float lv = _level[k];
                 if (zLo >= lv + Body || zHi <= lv + Clear) continue;
-                var lo = new Vector2(_ox + i * Cell + 0.01f, _oy + j * Cell + 0.01f);
-                if (Overlaps(p, q, r, lo, lo + new Vector2(Cell - 0.02f))) _flags[k] |= Blocked;
+                float x0 = _ox + i * Cell + 0.01f, y0 = _oy + j * Cell + 0.01f;
+                if (Over(a, b, c, x0, y0, x0 + Cell - 0.02f, y0 + Cell - 0.02f) is var (lo, hi) && lo < lv + Body && hi > lv + Clear) _flags[k] |= Blocked;
             }
     }
 
-    /// <summary>Whether a triangle's flat shadow (perhaps only a line, for an upright one) meets a square (separating
-    /// axes: the square's two and each edge's normal and direction).</summary>
-    static bool Overlaps(Vector2 a, Vector2 b, Vector2 c, Vector2 lo, Vector2 hi)
+    /// <summary>The heights the part of a triangle over a square (x0..x1, y0..y1) reaches: the triangle clipped by the
+    /// square's four sides (Sutherland-Hodgman; an upright one too), or null when none of it is over the square.</summary>
+    static (float Lo, float Hi)? Over(Vector3 a, Vector3 b, Vector3 c, float x0, float y0, float x1, float y1)
     {
-        Span<Vector2> axes = stackalloc Vector2[6];
-        int n = 0;
-        foreach (var e in (ReadOnlySpan<Vector2>)[b - a, c - b, a - c])
+        Span<Vector3> p = stackalloc Vector3[8], q = stackalloc Vector3[8];
+        p[0] = a; p[1] = b; p[2] = c;
+        int n = Clip(p, 3, q, true, x0, true);
+        n = Clip(q, n, p, true, x1, false);
+        n = Clip(p, n, q, false, y0, true);
+        n = Clip(q, n, p, false, y1, false);
+        if (n == 0) return null;
+        float lo = p[0].Z, hi = lo;
+        for (int i = 1; i < n; i++) { lo = MathF.Min(lo, p[i].Z); hi = MathF.Max(hi, p[i].Z); }
+        return (lo, hi);
+    }
+
+    /// <summary>A polygon's part on one side of an upright plane (x = at, or y = at; above: the side past it), into another
+    /// span; how many corners it has.</summary>
+    static int Clip(Span<Vector3> from, int n, Span<Vector3> to, bool x, float at, bool above)
+    {
+        int m = 0;
+        for (int i = 0; i < n; i++)
         {
-            if (e.LengthSquared() < 1e-10f) continue;
-            axes[n++] = new Vector2(-e.Y, e.X);
-            axes[n++] = e;
+            var s = from[i];
+            var e = from[(i + 1) % n];
+            float ds = (x ? s.X : s.Y) - at, de = (x ? e.X : e.Y) - at;
+            if (!above) (ds, de) = (-ds, -de);
+            if (ds >= 0) to[m++] = s;
+            if (ds >= 0 != de >= 0) to[m++] = Vector3.Lerp(s, e, ds / (ds - de));
         }
-        for (int k = 0; k < n; k++)
-        {
-            var ax = axes[k];
-            float t0 = Vector2.Dot(a, ax), t1 = Vector2.Dot(b, ax), t2 = Vector2.Dot(c, ax);
-            float tMin = MathF.Min(t0, MathF.Min(t1, t2)), tMax = MathF.Max(t0, MathF.Max(t1, t2));
-            float s0 = Vector2.Dot(lo, ax), s1 = Vector2.Dot(new Vector2(hi.X, lo.Y), ax), s2 = Vector2.Dot(hi, ax), s3 = Vector2.Dot(new Vector2(lo.X, hi.Y), ax);
-            float sMin = MathF.Min(MathF.Min(s0, s1), MathF.Min(s2, s3)), sMax = MathF.Max(MathF.Max(s0, s1), MathF.Max(s2, s3));
-            if (tMax < sMin || tMin > sMax) return false;
-        }
-        return true;
+        return m;
     }
 
     // --- land ----------------------------------------------------------------------------------------------------------
@@ -844,6 +862,118 @@ public sealed class RoadModel
         if (_roadTextures.Count > 64) _roadTextures.RemoveLast();
     }
 
+    /// <summary>The texture's id from RoadLog.Texture's words ("top texture UUID" or "texture UUID"; one piece's top and
+    /// another's main can be the same picture), or null when it has none or it's one that says nothing.</summary>
+    static string? TextureId(string? words)
+    {
+        if (words == null || words.StartsWith("no ", StringComparison.Ordinal)) return null;
+        string id = words[(words.LastIndexOf(' ') + 1)..];
+        return SayNothing.Any(u => id.EndsWith(u, StringComparison.Ordinal)) ? null : id;
+    }
+
+    /// <summary>
+    /// The floor she's on taken as the road where no signal makes it one (docs/access-roads.md > A track in the sky): a
+    /// resident's racetrack in the sky is pieces named by number, one texture, on land that isn't a road's (Sanctuary
+    /// Oasis's, the blind tester's hairpin of 2026-12-15). Only where nothing in the model is road by name, land or texture
+    /// and no road land is under it (beside her first road a resident's car park and a parked car were floors she drove
+    /// onto), from the cell under the car, when its surface is a part (not the ground) that isn't named as something else:
+    /// that part and those sharing its texture, followed out at its level as the floor is (a step of 0.45 m at most a cell),
+    /// so a track of many pieces reads whole and the paving or platform it starts from doesn't. It's the road when its edges
+    /// are mostly drops and walls (where a sky track's are; at most TrackOpenAtMost of them open to other ground or paving at
+    /// its level, as a car park or a prim floor on the ground is all round), none of it lies more than TrackDeepAtMost from
+    /// an edge (not a big platform) and it runs on TrackRunsOn from her at least. Its cells get Track; a clause for the log's
+    /// basis, or "" when she isn't on such a part or something else is road.
+    /// </summary>
+    string TrackFloor(int start)
+    {
+        if (start < 0 || (_flags[start] & Reached) == 0) return "";
+        int sf = _candSurf[start * K + _chosen[start]];
+        if (sf < 0) return "";
+        var s0 = _surfaces[sf];
+        if (!s0.Known || s0.Road || s0.Says == false) return "";
+        foreach (var x in _surfaces) if (x.Road) return "";
+        for (int k = 0; k < N * N; k++) if (_land[k] == LandRoad && (_flags[k] & Reached) != 0) return "";
+        string? tex = TextureId(s0.Texture);
+        bool Same(int k)
+        {
+            if ((_flags[k] & Reached) == 0) return false;
+            int s = _candSurf[k * K + _chosen[k]];
+            if (s == sf) return true;
+            if (s < 0 || tex == null) return false;
+            var x = _surfaces[s];
+            return x.Known && x.Says != false && TextureId(x.Texture) == tex;
+        }
+        int head = 0, tail = 0, far2 = 0, si = start % N, sj = start / N;
+        _flags[start] |= Track;
+        _queue[tail++] = start;
+        while (head < tail)
+        {
+            int k = _queue[head++];
+            int i = k % N, j = k / N;
+            far2 = Math.Max(far2, (i - si) * (i - si) + (j - sj) * (j - sj));
+            for (int dir = 0; dir < 4; dir++)
+            {
+                int ni = i + (dir == 0 ? 1 : dir == 1 ? -1 : 0), nj = j + (dir == 2 ? 1 : dir == 3 ? -1 : 0);
+                if ((uint)ni >= N || (uint)nj >= N) continue;
+                int nb = nj * N + ni;
+                if ((_flags[nb] & Track) != 0 || !Same(nb) || MathF.Abs(_level[nb] - _level[k]) > Step) continue;
+                _flags[nb] |= Track;
+                _queue[tail++] = nb;
+            }
+        }
+        float runs = MathF.Sqrt(far2) * Cell;
+        // its edges: closed where something stands at them, the floor drops or steps away, there's water or a parcel she
+        // may not enter; open where other ground or paving goes on at its level (the raster's edge not counted)
+        int open = 0, closed = 0;
+        for (int q = 0; q < tail; q++)
+        {
+            int k = _queue[q];
+            int i = k % N, j = k / N;
+            for (int dir = 0; dir < 4; dir++)
+            {
+                int ni = i + (dir == 0 ? 1 : dir == 1 ? -1 : 0), nj = j + (dir == 2 ? 1 : dir == 3 ? -1 : 0);
+                if ((uint)ni >= N || (uint)nj >= N) continue;
+                int nb = nj * N + ni;
+                if ((_flags[nb] & Track) != 0) continue;
+                bool shut = ((_flags[k] | _flags[nb]) & Blocked) != 0 || (_flags[nb] & Reached) == 0 || MathF.Abs(_level[nb] - _level[k]) > Step
+                            || _land[nb] == LandShut || _regionOf[nb] != 255 && _level[nb] < _regions[_regionOf[nb]].Water - 0.05f;
+                if (shut) closed++; else open++;
+            }
+        }
+        // how far its middle is from an edge (a 3-4 chamfer in thirds of a cell, as EdgeCells), the raster's edge counted as
+        // one: counted as floor going on, a straight the raster's edge ran along was 17 m from an edge where it's 10 wide,
+        // and she's always 30 m or more inside it, so a platform she's on reads as one
+        var d = _level2;
+        for (int k = 0; k < N * N; k++) d[k] = (_flags[k] & Track) != 0 ? (byte)255 : (byte)0;
+        int At(int i, int j) => (uint)i < N && (uint)j < N ? d[j * N + i] : 0;
+        for (int j = 0; j < N; j++)
+            for (int i = 0; i < N; i++)
+                if (d[j * N + i] != 0)
+                    d[j * N + i] = (byte)Math.Min(d[j * N + i], Math.Min(Math.Min(At(i - 1, j) + 3, At(i, j - 1) + 3), Math.Min(At(i - 1, j - 1) + 4, At(i + 1, j - 1) + 4)));
+        int deepest = 0;
+        for (int j = N - 1; j >= 0; j--)
+            for (int i = N - 1; i >= 0; i--)
+            {
+                if (d[j * N + i] == 0) continue;
+                int v = Math.Min(d[j * N + i], Math.Min(Math.Min(At(i + 1, j) + 3, At(i, j + 1) + 3), Math.Min(At(i + 1, j + 1) + 4, At(i - 1, j + 1) + 4)));
+                d[j * N + i] = (byte)v;
+                deepest = Math.Max(deepest, v);
+            }
+        float deep = deepest * (Cell / 3) - Cell / 2;
+        bool track = open + closed > 0 && open <= TrackOpenAtMost * (open + closed) && deep <= TrackDeepAtMost && runs >= TrackRunsOn;
+        int parts = 0;
+        for (int q = 0; q < tail; q++)
+        {
+            int k = _queue[q];
+            if (!track) { _flags[k] &= unchecked((byte)~Track); continue; }
+            var s = _surfaces[_candSurf[k * K + _chosen[k]]];
+            if (!s.Floor) { s.Floor = true; parts++; }
+        }
+        float closedShare = open + closed > 0 ? (float)closed / (open + closed) : 0;
+        string far = deepest >= 255 ? "over 42" : Inv($"{deep:0}");
+        return Inv($"; her floor {(track ? "a track" : "not a track")}: {(track ? $"{parts} {(parts == 1 ? "part" : "parts")}, " : "")}its edges {closedShare * 100:0}% drops or walls, {far} m from them at most, running {runs:0} m from her");
+    }
+
     /// <summary>_tmp: 1 for cells within GroundAway of a road piece's cell (a breadth-first spread from them).</summary>
     void NearRoadPieces()
     {
@@ -939,6 +1069,29 @@ public sealed class RoadModel
         return d;
     }
 
+    byte[] _edge = [];
+
+    /// <summary>From a point on the road within 1.5 m of its edge, a point further in: up the distance from the edge
+    /// (EdgeCells) a cell at a time, till 3 m from it, the middle of a narrower road, or 4 m gone. From near the edge the
+    /// narrowest cut runs along the edge's steps: her motorbike carried to the outer edge of a sky track's hairpin had the
+    /// road 1 m wide and ending there.</summary>
+    Vector2 Inward(Vector2 p)
+    {
+        int k = CellOf(p), from = k;
+        const int Near = (int)((1.5f + Cell / 2) / (Cell / 3)), Far = (int)((3f + Cell / 2) / (Cell / 3));
+        if (k < 0 || _edge[k] >= Near) return p;
+        for (int step = 0; step < 8 && _edge[k] < Far; step++)
+        {
+            int i = k % N, j = k / N, best = k;
+            for (int dj = -1; dj <= 1; dj++)
+                for (int di = -1; di <= 1; di++)
+                    if ((uint)(i + di) < N && (uint)(j + dj) < N && _edge[(j + dj) * N + i + di] > _edge[best]) best = (j + dj) * N + i + di;
+            if (best == k) break;
+            k = best;
+        }
+        return k == from ? p : new Vector2(_ox + (k % N + 0.5f) * Cell, _oy + (k / N + 0.5f) * Cell);
+    }
+
     bool D(Vector2 p)
     {
         int k = CellOf(p);
@@ -955,6 +1108,15 @@ public sealed class RoadModel
         return t;
     }
 
+    /// <summary>As Run, the road taken as going on past the model's edge, for which way it runs (Axis, Narrowest): cut there,
+    /// runs slanting across the edge are longer than those straight at it, and the trace leant along the edge.</summary>
+    float RunOn(Vector2 from, Vector2 dir, float max)
+    {
+        float t = 0;
+        while (t < max && (D(from + dir * (t + 0.25f)) || !InRaster(from + dir * (t + 0.25f)))) t += 0.25f;
+        return t;
+    }
+
     static Vector2 Turned(Vector2 d, float degrees)
     {
         float a = degrees * MathF.PI / 180, cs = MathF.Cos(a), sn = MathF.Sin(a);
@@ -968,7 +1130,7 @@ public sealed class RoadModel
         int m = spread / 5;
         Span<float> runs = stackalloc float[2 * m + 1];
         float best = 0;
-        for (int k = -m; k <= m; k++) { runs[k + m] = Run(at, Turned(d, k * 5), cap); best = MathF.Max(best, runs[k + m]); }
+        for (int k = -m; k <= m; k++) { runs[k + m] = RunOn(at, Turned(d, k * 5), cap); best = MathF.Max(best, runs[k + m]); }
         if (best < 1f) return d;
         // the longest run nearest straight on, and the plateau round it
         int bi = -1;
@@ -996,7 +1158,7 @@ public sealed class RoadModel
         {
             var dir = Turned(d, k * 5);
             var n = new Vector2(dir.Y, -dir.X);
-            widths[k + m] = Run(at, n, MaxHalf) + Run(at, -n, MaxHalf);
+            widths[k + m] = RunOn(at, n, MaxHalf) + RunOn(at, -n, MaxHalf);
             best = MathF.Min(best, widths[k + m]);
         }
         int bi = -1;
@@ -1058,6 +1220,7 @@ public sealed class RoadModel
             var into = Vector2.Distance(np, car) > 0.01f ? Vector2.Normalize(np - car) : heading;
             start = np + into * (Run(np, into, 2 * MaxHalf) / 2);
         }
+        else start = Inward(car);
 
         // (the road's way across the whole half circle, then along it the way nearer her heading: within 60 degrees of it
         // only, sat across her road in a rez zone, 62 degrees from it, the trace went the other way along it)
@@ -1100,7 +1263,7 @@ public sealed class RoadModel
                 if (widths.Count > 6) widths.RemoveAt(0);
                 // (with the road ending within the look ahead, the longest runs lean into its corners: across, it's narrowest
                 // along its way)
-                d = Run(m, d, 16) >= 15 ? Axis(m, d, 40, 16) : Narrowest(m, d, 40);
+                d = RunOn(m, d, 16) >= 15 ? Axis(m, d, 40, 16) : Narrowest(m, d, 40);
                 c = m + d * TraceStep;
                 along += TraceStep;
                 continue;
@@ -1148,9 +1311,12 @@ public sealed class RoadModel
             widths.Clear();
         }
         if (ends == "") ends = "the trace's reach";
-        // (where the trace stops at a junction or the road's end, the last points can lean toward where it widens or ends:
-        // a bend that runs into them isn't one; one cut off by the trace's reach or the model's edge is)
-        BendsFromLine(line, bends, unsureAtEnd: ends is "a junction with no way straight on" or "the road known ends" or "the road known ends at a wide place");
+        // (where the trace stops at a junction, the road's end or the model's edge, the last points can lean toward where it
+        // widens or ends, or along the model's edge, where runs slanting across it are longer than those straight on: a bend
+        // that runs into them isn't one, and a real one is read as she comes nearer; one cut off by the trace's reach is.
+        // Coming out of a sky track's hairpin the trace heads back toward the model's edge 30 m behind her, and leant into a
+        // bend right of 40 degrees on a straight)
+        BendsFromLine(line, bends, unsureAtEnd: ends is "a junction with no way straight on" or "the road known ends" or "the road known ends at a wide place" or "the model's edge");
         float known = line.Count > 0 ? line[^1].Along : 0;
         if (junctions.Count > 0) known = MathF.Max(known, junctions[^1].Along);
         return (position, line, junctions, bends, known, ends);
@@ -1298,7 +1464,18 @@ public sealed class RoadModel
             i = Math.Max(e, i + 1);
         }
         bends.Sort((a, b) => a.Along.CompareTo(b.Along));
+        // one bend the same way straight after another is the same bend: a sky track's hairpin read as 138 degrees through
+        // its wide part, then 35 more from the middle traced after it, two calls where one is wanted
+        for (int k = bends.Count - 1; k > 0; k--)
+        {
+            var (a, b) = (bends[k - 1], bends[k]);
+            if (MathF.Sign(a.Turn) != MathF.Sign(b.Turn) || b.Along > a.Along + a.Length + BendsJoin) continue;
+            bends[k - 1] = a with { Turn = a.Turn + b.Turn, Length = MathF.Max(a.Along + a.Length, b.Along + b.Length) - a.Along };
+            bends.RemoveAt(k);
+        }
     }
+
+    const float BendsJoin = 10f;   // the most between one bend's end and the next's start for the two to be one
 
     // --- the log's line ------------------------------------------------------------------------------------------------
 

@@ -1,6 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LibreMetaverse;
+using Sojourn.Render.Collision;
+using Sojourn.Render.Geometry;
+using Sojourn.Render.World;
 using Vector2 = System.Numerics.Vector2;
 using Vector3 = System.Numerics.Vector3;
 using Quaternion = System.Numerics.Quaternion;
@@ -9,12 +12,15 @@ namespace Sojourn.Access.Walk;
 
 /// <summary>
 /// The road model run again offline over a drive's scene as her log saw it (`SojournAccess --road-replay SCENE OUT`, made
-/// and read by tools/roadreplay.py): the parts the road log wrote (boxes, cylinders as prisms, the rest as their boxes;
-/// phantom ones and those without physics left out), the parcels with their cells, the ground from what the log's rays
-/// met, and a build at each place a `road: model` line had her. The same build as in the session (RoadModel.Build), so a
-/// change to the model can be judged against her real roads before it reaches her. What it can't know: parts the log
-/// didn't write (smaller than 2 m, away from the road's level, beyond 25 m of where she went), cut shapes, meshes' own
-/// shapes, and which names hadn't come at the time (all are in). Claude Opus 5.5, 2026-12-14.
+/// and read by tools/roadreplay.py): the parts the road log wrote (a prim whose shape the log gave, its volume, built as
+/// the collision model builds it, its hull where its physics is one; else boxes, cylinders as prisms, the rest as their
+/// boxes; phantom ones and those without physics left out), the parcels with their cells, the ground from what the log's
+/// rays met, and a build at each place a `road: model` line had her. The same build as in the session (RoadModel.Build),
+/// so a change to the model can be judged against her real roads before it reaches her. The log's cross-sections are cast
+/// again in the scene too, so what it gets right near her way can be told from what it can't. What it can't know: parts
+/// the log didn't write (smaller than 2 m, away from the road's level, beyond 25 m of where she went), the shapes of prims
+/// logged before their volumes were (2026-12-15) and of meshes, and which names hadn't come at the time (all are in).
+/// Claude Opus 5.5, 2026-12-14; built shapes and the cross-sections cast again, 2026-12-15.
 /// </summary>
 internal static class RoadReplay
 {
@@ -33,6 +39,10 @@ internal static class RoadReplay
             string region = pose!["region"]!.GetValue<string>();
             world.Her = world.Handle(region);
             float x = F(pose["x"]), y = F(pose["y"]), z = F(pose["z"]), speed = F(pose["speed"]);
+            // (the seat's height from the nearest `at` line, a second or so off: her floor here is the surface nearest that
+            // line's floor, the part it had under her first, and the seat as far over it as there; on a ramp under a
+            // tunnel's roof the line's own height put the seat over the roof)
+            if (pose["below"] is { } bl && world.FloorNear(new Vector2(x, y), z - F(bl), pose["under"]?.GetValue<uint>()) is { } fz) z = fz + F(bl);
             // (the compass heading: 0 north, clockwise; the model's yaw: 0 east, counter-clockwise)
             float yaw = (90 - F(pose["heading"])) * MathF.PI / 180;
             var vel = new Vector3(MathF.Cos(yaw), MathF.Sin(yaw), 0) * speed;
@@ -54,6 +64,24 @@ internal static class RoadReplay
             }
             output.WriteLine(o.ToJsonString());
         }
+        // the log's cross-sections cast again: 25 rays down, 1 m apart left to right across the heading, from 2 m over the
+        // floor to 3 m under it, each the first part met from above (local id and decimetres over the floor) or none
+        foreach (var ac in scene["acrosses"]?.AsArray() ?? [])
+        {
+            string region = ac!["region"]!.GetValue<string>();
+            world.Her = world.Handle(region);
+            float x = F(ac["x"]), y = F(ac["y"]), floor = F(ac["floor"]);
+            float h = F(ac["heading"]) * MathF.PI / 180;
+            var left = new Vector2(-MathF.Cos(h), MathF.Sin(h));
+            var rays = new JsonArray();
+            for (int i = 0; i < 25; i++)
+            {
+                var at = new Vector2(x, y) + left * (12 - i);
+                var hit = world.First(world.Her, new Vector3(at, floor + 2), 5f);
+                rays.Add(hit is { } got ? (JsonNode)$"{got.Local}:{MathF.Round((2 - got.Down) * 10):0}" : "-");
+            }
+            output.WriteLine(new JsonObject { ["across"] = ac["t"]!.GetValue<string>(), ["x"] = x, ["y"] = y, ["rays"] = rays }.ToJsonString());
+        }
         return 0;
     }
 
@@ -68,6 +96,8 @@ internal static class RoadReplay
         public Vector2 Middle, RootMiddle;
         public Vector3[] Tris = [];
         public Vector3 Lo, Hi;
+        public Vector3 At;       // where it is, and how far round that its shape can reach, as the collision model
+        public float Radius;     // picks the prims a box asks for (CollisionWorld: the sphere round its scaled box)
     }
 
     sealed class ReplayWorld : IRoadWorld
@@ -117,11 +147,14 @@ internal static class RoadReplay
                 };
                 var s = V(p["scale"]!); var at = V(p["pos"]!);
                 part.Middle = new Vector2(at.X, at.Y);
+                part.At = at;
+                part.Radius = 0.5f * s.Length() * 1.05f + 0.02f;
                 // (the root's middle as logged; a root the log didn't write is taken as where the part is)
                 part.RootMiddle = p["rootpos"] is { } rp ? new Vector2(F(rp[0]), F(rp[1])) : part.Middle;
                 var q = p["rot"]!.AsArray();
                 var rot = new Quaternion(F(q[0]), F(q[1]), F(q[2]), F(q[3]));
-                part.Tris = Shape(p["shape"]!.GetValue<string>(), s, at, rot);
+                var volume = p["volume"] is JsonArray va && va.Count == 18 ? va.Select(v => v!.GetValue<int>()).ToArray() : null;
+                part.Tris = volume != null ? Built(volume, p["hull"]?.GetValue<bool>() == true, s, at, rot) : Shape(p["shape"]!.GetValue<string>(), s, at, rot);
                 part.Lo = new Vector3(float.MaxValue);
                 part.Hi = new Vector3(float.MinValue);
                 foreach (var v in part.Tris) { part.Lo = Vector3.Min(part.Lo, v); part.Hi = Vector3.Max(part.Hi, v); }
@@ -130,6 +163,20 @@ internal static class RoadReplay
         }
 
         static Vector3 V(JsonNode n) { var a = n.AsArray(); return new Vector3(F(a[0]), F(a[1]), F(a[2])); }
+
+        /// <summary>A prim's triangles from its volume as the region sends it (RoadLog.Volume), built as the collision model
+        /// builds them (CollisionShapes: the viewer's volume code at LOD 2; the hull of that where its physics is a convex
+        /// hull), in its region's frame.</summary>
+        static Vector3[] Built(int[] v, bool hull, Vector3 s, Vector3 at, Quaternion rot)
+        {
+            var vp = VolumeParams.FromWire((byte)v[0], (ushort)v[1], (ushort)v[2], (byte)v[3], (byte)v[4], (sbyte)v[5], (sbyte)v[6], (sbyte)v[7],
+                (sbyte)v[8], (sbyte)v[9], (sbyte)v[10], (sbyte)v[11], (byte)v[12], (sbyte)v[13], (byte)v[14], (ushort)v[15], (ushort)v[16], (ushort)v[17]);
+            var unit = DrawnTriangles.Of(VolumeBuilder.BuildPrim(vp, VolumeBuilder.DetailForLod(2)))?.Flat() ?? [];
+            if (hull && unit.Length > 0) unit = ConvexHull.Triangles(unit);
+            var tris = new Vector3[unit.Length];
+            for (int i = 0; i < unit.Length; i++) tris[i] = at + Vector3.Transform(unit[i] * s, rot);
+            return tris;
+        }
 
         /// <summary>A part's triangles in its region's frame: a box's twelve, a cylinder as a prism of 16 sides, anything else
         /// as its box.</summary>
@@ -175,9 +222,35 @@ internal static class RoadReplay
             return new Vector2((float)((double)rx - mx), (float)((double)ry - my));
         }
 
-        public float? Down(ulong region, Vector3 from, float max, IReadOnlySet<uint>? car)
+        public float? Down(ulong region, Vector3 from, float max, IReadOnlySet<uint>? car) => First(region, from, max)?.Down;
+
+        /// <summary>The height of a surface facing up over a point of her region's frame nearest a height, one of a given
+        /// part's when it has one there; null when none is within 6 m of it.</summary>
+        public float? FloorNear(Vector2 at, float near, uint? part)
         {
-            float? best = null;
+            float? best = null, bestOwn = null;
+            foreach (var p in _parts.Values)
+            {
+                if (!p.Solid) continue;
+                var f = new Vector3(at - Off(p.Region), near + 6);
+                if (f.X < p.Lo.X || f.X > p.Hi.X || f.Y < p.Lo.Y || f.Y > p.Hi.Y) continue;
+                for (int t = 0; t + 2 < p.Tris.Length; t += 3)
+                {
+                    if (DownHit(f, p.Tris[t], p.Tris[t + 1], p.Tris[t + 2]) is not { } d || d > 12) continue;
+                    float z = f.Z - d;
+                    if (best is not { } b || MathF.Abs(z - near) < MathF.Abs(b - near)) best = z;
+                    if (p.Local == part && (bestOwn is not { } o || MathF.Abs(z - near) < MathF.Abs(o - near))) bestOwn = z;
+                }
+            }
+            return bestOwn ?? best;
+        }
+
+        /// <summary>The first part a ray straight down from a point (the frame of the region she's in) meets from above,
+        /// within max: its local id and how far down. As the session's rays, a face is met only from outside (a ray from
+        /// inside a solid wall goes on through it).</summary>
+        public (uint Local, float Down)? First(ulong region, Vector3 from, float max)
+        {
+            (uint, float)? best = null;
             foreach (var p in _parts.Values)
             {
                 if (!p.Solid) continue;
@@ -185,14 +258,16 @@ internal static class RoadReplay
                 var f = from - new Vector3(o, 0);
                 if (f.X < p.Lo.X || f.X > p.Hi.X || f.Y < p.Lo.Y || f.Y > p.Hi.Y || p.Lo.Z > f.Z) continue;
                 for (int t = 0; t + 2 < p.Tris.Length; t += 3)
-                    if (DownHit(f, p.Tris[t], p.Tris[t + 1], p.Tris[t + 2]) is { } d && d <= max && (best is not { } b || d < b)) best = d;
+                    if (DownHit(f, p.Tris[t], p.Tris[t + 1], p.Tris[t + 2]) is { } d && d <= max && (best is not { } b || d < b.Item2)) best = (p.Local, d);
             }
             return best;
         }
 
-        /// <summary>How far straight down from a point its column meets a triangle, or null.</summary>
+        /// <summary>How far straight down from a point its column meets a triangle facing up (wound counter-clockwise seen
+        /// from above, as from outside), or null.</summary>
         static float? DownHit(Vector3 f, Vector3 a, Vector3 b, Vector3 c)
         {
+            if ((b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X) <= 0) return null;
             float den = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y);
             if (MathF.Abs(den) < 1e-9f) return null;
             float l1 = ((b.Y - c.Y) * (f.X - c.X) + (c.X - b.X) * (f.Y - c.Y)) / den;
@@ -229,7 +304,11 @@ internal static class RoadReplay
                 bool first = true;
                 foreach (var p in group)
                 {
-                    if (p.Hi.X + o.X < lo.X || p.Lo.X + o.X > hi.X || p.Hi.Y + o.Y < lo.Y || p.Lo.Y + o.Y > hi.Y || p.Hi.Z < lo.Z || p.Lo.Z > hi.Z) continue;
+                    // (whole prims whose sphere meets the box, as the session's: a hairpin's tube is taken whole from the foot of
+                    // the straight climbing to it, though its floor is 11 m over the box's top)
+                    var c = p.At + o;
+                    float r = p.Radius;
+                    if (c.X + r < lo.X || c.X - r > hi.X || c.Y + r < lo.Y || c.Y - r > hi.Y || c.Z + r < lo.Z || c.Z - r > hi.Z) continue;
                     if (first) { holders.Add((ids.Count, group.Key)); first = false; }
                     for (int t = 0; t + 2 < p.Tris.Length; t += 3)
                     {

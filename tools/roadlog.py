@@ -58,7 +58,11 @@ PRIM = re.compile(rf"^prim (.+?) (\d+) {NAME} \((a root, \d+ parts?|root (\d+) {
                   rf"at {NUM},{NUM},{NUM} rot {NUM},{NUM},{NUM},{NUM}, top {NUM} \(floor {NUM}\), (.*)$")
 
 MODEL = re.compile(rf"^model in (.+?) at {NUM},{NUM} heading (\d+), {NUM} m/s: (on the road, {NUM} m (right|left) of its middle, {NUM} m wide|off the road, the nearest {NUM} m to her (left|right)|no road within 10 m)(.*)$")
-MODEL_BASIS = re.compile(r"road by name (\d+), by land (\d+), by texture (\d+); ground on road land (\d+) square metres; (\d+) surfaces' names not in yet; (\d+) ms, (\d+) triangles")
+MODEL_BASIS = re.compile(r"road by name (\d+), by land (\d+), by texture (\d+); ground on road land (\d+) square metres; (\d+) surfaces' names not in yet(?:; her floor [^;]*)?; (\d+) ms, (\d+) triangles")
+# (the floor she was on taken as the road where nothing else made one, or not, and why: RoadModel.TrackFloor)
+MODEL_FLOOR = re.compile(r"; her floor (a track|not a track): ([^;]*)")
+# (a prim's shape as the region sent it: RoadLog.Volume, VolumeParams.FromWire's 18 numbers)
+VOLUME = re.compile(r", volume ((?:-?\d+ ){17}-?\d+)")
 
 KIND_COLOURS = {"others'": (230, 40, 40), "for sale": (255, 140, 0), "auction": (150, 60, 255), "hers": (40, 220, 40),
                 "her group's": (0, 190, 190), "public": (255, 255, 255)}
@@ -186,10 +190,12 @@ class Log:
                 sx, sy, sz, px, py, pz, qx, qy, qz, qw, top, floor = map(f, g[8:20])
                 rest = g[20]
                 why = "under her" if rest.endswith("under her") else "across" if rest.endswith("across") else ""
+                vol = VOLUME.search(rest)
                 self.prims[(r, int(ident))] = dict(region=r, id=int(ident), name=name.strip('"') if name.startswith('"') else None,
                                                    root=int(root) if root else None, rootname=rootname.strip('"') if rootname and rootname.startswith('"') else None,
                                                    linkset=linkset, whose=whose, shape=shape, scale=(sx, sy, sz), pos=(px, py, pz),
-                                                   rot=(qx, qy, qz, qw), top=top, floor=floor, rest=rest, why=why)
+                                                   rot=(qx, qy, qz, qw), top=top, floor=floor, rest=rest, why=why,
+                                                   volume=[int(v) for v in vol.group(1).split()] if vol else None)
 
     def name_of(self, region, local):
         p = self.prims.get((region, local))

@@ -2691,9 +2691,9 @@ Opus 5.5):
 - Fixed (5e65ce6): degrees taken round to 0-360 before any rotation is made (`BuildOps.FromDegrees`, the rows too); a
   drive counts only once it's been more than a stop's 1.5 m from where it began, and a track of one point is none; the
   box says what rotation, position and size take when it can't read what follows (and a known word otherwise
-  "didn't take what came after it"). Not yet in a build. Left: `Commands.cs`'s catch says only the exception's message
-  and logs nothing, so the next one like this has no stack in her log; `//help` takes no typos ("No command with build
-  roation in it").
+  "didn't take what came after it"). In 0.1.0.1538. After it (60f8f12): `Commands.cs`'s catch logs the stack, and
+  `//help` finds by any word in a command's name, usage or description, a slip taken as the nearest word ("build
+  roation" finds //build, whose usage now shows rotation).
 - Stuck in Moneta (19:03:25-38): over the border from Rivula the seat came 3.8 s after the crossing (median +468 ms on
   her other three), the bike ran on 39 m at 14.5 m/s past where her partner had turned off or stopped, and then sat at 0
   m/s with Up and Right held, 33 m from him, on the Lindens' protected land by The Unknown Theme Park; his bike stuck
@@ -2720,7 +2720,8 @@ cross into the next region", and the same at each of five resumes.
   falls inside (a route written right never meets that: the frame before is the same one, or puts the point outside
   too), so her saved route plays as it is. The border step plays a route written that way to its last point (0.0 m
   off, the frame-before line in the log). Told her (#739) why, `//route skip` past each stop just after a border for
-  tonight, and that the fix comes in the next build.
+  tonight, and that the fix comes in the next build. With the rotation and //record fixes in 0.1.0.1538 (package check
+  55 of 55; a first run's 54 failed only the relay cap's reply, fine on the second), sent to her (#741).
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 
