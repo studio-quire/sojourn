@@ -2765,7 +2765,8 @@ track for 2 s it lets go and stops ("ran wide"). Turning the bike round herself 
 What's left: her own routes, which only she has (the Home to Fuzzy route backwards, 171 steps over a dozen borders, and
 the sky track); heights going back are estimates where a slope was walked in sub-metre steps (a point can be given the
 last height written before it, and the walk there pause as on another floor); a door that toggles is touched again
-going back. Not released yet.
+going back. In 0.1.0.1549 (package check 55 of 55), sent to her (#761) with what to expect at the top, a log
+after playing one backwards asked for, the sky track especially.
 
 ### Her club route on 1543: a stop at every point, and a skip at a border (the blind tester, 2026-12-16 evening)
 
@@ -2795,8 +2796,84 @@ till then; she went on walking with her partner (#754). Her partner, through her
 position by the region's corner plus its own, as the Guided Tour Company's do. Told them (#759) the app works in
 global positions inside, and routes are written in region coordinates on purpose so the same lines play in Radegast
 and can be shared; that tonight's trouble was the older recorder's points past a border, and walking on through points
-comes in the next build. (Global lines of our own were weighed: they'd end Radegast playing a route, which matters as
+comes in the next build. Both fixes in 0.1.0.1549, sent to her (#761). (Global lines of our own were weighed: they'd end Radegast playing a route, which matters as
 she shares routes; the frames now hold with the recorder's clamp and the player's frame-before reading.)
+
+### Chat reading that froze, then started over (the blind tester, 0.1.0.1543, 2026-12-16 evening)
+
+`tester-20261217T013202-0af016` (sent 20:32, the session of 18:30 still running, at a club with a trivia game), her
+note: serious chat reading trouble, the screen reader seeming to freeze and then reading the chat from the very
+start. Read (Claude Opus 5.5): 13 window holds of 1.2-5.0 s, all with 0.4-1.0 GB of her 6.3 GB free, the app 1.2-2.0
+GB, its own processor time near 0 (paging); the longest two as she typed `//sendlog` (20:30:58, 20:31:15: 3.3 and 5.0
+s, the PC's other programs 3,042 and 3,298 hard faults, most likely 1549's zip being unpacked, not known). NVDA waits on
+a held window, so a freeze fits; nothing in the log says what NVDA read after. The history box only appends
+(`MainForm.Append`) except past 200,000 characters, where its text is set again trimmed to the last 150,000, which with
+the focus in it could send NVDA to the start: her ~570 chat lines tonight were most likely well under that. Asked her
+(#763) where she is when it happens (the history with arrows, or the Say box) and whether it restarts from the
+history's first line or the line's, and suggested closing other programs meanwhile. She answered: in the Say box,
+just listening (#764), and it starts with the friends online line (#767), the history's first line: NVDA reading
+the history from its caret at 0, as when the focus lands there. Nothing in the app focuses the history; the log had
+six focus moves with no key (18:30:16, 18:39:40, 18:42:32, 18:42:42, 18:54:09, 19:42:27) and couldn't say where.
+Now logged with where the focus went (`focus: moved with no key ...`, docs/access-app.md > what comes in; for the
+build after 1549). Told her (#768), and that Tab from the history goes round to Say; she was rebooting (#765).
+Open: the next log with it says whether the focus lands on the history after a window hold (a held window's
+focus given back, or NVDA's own), or something else moves it.
+
+### A Kosmi screen at a theater (her friend, 0.1.0.1549, 2026-12-16)
+
+`tester-friend-3-20261217T023359-855b35` (sent 21:33 our time; her clock 5 h behind), her note: not sure the movie is
+playing. Read (Claude Opus 5.5): at Bradbury Project, the media line found "theater screen" 33 m off, a web page at
+app.kosmi.io, playing by itself; she sat, then Play it here (16:27:06, her clock): its audio session held and captured
+into world audio, loaded in 3.8 s titled "Kosmi", and 12 s on "Nothing heard from theater screen yet: its page may want
+a press. F8 goes into it." She set music to 0 and didn't go into the page. Autoplay is open in our WebView2
+(`--autoplay-policy=no-user-gesture-required`), so it's the page: a Kosmi room most likely wants a join (a name, Join)
+before its player starts. Told her (#182) to go into the page by F8 for the join or play button, a log either way. The
+first of her logs to reach a kosmi.io page here (`docs/access-gaps.md` > 25). She asked whether to press F8 then
+(#183, told yes, #184), then "the prompt f8 doesn't come up" (#185); her log `tester-friend-3-20261217T024354-85fe09`
+(a new session, 16:39 her clock): played twice, loaded in 2.4-2.7 s, "Nothing heard ... F8 goes into it." each time,
+and no trace of F8 reaching the app (neither "Nothing is playing here" nor the page focused), though she opened the
+screen's menu with Go into its page on it twice and didn't take it. Most likely her keyboard's F8 is a media key
+without Fn. Told her (#187): Fn+F8 or the menu's Go into its page, Join/Play/Unmute inside, Alt+1 back, and that a
+Kosmi sign-in would be Kosmi's own. She answered (#188): the screen is playing, the one providing the film was having
+trouble; so the page was silent because nothing played in the room yet. Told her (#189) to send a log if it stays
+quiet once his film starts. Then working, heard (`tester-friend-3-20261217T025040-92aa28`, 21:50 our time): "theater
+screen's sound first heard 490.2 s after it was started", as the film began; she never went into the page, so a Kosmi
+room plays for a guest with no join, and "may want a press" was only nothing playing yet. The first film heard through
+a screen played here on Second Life (`docs/access-gaps.md` > 25: kosmi.io works). Told her (#191). Open: F8 as a media
+key on her keyboard (not confirmed; the menu's Go into its page stands in).
+At the Leopard Prowl the same evening (`tester-friend-3-20261217T040355-62eda2`, 23:03 our time, "it works great"):
+a TV's video at firstlinemedia.report (a direct .MP4) played here and was heard 8.4 s after starting, but its load
+"cut off" (ConnectionAborted, as a direct video's is once its player takes over) was said at 5 s with nothing heard
+yet, "person 39's TV's page didn't load (its site couldn't be reached)", two seconds before the film. Now that waits
+15 s for sound and the nothing-heard line waits on it (`MainForm.Screen.cs`, AbortedWait; for the build after 1549).
+
+### A sky-track drive's stops, riding second, and her club route from the wrong region (the blind tester, 0.1.0.1549, 2026-12-17)
+
+On the line (#769, #770, 12:03 and 12:34; read at 18:35 by the evening's session): could the stops in a drive her
+partner had led (made so she could catch up) be edited out, and is that safe; and would recording while riding second
+behind him work, or must she follow. Told her (#771): a stop is a `,wN` on a point of the `//drive` line, safe to delete
+alone, but one line of 2,747 points by screen reader isn't practical, and a way for the app to do it is being looked at;
+a ride on a seat someone else drives is kept as a ride today (sit, wait as long as it took, stand), so she must drive,
+and keeping such a ride as a drive to drive herself is possible and being looked at. Both went to an agent.
+- `tester-20261217T181559-ff385f` (sent 13:15), her note: driving the route, an incline the vehicle "would not see", moved
+  up it by hand. Read (Claude Opus 5.5) with `tools/ridelog.py`: "Sanctuary Oasis full route", one `//drive` of 2,747
+  points, 52.9 km, about 67 minutes as recorded, played 11:58 to 13:15 in seven goes. At 22,160 m along a jump landed on
+  a piece climbing south, and the track's recorded stop just there (3 s) left the keys free: the bike rolled back down,
+  Up didn't stop it, and the drive let go. Three resumes then said the track was 17 m above her (most likely the jump's
+  arc overhead taken as the nearest pass), so she drove up by hand. Also: wide by 12 m at 8,290 m, "Stuck" at 31.6 km.
+  Went to an agent with the rest of the ride.
+- `tester-20261217T184238-b980fb` (sent 13:42), her note: her club route went off the wrong way again. Read (Claude Opus
+  5.5): from home (Concinna) it walked on through its points to step 46 (256.5,97.3,41.9 in Berbera's metres, the
+  older recorder's edge point, with a height), as last night: within 0.4 m of it, the region didn't cross her, and the
+  route waited for the crossing. Resumed, the push across took her 5 m into Diloba, down under the road, 2.4 m from step
+  48's point; four resumes found no way back up to 46's (its parcel sending teleports to a landing point). She played it
+  again from the top there: its first lines, in Concinna's metres, were read in Diloba's, and it teleported her round
+  Diloba, the wrong way she heard. The region had said she may not enter a group-only parcel, The Families Farm, at the
+  Moneta crossing and at the edge before step 46; whether its line held her at the edge isn't known. Fixed (Claude
+  Opus 5.5; `docs/access-app.md` > Recording a route, Played from elsewhere, and past a point): a route played from its
+  top in another region reads its lines in the region its first line names (teleporting to its start when that's
+  not in view), a point not reached where she's at a later one already goes on from that one (a resume too), and the
+  older recorder's edge point is done near it without the crossing when the next point is past the border too.
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 

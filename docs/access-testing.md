@@ -44,6 +44,12 @@ focus elsewhere), so a new step hasn't met the others until a full run has had i
 meets: a list's first fill of the session, held back 3 s (auto-sit's walk down Objects started under it and failed 2 of
 2 alone, having passed in every full run; `select_in` now waits for the fill).
 
+Where she is, in a step (Claude Opus 5.5, 2026-12-16): `LLAgent getPosition` is the region's last word, which can stay
+the same through 2 s of straight walking, so sampled for stops it read a walk that never stood as standing 1.9 s.
+Whether she's moving is `SojournWalk status`' `reported.vel` (the region's last velocity), where she is its `pos`
+(dead-reckoned). A check that something doesn't happen gets a control in the same run that makes it happen, so the run
+shows its measure can see it (`route_crossing`'s zigzag, then the same with a `//pause 0` after each point).
+
 Last full run 2026-12-09, 18:56, on main at `996c13c` (build 0.1.0.1423; Claude Opus 5.5, the evening's dev session,
 24 commits after the one before): 119 steps, 82 minutes, 3240 of 3245. The misses: the scripts step's second Space and
 the three checks after it, as on 12-07 (66 of 66 alone after, both times: a full run's own, not the step's); and

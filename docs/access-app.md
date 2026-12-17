@@ -738,7 +738,10 @@ the window's bottom-left corner and reads its name and its children's, so "Statu
   digits, the notice's own "Control N to answer." aside (never a short line found inside a longer one: both start with
   the object's name), so a HUD's menu and the same words in its chat a second on are the same (the blind tester heard a freight delivery's words
   three and four times, 2026-11-11: the menu, the HUD's chat line, the menu said again, the chat line said again).
-  The session log says what cut it, how far in, and whether it was said again or why not.
+  The session log says what cut it, how far in, and whether it was said again or why not. A focus move with no key in
+  the window for a second is logged with where it went (`focus: moved with no key in this window for N s, to Nearby
+  chat history (LineBox)`, or outside this app; 2026-12-16, after the blind tester's reader read the nearby history from
+  its first line while she sat in Say, following a pause of the window).
 - Chat lines cut off by typing (`MainForm.CutLines.cs`): NVDA's "speech interrupt for typed characters" (and for
   Enter; both on by default) cancels all its speech at every key typed into a box, and nothing we can send survives it
   (`speech.cancelSpeech` clears every priority's queue; braille messages go at the next caret move too). A blind
@@ -2482,6 +2485,24 @@ they are. The same holds for the first line played after `//route skip` leaves o
 frame on to the region the point is in, and the line after is still read in the frame before when that fits (until
 the build after 0.1.0.1543, her skip of one at a border sent her 256 m on, 2026-12-16).
 
+Played from elsewhere, and past a point (Claude Opus 5.5, 2026-12-17, after her route from home, paused at a border two
+regions on, was started again from there and teleported her round the wrong region; `Commands.ToStartAsync`,
+`AlreadyAt`, `CrossesLater`):
+- **From another region**: played from its first line while she's in another region than its "Starts in" line names,
+  its lines are read in that region's metres: a neighbour in view, the walk to its first point goes over; further,
+  "It starts in Concinna, and you're in Diloba." and a teleport to its start first (a failed one pauses it before step
+  1, resume trying again). A route with no such line (hand-written) or whose first step is a teleport plays as before.
+- **Past a point**: a walk to a point that didn't get there (no way, something in the way, ended off it) where she's
+  within reach of a later point already (2.5 m across, 2 m up or down where it gives a height; the furthest of the next
+  five walks to points, nothing else between) goes on from that one ("Step 46's point couldn't be reached, but you're at
+  step 48's already: going on from there."), and a route resumed or skipped to such a place does the same ("You're at
+  step 48's point already: going on from there."). Not looked for as each step starts, where dense points would be cut.
+- **A point past a border it needn't cross for**: a walk to a point past the edge of the region it's read in, where the
+  next walk's point is past it too in the same metres (the older recorder's edge points), is done near it without the
+  crossing, and the next walk crosses; the region had held her at its edge half a metre from one, and the route waited
+  for a crossing that didn't come, two evenings running. A route written right goes on in the new region's metres after
+  a point past a border, so there the crossing still comes first.
+
 **A drive** (`Walk/DriveTrack.cs`, `Walk/WalkMode.Replay.cs`; Claude Opus 5.5, 2026-12-04, before the blind tester
 rode a grid drive with jumps after her partner, to record it and ride it on her own; `docs/access.md` has her ask).
 Seated on something she drives while a route records (it has her keys, by her arrows or driving after someone, for most
@@ -2997,7 +3018,8 @@ parcel's media, within 100 m in her region.
     itself, whose title is its file's name, a piece of the address); "Nothing heard from Cinema Screen yet: its page
     may want a press. F8 goes into it." 12 s after loading with no sound (Seanchai's "Click Here to Launch"); a page that
     didn't load, why in a few words (a video that's the page itself reports its connection cut off as its player takes
-    over the download, so that's said only if nothing's heard in 5 s).
+    over the download, so that's said only if nothing's heard in 15 s, and the nothing-heard line waits on it: at 5 s
+    her friend heard "didn't load" two seconds before a remote MP4's film, 2026-12-16).
   - **F8** goes into its page: the Screen area ("Cinema Screen, playing here"), the focus in the page, where her screen
     reader reads it as in a browser (NVDA's browse mode). F8 there comes back where she was ("Back from the page."). The
     main window's own keys work from inside it too (Alt and a number, F6, Control+R, Control+N ...: WebView2 hands keys

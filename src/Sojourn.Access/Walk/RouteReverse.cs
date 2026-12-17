@@ -81,7 +81,8 @@ public static class RouteReverse
     /// first going back too), or why it can't be turned round.</summary>
     public sealed record Parsed(List<Place> Places, List<string?> Islands, string? EndSeat, List<string> Heading, string? Why);
 
-    static readonly Regex StartsLine = new(@"^Starts in (.+), at (-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)(?:, (-?\d+(?:\.\d+)?))?\.$", RegexOptions.CultureInvariant);
+    /// <summary>RouteRecorder's first line: "Starts in REGION, at X, Y[, Z]." (Commands.ToStartAsync reads it too.)</summary>
+    internal static readonly Regex StartsLine = new(@"^Starts in (.+), at (-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)(?:, (-?\d+(?:\.\d+)?))?\.$", RegexOptions.CultureInvariant);
     static readonly Regex RideNote = new(@"^Riding (.+) for about .+; the route waits as long, then stands up\.$", RegexOptions.CultureInvariant);
 
     // --- reading ---------------------------------------------------------------------------------------------------

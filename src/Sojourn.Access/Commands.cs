@@ -1665,6 +1665,8 @@ public sealed partial class Commands
     /// stop of a second or more, and her route of 171 points walked as a string of stops (2026-12-16).</summary>
     volatile bool _flowOn;
     const double FlowReach = 1.5;
+    /// <summary>A route's walk to a point past a border that it may finish without crossing (PlayLinesAsync, CrossesLater).</summary>
+    volatile bool _crossLater;
 
     async Task<bool> WatchWalkAsync(Vector3 target, double near, CancellationToken ct, ulong origin, (Vector3 At, string What)? outOfReach = null,
         Bystanders? people = null, bool dodge = false, (UUID Id, string What)? beside = null)
@@ -1706,7 +1708,7 @@ public sealed partial class Commands
             // till then. The region's autopilot stops the avatar at the edge and doesn't cross it (seen on the local grid:
             // standing there 15 s, across a second after a forward press), so stood there, it's walked across by the
             // forward control, once
-            bool crossing = Beyond(target) && me.Region == origin;
+            bool crossing = Beyond(target) && me.Region == origin && !_crossLater;
             if (dodge && people != null && me.Region == origin && off > Math.Max(near, 2) && Stepped(people, me.Pos, target) is { } met)
             {
                 people.Met = met;
@@ -2773,7 +2775,6 @@ public sealed partial class Commands
         int step = lines.Take(from).Count(IsCommand);
         _playing = $"the route {name}";
         _say(opening ?? (from == 0 ? $"Playing {name}: {steps} {(steps == 1 ? "step" : "steps")}. //route stop stops." : $"Resuming {name} at step {step + 1} of {steps}."));
-        if (frame == 0) frame = Here();
         // stopped (by //route stop, walking by hand, //kill) or by //route skip, which says what comes next itself
         void Stopped(int i, ulong at, string said)
         {
@@ -2783,6 +2784,21 @@ public sealed partial class Commands
         ulong before = frameBefore;   // (the frame the step before was read in)
         try
         {
+            // played from the top in another region than the one it starts in: its first lines are in that one's metres
+            if (frame == 0 && from == 0 && await ToStartAsync(lines) is { } start)
+            {
+                if (start == 0) { _routeAt = (name, lines, 0, 0); return; }   // (the teleport said why; resume tries again)
+                frame = start;
+            }
+            if (frame == 0) frame = Here();
+            // resumed (or skipped to) where she's already at a later point of the walks ahead: on from there
+            if (from > 0 && AlreadyAt(lines, from, frame) is { } past)
+            {
+                int at = lines.Take(past.Line + 1).Count(IsCommand);
+                WalkNote($"route: at line {past.Line + 1}'s point already, so on from line {past.Line + 2}");
+                _say($"You're at step {at}'s point already: going on from there.");
+                (from, frame, before, step) = (past.Line + 1, Here(), past.Frame, at);
+            }
             for (int i = from; i < lines.Count; i++)
             {
                 if (stop.IsCancellationRequested) { Stopped(i, frame, $"Route stopped before step {step + 1} of {steps}. //route resume goes on; //route skip goes on without it."); return; }
@@ -2822,9 +2838,10 @@ public sealed partial class Commands
                 }
                 bool flowing = !drive && FlowsOn(lines, i);
                 _flowOn = flowing;
+                _crossLater = !drive && CrossesLater(lines, i);
                 bool ok;
                 try { ok = drive ? await DriveAsync(Split(line.TrimStart()[2..].TrimStart('/')).Skip(1).ToList(), at, driveFrom) : await RunAsync(line, LineFrame(at)); }
-                finally { _flowOn = false; }
+                finally { _flowOn = _crossLater = false; }
                 // (what ended a drive: the route says it, with how to go on from where it got to)
                 string why = drive && _driveEnd?.Why is { } w ? " " + w : "";
                 // (one that couldn't start, too far from the track, keeps where the last got to: resumed from a lap's pass
@@ -2838,6 +2855,15 @@ public sealed partial class Commands
                 }
                 // (a step to a point that the walk called done well off it: as one that didn't get there)
                 var missed = ok ? PointMissed() : null;
+                // a point that couldn't be reached where she's at a later one already (gone on past it): on from there
+                if ((!ok || missed != null) && !drive && AlreadyAt(lines, i, at) is { } gone)
+                {
+                    int there = lines.Take(gone.Line + 1).Count(IsCommand);
+                    WalkNote($"route: line {i + 1}'s point not reached, at line {gone.Line + 1}'s already, so on from line {gone.Line + 2}");
+                    _say($"Step {step}'s point couldn't be reached, but you're at step {there}'s already: going on from there.");
+                    (i, frame, before, step) = (gone.Line, Here(), gone.Frame, there);
+                    continue;
+                }
                 if (!ok || missed != null)
                 {
                     _routeAt = (name, lines, i, at);
@@ -2966,6 +2992,96 @@ public sealed partial class Commands
         float sx = w?.SizeX ?? 256, sy = w?.SizeY ?? 256;
         bool Inside(Vector3 v) => v.X >= 0 && v.X < sx && v.Y >= 0 && v.Y < sy;
         return !Inside(p) && Inside(InFrame(p, before, at));
+    }
+
+    /// <summary>A route played from its first line while she's in another region than the one its "Starts in" line names
+    /// (RouteRecorder writes it first, RouteReverse too): its lines are in that region's metres, and read in hers they
+    /// teleported her round the wrong region (her route from home started again in Diloba, 2026-12-17). That region in
+    /// view: its frame, the walk to the first point going over. Further: a teleport to the start first, said; 0 when it
+    /// didn't work (said). Null where there's nothing to do: no such line (a hand-written route), she's there, or the
+    /// route's first step is a teleport to a region anyway.</summary>
+    async Task<ulong?> ToStartAsync(List<string> lines)
+    {
+        int first = lines.FindIndex(IsCommand);
+        if (first < 0 || LineVerb(lines[first]) == "tp" || _ops.Client?.Network.CurrentSim is not { } sim) return null;
+        var m = lines.Take(first).Select(l => Walk.RouteReverse.StartsLine.Match(l)).FirstOrDefault(m => m.Success);
+        if (m == null) return null;
+        var region = m.Groups[1].Value;
+        if (sim.Name.Equals(region, StringComparison.OrdinalIgnoreCase)) return null;
+        if (_s.VisibleRegions().FirstOrDefault(w => w.Name.Equals(region, StringComparison.OrdinalIgnoreCase)) is { } near)
+        {
+            WalkNote($"route: starts in {region}, beside {sim.Name}: its first line read there");
+            return near.Handle;
+        }
+        static double N(System.Text.RegularExpressions.Group g, double or) => g.Success ? double.Parse(g.Value, CultureInfo.InvariantCulture) : or;
+        var place = new Place(region, N(m.Groups[2], 128), N(m.Groups[3], 128), N(m.Groups[4], 30));
+        WalkNote($"route: starts in {region}, not beside {sim.Name}: teleporting to its start");
+        _say($"It starts in {region}, and you're in {sim.Name}.");
+        if (!await GoToAsync(place, "the route's start")) { _say("Route paused before step 1. //route resume tries the teleport again."); return 0; }
+        return Here();
+    }
+
+    /// <summary>Where a route's walk to a point (line i, read in <paramref name="frame"/>) didn't get there, or the route
+    /// goes on from it, and she's at a later point of the walks that follow already: within reach of it (2.5 m across, as a
+    /// walk's end counts done, and 2 m up or down where the line gives a height), the furthest such of the next five,
+    /// with only walks to points and notes between. That line and the frame it's read in, or null. Her route's point
+    /// just past a border couldn't be reached from where the crossing left her, 2.4 m from the point two steps on, and
+    /// four resumes walked into "no way" (2026-12-17). Not looked for as each step starts: dense points would be cut.</summary>
+    (int Line, ulong Frame)? AlreadyAt(List<string> lines, int i, ulong frame)
+    {
+        if (i >= lines.Count || !WalkToPoint(lines[i], out _) || _ops.Me() is not { } me || _ops.Client?.Network.CurrentSim is not { } sim) return null;
+        var regions = _s.VisibleRegions().ToList();
+        static (double X, double Y) Corner(ulong h) { Utils.LongToUInts(h, out var x, out var y); return (x, y); }
+        var (hx, hy) = Corner(sim.Handle);
+        (double X, double Y) her = (hx + me.Pos.X, hy + me.Pos.Y);
+        (int, ulong)? found = null;
+        ulong f = frame, before = 0;
+        for (int j = i, walks = 0; j < lines.Count && walks < 5; j++)
+        {
+            if (!IsCommand(lines[j])) continue;
+            if (!WalkToPoint(lines[j], out _) || GoPoint(Split(lines[j].TrimStart()[2..].TrimStart('/')).Skip(1).ToList()) is not { } p) break;
+            ulong at = j > i && before != 0 && before != f && InFrameBefore(lines[j], f, before) ? before : f;
+            var (cx, cy) = Corner(at);
+            (double X, double Y) g = (cx + p.X, cy + p.Y);
+            if (j > i)
+            {
+                walks++;
+                bool level = PointHeight(lines[j]) is not { } z || Math.Abs(z - me.Pos.Z) < 2;
+                if (Math.Sqrt((g.X - her.X) * (g.X - her.X) + (g.Y - her.Y) * (g.Y - her.Y)) <= 2.5 && level) found = (j, at);
+            }
+            // (the next line is in the metres of the region this point is in, where walking it leaves her)
+            var into = regions.FirstOrDefault(w => { var (wx, wy) = Corner(w.Handle); return g.X >= wx && g.X < wx + w.SizeX && g.Y >= wy && g.Y < wy + w.SizeY; });
+            if (into == null) break;
+            (before, f) = (at, into.Handle);
+        }
+        return found;
+    }
+
+    /// <summary>A `//go xyz X,Y,Z` line's height; null without one.</summary>
+    static float? PointHeight(string line)
+    {
+        var a = Split(line.TrimStart()[2..].TrimStart('/')).Skip(1).ToList();
+        if (a.Count == 0) return null;
+        bool xyz = a[0].Equals("xyz", StringComparison.OrdinalIgnoreCase);
+        var nums = string.Join(",", xyz ? a.Skip(1) : a).Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        return nums.Length >= 3 && float.TryParse(nums[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var z) ? z : null;
+    }
+
+    /// <summary>A route's walk to a point past the edge of the region it's read in, where the next walk's point is past it
+    /// too, read in the same region: the route goes on in that region's metres, so this walk needn't have crossed before
+    /// it's done (_crossLater), and the next walk crosses. Routes recorded through 0.1.0.1527 kept such a point just past
+    /// each border walked over; the region, holding her at its edge within half a metre of one, paused her route there
+    /// two evenings running (2026-12-16 and 17). A route written right goes on in the next region's metres after a point
+    /// past a border, which read here would be inside, so that one still has to cross first.</summary>
+    static bool CrossesLater(List<string> lines, int i)
+    {
+        if (!WalkToPoint(lines[i], out _) || GoPoint(Split(lines[i].TrimStart()[2..].TrimStart('/')).Skip(1).ToList()) is not { } p || !Beyond(p)) return false;
+        for (int j = i + 1; j < lines.Count; j++)
+        {
+            if (!IsCommand(lines[j])) continue;
+            return WalkToPoint(lines[j], out _) && GoPoint(Split(lines[j].TrimStart()[2..].TrimStart('/')).Skip(1).ToList()) is { } q && Beyond(q);
+        }
+        return false;
     }
 
     /// <summary>The frame a route's line is run in (RunAsync): the region whose coordinates it's in, when she's in another

@@ -41,7 +41,8 @@ Her friend, 2026-12-09 (`docs/access.md` > Watching films). Built 2026-12-10: th
 from the screen itself: a screen played in Access's own window (WebView2), its sound from the screen's place in world
 audio's mix, faded with distance, F8 into its page for her screen reader and back; her browser still on the same menu
 (`docs/access-app.md` > Screens and web pages, with why WebView2). Left:
-- How the pages in her logs play here (YouTube, pluto.tv, kosmi.io, stream.mycloud.gg, Seanchai Cinema's "Click Here to
+- kosmi.io plays here on Second Life, heard from the screen (her friend at a theater, 2026-12-16; `docs/access.md` > A
+  Kosmi screen at a theater). How the other pages in her logs play here (YouTube, pluto.tv, stream.mycloud.gg, Seanchai Cinema's "Click Here to
   Launch") and how her screen reader does inside one: her word and a log (its `media:` lines). Checked only on the local
   grid, the page reached by UI Automation.
 - A Windows without process loopback capture (Windows 10 before 2004) gets the page's own output panned and rolled off
