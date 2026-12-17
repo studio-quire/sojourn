@@ -198,13 +198,14 @@ public sealed partial class MainForm
         if (status == CoreWebView2WebErrorStatus.OperationCanceled) return;   // (a navigation of its own took its place)
         Host?.Log.LogInformation("media: {Name}'s page didn't load, {Site}: {Status}", p.Called, Site(core.Source), status);
         // a video that's the page itself reports its connection cut off as it plays (its player takes over the download):
-        // said only if nothing's heard in 5 s (ScreenTick)
+        // said only if nothing's heard in AbortedWait (ScreenTick)
         _failed = status;
         if (status is CoreWebView2WebErrorStatus.ConnectionAborted or CoreWebView2WebErrorStatus.Unknown) return;
         SayFailed(p);
     }
 
     CoreWebView2WebErrorStatus? _failed;
+    const long AbortedWait = 15_000;   // ms of nothing heard after a load cut off as its player took over, before it's said
 
     void SayFailed(Screen p)
     {
@@ -283,12 +284,15 @@ public sealed partial class MainForm
         _page?.Tick();
         if (second) ScreenWatch(p);
         SoundAt(force: false);
-        if (_failed != null && _playing is { } failed && Environment.TickCount64 - _loadedAt > 5000)
+        // (a video that's the page itself, its load cut off as its player took over: a remote MP4 was first heard 7 s after
+        // that, and at 5 s another tester heard "didn't load" just before the film; the nothing-heard line waits
+        // on this one, so only one of them is said)
+        if (_failed != null && _playing is { } failed && Environment.TickCount64 - _loadedAt > AbortedWait)
         {
             if (_heardAt != 0) _failed = null;
             else SayFailed(failed);
         }
-        if (_playing is { } still && !_nothingHeardSaid && _loadedAt != 0 && _heardAt == 0 && Environment.TickCount64 - _loadedAt > 12_000)
+        if (_playing is { } still && _failed == null && !_nothingHeardSaid && _loadedAt != 0 && _heardAt == 0 && Environment.TickCount64 - _loadedAt > 12_000)
         {
             _nothingHeardSaid = true;
             Host?.Log.LogInformation("media: nothing heard from {Name} in 12 s since its page loaded", still.Called);

@@ -20231,7 +20231,51 @@ def route_crossing(run):
             run.check("its last point after the skip, 8 m into the region north", done and off < 3, f"{off:.1f} m from it")
             if not done:
                 print("     (said: " + " | ".join(e.get("text") or "" for e in said_since(m))[-1500:] + ")")
+            # the same route played from the top while standing in the region north (her route from home started again
+            # two regions on): its lines are in Atelier East's metres, as its first line says, not hers
+            m = mark()
+            say_in_app(f"//tp Atelier Northeast/{x0}/30/25")
+            run.expect("(to the region north, for a route that starts in Atelier East)", ["Arrived", "Atelier Northeast"], m, 40)
+            time.sleep(2)
+            m, ml = mark(), len(latest_app_log())
+            say_in_app(f"//route {old}")
+            done = run.expect("played from another region, the route goes to its start and plays to its end", [f"Route finished: {old}"], m, 90)
+            time.sleep(1.5)
+            here = api("LLAgent", "getPosition")["global"]
+            off = math.dist(here[:2], want)
+            run.check("its last point, played from the region north", done and off < 3 and "route: starts in Atelier East, beside" in latest_app_log()[ml:],
+                      f"{off:.1f} m from it")
+            if not done:
+                print("     (said: " + " | ".join(e.get("text") or "" for e in said_since(m))[-1500:] + ")")
             delete_by_search(run, old)
+            # resumed where she's at a later point already (four resumes into "no way" at a point she'd gone past):
+            # stopped on the way to the second point, walked by hand to the third, resumed on from it
+            line = f"Line route {uuid.uuid4().hex[:6]}"
+            api("TesselInventory", "createNotecard", name=line, folder_id=routes,
+                text=f"Starts in {COURSE_REGION}, at {x0}, 243, 22.\n" + "\n".join(f"//go xyz {x0},{y}" for y in (243, 236, 229, 222, 215)))
+            m = mark()
+            say_in_app(f"//tp {COURSE_REGION}/{x0}/243/25")
+            run.expect("(to the line route's start)", ["Arrived", COURSE_REGION], m, 40)
+            time.sleep(2)
+            m = mark()
+            say_in_app(f"//route {line}")
+            run.expect("(its second step under way)", ["Step 2 of 5"], m, 10)
+            say_in_app("//route stop")
+            run.expect("(stopped)", ["Route stopped"], m, 10)
+            m = mark()
+            say_in_app(f"//go xyz {x0},229")
+            run.expect("(walked to its third point by hand)", ["Finished walking"], m, 30)
+            time.sleep(1)
+            m = mark()
+            say_in_app("//route resume")
+            run.expect("resumed at its third point, it says so and goes on from there", ["step 3's point already"], m, 10)
+            done = run.expect("(and plays to its end)", [f"Route finished: {line}"], m, 40)
+            here = api("LLAgent", "getPosition")["global"]
+            want5 = (start[0] - (start[0] % 256) + x0, start[1] - (start[1] % 256) + 215)
+            run.check("(its last point)", done and math.dist(here[:2], want5) < 3, f"{math.dist(here[:2], want5):.1f} m from it")
+            if not done:
+                print("     (said: " + " | ".join(e.get("text") or "" for e in said_since(m))[-1500:] + ")")
+            delete_by_search(run, line)
             # walked on through its points (her route of 171 points stopped at each): a zigzag on open
             # ground, never standing still from leaving its first point to nearing its last, "Finished walking" said
             # only at the end. First the same zigzag with a //pause 0 after each point, which keeps it stopping at

@@ -574,7 +574,17 @@ public sealed partial class MainForm : Form
     {
         long now = Environment.TickCount64;
         var focus = GetFocus();
-        if (focus != _focusWas) { _focusWas = focus; _focusMovedAt = now; }
+        if (focus != _focusWas)
+        {
+            // a move with no key of hers in this window: where it went, so a log can say (the blind tester's screen reader
+            // went quiet in the Say box, then read the chat from the start; her log of one day had focus moves it
+            // couldn't place)
+            if (now - RealInput.LastKeyAt > 1000)
+                Host?.Log.LogInformation("focus: moved with no key in this window for {Secs:0} s, to {Where}",
+                    (now - RealInput.LastKeyAt) / 1000.0, FocusWords(focus));
+            _focusWas = focus;
+            _focusMovedAt = now;
+        }
         string? again = null;
         var from = LineFrom.People;
         lock (_noticeLock)
@@ -605,6 +615,12 @@ public sealed partial class MainForm : Form
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern nint GetFocus();
+
+    /// <summary>Where the focus is, for the log: a control's accessible name (or its name), or outside this app.</summary>
+    static string FocusWords(nint focus) =>
+        focus == 0 ? "outside this app (another program's window, or none)"
+        : Control.FromHandle(focus) is { } c ? $"{c.AccessibleName ?? c.Name} ({c.GetType().Name}{(c.FindForm() is { } f && f is not MainForm ? $", in {f.Text}" : "")})"
+        : "a window of this app's not one of its controls";
 
     void MuteAll()
     {
