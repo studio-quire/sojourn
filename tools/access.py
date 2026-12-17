@@ -17186,6 +17186,10 @@ def drive_recording(run):
         # (no jump on the flat, its crossing included: a moment there once read as 375 ms in the air)
         run.check("no jump on the drive with turns, recorded or driven, its crossing included", latest_app_log().count(": in the air") == airs,
                   " | ".join(re.findall(r"air: .*", latest_app_log())[-3:]))
+        # the same route backwards, from where that left her standing beside the kart
+        drive_back(run, name, pts)
+        say_in_app("//stand")
+        time.sleep(1.5)
 
         # paused where it stopped and gone on from there on the same seat: one drive, the pause left out
         if not fresh_kart(run, y, gz, "for a pause") or not sit_kart(run):
@@ -18303,6 +18307,75 @@ def replay_drive(run, name, pts, end, y, gz, what, jump=False):
         run.check("over the ramp the seat was in the air, by the session log", re.search(r"air: the seat .* in the air", tail),
                   " | ".join(re.findall(r"air: .*", tail)[:3]) or "no air lines")
     return bool(finished)
+
+
+def drive_back(run, name, pts):
+    """The route just driven, played backwards (Walk/RouteReverse.cs; the blind tester's ask of one day, to drive back
+    down a track she'd recorded going up), from where it left her standing beside the kart: //route back NAME says it
+    plays backwards, sits on the kart by name, drives the track from its end to its start (turning the kart round first)
+    back over the border into Atelier, stops near where the drive began, and leaves her seated, as the route began
+    seated; nothing said of running wide, the keys, not moving or a pause. pts: the drive's points, the grid's metres."""
+    samples, done = [], threading.Event()
+
+    def sample():
+        while not done.is_set():
+            try:
+                st = api("SojournWalk", "status")
+                g = api("LLAgent", "getPosition")["global"]
+                samples.append((g[0], g[1], st.get("seated"), st.get("driving")))
+            except Exception:
+                pass
+            time.sleep(0.15)
+
+    th = threading.Thread(target=sample, daemon=True)
+    th.start()
+    m = mark()
+    say_in_app(f"//route back {name}")
+    try:
+        run.expect("//route back says it plays the route backwards", [f"Playing {name} backwards: 2 steps"], m, 30)
+        run.expect("and sits on the kart where the drive ended", [f"Sitting on {DRIVE_KART}"], m, 20)
+        finished = run.expect("and drives the way back to its end", [f"Route finished: {name} backwards"], m, 120)
+    finally:
+        done.set()
+        th.join(2)
+    texts = [e.get("text") or "" for e in said_since(m)]
+    if not finished:
+        print("     (said: " + " | ".join(texts)[-1200:] + ")")
+    back = list(reversed(pts))
+
+    def off(x, yy):
+        """How far off the track, and how far along it there."""
+        best, along, s = float("inf"), 0.0, 0.0
+        for (ax, ay, *_), (bx, by, *_) in zip(back, back[1:]):
+            dx, dy = bx - ax, by - ay
+            l2 = dx * dx + dy * dy
+            t = 0 if l2 < 1e-9 else max(0.0, min(1.0, ((x - ax) * dx + (yy - ay) * dy) / l2))
+            d = math.hypot(x - ax - dx * t, yy - ay - dy * t)
+            if d < best:
+                best, along = d, s + t * math.sqrt(l2)
+            s += math.sqrt(l2)
+        return best, along
+
+    driven = [off(s[0], s[1]) for s in samples if s[3] == "driving the route"]
+    # (the kart faces the way the drive came: it turns round first, a U-turn forward, wider than the track)
+    turning = sorted(d for d, a in driven if a <= 8)
+    offs = sorted(d for d, a in driven if a > 8)
+    last = samples[-1] if samples else None
+    to_start = math.hypot(last[0] - back[-1][0], last[1] - back[-1][1]) if last else None
+    log = latest_app_log()
+    backs = len(re.findall(r"route: backed off", log[log.rfind("route: played backwards"):])) if "route: played backwards" in log else 0
+    print(f"     (backwards: {len(driven)} places while driven; turning round in its first 8 m, at most {turning[-1] if turning else 0:.1f} m off the track"
+          f"{f', backed off {backs} times' if backs else ''}; after it at most "
+          f"{offs[-1] if offs else 0:.1f} m, nine in ten within {offs[int(len(offs) * 0.9)] if offs else 0:.1f}; stopped "
+          f"{to_start if to_start is not None else -1:.1f} m from where the drive began, seated: {last[2] if last else None})")
+    run.check("turned round within the drive's own 12 m of the track (it never ran wide)", turning and turning[-1] <= 12, f"at most {turning[-1] if turning else 0:.1f} m off")
+    run.check("then driven back along the way it went: never more than 5 m off the track", offs and offs[-1] <= 5,
+              f"{len(offs)} places, at most {offs[-1] if offs else 0:.1f} m off")
+    run.check("stopped within 5 m of where the drive began, still seated (it began seated)", to_start is not None and to_start <= 5 and last[2],
+              f"{to_start}, seated {last[2] if last else None}")
+    bad = [t for t in texts if any(w in t for w in ("ran wide", "isn't moving", "let go of your keys", "going backward", "Route paused", "can't be played"))]
+    run.check("nothing said of running wide, the keys, it not moving or a pause, backwards", not bad, " | ".join(bad))
+    run.check("the session log has it played backwards", "route: played backwards, 2 steps from 3" in latest_app_log(), "")
 
 
 def vehicle_stop(run):
@@ -20059,7 +20132,9 @@ def route_crossing(run):
     (Commands: a //go xyz past the edge walked straight and judged arrived in the frame of the region it set out from):
     held Up north from Atelier East into Atelier Northeast, //record save NAME, back by //tp, //route, arriving where the
     walk ended (the ground there is flat at 21 m across the border). Then a route written as 0.1.0.1527 recorded hers on
-    Second Life, its edge's point past the border (Commands.InFrameBefore), played to its last point. Needs no renderer."""
+    Second Life, its edge's point past the border (Commands.InFrameBefore), played to its last point, and played again
+    with that point left out by //route skip as she walks to it (the line after still read in the frame before, as her
+    skip at a border of one day wasn't). Needs no renderer."""
     x0 = 236
     back_to_chat()
     m = mark()
@@ -20138,7 +20213,79 @@ def route_crossing(run):
             run.check("its last point, 8 m into the region north", done and off < 3, f"{off:.1f} m from it")
             if not done:
                 print("     (said: " + " | ".join(e.get("text") or "" for e in said_since(m))[-1500:] + ")")
+            # the same route with the edge's point skipped as she walks to it (her skip at a border): the
+            # next line is still in the frame before, so it isn't read 256 m on in the region north's
+            m = mark()
+            say_in_app(f"//tp {COURSE_REGION}/{x0}/245/25")
+            run.expect("(back to the start, to skip the edge's point)", ["Arrived", COURSE_REGION], m, 40)
+            time.sleep(2)
+            m = mark()
+            say_in_app(f"//route {old}")
+            run.expect("(its first step under way)", ["Step 1 of 3"], m, 10)
+            time.sleep(1)
+            say_in_app("//route skip")
+            done = run.expect("skipping the edge's point, the route plays on to its end", [f"Route finished: {old}"], m, 90)
+            time.sleep(1.5)
+            here = api("LLAgent", "getPosition")["global"]
+            off = math.dist(here[:2], want)
+            run.check("its last point after the skip, 8 m into the region north", done and off < 3, f"{off:.1f} m from it")
+            if not done:
+                print("     (said: " + " | ".join(e.get("text") or "" for e in said_since(m))[-1500:] + ")")
             delete_by_search(run, old)
+            # walked on through its points (her route of 171 points stopped at each): a zigzag on open
+            # ground, never standing still from leaving its first point to nearing its last, "Finished walking" said
+            # only at the end. First the same zigzag with a //pause 0 after each point, which keeps it stopping at
+            # each, so the run shows its measure sees a stop
+            pts = [(x0, 243), (x0 - 8, 234), (x0, 225), (x0 - 8, 216), (x0, 207)]
+
+            def zigzag(paused):
+                zig = f"Zigzag {uuid.uuid4().hex[:6]}"
+                api("TesselInventory", "createNotecard", name=zig, folder_id=routes,
+                    text=f"Starts in {COURSE_REGION}, at {x0}, 243, 22.\n"
+                         + "\n".join(f"//go xyz {x},{y}" + ("\n//pause 0" if paused else "") for x, y in pts))
+                m = mark()
+                say_in_app(f"//tp {COURSE_REGION}/{x0}/243/25")
+                run.expect("(to the zigzag's start)", ["Arrived", COURSE_REGION], m, 40)
+                time.sleep(2)
+                m = mark()
+                say_in_app(f"//route {zig}")
+                # (where walk mode has her, dead-reckoned, and the region's last word on her velocity: the position
+                # the region sends can go unchanged for 2 s of straight walking, which read as standing)
+                samples, t0 = [], time.time()
+                finished = lambda: any(f"Route finished: {zig}" in (e.get("text") or "") for e in said_since(m))
+                while time.time() - t0 < 60 and not finished():
+                    st = api("SojournWalk", "status")
+                    if st.get("pos") and st.get("reported"):
+                        v = st["reported"]["vel"]
+                        samples.append((time.time(), st["pos"][0], st["pos"][1], math.hypot(v[0], v[1])))
+                    time.sleep(0.1)
+                done = finished()
+                a = next((i for i, s in enumerate(samples) if math.dist(s[1:3], pts[0]) > 1.5), None)
+                b = next((i for i, s in enumerate(samples) if a is not None and i > a and math.dist(s[1:3], pts[-1]) < 2), None)
+                longest = 0.0
+                if a is not None and b is not None:
+                    i = a
+                    while i < b:
+                        j = i
+                        while j < b and samples[j][3] < 0.3:
+                            j += 1
+                        longest = max(longest, samples[j][0] - samples[i][0])
+                        i = j + 1
+                which = "stopping at each point" if paused else "walking on"
+                run.check(f"a zigzag route played to its end ({which})", done and b is not None,
+                          f"{len(samples)} places sampled, the last {math.dist(samples[-1][1:3], pts[-1]):.1f} m from its end" if samples else "none sampled")
+                fin = [e.get("text") for e in said_since(m) if "Finished walking" in (e.get("text") or "")]
+                delete_by_search(run, zig)
+                took = samples[b][0] - samples[a][0] if b is not None else 0
+                return b is not None, longest, took, fin
+
+            ok, longest, took, _ = zigzag(paused=True)
+            run.check("(the measure sees a stop: the zigzag with a wait of 0 after each point stands at its corners)", ok and longest >= 0.6,
+                      f"the longest standing {longest:.2f} s, {took:.1f} s from its first point to its last")
+            ok, longest, took, fin = zigzag(paused=False)
+            run.check("walked on through its corners, never standing still on the way", ok and longest < 0.5,
+                      f"the longest standing {longest:.2f} s, {took:.1f} s from its first point to its last")
+            run.check("\"Finished walking\" said only at the end", len(fin) <= 1, " | ".join(fin))
     finally:
         back_to_chat()
         say_in_app("//record discard")   # (a recording left going by a step that stopped early)

@@ -967,6 +967,7 @@ public sealed partial class MainForm
         var target = one ? Target(items[0]) : null;
         if (one && target!.AssetType is AssetType.Notecard or AssetType.LSLText) list.Add(new("&Open", () => _ = OpenAsync(p, target)));
         if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Play as a ro&ute", () => _ = PlayRouteAsync(target)));
+        if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Play as a route back&wards", () => _ = PlayRouteAsync(target, backwards: true)));
         // (each menu's letters its own: Cu&t below has T)
         if (one && target!.AssetType == AssetType.Landmark) list.Add(new("Teleport the&re", () => _ = _cmd.TeleportLandmarkAsync(target.UUID, target.Name)));
         if (one && target!.AssetType == AssetType.Landmark) list.Add(new("&About the place", () => _ = LandmarkAboutAsync(target)));
@@ -1351,12 +1352,14 @@ public sealed partial class MainForm
         editor.Show(this);
     }
 
-    /// <summary>A notecard of `//go` lines (a blind tester's routes) played step by step (Commands.PlayRouteAsync).</summary>
-    async Task PlayRouteAsync(InventoryItem card)
+    /// <summary>A notecard of `//go` lines (a blind tester's routes) played step by step (Commands.PlayRouteAsync), or backwards
+    /// (Commands.PlayRouteBackAsync).</summary>
+    async Task PlayRouteAsync(InventoryItem card, bool backwards = false)
     {
         var r = await _ops.ReadAsync("TesselInventory", "readNotecard", new JsonObject { ["item_id"] = card.UUID.ToString() });
         if (PersonOps.Error(r) is { } e) { Answer($"Couldn't read {card.Name}: {e}"); return; }
-        await _cmd.PlayRouteAsync(card.Name, r.Str("text") ?? "");
+        if (backwards) await _cmd.PlayRouteBackAsync(card.Name, r.Str("text") ?? "");
+        else await _cmd.PlayRouteAsync(card.Name, r.Str("text") ?? "");
     }
 
     async Task GiveAsync(InvPane p, List<InventoryBase> chosen)
