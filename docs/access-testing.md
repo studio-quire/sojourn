@@ -845,7 +845,7 @@ docstring with its checks in full):
   `//holdwindow 2 turning` (held once a step holds the turn at 4 m/s), Up let go at 6 m/s and Right tapped as it coasts:
   from 0.6 s into the hold to its end the kart turns under 40 degrees (its own run-down spin; held it would be 86 a
   second), the log has the turn let go by its own thread, and where it faces is said after.
-- **recording a drive and driving it again** (about 2 minutes, no renderer needed; Claude Opus 5.5, 2026-12-04, for the blind tester's
+- **recording a drive and driving it again** (about 4 minutes, no renderer needed; Claude Opus 5.5, 2026-12-04, for the blind tester's
   grid drive with jumps): seated in a kart on Atelier's east strip (`border_kart`, three rows south), `//record`, then in
   walk mode a held Up east with a turn left and back right 6 m on, let go 3 m past the border so the kart coasts to a stop
   on Atelier East's flat (its hill beyond rolled a kart back, and the stop said "Let go, but it's moving backward"),
@@ -854,7 +854,11 @@ docstring with its checks in full):
   drive said as its step, played to "Route finished", the kart's places while driven (sampled every 0.15 s) at most 5 m
   off the recorded track and stopped within 5 m of where the recording's stopped, nothing said of running wide, the
   keys, not moving, backing or a pause, the session log's drive start and end, and no `air:` jump in all that (its
-  crossing once read as one, for 375 ms). Then from a fresh kart a drive paused where it came to a stop, 8 s, and gone
+  crossing once read as one, for 375 ms). Then the same route backwards from there (2026-12-16, Walk/RouteReverse.cs):
+  `//route back NAME` with her standing beside the kart, "Playing NAME backwards: 2 steps.", sitting on the kart by name,
+  the kart turned round and driven back over the border, its places at most 5 m off the track, stopped within 5 m of
+  where the drive began and still seated (the route began seated), nothing said of running wide, the keys, not moving or
+  a pause, and the session log's `route: played backwards`. Then from a fresh kart a drive paused where it came to a stop, 8 s, and gone
   on from there (2026-12-05): "the drive carries on" said at both, the route kept on disk meanwhile with the drive under
   way in it, and the notecard one `//drive` line, no `//pause`, no stop on the way as long as the pause. Then drives typed as a route
   writes them (2026-12-06): one 15 m up refused, one with a jump marked on the flat driven on to its end, one through a wall

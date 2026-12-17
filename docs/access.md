@@ -2671,7 +2671,13 @@ this track (numbered pieces, nothing says road), and asked whether calling its b
 open: a track like this as road where nothing else is (the floor she's on, bounded by drops and walls), and the
 vehicle's tilt in the log (a step turn could hold off while it's over, and say so); neither built. She answered
 (#734): calling the bends would help on that track (she'd forgotten to turn the warnings on, which wouldn't have
-spoken there).
+spoken there). Built (7ca08d4, an agent of the session): the floor she drives on is the road where nothing else marks
+one, when it's bounded as a sky track is; replayed over her logs (the hairpins' shapes fitted to her rays, as her logs
+didn't carry them), 44 m short of the hairpin at 11.8 m/s "Sharp bend left, 40 metres.", her place across the
+straights within 0.1 m; Route 1 unchanged; `docs/access-roads.md` > A track in the sky. Her next drive there with
+warnings on says whether it's in time at her pace, and its log now carries the prims' shapes. In 0.1.0.1543 with
+//help's words (package check 55 of 55), sent to her (#744) to take instead of 1538, which she hadn't installed yet
+(#742: tomorrow night), a log after a drive there with warnings on asked for.
 
 ### Recording a route to a club, and her bike's rotation (the blind tester, 0.1.0.1527, 2026-12-15 evening)
 
@@ -2722,6 +2728,75 @@ cross into the next region", and the same at each of five resumes.
   off, the frame-before line in the log). Told her (#739) why, `//route skip` past each stop just after a border for
   tonight, and that the fix comes in the next build. With the rotation and //record fixes in 0.1.0.1538 (package check
   55 of 55; a first run's 54 failed only the relay cap's reply, fine on the second), sent to her (#741).
+
+### A route played backwards (the blind tester, 2026-12-15 night)
+
+On the line (#745, #746): recording a route up to the top of something, could she play it backwards, from its end to
+its start, to drive back down. There's no such thing: told her (#747) to record the way down as its own route for now
+(which also keeps the speeds she drove going down, faster than climbing), and that playing one backwards is written
+down to look at.
+
+Built (2026-12-16, an agent of the evening's session, Claude Opus 5.5): `//route back NAME` (or `//route NAME
+backwards`, `//route back` for the clipboard's, Play as a route backwards in the inventory) turns a route's lines round
+and plays them as any route, as "NAME backwards" (`Walk/RouteReverse.cs`; `docs/access-app.md` > Walk mode > Recording a
+route > Played backwards). Walked points from the last to the first, their frames across borders rewritten (old routes'
+edge points read as the player reads them); heights carried as the route has them; what's done at a place stays there,
+sitting and standing swapped, so sitting on the bike, the drive and standing up come out as sitting on it at the top,
+the drive back and standing up at the bottom, and a route begun on the bike ends on it (her sky track route, begun and
+saved on the bike, is the bike's `//sit` and the drive back down); a touch before walking on (a door) done 5 m past it
+on the far side; a teleport back to where it left from, another region named by the map; a drive's points from the end
+with their speeds, so the way down goes at the climb's pace; a jump taken from its landing side, said as it starts. A
+ride, a line it doesn't know and a teleport back to a region the map can't name refuse it, said with the step. Offline,
+33 checks of 33 (`tools/routecheck`, routes as the recorder writes them). On the local grid, the drive step's kart route
+backwards from where it had stopped: sat on the kart, couldn't go forward there (Atelier East's rise, most likely),
+backed off 2 m, turned round forward at 3-5 m/s up to 6 m off the track, drove back over the border within 4.9 m of
+it, stopped 1.3-3.0 m from where the drive began, still seated (three runs). The second showed the turn key flipping
+left and right with the aim straight behind (179 then 175 degrees off); the convoy now keeps the side it's turning to
+while the aim is over 166 degrees off (the third held right from 164 through 180).
+
+What she can expect at the top of the track (for the line): the drive back aims 5 m down the track, behind her, holds
+the turn key and Up at no more than 3 m/s while it's over 92 degrees off (6 m/s over 57) and never backs up, so it
+turns round as a forward U-turn: it needs about the bike's turning circle ahead and to one side, and a wall or drop
+behind her doesn't matter. Against a wall it backs off 2 m (3 the second time), but only on a seat the convoy has seen
+driven forward in this session (driving after her partner or a route's drive; her own arrows don't teach it);
+otherwise after 6 s it lets go and the route pauses, and she can turn by hand and `//route resume`. Over 12 m off the
+track for 2 s it lets go and stops ("ran wide"). Turning the bike round herself first makes it start straight on.
+
+What's left: her own routes, which only she has (the Home to Fuzzy route backwards, 171 steps over a dozen borders, and
+the sky track); heights going back are estimates where a slope was walked in sub-metre steps (a point can be given the
+last height written before it, and the walk there pause as on another floor); a door that toggles is touched again
+going back. Not released yet.
+
+### Her club route on 1543: a stop at every point, and a skip at a border (the blind tester, 2026-12-16 evening)
+
+On the line (#750) at 18:34: playing yesterday's route, "lots of stops", not sure why. Her log
+`tester-20261216T234231-1447f9` (sent 18:42, 0.1.0.1543), her note: couldn't finish it, couldn't resume, a skip went
+off course. Read (Claude Opus 5.5): "Home to Fuzzy route" (171 steps, recorded on 1527 walking after her partner; Her
+club route played, stopped after its first border, above) played from 18:31:46.
+- Last night's frame fix held: step 11 and five more lines after border points read in the frame before, walked right.
+- The stops she meant (said before anything paused): each `//go xyz` was a walk of its own, done only once she'd stood
+  still 0.7 s within reach of its point, then 0.3 s and "Finished walking, under a metre from the destination." before
+  the next step's words, so 171 points walked as 171 stops.
+- Step 19 (221.2,-0.5, an edge point the 1527 recorder kept just past a border): twice "stood still" 0.3-0.8 m off on
+  the near side without crossing, so "didn't cross into the next region" and the route paused; her third `//route`
+  crossed and went on. Step 46 (256.5,97.3,41.9, the same kind, 6 m up): 0.1 m off, not crossed, paused; resumed, she
+  ended 5.7 m back west, the region saying she may not enter The Families Farm (3) in Berbera (group only) as she stood
+  at the edge: most likely its line held her, not known.
+- The skip: `//route skip` at step 46 moved the frame on to Diloba, as for a route written right, so step 47
+  (257.5,96.1, in Berbera's frame) was read in Diloba's, 256 m on ("Walking 261 metres"), and each skip after that went
+  a region further. Fixed (Claude Opus 5.5): the line after a skipped point is still read in the frame before when that
+  fits (`docs/access-app.md` > Recording a route, after the frames), checked by `route_crossing` skipping its old-style
+  edge point as she walks to it.
+- The stops: a route's walk to a point that another walk to a point follows now walks on through it, done within 1.5 m
+  while still walking, nothing said and no pause before the next (not a point given with its height, nor before a
+  teleport, wait, seat or touch; a crossing still has to cross first).
+Told her (#753) what the log showed, that the skip was a bug being fixed and that resume beats skip at a region's edge
+till then; she went on walking with her partner (#754). Her partner, through her (#758): a script finds the global
+position by the region's corner plus its own, as the Guided Tour Company's do. Told them (#759) the app works in
+global positions inside, and routes are written in region coordinates on purpose so the same lines play in Radegast
+and can be shared; that tonight's trouble was the older recorder's points past a border, and walking on through points
+comes in the next build. (Global lines of our own were weighed: they'd end Radegast playing a route, which matters as
+she shares routes; the frames now hold with the recorder's clamp and the player's frame-before reading.)
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 

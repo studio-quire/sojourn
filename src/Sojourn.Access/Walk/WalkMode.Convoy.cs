@@ -38,6 +38,7 @@ public sealed partial class WalkMode
     // let go of, said. A turn of over ConvoySharp (radians) slows to ConvoyTurnPace first, as a driver brakes for a
     // U-turn. ConvoyBraking, the slowing the room to stop is reckoned with, allows for presses only part of the time.
     const float ConvoyBrakeFloor = 2f, ConvoyBacking = 0.8f, ConvoySharp = 1.6f, ConvoyTurnPace = 3f, ConvoyMaxOffset = 1.75f;
+    const float ConvoyBehind = 2.9f;   // radians off: about straight behind, the turn kept to the side it was going
     const long ConvoyBackingFor = 4000, ConvoyPressFor = 100, ConvoyAfterBacking = 1500;
     // The window's thread held (19 times on the blind tester's PC on 2026-12-12, up to 5.4 s): the decisions run there, and
     // the keys they set stay held till the next one, so a turn held through 5 s at 10 m/s turns for 50 m. The convoy's own
@@ -568,8 +569,11 @@ public sealed partial class WalkMode
         // the keys held for a share of each cycle, by how far off it is: a held key turns as far as the vehicle's script likes
         bool turning = steering && MathF.Abs(err) > ConvoyDeadband
             && now % ConvoySteerCycle < ConvoySteerCycle * Math.Clamp(MathF.Abs(err) / 0.5f, 0.3f, 1f);
-        c.Left = turning && err > 0;
-        c.Right = turning && err < 0;
+        // aimed about straight behind (a route played backwards starts facing the way it came): the side it's turning to
+        // kept, as a hair either side of 180 degrees flipped the key between ticks (the kart's first second, 2026-12-16)
+        bool left = MathF.Abs(err) > ConvoyBehind && (c.Left || c.Right) ? c.Left : err > 0;
+        c.Left = turning && left;
+        c.Right = turning && !left;
         if (c.Left || c.Right) c.SteeredAt = now;
 
         // (not while the keys read as untaken: that has its own end, and a vehicle not driven doesn't move). By its moves

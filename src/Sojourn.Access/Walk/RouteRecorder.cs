@@ -562,7 +562,7 @@ public sealed class RouteRecorder
     /// recorded last, as it is so far: saved seated, the route ends with it).</summary>
     public List<string> Lines() => LinesOf(DriveStep() is { } open ? [.. _steps, open] : _steps);
 
-    static List<string> LinesOf(IReadOnlyList<Step> steps)
+    public static List<string> LinesOf(IReadOnlyList<Step> steps)
     {
         var lines = new List<string>();
         if (steps.Count == 0) return lines;

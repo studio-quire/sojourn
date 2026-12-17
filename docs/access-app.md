@@ -360,7 +360,7 @@ key lost the rest.) Walk mode's F1 does the same with its own keys.
   lists every action: Wear, Add to outfit, Take off, Rez on the ground, Rez where you say..., Unbox, Give to..., Cut,
   Copy, Paste, Paste as link, Rename, Properties..., Sort by date (or by name), Details (rights, maker, date), Delete; on a folder Replace outfit, Add to outfit, Take off the
   folder's items, New folder, New notecard, New script, Upload a file here (Control+U; Uploading, below), Expand all in it (and
-  Collapse all in it, once open); a notecard also Play as a route (`//route`); a landmark Teleport there and About the place.
+  Collapse all in it, once open); a notecard also Play as a route (`//route`) and Play as a route backwards (`//route back`); a landmark Teleport there and About the place.
   - **Properties...** (the viewer's Item Properties, Radegast's details pane; `MainForm.ItemProperties.cs`): a window with
     the name and description, then switches for what the next owner can do (modify, copy, transfer), Share with the
     group, and Anyone can copy. OK saves the name and description at once, then the permissions through her
@@ -900,7 +900,7 @@ Radegast's syntax, so blind residents' notecard routes run as they are; typed in
 | `//follow NAME` / `//follow NAME METRES` / `//follow stop` / `//follow` | follow as they move (2.5 m behind where they'll be in a moment, around what's in the way and up or down the stairs, or the way they walked where the collision model has none to their floor: Walk mode > Their trail; at the wheel, Driving after someone, below), stop, or say who; said: when you're with them and they've stopped, when they sit, when they're getting away, when it goes their way, when their floor is out of reach from where you can get to, when they're gone, and when a walk or your own key ends it |
 | `//tp list` / `N` / `NAME` / `Region/X/Y/Z` / an SLurl | landmarks in "Radegast Landmarks" (else Landmarks), by number or name; or a place |
 | `//status [doing|region|parcel|location|health|money|time|music]` | any or all of them; music: what the parcel's stream is playing ("Playing: ...", in the whole status only when the parcel has music); health: "Health 80%." (in the whole status only while it's below full; the region sends it only once something hurts you where damage is on, so before that it says so); doing says "always running" while that's on |
-| `//route NOTECARD` / `//route` / `//route stop` / `//route resume` / `//route skip` | play a route: a notecard's `//` lines one at a time (with no name, the lines on the clipboard, as copied from a blog), each walk or teleport finished before the next ("Step 2 of 7."), a wait said where it starts ("Step 17 of 78: waiting 19 seconds."; a run of `//pause` lines, as a long wait is written, once as their total; under a second not said), other lines read as notes; a step that doesn't get there pauses it, and so does a step to a point (`//go xyz`) that the walk called done 2.5 m or more across from it, or, given with its height, on another floor 2 m over or under ("as near as the way goes", trusted to the region, on straight: "Route paused at step 4 of 9: it ended 6 metres short of its point. //route resume tries it again; //route skip goes on without it; //route stop ends it."); `//route resume` tries that step again, `//route skip` goes on without it (Skipping a step, below), and `//route stop` on a paused route forgets it ("Route ended: NAME."). In the inventory, a notecard's Applications key has Play as a route |
+| `//route NOTECARD` / `//route` / `//route back NOTECARD` / `//route back` / `//route stop` / `//route resume` / `//route skip` | play a route: a notecard's `//` lines one at a time (with no name, the lines on the clipboard, as copied from a blog), each walk or teleport finished before the next ("Step 2 of 7."), a wait said where it starts ("Step 17 of 78: waiting 19 seconds."; a run of `//pause` lines, as a long wait is written, once as their total; under a second not said), other lines read as notes; a step that doesn't get there pauses it, and so does a step to a point (`//go xyz`) that the walk called done 2.5 m or more across from it, or, given with its height, on another floor 2 m over or under ("as near as the way goes", trusted to the region, on straight: "Route paused at step 4 of 9: it ended 6 metres short of its point. //route resume tries it again; //route skip goes on without it; //route stop ends it."); `//route resume` tries that step again, `//route skip` goes on without it (Skipping a step, below), and `//route stop` on a paused route forgets it ("Route ended: NAME."). `//route back NAME` (or `//route NAME backwards`; back, backwards, reverse) plays it backwards, from its end to its start, and `//route back` the clipboard's (Walk mode > Recording a route > Played backwards). In the inventory, a notecard's Applications key has Play as a route and Play as a route backwards |
 | `//record` / `note [WORDS]` / `wait SECONDS` / `undo` / `pause` / `resume` / `save [NAME]` / `discard` | record a route by walking it: start, or while recording how it's going; a note here (no words: just a point); a wait in the route here (`20`, `2 minutes`, `1:30`; an hour at most), whether recording or paused; take back the last point, note or wait; pause recording, and go on (`resume`; within 2 m of where it paused, the route waits there as long as the pause, said, and `undo` takes that back); save it as a notecard in Routes (with no name, asked; `stop`, `end`, `finish`, `done` the same); throw it away (Walk mode > Recording a route) |
 | `//drive POINTS` | drive the vehicle she's on along a recorded drive's track at the pace it went: the line a route recorded while she drives writes, which `//route` plays (Walk mode > Recording a route > A drive); an arrow key or Space takes the wheel |
 | `//pause [SECONDS]` | wait (in a route, before its next line, said as its step starts; a second unless said; ten minutes at most a line); while recording a route, `//record wait SECONDS` puts one in it |
@@ -948,6 +948,18 @@ On the local grid (2026-11-08) `//siminfo` says CPU class 9 and a CPU of its own
 `//parcelinfo` the traffic and, on the tester's own parcel, both lists' sizes, and `//scriptinfo parcel` gets an answer
 without figures from OpenSim's LandResources ("The region sent nothing on this parcel's scripts."): Second Life's
 figures are unseen. `//thread`, `//threads` and `//kill` are checked with a pause.
+
+**Walking on through a route's points** (`Commands.FlowsOn`, `_flowOn` in `WatchWalkAsync`; Claude Opus 5.5,
+2026-12-16, after the blind tester's route of 171 points, recorded walking after her partner, played as 171 stops): a
+route's walk to a point that another walk to a point follows (notes between read on the way) is done once she's within
+1.5 m of it while still walking (looked at each 125 ms within 4 m), with nothing said and no pause, and the next walk's
+autopilot takes over from there; before, every point waited till she'd stood still 0.7 s within reach, then 0.3 s, and
+"Finished walking, under a metre from the destination." came before the next step's words. She still stops at a point
+given with its height (the top of steps, arrived at whole), before a teleport, a wait (a `//pause 0` too), a seat or a
+touch, and at the route's end; a point past a border is crossed first, as before. The log says "walking on through it"
+where a walk ended so. Checked in `route_crossing` on a zigzag of five points 12 m apart: the region's word on her
+velocity never under 0.3 m/s from the first point to the last, where the same zigzag with a `//pause 0` after each point
+stood at each corner.
 
 **Skipping a step** (`Commands.SkipAsync`; Claude Opus 5.5, 2026-11-22, for routes the blind tester publishes for
 other blind residents, where one step that keeps failing would stop a reader's whole route): `//route skip` (or
@@ -1701,7 +1713,8 @@ while whichever is faster leaves room (2026-11-11: on her ride the word, read ev
 while the seat covered a steady 4-6 m every 2 s, and read backward 85 times in 20 minutes, most likely her scooter kicked
 by the drive's own Down presses, below). It steers by the way the seat faces plus an offset learned on straights while Up drives it,
 not by the way it's travelling: travel lags the wheel, and steering by it spun the test's kart. The keys are held for a
-share of each 300 ms by how far off it is. What it learns of the vehicle (that offset, what a Down press does) is kept
+share of each 300 ms by how far off it is; aimed over 166 degrees off (about straight behind, as a route played backwards
+starts), the side it's turning to is kept, as a hair either side of 180 flipped the key between ticks (2026-12-16). What it learns of the vehicle (that offset, what a Down press does) is kept
 for the next `//follow` on the same seat (by its name), and the stop uses the offset (Stopping a vehicle, below).
 - **Never backward** (2026-11-09, after her ride on 0.1.0.1045, `docs/access.md` > Driving after her partner, backwards):
   a vehicle's Down is often reverse thrust, so speed is judged along the way it's driven, and Down goes only in presses
@@ -2465,7 +2478,9 @@ to 255.5): crossing on foot, the avatar is still in the region left for a moment
 moved on, so the line after was read a region off. Playing, such a line is read in the frame before when read in hers
 its point is outside her region and read in that one inside it (`Commands.InFrameBefore`, `route: line N (...) read in
 the frame of the step before` in the log): a route written right never meets that, so routes recorded before play as
-they are.
+they are. The same holds for the first line played after `//route skip` leaves out such a point: the skip moves the
+frame on to the region the point is in, and the line after is still read in the frame before when that fits (until
+the build after 0.1.0.1543, her skip of one at a border sent her 256 m on, 2026-12-16).
 
 **A drive** (`Walk/DriveTrack.cs`, `Walk/WalkMode.Replay.cs`; Claude Opus 5.5, 2026-12-04, before the blind tester
 rode a grid drive with jumps after her partner, to record it and ride it on her own; `docs/access.md` has her ask).
@@ -2572,6 +2587,65 @@ goes only 1.5 m/s over it, and the convoy's turn paces stand (3 m/s over 90 degr
   over the pace, in the air 500-625 ms, at most 0.2-0.4 m off the track, stopped 2.2-2.6 m from the recording's end (two
   runs). Not run on the local grid: a stop on the way, running wide, a seat not sent over a crossing during a drive, a
   drive resumed partway (the convoy's own steps run the crossing's for driving after someone).
+
+**Played backwards** (`Walk/RouteReverse.cs`, `Commands.PlayRouteBackAsync`; Claude Opus 5.5, 2026-12-16, for the blind
+tester's sky track, so one recording going up gives the way down too: `docs/access.md` > A route played backwards).
+`//route back NAME` (back, backwards or reverse first, or backwards last: `//route Home to Fuzzy backwards`), `//route
+back` for the clipboard's, or Play as a route backwards in the inventory: the route's lines turned into the way back and
+played as any route, as "NAME backwards" ("Playing Home to Fuzzy route backwards: 171 steps. //route stop stops."), so
+resume, skip and the frames across borders work as they do forward. A notecard whose name is, or starts with, the whole
+of what's typed plays forward ("Back porch"). The route is read as places, the moves between them, and what's done at
+each place:
+- **Walks**: the same points from the last to the first, each in the frame of the region the step before ends in going
+  back, as the recorder writes them (an old route's edge point past a border read as the player reads it). It begins
+  with a walk to the route's last point, as a recorded route begins at its first, after a line saying where it starts
+  ("Starts in Atelier East, at 80, 120, 26.") when that region can be named (the start's, a teleport's, or the map's).
+- **Heights** as the route carries them (its start line, the Zs written, a teleport's, a drive's), a Z written going back
+  where that changes by over a metre, so stairs walked up get a height on the point at their foot going down. An
+  estimate: a slope walked in steps under a metre wrote no heights, so going back a point after one can get the last
+  height written before it, and a walk there pause as ended on another floor.
+- **What's done at a place** stays there, done on arriving going back: notes, waits, touches. Sitting and standing:
+  what's done at a place is split at each sit and stand, the pieces in reverse order, each sit becoming standing up and
+  each stand sitting on what it stood up from. So a bench sat on and left on the way comes out as it was, and sitting on
+  a vehicle, its drive and standing up come out as sitting on it where the drive ended, the drive back and standing up
+  where it began. Saved seated, it begins with sitting on that seat; begun seated, it ends seated (a bike route begun
+  and saved on the bike is the bike's `//sit` and the drive back). A walk back to a seat's own place (where a drive
+  ended, or the start of a route begun seated), which nobody standing can walk onto, stops 2 m short of it (none under
+  3 m), then sits by name. Notes before a route's first line (a hand-written notecard's heading) stay first.
+- **A touch** made standing, with only notes, waits and touches after it before walking on (a door, most likely, touched
+  and walked through): done going back 5 m along the way past where it was touched (at a point added there, or the one
+  within a metre of it), before walking back through. A door that toggles rather than closing by itself is touched
+  again, which may close it. A touch before a teleport (a teleporter) is left out: the teleport turned round goes back by
+  itself.
+- **A teleport** goes back to where it left from: in the same region by `//go tp xyz` with its height, to another by `//tp`
+  and an SLurl, which needs that region's name: the route's start region's or a teleport's own, else the map's (by name
+  for the region it's counted from, then by its place on the grid; 8 s each).
+- **A drive**: its points from the end, each with its speed, stop on the way, air mark and height, so its length and time
+  are the drive's. The speeds are the pace it went the other way, so a climb's are the pace coming down, held there by
+  the drive's Down presses (slower than she'd drive down; a recording of the way down keeps its own). A jump is taken
+  from the side it landed on, which may not work, said as it starts ("Going back, its jump is taken from the side it
+  landed on, so it may not work."). The vehicle is most likely facing the other way: the drive aims along the track 5 m
+  ahead of where she is on it (behind her), the turn key held, Up held at no more than 3 m/s while it's over 92 degrees
+  off (6 m/s over 57), the turn kept to one side while it's about straight behind, never backward: a U-turn forward, so
+  the room it needs is ahead and to one side, about the vehicle's turning circle, and a wall or drop behind doesn't
+  matter. Against a wall it backs off a little as any route
+  drive does (only on a vehicle seen going forward this session), else lets go after 6 s, the route paused; turned round
+  by hand before `//route back`, it starts straight on.
+- **What can't be turned round** is said with its step, the route not played: "Home to Fuzzy can't be played backwards:
+  step 40 is a ride on Gondola, which goes only where its seat takes it." (where a ride goes is its script's, and the
+  route after it isn't known relative to before); a line it doesn't know ("step 12, //follow Kestrel, can't be turned
+  round.": a walk to someone or something or by a distance, a `//tp` by landmark); a teleport back to a region the map
+  can't name ("the map can't name the region the teleport at step 5 leaves from, so there's no teleport back to it."),
+  or to the start region of a route that doesn't say which it is.
+- **The log**: `route: played backwards, N steps from M: ...` (touches moved and left out, walks to a seat stopped short,
+  jumps), or `route: can't be played backwards, said why`.
+- **Checked** offline by `tools/routecheck` (`dotnet run`, 33 checks) over routes `RouteRecorder.LinesOf` writes and a few
+  by hand: each read back to its places by the player's frame rules, the way back read the same way to the same places
+  in reverse (over borders, an old edge point, a teleport to another region and back), turned round twice the same as
+  the route, and what's done at each place where it should be. On the local grid by the step "recording a drive and
+  driving it again" (`docs/access-testing.md`): the kart's route backwards from where it stopped, sat on by name, turned
+  round (backing off 2 m first from a rise it couldn't climb from standing), at most 6 m off the track while turning
+  and 4.9 after, stopped 1.3-3.0 m from where the drive began, seated (three runs).
 
 While recording: each kept point ticks (the `route` cue, sound only by default; with text, "Step 5: a turn."), counted
 as `//route` will count them (its `//` lines); R says the count (with the waits among them: "12 steps (2 of them waits,

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A route played backwards (src/Sojourn.Access/Walk/RouteReverse.cs) checked offline over routes the recorder writes
+       (RouteRecorder.LinesOf) and some written by hand: each read back to the places it walks, drives and teleports to,
+       the way back read the same way to the same places in reverse, and what's done at each place where it should be.
+         dotnet run, the project tools/routecheck (exit code: the number of failed checks); given a route's text file after
+         the separator, it prints that route backwards instead (region names asked of nobody: a teleport back to a region
+         it can't name says so). It builds Sojourn.Access: with SOJOURN_BUILD_ROOT set, into that tree. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Sojourn.Access\Sojourn.Access.csproj" />
+  </ItemGroup>
+</Project>
