@@ -968,6 +968,7 @@ public sealed partial class MainForm
         if (one && target!.AssetType is AssetType.Notecard or AssetType.LSLText) list.Add(new("&Open", () => _ = OpenAsync(p, target)));
         if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Play as a ro&ute", () => _ = PlayRouteAsync(target)));
         if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Play as a route back&wards", () => _ = PlayRouteAsync(target, backwards: true)));
+        if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Copy the route without its &stops", () => _ = CopyRouteWithoutStopsAsync(items[0], target)));
         // (each menu's letters its own: Cu&t below has T)
         if (one && target!.AssetType == AssetType.Landmark) list.Add(new("Teleport the&re", () => _ = _cmd.TeleportLandmarkAsync(target.UUID, target.Name)));
         if (one && target!.AssetType == AssetType.Landmark) list.Add(new("&About the place", () => _ = LandmarkAboutAsync(target)));

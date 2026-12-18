@@ -1234,7 +1234,7 @@ static class Program
     /// crossing into a region it stops and asks for the keys again, as at a sit.</summary>
     static async Task<string> Kart(string rest)
     {
-        const string usage = "ERR kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1] [restart 1]";
+        const string usage = "ERR kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1] [restart 1] [pillion 1]";
         // the options after the place, in any order
         var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
         string Option(string key)
@@ -1265,13 +1265,33 @@ static class Program
         bool quiet = Option("quiet") == "1";
         // restart 1: crossing into a region, it starts over as the blind tester's train did at some borders on Second Life: stopped, its keys let go of and asked for again, as at a sit
         bool restart = Option("restart") == "1";
+        // pillion 1: a seat of its own behind the driver's, a linked part (the blind tester riding behind another person on his
+        // bike): the root's sit target is the driver's, whose keys it takes; someone sitting while that's taken
+        // is put on the pillion
+        bool pillion = Option("pillion") == "1";
         rest = string.Join(" ", words);
         if (NameAndPos(rest, "Walk Kart") is not var (name, pos)) return usage;
         var sim = client.Network.CurrentSim;
         var box = await RezBox(pos, new Vector3(2.0f, 1.2f, 0.5f));
         if (box == null) return "ERR no object came back";
         Named(box.LocalID, name);
-        if (facing != 0) client.Objects.SetRotation(sim, box.LocalID, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, facing * MathF.PI / 180));
+        var turned = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, facing * MathF.PI / 180);
+        if (facing != 0) client.Objects.SetRotation(sim, box.LocalID, turned);
+        if (pillion)
+        {
+            var back = pos - new Vector3(MathF.Cos(facing * MathF.PI / 180), MathF.Sin(facing * MathF.PI / 180), 0) * 1.6f;
+            var seat = await RezBox(back, new Vector3(1.0f, 1.0f, 0.4f));
+            if (seat == null) return "ERR the pillion didn't come back";
+            client.Objects.SetName(sim, seat.LocalID, "Pillion Seat");
+            if (facing != 0) client.Objects.SetRotation(sim, seat.LocalID, turned);
+            var sits = await UploadScript("Pillion seat", "default { state_entry() { llSitTarget(<0, 0, 0.75>, ZERO_ROTATION); } }");
+            client.Inventory.CopyScriptToTask(seat.LocalID, sits, true);
+            await Task.Delay(1500);
+            // (ObjectLink: the first one becomes the root)
+            client.Objects.LinkPrims(sim, new List<uint> { box.LocalID, seat.LocalID });
+            await Task.Delay(1500);
+            client.Objects.DeselectObjects(sim, new[] { box.LocalID, seat.LocalID });
+        }
         var script = await UploadScript("Walk kart",
             "integer K; string LOOP = \"" + loop + "\"; integer TRAIN = " + train + "; integer ticks; "
             + "integer STEP = " + step + "; float ENDX = " + endx.ToString(System.Globalization.CultureInfo.InvariantCulture) + "; "
@@ -1290,7 +1310,10 @@ static class Program
             + "else if (msg == \"take\" && llAvatarOnSitTarget() != NULL_KEY) llRequestPermissions(llAvatarOnSitTarget(), PERMISSION_TAKE_CONTROLS); "
             + "else if (msg == \"unsit\" && llAvatarOnSitTarget() != NULL_KEY) llUnSit(llAvatarOnSitTarget()); "
             // "turn moving": it turns only while moving, as most vehicles do (the blind tester's motorbike)
-            + "else if (msg == \"turn moving\") STILL_NO_TURN = TRUE; else if (msg == \"turn still\") STILL_NO_TURN = FALSE; } "
+            + "else if (msg == \"turn moving\") STILL_NO_TURN = TRUE; else if (msg == \"turn still\") STILL_NO_TURN = FALSE; "
+            // "go SECS": it drives itself straight on at 10 m/s for that long, whoever's keys it has (a ride its script or
+            // someone else drives, for a route recorded riding it)
+            + "else if (llGetSubString(msg, 0, 2) == \"go \" && !STEP && !TRAIN) { ticks = (integer)llGetSubString(msg, 3, -1) * 10; llSetTimerEvent(0.1); llSay(0, \"kart going\"); } } "
             + "changed(integer c) { if (c & CHANGED_LINK) { key who = llAvatarOnSitTarget(); "
             + "if (who != NULL_KEY) { llSetStatus(STATUS_PHYSICS, TRUE); llRequestPermissions(who, PERMISSION_TAKE_CONTROLS); if (LOOP != \"\") llLoopSound(LOOP, 1.0); "
             // (restart: the region looked at every 0.2 s while sat on; OpenSim gave the script nothing usable at a crossing)

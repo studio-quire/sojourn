@@ -129,6 +129,9 @@ public sealed partial class MainForm
             Item("A &wait here", "Shift+P in walk mode", () => _ = RecordWordsAsync("wait", key: true)),
             Item("Take &back the last point, note or wait", "Backspace in walk mode", () => _ = RecordWordsAsync("undo", key: true)),
             Item("&Pause recording, or go on", "P in walk mode", () => _ = RecordWordsAsync("pause", key: true)),
+            // (a ride someone else drives is a drive by default, anything else not hers to drive a ride: this turns it over)
+            Item("Record the ride as a &drive, or as a ride", "//record drive, //record ride",
+                () => _ = RecordWordsAsync(_route?.RecordedAsDrive == true ? "ride" : "drive", key: false)),
             Item("Sa&ve it", "Shift+R in walk mode", () => _ = RecordWordsAsync("save", key: true)),
             Item("&Throw it away", "//record discard", () => _ = RecordWordsAsync("discard", key: false)),
         });
@@ -245,6 +248,9 @@ public sealed partial class MainForm
                 else Answer("Recording already.");
                 return;
             }
+            case "drive" or "ride":
+                Answer(rec.KeepAs(drive: verb == "drive"));
+                return;
             case "discard" or "cancel":
             {
                 int n = rec.CountSteps();
@@ -276,7 +282,7 @@ public sealed partial class MainForm
             default:
                 // (her own word, for a log: twice one day she typed one it didn't take, and the log couldn't say which)
                 Host?.Log.LogInformation("record: no verb {Verb}", verb);
-                Answer($"//record doesn't take {verb}. It takes: note WORDS, wait SECONDS, undo, pause, resume, save NAME, discard; alone, how it's going.");
+                Answer($"//record doesn't take {verb}. It takes: note WORDS, wait SECONDS, undo, pause, resume, drive, ride, save NAME, discard; alone, how it's going.");
                 return;
         }
     }
@@ -300,7 +306,9 @@ public sealed partial class MainForm
         var waited = waits == 0 ? "" : waits == 1 ? $" (one a wait of {RouteRecorder.WaitWords(secs)})" : $" ({waits} of them waits, {RouteRecorder.WaitWords(secs)} in all)";
         var paused = !rec.Paused ? "" : rec.PausedSecs > 0 ? $", paused for {RouteRecorder.WaitWords(rec.PausedSecs)}" : ", paused";
         // (a drive being recorded: the last step, as far as it's gone)
-        var driving = rec.DriveSoFar is { } d ? $", the last the drive you're on, {DriveTrack.LengthWords(d)} so far" : "";
+        var driving = rec.DriveSoFar is not { } d ? ""
+            : d.Driver == null ? $", the last the drive you're on, {DriveTrack.LengthWords(d.Metres)} so far"
+            : $", the last the ride you're on, recorded as a drive, {DriveTrack.LengthWords(d.Metres)} so far";
         return $"Recording{paused}: {Steps(rec.CountSteps())}{waited}{driving}, {Bearings.Metres(rec.Walked)} walked{(driving.Length > 0 ? "" : LastPointWords(rec))}. "
             + (key ? "Shift+R saves." : "//record save NAME saves.");
     }
@@ -314,16 +322,20 @@ public sealed partial class MainForm
         return where == null ? "" : $"; the last point is {where}";
     }
 
-    /// <summary>The route being recorded saved (SaveRouteCardAsync), said; failing, said, and it goes on recording.</summary>
+    /// <summary>The route being recorded saved (SaveRouteCardAsync), said, with any stops left out of its drive as she
+    /// waited behind the one she drove after; failing, said, and it goes on recording.</summary>
     async Task SaveRouteAsync(RouteRecorder rec, string name, bool wasPaused)
     {
-        var text = string.Join("\n", rec.Lines());
+        var steps = rec.StepsToSave();
+        var lines = RouteRecorder.LinesOf(steps);
+        var (left, behind) = rec.StopsLeftOut(steps);
         try
         {
-            var said = await SaveRouteCardAsync(text, rec.CountSteps(), rec.StartRegion, name);
+            var said = await SaveRouteCardAsync(string.Join("\n", lines), lines.Count(Commands.IsCommand), rec.StartRegion, name);
             rec.Discard();
             DeleteRouteFile();
-            Answer(said);
+            Answer(left == 0 ? said
+                : $"{said} Its drive leaves out the {(left == 1 ? "stop" : $"{left} stops")} where you waited behind {behind ?? "the one you drove after"}.");
         }
         catch (Exception ex)
         {
@@ -363,19 +375,64 @@ public sealed partial class MainForm
             folder = fid;
             made = true;
         }
-        await inv.EnsureLoadedAsync(folder.Value, CancellationToken.None);
-        var taken = store.GetContents(folder.Value).Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var given = name;
+        name = await SaveCardInAsync(folder.Value, text, name, n => $"A route recorded in Sojourn Access, from {startRegion}: //route {n} plays it", root);
+        var renamed = name != given ? $" (there's a {given} already)" : "";
+        return $"Saved {name}{renamed} in {(made ? "a new folder, Routes, at the top of your inventory" : "Routes")}: {Steps(steps)}. //route {name} plays it.";
+    }
+
+    /// <summary>A notecard saved in <paramref name="folder"/> (a name taken there already gets a number, " 2" on): the name
+    /// it got. Throws with the words of what went wrong.</summary>
+    async Task<string> SaveCardInAsync(UUID folder, string text, string name, Func<string, string> desc, UUID? alsoRefresh = null)
+    {
+        var inv = Host!.Session.Inventory;
+        var store = _ops.Client!.Inventory.Store;
+        await inv.EnsureLoadedAsync(folder, CancellationToken.None);
+        var taken = store.GetContents(folder).Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var given = name;
         for (int i = 2; taken.Contains(name); i++) name = $"{given} {i}";
         var r = await _ops.DoAsync("TesselInventory", "createNotecard", new JsonObject
         {
-            ["name"] = name, ["folder_id"] = folder.Value.ToString(), ["text"] = text,
-            ["desc"] = $"A route recorded in Sojourn Access, from {startRegion}: //route {name} plays it",
+            ["name"] = name, ["folder_id"] = folder.ToString(), ["text"] = text, ["desc"] = desc(name),
         });
         if (PersonOps.Error(r) is { } e) throw new InvalidOperationException(e);
-        try { RefreshInventory(root, folder.Value); }
+        try { RefreshInventory(alsoRefresh is { } other ? [other, folder] : [folder]); }
         catch (Exception x) { Host.Log.LogWarning("record: saved, the inventory's view not refreshed: {Error}", x.Message); }   // (saved all the same)
-        var renamed = name != given ? $" (there's a {given} already)" : "";
-        return $"Saved {name}{renamed} in {(made ? "a new folder, Routes, at the top of your inventory" : "Routes")}: {Steps(steps)}. //route {name} plays it.";
+        return name;
+    }
+
+    // --- a route's copy without its stops ----------------------------------------------------------------------------
+
+    /// <summary>The inventory's "Copy the route without its stops" on a notecard: its route saved beside it as "NAME without
+    /// stops", each drive's stops on the way taken out (DriveTrack.WithoutStops: no wait, and no slowing to a crawl where
+    /// they were, but for a bend), every other line as it was, `//pause` lines too (a ride's, or a wait she put in). Said
+    /// with how many went and the drive's time now. For the blind tester: another person stopped often while
+    /// leading her, so she could catch up, and each stop was in the drive she recorded behind him, 2747 points on one line
+    /// of a notecard, too long to edit by hand with a screen reader. <paramref name="chosen"/>: what she chose (a link,
+    /// maybe), whose folder it's saved in; <paramref name="card"/>, the notecard read.</summary>
+    async Task CopyRouteWithoutStopsAsync(InventoryItem chosen, InventoryItem card)
+    {
+        var r = await _ops.ReadAsync("TesselInventory", "readNotecard", new JsonObject { ["item_id"] = card.UUID.ToString() });
+        if (PersonOps.Error(r) is { } e) { Answer($"Couldn't read {card.Name}: {e}"); return; }
+        var lines = (r.Str("text") ?? "").Replace("\r\n", "\n").Split('\n');
+        var (without, drives, stops, secs, driveSecs) = await Task.Run(() => DriveTrack.WithoutStops(lines));
+        if (stops == 0)
+        {
+            Answer(drives == 0 ? $"{card.Name} has no drive in it, so there are no stops to take out."
+                : $"{card.Name}'s {(drives == 1 ? "drive has" : "drives have")} no stops on the way to take out.");
+            return;
+        }
+        Host?.Log.LogInformation("route: a copy without stops: {Drives} drives, {Stops} stops, {Secs} s of waiting taken out, {DriveSecs:0} s of driving now",
+            drives, stops, secs, driveSecs);
+        try
+        {
+            var name = await SaveCardInAsync(chosen.ParentUUID, string.Join("\n", without), $"{card.Name} without stops",
+                n => $"{card.Name}, its drives without their stops: //route {n} plays it");
+            var folder = _ops.Client?.Inventory.Store is { } store && store.Contains(chosen.ParentUUID) ? store[chosen.ParentUUID].Name : null;
+            Answer($"Saved {name}{(folder != null ? $" in {folder}" : "")}, beside {card.Name}: {(stops == 1 ? "1 stop" : $"{stops} stops")} taken out of its "
+                + $"{(drives == 1 ? "drive" : "drives")} ({RouteRecorder.WaitWords(secs)} of waiting), so it drives on through where they were, slowing only for a bend; "
+                + $"about {RouteRecorder.WaitWords(Math.Max(1, (int)Math.Round(driveSecs)))} of driving now. //route {name} plays it.");
+        }
+        catch (Exception ex) { Answer($"Couldn't save a copy of {card.Name} without its stops: {ex.Message}"); }
     }
 }

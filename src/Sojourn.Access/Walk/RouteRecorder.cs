@@ -21,7 +21,10 @@ namespace Sojourn.Access.Walk;
 /// - sitting (`//sit NAME`, when the seat has a name) and standing; a seat that moved her more than 5 m (a ride) leaves
 ///   a note and a `//pause` as long as the ride took before `//stand`; one she drove (it had her keys, by her arrows or
 ///   driving after someone, and runs on no rails or throttle) leaves a `//drive` line instead, the way it went and how
-///   fast (DriveTrack), which a played route drives again (for the blind tester's grid drive with jumps);
+///   fast (DriveTrack), which a played route drives again (for the blind tester's grid drive with jumps),
+///   leaving out the stops she made only because the one she drove after had stopped close ahead; so does a ride
+///   someone else drives (WalkMode.WhoDrives), for her to drive herself on her own vehicle, or any ride she says to keep
+///   so (`//record drive`; `//record ride` the other way), what it's kept as said once it's gone 20 m;
 /// - things touched on the way (`//touch NAME` and a `//pause 2` for a door to swing), and notes she adds (plain lines,
 ///   which `//route` reads out);
 /// - waits (`//pause` lines, ten minutes at most a line): one she asks for, or a pause gone on from where it began, as
@@ -36,26 +39,37 @@ public sealed class RouteRecorder
     public enum Kind { Go, Teleport, Sit, Stand, Touch, Note, Wait, Drive }
 
     /// <summary>One thing in the route. Region and Pos: where she was (the region it happened in, its frame; a drive's
-    /// end); Text: the seat, the thing touched or the note; Secs: for a stand after a ride, how long it took, for a wait
-    /// how long it is; Why: what kept a point; Track: a drive's.</summary>
+    /// end); Text: the seat, the thing touched or the note; Secs: for a stand after a ride, how long it took (for a drive
+    /// someone else drove, how long she sat), for a wait how long it is; Why: what kept a point; Track: a drive's (a ride's
+    /// way too, on its stand, so it can be kept as a drive after all); Driver: for a drive someone else drove, who ("" not
+    /// known), null for hers; on a ride's stand, who was aboard.</summary>
     public sealed record Step(Kind Kind, ulong Region, string RegionName, Vector3 Pos, string? Text = null, int Secs = 0, string? Why = null,
-        DriveTrack? Track = null);
+        DriveTrack? Track = null, string? Driver = null);
 
     /// <summary>A drive being recorded: the seat's samples since she sat (or went on after a pause), the body at the last,
-    /// how far it went and how many of its moves the seat was hers to drive; Shift, the pauses gone on from where they began
-    /// taken out of its times (its samples' T is the clock less it), so a pause is neither a stop nor a slow stretch.</summary>
+    /// how far it went and how many of its moves the seat was hers to drive, someone else aboard drove it (and who, and who
+    /// else was aboard), or it ran on rails or a throttle; Shift, the pauses gone on from where they began taken out of its
+    /// times (its samples' T is the clock less it), so a pause is neither a stop nor a slow stretch.</summary>
     sealed class DriveSamples
     {
         public readonly List<DriveTrack.Sample> Raw = new();
         public WalkMode.Body Last;
-        public int Moves, Driven;
+        public int Moves, Driven, Ridden, OwnWay;
+        public string? Driver, Aboard;
         public double Along, Reach;   // (Reach: the farthest it's been from where it started)
         public long RejectSince, Shift;
 
-        /// <summary>A drive to keep: over 5 m along and out of a stop's reach of where it began (turning a vehicle she
-        /// sits on swings the seat round its root, metres of moves without going anywhere: a //record then made a track
-        /// of one point), the seat hers to drive for most of its moves.</summary>
-        public bool IsDrive => Raw.Count >= 2 && Along >= 5 && Reach > DriveTrack.StillWithin && Driven * 2 >= Moves;
+        /// <summary>Gone somewhere: over 5 m along and out of a stop's reach of where it began (turning a vehicle she sits
+        /// on swings the seat round its root, metres of moves without going anywhere: a //record then made a track of one
+        /// point).</summary>
+        bool Went => Raw.Count >= 2 && Along >= 5 && Reach > DriveTrack.StillWithin;
+
+        /// <summary>A drive to keep: gone somewhere, the seat hers to drive for most of its moves.</summary>
+        public bool IsDrive => Went && Driven * 2 >= Moves;
+
+        /// <summary>A ride kept as a drive: gone somewhere, not hers to drive, and as she said (<paramref name="keepAs"/>),
+        /// else someone else aboard drove it for most of its moves, off rails and throttles.</summary>
+        public bool IsRidden(bool? keepAs) => Went && Driven * 2 < Moves && (keepAs ?? (Ridden * 2 >= Moves && OwnWay * 4 < Moves));
     }
 
     const float Tolerance = 0.8f;      // a stretch may stray this far from the walk before a point is kept
@@ -67,6 +81,7 @@ public sealed class RouteRecorder
     const float Crossed = 15f;         // a region changed and it settled within this of where she was: walked across
     const float SameSpot = 2f;         // went on within this of where she paused: the same spot, and the route waits there
     const float SameSeatSpot = 5f;     // ... on the seat of a drive, within this: the drive carries on as one, the pause left out
+    const float TellRide = 20f;        // a ride not hers to drive: what it's kept as said once it's gone this far
     public const int MaxWait = 3600;   // a wait is an hour at most
 
     readonly WalkMode _walk;
@@ -86,6 +101,9 @@ public sealed class RouteRecorder
     (ulong Region, Vector3 Pos, long At)? _pausedAt;   // where and when the pause began (none: a wait stands for it, or no pause)
     DriveSamples? _drive;   // seated: the seat's moves since she sat or went on, a drive if she drove it
     bool _droveThisSit;     // a drive kept since she sat (so standing up writes no ride's wait)
+    bool? _keepAs;          // her word for the seat she's on: kept as a drive (true) or a ride (false); null, by who drives it
+    bool _keptSaid;         // what the ride she's on is kept as has been said
+    string? _heldBehind;    // the one she drove after, a stop waited behind whom was left out of a drive (the save says)
     // paused on a drive: its samples and the step it was kept as (and whether one was kept before it this sit), so going on
     // from about there on the same seat, nothing kept since, takes the step back and carries the drive on
     (DriveSamples Samples, Step Step, bool DroveBefore)? _heldDrive;
@@ -118,7 +136,7 @@ public sealed class RouteRecorder
         _jump = null;
         _steps.Add(new Step(Kind.Go, b.Region, b.RegionName, b.Pos, Why: "the start"));
         _seated = false;
-        (_drive, _droveThisSit, _heldDrive) = (null, false, null);
+        (_drive, _droveThisSit, _heldDrive, _heldBehind) = (null, false, null, null);
         if (b.Sitting) SatDown(b, Environment.TickCount64);
         Restart(b);
         return true;
@@ -130,7 +148,7 @@ public sealed class RouteRecorder
         _pausedAt = null;
         _steps.Clear();
         _track.Clear();
-        (_drive, _droveThisSit, _heldDrive) = (null, false, null);
+        (_drive, _droveThisSit, _heldDrive, _heldBehind) = (null, false, null, null);
     }
 
     /// <summary>Stops sampling, keeping where she is as a point (seated, the drive so far), and where and when for a wait
@@ -299,8 +317,13 @@ public sealed class RouteRecorder
     /// <summary>The last place in the route (a point, a teleport's landing, a seat, where she stood up).</summary>
     public Step? LastPlace() => _steps.LastOrDefault(s => s.Kind is Kind.Go or Kind.Teleport or Kind.Sit or Kind.Stand or Kind.Drive);
 
-    /// <summary>A drive being recorded now: how far it's gone (null when there's none, or it isn't one yet).</summary>
-    public float? DriveSoFar => _drive is { IsDrive: true } d ? (float)d.Along : null;
+    /// <summary>A drive being recorded now: how far it's gone, and for a ride kept as one, who drives it ("" not known;
+    /// null: she does). Null when there's none, or it isn't one yet.</summary>
+    public (float Metres, string? Driver)? DriveSoFar => _drive is { } d && (d.IsDrive || d.IsRidden(_keepAs))
+        ? ((float)d.Along, d.IsDrive ? null : d.Driver ?? d.Aboard ?? "") : null;
+
+    /// <summary>The words someone else driving goes by: their name, or "someone else".</summary>
+    static string Who(string? driver) => driver is { Length: > 0 } n ? n : "someone else";
 
     // --- the tick ------------------------------------------------------------------------------------------------------
 
@@ -379,7 +402,7 @@ public sealed class RouteRecorder
         _satAt = now;
         _satFrom = Global(b);
         _seat = b.SeatName;
-        (_drive, _droveThisSit) = (new DriveSamples(), false);
+        (_drive, _droveThisSit, _keepAs, _keptSaid) = (new DriveSamples(), false, null, false);
         if (_seat is { Length: > 0 } name)
         {
             _steps.Add(new Step(Kind.Sit, b.Region, b.RegionName, b.Pos, name));
@@ -390,12 +413,17 @@ public sealed class RouteRecorder
 
     void StoodUp(WalkMode.Body b, long now)
     {
+        var samples = _drive;
         CloseDrive();
         _seated = false;
-        int secs = (int)((now - _satAt) / 1000);
+        int secs = Math.Max(1, (int)((now - _satAt) / 1000));
         bool ride = !_droveThisSit && Vector2.Distance(_satFrom, Global(b)) > 5;
+        // (how long she sat, should a drive someone else drove be kept as a ride after all)
+        if (_droveThisSit && _steps[^1] is { Kind: Kind.Drive, Driver: not null } ridden) _steps[^1] = ridden with { Secs = secs };
         _droveThisSit = false;
-        _steps.Add(new Step(Kind.Stand, b.Region, b.RegionName, b.Pos, _seat, ride ? Math.Max(1, secs) : 0));
+        // a ride keeps its way too, so //record drive can keep it as a drive after all (not on rails or a throttle)
+        var way = ride && samples is { Raw.Count: >= 2, Along: >= 5 } s && s.OwnWay * 4 < s.Moves ? DriveTrack.FromSamples(s.Raw) : null;
+        _steps.Add(new Step(Kind.Stand, b.Region, b.RegionName, b.Pos, _seat, ride ? secs : 0, Track: way, Driver: way != null ? samples!.Driver ?? samples.Aboard : null));
         _walk.PointCue($"Step {CountSteps()}: standing up.");
         Restart(b);
     }
@@ -425,21 +453,104 @@ public sealed class RouteRecorder
             {
                 d.Moves++;
                 if (_walk.SeatDriven) d.Driven++;
+                else
+                {
+                    if (_walk.SeatRunsItsOwnWay) d.OwnWay++;
+                    var (driver, aboard) = _walk.WhoDrives(b);
+                    if (driver != null) { d.Ridden++; d.Driver = driver; }
+                    d.Aboard = aboard ?? d.Aboard;
+                }
                 d.Along += moved;
             }
             d.RejectSince = 0;
         }
-        d.Raw.Add(new DriveTrack.Sample(now, x, y, _walk.Airborne, b.Pos.Z));
+        var behind = _walk.HeldBehind;
+        if (behind != null) _heldBehind = behind;
+        d.Raw.Add(new DriveTrack.Sample(now, x, y, _walk.Airborne, b.Pos.Z, behind != null));
         d.Reach = Math.Max(d.Reach, Math.Sqrt((x - d.Raw[0].X) * (x - d.Raw[0].X) + (y - d.Raw[0].Y) * (y - d.Raw[0].Y)));
         d.Last = b;
+        // a ride not hers to drive: what it's kept as, said once it's gone a way (unless she's said already, or it runs on
+        // rails or a throttle, where a ride is all it can be, as before)
+        if (!_keptSaid && d.Along >= TellRide && d.Driven * 2 < d.Moves)
+        {
+            _keptSaid = true;
+            if (_keepAs == null && d.OwnWay * 4 < d.Moves) _walk.LeftOut(KeptWords(d.IsRidden(null), d.Driver, d.Aboard));
+        }
     }
 
-    /// <summary>The drive so far as a step, when it was one: over 5 m, the seat hers to drive for most of its moves.</summary>
-    Step? DriveStep()
+    /// <summary>What the ride she's on is kept as, said as it goes (with how to have it the other way).</summary>
+    string KeptWords(bool drive, string? driver, string? aboard)
     {
-        if (_drive is not { IsDrive: true } d) return null;
-        return DriveTrack.FromSamples(d.Raw) is { } track ? new Step(Kind.Drive, d.Last.Region, d.Last.RegionName, d.Last.Pos, _seat, Track: track) : null;
+        var seat = _seat ?? "it";
+        if (drive)
+            return $"{(driver != null ? $"{driver} is driving, so this" : "This")} ride is recorded as a drive, for you to drive yourself on your own vehicle. "
+                + "//record ride keeps it as a ride instead.";
+        var played = _seat != null ? $"played, the route sits on {seat} and waits as long as the ride" : "played, the route waits as long as the ride";
+        return aboard != null
+            ? $"This ride is recorded as a ride: {played}. If {aboard} is driving it, //record drive keeps it as a drive instead, for you to drive yourself."
+            : $"This ride is recorded as a ride: {played}. //record drive keeps it as a drive instead, for you to drive yourself.";
     }
+
+    /// <summary>The ride she's on (standing, the last) is recorded as a drive: what World's menu item turns over.</summary>
+    public bool RecordedAsDrive
+    {
+        get
+        {
+            if (_seated) return _keepAs ?? (_drive is { } d && (d.IsDrive || d.IsRidden(null)));
+            int stand = _steps.FindLastIndex(s => s.Kind == Kind.Stand);
+            return stand > 0 && _steps[stand - 1].Kind == Kind.Drive;
+        }
+    }
+
+    /// <summary>`//record drive` (or `ride`): the ride she's on kept as a drive she can drive herself on her own vehicle,
+    /// or as a ride; standing, the last ride in the route, or the last drive someone else drove, as long as she hasn't sat
+    /// on anything since. The words to say.</summary>
+    public string KeepAs(bool drive)
+    {
+        if (!On) return "Not recording a route.";
+        if (_seated)
+        {
+            if (_drive is { IsDrive: true } || _drive == null && _heldDrive is { Samples.IsDrive: true })
+                return drive ? "You're driving it, so it's recorded as a drive already." : "You're driving it, so it's recorded as a drive: a ride is for what someone else or its own script drives.";
+            if (drive && _walk.SeatRunsItsOwnWay)
+                return $"{_seat ?? "It"} runs on rails or a throttle, so it's recorded as a ride: a route's drive can't drive it.";
+            (_keepAs, _keptSaid) = (drive, true);
+            return drive
+                ? "This ride is recorded as a drive now, for you to drive yourself on your own vehicle. //record ride keeps it as a ride again."
+                : $"This ride is recorded as a ride now: {(_seat != null ? $"played, the route sits on {_seat} and waits as long as the ride" : "played, the route waits as long as the ride")}. //record drive keeps it as a drive again.";
+        }
+        // standing: the last seated stretch, when it's the last in the route
+        int sit = _steps.FindLastIndex(s => s.Kind == Kind.Sit);
+        int stand = _steps.FindLastIndex(s => s.Kind == Kind.Stand);
+        if (stand < 0 || sit > stand) return drive ? "There's no ride in the route to record as a drive." : "There's no drive in the route someone else drove.";
+        var st = _steps[stand];
+        if (drive)
+        {
+            if (st.Secs == 0 && stand > 0 && _steps[stand - 1] is { Kind: Kind.Drive } dv)
+                return dv.Driver != null ? "The last ride is recorded as a drive already." : "You drove the last one, so it's recorded as a drive already.";
+            if (st.Secs == 0 || st.Track == null)
+                return st.Secs == 0 ? "There's no ride in the route to record as a drive." : "The last ride ran on rails or a throttle, or went nowhere, so it can only be a ride.";
+            _steps[stand] = st with { Secs = 0, Track = null, Driver = null };
+            _steps.Insert(stand, new Step(Kind.Drive, st.Region, st.RegionName, st.Pos, st.Text, st.Secs, Track: st.Track, Driver: st.Driver ?? ""));
+            return $"The last ride, on {st.Text ?? "its seat"}, is recorded as a drive now, {DriveTrack.LengthWords(st.Track.Length)}, for you to drive yourself on your own vehicle. //record ride keeps it as a ride again.";
+        }
+        if (stand == 0 || _steps[stand - 1] is not { Kind: Kind.Drive } d)
+            return st.Secs > 0 ? "The last ride is recorded as a ride already." : "There's no drive in the route someone else drove.";
+        if (d.Driver == null) return "You drove the last one yourself, so it's recorded as a drive: a ride is for what someone else or its own script drives.";
+        _steps.RemoveAt(stand - 1);
+        _steps[stand - 1] = st with { Secs = Math.Max(1, d.Secs > 0 ? d.Secs : (int)Math.Round(d.Track!.Secs)), Track = d.Track, Driver = d.Driver };
+        return $"The last drive, on {st.Text ?? "its seat"}, is recorded as a ride now: played, the route waits as long as the ride. //record drive keeps it as a drive again.";
+    }
+
+    /// <summary>The drive so far as a step, when it was one: over 5 m, the seat hers to drive for most of its moves, or a
+    /// ride kept as a drive (DriveSamples.IsRidden), with who drove it.</summary>
+    Step? DriveStep() => _drive is { } d && DriveOf(d) is ({ } raw, var driver)
+        ? DriveTrack.FromSamples(raw) is { } track ? new Step(Kind.Drive, d.Last.Region, d.Last.RegionName, d.Last.Pos, _seat, Track: track, Driver: driver) : null
+        : null;
+
+    /// <summary>The samples of what she's on, when they're kept as a drive, and who drove it (null: she did).</summary>
+    (IReadOnlyList<DriveTrack.Sample> Raw, string? Driver)? DriveOf(DriveSamples d) =>
+        d.IsDrive ? (d.Raw, null) : d.IsRidden(_keepAs) ? (d.Raw, d.Driver ?? d.Aboard ?? "") : null;
 
     /// <summary>The route's lines as a save would write them, worked out later on any thread from what's kept now: the
     /// drive so far is simplified there (an hour of samples took 40-90 ms on a quick PC, too long for the window's thread
@@ -447,10 +558,10 @@ public sealed class RouteRecorder
     public Func<List<string>> LinesLater()
     {
         var steps = _steps.ToList();
-        if (_drive is not { IsDrive: true } d) return () => LinesOf(steps);
-        var (raw, last, seat) = (d.Raw.ToArray(), d.Last, _seat);
+        if (_drive is not { } d || DriveOf(d) is not ({ } samples, var driver)) return () => LinesOf(steps);
+        var (raw, last, seat) = (samples.ToArray(), d.Last, _seat);
         return () => LinesOf(DriveTrack.FromSamples(raw) is { } track
-            ? [.. steps, new Step(Kind.Drive, last.Region, last.RegionName, last.Pos, seat, Track: track)] : steps);
+            ? [.. steps, new Step(Kind.Drive, last.Region, last.RegionName, last.Pos, seat, Track: track, Driver: driver)] : steps);
     }
 
     /// <summary>The drive being recorded ends here (standing up, a pause): kept as a step when it was one (returned).</summary>
@@ -461,9 +572,14 @@ public sealed class RouteRecorder
         if (step == null) return null;
         _steps.Add(step);
         _droveThisSit = true;
-        _walk.PointCue($"Step {CountSteps()}: the drive, {DriveTrack.LengthWords(step.Track!.Length)}.");
+        _walk.PointCue($"Step {CountSteps()}: {Words(step)}.");
         return step;
     }
+
+    /// <summary>Stops left out of the route's drives as they were recorded (waited behind the one she drove after), and
+    /// whom behind (the last).</summary>
+    public (int Stops, string? Behind) StopsLeftOut(IReadOnlyList<Step> steps) =>
+        (steps.Where(s => s.Kind == Kind.Drive).Sum(s => s.Track!.StopsLeftOut), _heldBehind);
 
     /// <summary>The track since the last point starts again here.</summary>
     void Restart(WalkMode.Body b)
@@ -560,7 +676,10 @@ public sealed class RouteRecorder
 
     /// <summary>The route as a notecard's lines: a first line saying where it starts, then the steps (a drive still being
     /// recorded last, as it is so far: saved seated, the route ends with it).</summary>
-    public List<string> Lines() => LinesOf(DriveStep() is { } open ? [.. _steps, open] : _steps);
+    public List<string> Lines() => LinesOf(StepsToSave());
+
+    /// <summary>The steps as a save keeps them: a drive still being recorded last, as it is so far.</summary>
+    public List<Step> StepsToSave() => DriveStep() is { } open ? [.. _steps, open] : _steps.ToList();
 
     public static List<string> LinesOf(IReadOnlyList<Step> steps)
     {
@@ -593,6 +712,9 @@ public sealed class RouteRecorder
                         : $"//tp {Slurl(s.RegionName, s.Pos)}");
                     break;
                 case Kind.Sit:
+                    // a ride someone else drove, kept as a drive: said before it, for her to be on her own vehicle (the
+                    // //sit stays, so a route played seated goes straight to the drive, and played backwards sits again)
+                    if (DriveAfterSit(steps, i) is { Driver: not null } ridden) lines.Add(RiddenNote(s.Text, ridden.Driver));
                     lines.Add($"//sit {s.Text}");
                     break;
                 case Kind.Stand:
@@ -614,6 +736,8 @@ public sealed class RouteRecorder
                     lines.Add(s.Text!);
                     break;
                 case Kind.Drive:
+                    // (a ride kept as a drive on a seat with no name has no //sit to say it before)
+                    if (s.Driver != null && !SatBefore(steps, i)) lines.Add(RiddenNote(s.Text, s.Driver));
                     lines.Add(s.Track!.Line(frame));   // (in the frame of the step before; the step after in the one it ended in)
                     break;
             }
@@ -622,6 +746,33 @@ public sealed class RouteRecorder
         }
         return lines;
     }
+
+    /// <summary>The first drive after the sit at <paramref name="i"/>, before she stands or sits again; null if none.</summary>
+    static Step? DriveAfterSit(IReadOnlyList<Step> steps, int i)
+    {
+        for (int j = i + 1; j < steps.Count; j++)
+        {
+            if (steps[j].Kind == Kind.Drive) return steps[j];
+            if (steps[j].Kind is Kind.Sit or Kind.Stand) return null;
+        }
+        return null;
+    }
+
+    /// <summary>Whether the seated stretch the step at <paramref name="i"/> is in began with a sit the route has.</summary>
+    static bool SatBefore(IReadOnlyList<Step> steps, int i)
+    {
+        for (int j = i - 1; j >= 0; j--)
+        {
+            if (steps[j].Kind == Kind.Sit) return true;
+            if (steps[j].Kind == Kind.Stand) return false;
+        }
+        return false;
+    }
+
+    /// <summary>The note before a ride someone else drove, kept as a drive: read when the route is played (Commands reads
+    /// a line that isn't a command as a note), and to anyone reading the notecard.</summary>
+    static string RiddenNote(string? seat, string? driver) =>
+        $"Recorded riding on {seat ?? "a vehicle"}{(driver is { Length: > 0 } d ? $", {d} driving" : "")}: sit on your own vehicle, and the route drives it.";
 
     /// <summary>What a step was, for taking it back.</summary>
     public static string Words(Step s) => s.Kind switch
@@ -632,6 +783,7 @@ public sealed class RouteRecorder
         Kind.Stand => "standing up",
         Kind.Touch => $"touching {s.Text}",
         Kind.Wait => $"the wait of {WaitWords(s.Secs)}",
+        Kind.Drive when s.Driver != null => $"the drive {Who(s.Driver)} drove, {DriveTrack.LengthWords(s.Track!.Length)}",
         Kind.Drive => $"the drive, {DriveTrack.LengthWords(s.Track!.Length)}",
         _ => $"the note: {s.Text}",
     };
