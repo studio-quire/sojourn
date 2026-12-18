@@ -486,6 +486,8 @@ public sealed partial class WalkMode
         // (a route's drive and steering along the road go at a pace asked, not after someone)
         bool paced = route != null || road != null;
         bool guessing = c.Lost != null;
+        // a route's drive climbing steeply: the climb slows it (RouteClimbOver)
+        bool climbing = route != null && RouteClimb(c, route, now, me, b.Pos.Z, air) > DriveTrack.SlopeStop;
         c.UpFor = (int)(air || approach ? ConvoyGuardAsWas : ConvoyGuardAfter);
 
         // steered by the way it faces, not the way it's going: travel lags the wheel, and steering by it overshoots into a spin.
@@ -537,7 +539,13 @@ public sealed partial class WalkMode
             ConvoyLog(backing ? $"going backward at {-fwdSaid:0.0} m/s{moves}: Up to stop it" : $"no longer going backward, after {now - c.BackingSince} ms");
             c.BackingSince = backing ? now : 0;
             if (!backing) c.BackedAt = now;
+            if (backing && route is { StopAt: >= 0 } rs) { if (rs.RolledAt != rs.StopAt) (rs.RolledAt, rs.Rolled) = (rs.StopAt, 0); rs.Rolled++; }
         }
+        // going backward at a stop on the way a second time, or for a second: on a slope, where a vehicle let go rolls back,
+        // so the stop's left out and the drive goes on once Up's presses have stopped it, rather than rolling down a little
+        // more each time it's let go (a single short one is as likely a Down's kick into reverse, the stop kept)
+        if (backing && route is { StopAt: >= 0 } rb && (rb.Rolled >= 2 || now - c.BackingSince >= 1000))
+            RouteWaitEnded(rb, rb.Rolled >= 2 ? "going backward there again" : "going backward there for a second");
         if (backing && now - c.BackingSince > ConvoyBackingFor)
         {
             EndConvoy($"{b.SeatName ?? "The vehicle"} is going backward and Up didn't stop it, so I've let go of the keys.");
@@ -545,7 +553,7 @@ public sealed partial class WalkMode
         }
         // a route's drive: slowed where it's over the pace asked for by 1.5 m/s, not coming to a jump or in the air; driving
         // after someone, closing on them within the room to slow. Either, over a turn's pace by 2
-        bool mayBrake = !backing && !air && fwdLow > ConvoyBrakeFloor && now - c.BackedAt > ConvoyAfterBacking;
+        bool mayBrake = !backing && !air && !climbing && fwdLow > ConvoyBrakeFloor && now - c.BackedAt > ConvoyAfterBacking;
         bool slower = mayBrake && (paced
             ? !approach && (fwd > target + (road is { Stopping: true } ? 0.8f : 1.5f) || fwd > most + 2f)
             : closing > 1f && dist < c.Gap + room * 0.6f || fwd > most + 2f);
@@ -557,15 +565,18 @@ public sealed partial class WalkMode
         c.Back = due && ConvoyMayPress(c, fwdLow);
         if (due && !c.Back) c.HeldBack++;
         // Up: in the air as it was; a route's drive, while under the pace asked for (by 1.5 coming to a jump, so a small
-        // overshoot doesn't cost the jump its speed), not waiting out a stop; driving after someone, while further than the
-        // gap and the room to slow
+        // overshoot doesn't cost the jump its speed; by RouteClimbOverPace climbing steeply, which slows it by itself), not
+        // waiting out a stop; driving after someone, while further than the gap and the room to slow
         c.Fwd = air ? c.Fwd && !backing
-            : paced ? !backing && !waiting && (road == null || target >= 0.3f) && fwd < target + (approach ? 1.5f : 0.3f) && fwdHigh < most
+            : paced ? !backing && !waiting && (road == null || target >= 0.3f) && fwd < target + (approach ? 1.5f : climbing ? RouteClimbOverPace : 0.3f) && fwdHigh < most
             : !backing && dist > c.Gap + roomUp && fwdHigh < most;
         if (c.Back) ConvoyBrake(c, now, fwdSaid, fwdQuick);
         else if (backing && press) ConvoyPress(c, up: true, now);
         (c.LastMe, c.LastMeAt, c.Heading, c.LastPace) = (me, now, drive, fwd);
-        bool steering = !backing && !c.Disputed && !air && !waiting && (c.Fwd || speed > 0.5f || ground > 0.5f);
+        // (waiting at a stop, the wheel's left alone once it's slow: one come to at speed, past its point, is still steered
+        // while it brakes, or it goes straight on through a bend there, as her bike did off a jump's landing into one at
+        // 25 m/s, 15 m off the track in 2 s, 2026-12-17)
+        bool steering = !backing && !c.Disputed && !air && !(waiting && (route == null || ground < RouteWaitSteer)) && (c.Fwd || speed > 0.5f || ground > 0.5f);
         // the keys held for a share of each cycle, by how far off it is: a held key turns as far as the vehicle's script likes
         bool turning = steering && MathF.Abs(err) > ConvoyDeadband
             && now % ConvoySteerCycle < ConvoySteerCycle * Math.Clamp(MathF.Abs(err) / 0.5f, 0.3f, 1f);
@@ -578,8 +589,11 @@ public sealed partial class WalkMode
 
         // (not while the keys read as untaken: that has its own end, and a vehicle not driven doesn't move). By its moves
         // over 2 s where it has them: against a table on 2026-11-11 the word read 0.5 to 0.8 m/s now and then, each
-        // starting the 6 s again, and Up was held 34 s
-        if (c.Fwd && (SeatSpeed(2000) ?? speed) < 0.3f && c.KeysLostSince == 0)
+        // starting the 6 s again, and Up was held 34 s. A route's drive under 0.6 m/s that hasn't got on along its track
+        // for a while counts too (RouteGotOn): pressed against a wall on a slope, the test's kart slid along it at about
+        // 0.3 m/s, its moves reading either side of 0.3, and Up and the turn were held into it 20 to 35 s (2026-12-17)
+        float crawl = SeatSpeed(2000) ?? speed;
+        if (c.Fwd && (crawl < 0.3f || route != null && crawl < 0.6f && now - route.GotOnAt > RouteGotOnFor) && c.KeysLostSince == 0)
         {
             if (c.StuckSince == 0) c.StuckSince = now;
             else if (now - c.StuckSince > ConvoyStuckAfter) { EndConvoy($"{b.SeatName ?? "The vehicle"} isn't moving, so I've let go of the keys."); return; }

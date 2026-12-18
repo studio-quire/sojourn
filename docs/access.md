@@ -2854,14 +2854,31 @@ partner had led (made so she could catch up) be edited out, and is that safe; an
 behind him work, or must she follow. Told her (#771): a stop is a `,wN` on a point of the `//drive` line, safe to delete
 alone, but one line of 2,747 points by screen reader isn't practical, and a way for the app to do it is being looked at;
 a ride on a seat someone else drives is kept as a ride today (sit, wait as long as it took, stand), so she must drive,
-and keeping such a ride as a drive to drive herself is possible and being looked at. Both went to an agent.
+and keeping such a ride as a drive to drive herself is possible and being looked at. Both built by an agent (Claude
+Opus 5.5; `docs/access-app.md` > Recording a route): a route notecard's "Copy the route without its stops" (its stops'
+slowing lifted, capped through bends by the track's own bends), stops made waiting behind the one she drives after
+left out as they're recorded (said at the save), and a ride someone else aboard drives kept as a drive she drives on
+her own vehicle (said once it's gone 20 m; `//record drive` and `//record ride` switch it). Not known on Second Life:
+whether the region names the part a passenger sits on or the root (the vehicle's owner aboard covers her partner's bike
+either way).
 - `tester-20261217T181559-ff385f` (sent 13:15), her note: driving the route, an incline the vehicle "would not see", moved
   up it by hand. Read (Claude Opus 5.5) with `tools/ridelog.py`: "Sanctuary Oasis full route", one `//drive` of 2,747
   points, 52.9 km, about 67 minutes as recorded, played 11:58 to 13:15 in seven goes. At 22,160 m along a jump landed on
   a piece climbing south, and the track's recorded stop just there (3 s) left the keys free: the bike rolled back down,
   Up didn't stop it, and the drive let go. Three resumes then said the track was 17 m above her (most likely the jump's
   arc overhead taken as the nearest pass), so she drove up by hand. Also: wide by 12 m at 8,290 m, "Stuck" at 31.6 km.
-  Went to an agent with the rest of the ride.
+  Read through by an agent (Claude Opus 5.5): the recording itself had stood 3 s on the ramp, rolled about 13 m back
+  down and come up again, and the replay's Down for that stop stopped the bike on a slope of about 1 in 4, where Up's
+  short presses couldn't hold it; the resume's last step could take any pass, the jump's arc among them. The wide run at
+  8,290 m was a stop recorded just past a landing at 25 m/s, its wait begun 8 m on with the wheel left alone; the four
+  "The route stopped." were her Page Up and Down changing gear while the drive held no key; "Stuck" worked as built.
+  Not ours: after a stop her bike drops itself to gear 1, which the drive can't change (12:44-12:47 at 7.8 m/s where
+  15-21 was asked, until she shifted up). Fixed (`docs/access-app.md` > A drive): a way back the recording rolled that
+  retraces its way is cut from the played track; no stop on a slope over 1 in 7; no Down on a steep climb, Up held to 4
+  m/s over the pace; backward at a stop ends its wait; a start or resume takes only the track at her level (else says
+  where it is); it steers while braking into a stop; Page Up and Down go to the vehicle while a drive holds its keys;
+  `//route skip` at a drive's stop skips only the wait. The drive step 109 of 109 on the local grid; her sky track
+  itself can't be run here, so a log over that ramp is wanted.
 - `tester-20261217T184238-b980fb` (sent 13:42), her note: her club route went off the wrong way again. Read (Claude Opus
   5.5): from home (Concinna) it walked on through its points to step 46 (256.5,97.3,41.9 in Berbera's metres, the
   older recorder's edge point, with a height), as last night: within 0.4 m of it, the region didn't cross her, and the
@@ -2874,6 +2891,8 @@ and keeping such a ride as a drive to drive herself is possible and being looked
   top in another region reads its lines in the region its first line names (teleporting to its start when that's
   not in view), a point not reached where she's at a later one already goes on from that one (a resume too), and the
   older recorder's edge point is done near it without the crossing when the next point is past the border too.
+  `route_crossing` checks the first two on the local grid (51 of 51). In 0.1.0.1560 (package check 55 of 55), sent to
+  her (#772) with the drive's items said to be still in work; her friend told of its screen fix (#195).
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 

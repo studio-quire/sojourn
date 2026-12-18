@@ -23,8 +23,9 @@ public sealed class DriveTrack
     /// it stood still there (seconds; 0: it didn't), and how high (null: a track kept without heights).</summary>
     public readonly record struct Point(double X, double Y, float V, bool Air = false, int Wait = 0, float? Z = null);
 
-    /// <summary>The seat as the region placed it while recording: when, where (the grid's metres), in the air, how high.</summary>
-    public readonly record struct Sample(long T, double X, double Y, bool Air, float Z);
+    /// <summary>The seat as the region placed it while recording: when, where (the grid's metres), in the air, how high;
+    /// Held, driving after someone close ahead (a stop made then was waited behind them, and isn't kept as one).</summary>
+    public readonly record struct Sample(long T, double X, double Y, bool Air, float Z, bool Held = false);
 
     public readonly IReadOnlyList<Point> Points;
     /// <summary>How far along the track each point is, metres.</summary>
@@ -32,6 +33,8 @@ public sealed class DriveTrack
     public float Length => S[^1];
     /// <summary>About how long the drive took as recorded, stops included, seconds.</summary>
     public readonly double Secs;
+    /// <summary>Stops left out as it was recorded: waited behind the one she was driving after (FromSamples).</summary>
+    public int StopsLeftOut { get; init; }
 
     const float Tolerance = 0.5f;       // the line strays no more than this from where it went, metres
     const float SpeedWeight = 0.6f;     // a metre a second counts as this many metres: about 0.8 m/s of speed within the tolerance
@@ -140,13 +143,20 @@ public sealed class DriveTrack
 
         var wait = new int[n];
         var drop = new bool[n];
+        var theirs = new bool[n];   // a stop waited behind the one she drove after: kept as a point, no wait, lifted below
         for (int a = 0; a < n;)
         {
             int b = a;
             while (b + 1 < n && Dist(raw[a].X, raw[a].Y, raw[b + 1].X, raw[b + 1].Y) < StillWithin) b++;
             if (b > a && raw[b].T - raw[a].T >= StillFor)
             {
-                if (a > 0 && b < n - 1) wait[a] = (int)Math.Min(RouteRecorder.MaxWait, Math.Round((raw[b].T - raw[a].T) / 1000.0));
+                int held = 0;
+                for (int i = a; i <= b; i++) if (raw[i].Held) held++;
+                if (a > 0 && b < n - 1)
+                {
+                    if (held * 2 > b - a + 1) theirs[a] = true;
+                    else wait[a] = (int)Math.Min(RouteRecorder.MaxWait, Math.Round((raw[b].T - raw[a].T) / 1000.0));
+                }
                 v[a] = 0;
                 for (int i = a + 1; i <= b; i++) drop[i] = true;
                 a = b + 1;
@@ -162,7 +172,7 @@ public sealed class DriveTrack
         for (int i = 1; i <= last; i++)
         {
             if (drop[i]) continue;
-            if (wait[i] > 0) forced[i] = true;
+            if (wait[i] > 0 || theirs[i]) forced[i] = true;
             if (raw[i].Air != raw[i - 1].Air) { forced[i] = true; if (!drop[i - 1]) forced[i - 1] = true; }
         }
         var idx = Enumerable.Range(0, last + 1).Where(i => !drop[i]).ToList();
@@ -186,8 +196,133 @@ public sealed class DriveTrack
             }
             if (kept.Count > MostPoints && tol < MostTolerance) continue;
             var points = kept.Select(i => new Point(raw[i].X, raw[i].Y, MathF.Round(v[i], 1), raw[i].Air, wait[i], raw[i].Z)).ToList();
-            return new DriveTrack(points);
+            var left = Enumerable.Range(0, kept.Count).Where(k => theirs[kept[k]]).ToList();
+            return new DriveTrack(left.Count > 0 ? Lifted(points, left) : points) { StopsLeftOut = left.Count };
         }
+    }
+
+    // --- stops taken out ---------------------------------------------------------------------------------------------
+    // A stop made only because of the one she drove after (they stopped, so she did, behind them), or one she takes out of a
+    // route she has (her partner stopped often while leading her, 2026-12-17, so she could catch up): no wait there, and
+    // the pace isn't left to dip to a crawl where it was. The slowing to it and the setting off from it are lifted to the
+    // slower of the paces either side, but never faster round a bend than this track went round bends about as sharp
+    // elsewhere (a quarter of those it took slower), so a stop at a turn still slows for the turn.
+
+    const float DipReach = 200f;    // a stop's slowing and setting off looked for this far each side of it
+    const float DipSlack = 0.3f;    // ... as far as the pace keeps rising going away from it, within this
+    const float BendOver = 15f;     // a bend: how far the way turns over this far each side of a point
+    const double BendFrom = 20 * Math.PI / 180;   // under this, no bend to slow for
+    const float BendAlike = 0.8f;   // bends this sharp of it or sharper are its like
+    const int BendSeen = 3;         // fewer bends alike than this elsewhere: kept as recorded there
+
+    /// <summary>The track with no stops on the way (none at all: itself): the count taken out and their seconds of
+    /// waiting.</summary>
+    public (DriveTrack Track, int Stops, int Secs) WithoutStops()
+    {
+        var stops = Enumerable.Range(0, Points.Count).Where(i => Points[i].Wait > 0).ToList();
+        if (stops.Count == 0) return (this, 0, 0);
+        return (new DriveTrack(Lifted(Points, stops)), stops.Count, stops.Sum(i => Points[i].Wait));
+    }
+
+    /// <summary>A route's lines with the stops taken out of every `//drive` (each rewritten in its own frame, its words
+    /// worked out again; every other line as it was): how many drives, stops and seconds of waiting went, and the drives'
+    /// time without them.</summary>
+    public static (List<string> Lines, int Drives, int Stops, int Secs, double DriveSecs) WithoutStops(IReadOnlyList<string> lines)
+    {
+        var o = new List<string>(lines.Count);
+        int drives = 0, stops = 0, secs = 0;
+        double driveSecs = 0;
+        foreach (var line in lines)
+        {
+            var t = line.Trim();
+            var words = t.StartsWith("//") ? t[2..].TrimStart('/').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) : [];
+            if (words.Length == 0 || !words[0].TrimEnd(':').Equals("drive", StringComparison.OrdinalIgnoreCase) || Parse(words.Skip(1), 0) is not { } track)
+            {
+                o.Add(line);
+                continue;
+            }
+            drives++;
+            var (without, n, s) = track.WithoutStops();
+            o.Add(n > 0 ? without.Line(0) : line);
+            (stops, secs, driveSecs) = (stops + n, secs + s, driveSecs + without.Secs);
+        }
+        return (o, drives, stops, secs, driveSecs);
+    }
+
+    /// <summary>The points with the stops at <paramref name="stops"/> (indices) taken out: no wait, and each one's dip
+    /// lifted (above). A dip is found for every stop, the others' too (a wait, or standing still), so none of them counts
+    /// as how fast the track takes a bend.</summary>
+    static List<Point> Lifted(IReadOnlyList<Point> pts, IReadOnlyCollection<int> stops)
+    {
+        int n = pts.Count;
+        var o = pts.ToList();
+        if (n < 3) return o;
+        var s = new float[n];
+        for (int i = 1; i < n; i++) s[i] = s[i - 1] + (float)Dist(pts[i - 1].X, pts[i - 1].Y, pts[i].X, pts[i].Y);
+        var v = pts.Select(p => p.V).ToArray();
+        var lift = stops.ToHashSet();
+
+        // each stop's dip: back from it as far as the pace keeps rising, and on from it the same; its pace, the slower side's
+        // (a side that ran into the track's start or end isn't one: it set off or came to a stand there)
+        var dips = new List<(int From, int To, float? Pace, bool Lift)>();
+        var inDip = new bool[n];
+        for (int k = 1; k < n - 1; k++)
+        {
+            bool here = lift.Contains(k);
+            if (!here && pts[k].Wait == 0 && pts[k].V >= 0.5f) continue;
+            int l = k, r = k;
+            while (l > 0 && !pts[l - 1].Air && s[k] - s[l - 1] <= DipReach && v[l - 1] >= v[l] - DipSlack) l--;
+            while (r < n - 1 && !pts[r + 1].Air && s[r + 1] - s[k] <= DipReach && v[r + 1] >= v[r] - DipSlack) r++;
+            float? left = l > 0 ? v[l] : null, right = r < n - 1 ? v[r] : null;
+            float? pace = left is { } a && right is { } b ? MathF.Min(a, b) : left ?? right;
+            // (the points between its shoulders, and the stop itself whatever: a landing just before it ends the look back)
+            int from = Math.Min(l + 1, k), to = Math.Max(r - 1, k);
+            dips.Add((from, to, pace, here));
+            for (int i = from; i <= to; i++) inDip[i] = true;
+        }
+
+        // how far the way turns about each point, and what the track went round bends at, away from any stop
+        var bend = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            var (ax, ay) = At(pts, s, s[i] - BendOver);
+            var (cx, cy) = At(pts, s, s[i] + BendOver);
+            double h1 = Math.Atan2(pts[i].Y - ay, pts[i].X - ax), h2 = Math.Atan2(cy - pts[i].Y, cx - pts[i].X);
+            bool both = Dist(ax, ay, pts[i].X, pts[i].Y) > 1 && Dist(cx, cy, pts[i].X, pts[i].Y) > 1;
+            bend[i] = both ? Math.Abs(Math.IEEERemainder(h2 - h1, 2 * Math.PI)) : 0;
+        }
+        var taken = Enumerable.Range(0, n).Where(i => !inDip[i] && !pts[i].Air && pts[i].Wait == 0 && v[i] >= 1.5f && bend[i] >= BendFrom * BendAlike)
+            .Select(i => (Bend: bend[i], V: v[i])).ToList();
+        float Cap(int i)
+        {
+            if (bend[i] < BendFrom) return float.MaxValue;
+            var alike = taken.Where(t => t.Bend >= bend[i] * BendAlike).Select(t => t.V).OrderBy(x => x).ToList();
+            return alike.Count >= BendSeen ? alike[alike.Count / 4] : 0;   // (0: as recorded)
+        }
+
+        foreach (var (from, to0, pace, here) in dips)
+        {
+            if (!here || pace is not { } p) continue;
+            for (int i = from; i <= to0; i++)
+            {
+                float to = MathF.Round(MathF.Min(p, Cap(i)), 1);
+                if (to > o[i].V) o[i] = o[i] with { V = to };
+            }
+        }
+        foreach (int k in lift) if (k >= 0 && k < n) o[k] = o[k] with { Wait = 0 };
+        return o;
+    }
+
+    /// <summary>Where along the points' line <paramref name="along"/> metres is (clamped to its ends).</summary>
+    static (double X, double Y) At(IReadOnlyList<Point> pts, float[] s, float along)
+    {
+        if (along <= 0) return (pts[0].X, pts[0].Y);
+        if (along >= s[^1]) return (pts[^1].X, pts[^1].Y);
+        int lo = 0, hi = s.Length - 1;
+        while (hi - lo > 1) { int mid = (lo + hi) / 2; if (s[mid] <= along) lo = mid; else hi = mid; }
+        float len = s[hi] - s[lo];
+        double t = len > 1e-3f ? (along - s[lo]) / len : 0;
+        return (pts[lo].X + (pts[hi].X - pts[lo].X) * t, pts[lo].Y + (pts[hi].Y - pts[lo].Y) * t);
     }
 
     /// <summary>Douglas-Peucker between each two forced points over the samples left (idx), in metres with speed counted
@@ -236,4 +371,155 @@ public sealed class DriveTrack
     }
 
     static double Dist(double ax, double ay, double bx, double by) => Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by));
+    static double Dist(Point a, Point b) => Dist(a.X, a.Y, b.X, b.Y);
+
+    // --- as played -----------------------------------------------------------------------------------------------------
+
+    const double TurnsBackCos = -0.5;   // the way on over 120 degrees from the way it came ...
+    const float TurnsBackPace = 3f;     // ... at a stop or no faster than this: it went back
+    const double Retrace = 3;           // the way back within this of the way it came, and on again within this of where it turned back
+    const float BackAtMost = 60f, OnAgainWithin = 100f;
+    /// <summary>A stop on a grade steeper than this (rise over run, either way) isn't made, ...</summary>
+    public const double SlopeStop = 0.15;
+    const float SlopeSpan = 10f, SlopeSpanLeast = 8f;   // ... the grade over this either side of it, on the ground, at least the least in all
+
+    /// <summary>The track as a drive plays it (WalkMode.Replay.cs), with what was changed, for the log:
+    /// - where it went back the way it came and then on again past where it turned back (by her replay's log, her bike
+    ///   landed a jump on a ramp, stood 3 s, went about 13 m back down it and came up again, 2026-12-17), it goes straight on from
+    ///   where it turned back: a replay never drives backward, so it would have turned round to drive down the ramp. Only a way
+    ///   back that retraces the way it came (in plan) and a way on that comes back past where it turned: a three-point
+    ///   turn or a tight hairpin is played as before, turned round forward;
+    /// - a stop recorded on a slope steeper than SlopeStop (by the track's heights, whole metres, over about 10 m either
+    ///   side) isn't made: a vehicle let go there rolls back (her bike, on that ramp, at 1.8 m/s with Up pressed, till
+    ///   the drive let go), and one stopped on a steep climb can't always set off again. Its slowing to it and setting off from it are lifted, as a copy without its stops
+    ///   lifts them (Lifted).</summary>
+    public DriveTrack Played(out List<string> changes)
+    {
+        changes = new();
+        var pts = Points.ToList();
+        for (int i = 1; i + 1 < pts.Count; i++)
+        {
+            if (!TurnsBack(pts, i)) continue;
+            var s = AlongOf(pts);
+            int j = i + 1;
+            while (j + 1 < pts.Count && s[j] - s[i] <= BackAtMost && !TurnsBack(pts, j)) j++;
+            if (j + 1 >= pts.Count || s[j] - s[i] > BackAtMost || !Retraces(pts, s, i, j)) continue;
+            // on again: the first place after it turned forward as far from there as where it turned back was
+            double far = Dist(pts[i], pts[j]);
+            int k = j + 1;
+            while (k < pts.Count && s[k] - s[j] <= OnAgainWithin && Dist(pts[k], pts[j]) < far) k++;
+            if (k >= pts.Count || s[k] - s[j] > OnAgainWithin) continue;
+            var again = OnSegment(pts[k - 1], pts[k], pts[j], far);
+            if (Dist(again, pts[i]) > Retrace || pts.Skip(i).Take(k - i + 1).Any(p => p.Air)) continue;
+            double left = s[k] - s[i] - Dist(pts[k], pts[i]);
+            pts.RemoveRange(i + 1, k - 1 - i);
+            if (Dist(again, pts[i]) > 0.5) pts.Insert(i + 1, again);
+            changes.Add(string.Create(CultureInfo.InvariantCulture, $"went back the way it came at {s[i]:0} m along, {s[j] - s[i]:0} m, then on again: {left:0} m left out"));
+        }
+        var at = AlongOf(pts);
+        var sloped = new List<int>();
+        var said = new List<string>();
+        for (int i = 1; i + 1 < pts.Count; i++)
+        {
+            if (pts[i].Wait <= 0 || Grade(pts, at, i) is not { } g || Math.Abs(g) <= SlopeStop) continue;
+            sloped.Add(i);
+            said.Add(string.Create(CultureInfo.InvariantCulture, $"{pts[i].Wait} s at {at[i]:0} m along ({g * 100:0}%)"));
+        }
+        if (sloped.Count > 0)
+        {
+            pts = Lifted(pts, sloped);
+            changes.Add($"{sloped.Count} {(sloped.Count == 1 ? "stop" : "stops")} on a slope not made: {string.Join(", ", said)}");
+        }
+        return changes.Count == 0 ? this : new DriveTrack(pts);
+    }
+
+    static float[] AlongOf(List<Point> pts)
+    {
+        var s = new float[pts.Count];
+        for (int i = 1; i < pts.Count; i++) s[i] = s[i - 1] + (float)Dist(pts[i - 1], pts[i]);
+        return s;
+    }
+
+    /// <summary>The way on from point i turns back on the way it came there (the ways in and out each from a point a metre
+    /// or more off), on the ground, at a stop or slowly.</summary>
+    static bool TurnsBack(List<Point> pts, int i)
+    {
+        var p = pts[i];
+        if (p.Air || p.Wait <= 0 && p.V > TurnsBackPace) return false;
+        int a = i - 1, b = i + 1;
+        while (a > 0 && Dist(pts[a], p) < 1) a--;
+        while (b < pts.Count - 1 && Dist(pts[b], p) < 1) b++;
+        double ix = p.X - pts[a].X, iy = p.Y - pts[a].Y, ox = pts[b].X - p.X, oy = pts[b].Y - p.Y;
+        double li = Math.Sqrt(ix * ix + iy * iy), lo = Math.Sqrt(ox * ox + oy * oy);
+        return li >= 1 && lo >= 1 && (ix * ox + iy * oy) / (li * lo) < TurnsBackCos;
+    }
+
+    /// <summary>The way from point i back to j (its points and the middles between) lies along the way it came to i, within
+    /// Retrace in plan (the way it came over as far as the way back went and 10 m more: a jump's arc counts, as the way back
+    /// from a landing passes under it).</summary>
+    static bool Retraces(List<Point> pts, float[] s, int i, int j)
+    {
+        float from = s[i] - (s[j] - s[i]) - 10;
+        int first = i;
+        while (first > 0 && s[first - 1] >= from) first--;
+        if (first > 0) first--;
+        bool Near(double x, double y)
+        {
+            for (int m = first; m < i; m++)
+                if (FromLine(x, y, pts[m], pts[m + 1]) <= Retrace) return true;
+            return false;
+        }
+        for (int m = i + 1; m <= j; m++)
+            if (!Near(pts[m].X, pts[m].Y) || !Near((pts[m - 1].X + pts[m].X) / 2, (pts[m - 1].Y + pts[m].Y) / 2)) return false;
+        return true;
+    }
+
+    static double FromLine(double x, double y, Point a, Point b)
+    {
+        double abx = b.X - a.X, aby = b.Y - a.Y, len2 = abx * abx + aby * aby;
+        double t = len2 < 1e-9 ? 0 : Math.Clamp(((x - a.X) * abx + (y - a.Y) * aby) / len2, 0, 1);
+        return Dist(x, y, a.X + abx * t, a.Y + aby * t);
+    }
+
+    /// <summary>The place between a and b (b at least <paramref name="far"/> from c, a nearer) that's that far from c, with
+    /// the pace and height there.</summary>
+    static Point OnSegment(Point a, Point b, Point c, double far)
+    {
+        double lo = 0, hi = 1;
+        for (int n = 0; n < 40; n++)
+        {
+            double mid = (lo + hi) / 2;
+            if (Dist(a.X + (b.X - a.X) * mid, a.Y + (b.Y - a.Y) * mid, c.X, c.Y) < far) lo = mid; else hi = mid;
+        }
+        double t = hi;
+        float? z = a.Z is { } za && b.Z is { } zb ? MathF.Round(za + (zb - za) * (float)t) : b.Z;
+        return new Point(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.V + (b.V - a.V) * (float)t, false, 0, z);
+    }
+
+    /// <summary>The track's grade at point i (rise over run, below 0 going down) from its heights over SlopeSpan either
+    /// side on the ground (not into a jump's arc); null without heights or with under SlopeSpanLeast of ground.</summary>
+    static double? Grade(List<Point> pts, float[] s, int i)
+    {
+        if (pts[i].Z is null) return null;
+        (double S, double Z)? End(int dir)
+        {
+            (double S, double Z)? end = null;
+            for (int m = i; m + dir >= 0 && m + dir < pts.Count; m += dir)
+            {
+                var (p, q) = (pts[m], pts[m + dir]);
+                if (q.Air || p.Z is not { } zp || q.Z is not { } zq) break;
+                float d = Math.Abs(s[m + dir] - s[i]);
+                if (d >= SlopeSpan)
+                {
+                    double t = (SlopeSpan - Math.Abs(s[m] - s[i])) / Math.Max(1e-3, Math.Abs(s[m + dir] - s[m]));
+                    return (s[i] + dir * SlopeSpan, zp + (zq - zp) * t);
+                }
+                end = (s[m + dir], zq);
+            }
+            return end;
+        }
+        var back = End(-1) ?? (s[i], pts[i].Z!.Value);
+        var on = End(+1) ?? (s[i], pts[i].Z!.Value);
+        return on.S - back.S >= SlopeSpanLeast ? (on.Z - back.Z) / (on.S - back.S) : null;
+    }
 }

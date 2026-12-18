@@ -225,9 +225,9 @@ public sealed partial class Commands
         ("tp", "//tp list | //tp N | //tp NAME | //tp Region/X/Y/Z | //tp SLURL", "teleport by landmark (Radegast Landmarks folder, else Landmarks), or to a place"),
         ("status", "//status [doing|region|parcel|location|health|money|time|music]", "what you're doing, where you are, your health where damage is on, your L$, the time in Second Life, the music playing"),
         ("route", "//route NOTECARD | //route (the lines on the clipboard) | //route back NOTECARD | //route back | //route stop | //route resume | //route skip",
-            "play a route: a notecard's (or the clipboard's) // lines one at a time, each walk finished before the next, other lines read as notes; back plays it backwards, from its end to its start, the way back; where a step doesn't get there the route pauses, resume tries that step again and skip goes on without it (skip while it plays leaves out the step it's on)"),
-        ("record", "//record | //record note WORDS | //record wait SECONDS | //record undo | //record pause | //record resume | //record save [NAME] | //record discard",
-            "record a route by walking it (R in walk mode): start, or while recording how it's going; a note here; a wait here, where the played route stands still that long; take back the last point, note or wait; pause recording, and go on (going on where you paused, the route waits there as long as you were paused); save it as a notecard in Routes; or throw it away"),
+            "play a route: a notecard's (or the clipboard's) // lines one at a time, each walk finished before the next, other lines read as notes; back plays it backwards, from its end to its start, the way back; where a step doesn't get there the route pauses, resume tries that step again and skip goes on without it (skip while it plays leaves out the step it's on; while a drive waits at one of its stops, only the wait)"),
+        ("record", "//record | //record note WORDS | //record wait SECONDS | //record undo | //record pause | //record resume | //record drive | //record ride | //record save [NAME] | //record discard",
+            "record a route by walking it (R in walk mode): start, or while recording how it's going; a note here; a wait here, where the played route stands still that long; take back the last point, note or wait; pause recording, and go on (going on where you paused, the route waits there as long as you were paused); record the ride you're on (or the last) as a drive for you to drive yourself on your own vehicle, or as a ride the route sits on and waits for (a ride someone else drives is a drive unless you say); save it as a notecard in Routes; or throw it away"),
         ("drive", "//drive POINTS",
             "drive the vehicle you're on along a recorded drive's track, at the pace it went: a route recorded while you drive writes this line, and //route plays it; an arrow key or Space takes the wheel"),
         ("pause", "//pause [SECONDS]", "wait (in a route: before its next line; 1 second unless said); while recording a route, //record wait SECONDS puts one in it"),
@@ -2639,7 +2639,13 @@ public sealed partial class Commands
         if (arg.Equals("resume", StringComparison.OrdinalIgnoreCase) || arg.Equals("again", StringComparison.OrdinalIgnoreCase))
         {
             // (playing, it isn't stopped: said so, as a walk's trouble can sound like the route's end)
-            if (_route != null) { _say($"Still playing {_playing ?? "a route"}. //route skip leaves out the step it's on; //route stop stops it."); return; }
+            if (_route != null)
+            {
+                _say(_driving && WalkMode?.AtRouteStop == true
+                    ? $"Still playing {_playing ?? "a route"}, waiting at one of the drive's stops. //route skip drives on without the wait; //route stop stops it."
+                    : $"Still playing {_playing ?? "a route"}. //route skip leaves out the step it's on; //route stop stops it.");
+                return;
+            }
             if (_routeAt is not { } at) { _say("No route to resume."); return; }
             await PlayAsync(at.Name, at.Lines, at.Next, at.Frame);
             return;
@@ -2894,6 +2900,9 @@ public sealed partial class Commands
     {
         if (_route is { } playing)
         {
+            // a drive at one of its stops on the way: only the wait goes, and it drives on (on her sky track's drive, most
+            // stops were where she waited for her partner, recorded behind him, 2026-12-17)
+            if (_driving && WalkMode?.SkipRouteWait() == true) { _say("Skipped the wait; driving on."); return; }
             _skipping = true;
             try { playing.Cancel(); StopWalking(); await _played; }
             finally { _skipping = false; }

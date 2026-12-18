@@ -969,7 +969,8 @@ other blind residents, where one step that keeps failing would stop a reader's w
 `//route next`) on a route paused or stopped goes on without the step it stands at, from where she is: "Skipped step
 4 of 9. Going on with step 5 from where you are.", then the step as usual. Typed while a route plays, it leaves out
 the step under way: a walk stops, a wait is cut short, a teleport under way can't be stopped and is left out once
-it's over; the route stops quietly and goes on as from a pause. Every pause and stop offers it beside resume ("Route
+it's over; the route stops quietly and goes on as from a pause. A drive waiting at one of its stops on the way loses only
+the wait and drives on ("Skipped the wait; driving on."; Recording a route > A drive > A stop on the way). Every pause and stop offers it beside resume ("Route
 paused at step 4 of 9: ... //route resume tries it again; //route skip goes on without it; //route stop ends it.",
 "Route stopped at step 4 of 9. //route resume does it again; //route skip goes on without it.", walking by hand's
 "Route stopped: you're walking by hand. //route resume goes on; //route skip goes on without the step it was on."),
@@ -1760,7 +1761,8 @@ last point, which at her 3 m gap at 11 m/s was 0.5 to 3 m ahead, so every half-m
 swung the keys; she felt her steering weave, and a point passed to one side was aimed back at). Where they are is as the
 beacon finds them, but an older copy in a region whose list leaves them out doesn't count, and a copy is carried on by the
 velocity it last reported for up to 1.5 s since its place last changed, as a viewer draws it (a region sends a moving
-avatar's place only now and then). Any arrow, Space or `//stop`, `//follow stop`, `//stand` or standing up ends it; so does
+avatar's place only now and then). Any arrow, Space or `//stop`, `//follow stop`, `//stand` or standing up ends it (Page
+Up and Page Down go to the vehicle, a gear on her motorbike, and the drive goes on); so does
 the vehicle not moving for 6 s with Up held (by where the seat goes over 2 s: against a table on 2026-11-11 the word read
 0.5-0.8 m/s now and then, each starting the 6 s again, and Up was held into it 34 s), them seen over 100 m from where they
 could have got to for 2 s on end (a tick without them, or her own crossing, starts the 2 s again; a teleport, most
@@ -2448,7 +2450,8 @@ What's kept, from where the avatar goes rather than the keys pressed, so any way
   the form SLurls are shared in, which `//tp` takes and Radegast's Control+G does) for another.
 - **Sitting and standing**: `//sit NAME` by the seat's name (a seat with none is said and left out), `//stand`; a seat
   that carried her over 5 m (a ride) writes a note and `//pause` lines as long as the ride took before `//stand`, so a
-  scripted ride replays. One she drove writes a `//drive` line instead, and a played route drives it (A drive, below).
+  scripted ride replays. One she drove writes a `//drive` line instead, and a played route drives it (A drive, below);
+  so does a ride someone else drives, for her to drive herself on her own vehicle (Riding with someone, below).
   Begun seated, the route starts with its `//sit`: its start is the seat's own place, which nobody standing beside the
   seat can walk onto. A seated crossing's moment before the region has sent her seat isn't standing up (a crossing
   whose seat came late wrote a `//stand` and a `//sit` mid-road until 2026-12-04).
@@ -2530,6 +2533,16 @@ the main PC. R while recording says it ("the last the drive you're on, 640 metre
 step ("Step 4: the drive, 640 metres."), and saved seated the route ends with it. A crossing's moment whose place comes
 in the frame of the region left (further than it could have gone) isn't kept until it has lasted 3 s.
 
+**Stops behind the one she drives after** (Claude Opus 5.5, 2026-12-17, after the blind tester's 52.9 km sky-track drive,
+recorded driving after her partner, played with each of his stops in it: he'd stopped often so she could catch up or
+take a turn, and "Waiting 43 seconds, as recorded." came at one): a stop she makes while driving after someone in sight
+within the gap kept and 15 m more (`WalkMode.HeldBehind`, for most of the stop's samples) is theirs, not hers, and isn't
+kept as a stop on the way: no `,wN`, and the pace isn't left to dip to a crawl there either. The slowing to it and the
+setting off from it are lifted as a copy without its stops lifts them (below). Her own stops (the wheel taken back, or
+the one ahead out of sight) stay. Saving says how many went ("Saved Bike route in Routes: 3 steps. //route Bike route
+plays it. Its drive leaves out the 4 stops where you waited behind Kestrel."). There's no word to keep them: played
+alone, the route has nobody to wait for.
+
 Pausing recording on a drive (2026-12-05, the evening dev session's call after a review): the drive so far is kept as a step,
 and going on within 5 m of where it paused, on the same seat, nothing kept meanwhile, takes that step back and carries
 the drive on as one, the pause taken out of its times, so it's neither a wait nor a stop on the way ("Recording paused,
@@ -2543,12 +2556,37 @@ Played (by `//route`, or the line typed), a drive is one step, said as it starts
 about 2 minutes 30 seconds, as recorded; an arrow key or Space takes the wheel." It needs her seated on what she drives;
 after a route's `//sit` it waits up to 8 s for the seat's script to take her keys. Seated already where a route walks to
 a seat and sits on it before its drive (she sat on her vehicle herself, maybe not where it was), the route goes straight
-to the drive (", as you're seated already"). It starts from the nearest place on the track within 25 m: within its first
-60 m (resumed, within 40 m of where it got to), else where the track passes within 25 m of her (and within 8 m of as
+to the drive (", as you're seated already"). It starts from the nearest place on the track within 25 m on the ground (not a
+jump's arc) and at her level (within 5 m of her height, where the track has heights): within its first
+60 m (resumed, within 40 m of where it got to), else where the track passes within 25 m of her so (and within 8 m of as
 near as it comes, so not a circuit's far side), the pass nearest along it to its start (resumed, to where it got to), as a track that laps passes a place once a lap and the nearest of them
-was the last lap as likely as the first (a reviewer's read, 2026-12-05); further off, "You're 120 metres from the
+was the last lap as likely as the first (a reviewer's read, 2026-12-05). Where the track on the ground within 25 m is
+only over or under her: "The drive's track is 6 metres above you, 14 metres, twelve o'clock. On it, //route resume
+drives it." ("here" where it's straight overhead; until 2026-12-17 a jump's arc counted, and at the foot of the ramp a
+jump had landed on, three resumes said the track was 17 metres above her, the arc overhead). Further off, "You're 120 metres from the
 drive's track; it starts 130 metres, four o'clock. Within 25 metres of it, //route resume drives it.", and a resume
 that couldn't start keeps where the drive had got to.
+
+The track as it's played (`DriveTrack.Played`; Claude Opus 5.5, 2026-12-17, after the blind tester's recorded drive of
+her sky track stalled on a ramp a jump landed on, her log of that day), logged as `the track as played: ...` where it
+changes anything:
+- **Where it went back the way it came** and then on again past where it turned back, it goes straight on from where it
+  turned: recording, by her replay's log (the track aimed back the way it came just past the stop, and ran 44 m to a
+  place 17 m on), her bike landed on the ramp, stood 3 s, went about 13 m back down it and came up again, and the drive,
+  which never drives backward, would have turned round to drive back down the ramp. Only a way back that retraces the way
+  it came (within 3 m in plan, a jump's arc counting, as the way back from a landing runs under it), turned at a stop or
+  under 3 m/s and no more than 60 m long, with the way on coming back past where it turned (within 3 m) in the next
+  100 m, so a three-point turn, switchbacks or a hairpin taken slowly are played as before, turned round forward. Rocking
+  back and forth there is one cut.
+- **A stop on a slope** steeper than 1 in 7 (15%, by the track's heights 10 m either side on the ground; whole metres, so
+  near that it can go either way) isn't made, its slowing to it and setting off from it lifted as a copy without its stops lifts them (below): let go there, her bike rolled back down
+  the ramp with Up pressed, and a vehicle stopped on a steep climb may not set off again. Tracks kept without heights
+  make every stop.
+- Checked offline over tracks written as the recorder writes them (a scratch check, not kept): her ramp as the replay's
+  log places it (the way back cut, 27 m left out, its 3 s stop on 26% not made, the drive from the foot of the ramp not
+  taken from the arc overhead but from the way back down the ramp's other side, 7 m off); a three-point turn,
+  switchbacks 6 m apart and a fast turn back unchanged; rocking cut once; stops on the flat and on 10% kept, on 20% up and
+  down not; 3000 points played in under a millisecond.
 
 It drives by driving after someone's machinery (above: the keys held for her, steered by the way the seat faces with its
 learned offset, never backward, Down only in measured presses, its crossings, what it learns of the vehicle kept for the
@@ -2569,14 +2607,33 @@ goes only 1.5 m/s over it, and the convoy's turn paces stand (3 m/s over 90 degr
   (as long as it was recorded where no floor is known), never once landed there nor under 2 m/s: counted for the whole
   stretch until 2026-12-06, it left the blind tester's bike standing on one for good, no key held (`docs/access.md` > Her
   recorded ride played). So a jump comes out as recorded if it was taken at speed; one the recording crept over is crept over.
-- **Stuck**: Up held and not moving for 2.5 s, on a vehicle that has driven forward before: "Stuck: backing off a
+- **Stuck**: Up held and not moving for 2.5 s, on a vehicle seen driven forward a few times this session (3 of the
+  moments the convoy learns its forward way from; until 2026-12-17 the 10 that teach it, and the test's kart, driven 45 m
+  just before, was let go of against a rise instead): "Stuck: backing off a
   little.", Down in presses (no faster than 2.5 m/s back, 1.5 s at most) till it's 2 m back, 3 the second time, then on,
   aimed at the track again (the test: a kart against a wall went 2.4 and 3.1 m back); a third time within 15 m along, it's let go of after 6 s as driving after someone is.
+  Not moving is under 0.3 m/s by its moves over 2 s, as driving after someone, or under 0.6 m/s while it hasn't got
+  0.5 m on along the track in 2 s (since it started or a wait ended): pressed against a wall on a slope, the test's kart
+  slid along it at about 0.3 m/s, its moves reading either side of 0.3, and was held into it 20-35 s (2026-12-17).
 - **Fallen off**: with heights in the track, over 5 m above or below it for 1.5 s and not in the air: "You've come off the
   track, it's 12 metres above you, so I've let go of the keys and I'm stopping." A start or a resume takes only a pass
-  at her level, else says how far above or below the track is.
+  on the ground at her level, else says how far above or below the track is (above).
+- **A steep climb**: climbing steeper than 1 in 7 by the seat's own moves over the last half second on the ground (1.5 m
+  of them at least), no Down goes, and Up is let go only 4 m/s over the pace asked (1.5 coming to a jump, as above): the
+  climb slows it by itself (1.5 m/s off a second on 1 in 7, before any friction), and slowed to a crawl on a steep one a
+  vehicle can stall and roll back down it. Her bike landed on the ramp at 10 m/s, a Down press went as the pace asked
+  came down for the stop just past the landing, and it stopped there and rolled back down.
 - **A stop on the way**: the pace asked for comes down to 0 at its point; stopped there (or 8 m past it), it waits as
-  long as the recording did, said from 5 s ("Waiting 30 seconds, as recorded."), then goes on.
+  long as the recording did, said from 5 s ("Waiting 30 seconds, as recorded."), then goes on. Come to at speed, past its
+  point, it's steered while it brakes, till it's under 2 m/s (until 2026-12-17 the wheel was left alone from the moment
+  the wait began: her bike came off a jump at 25 m/s onto a stop recorded just past its landing, and went straight on
+  through the bend after it, 15 m off the track in 2 s, so the drive let go). Going backward there a second time, or for a second (a slope after
+  all), the stop's left out and the drive goes on once Up's presses have stopped it, rather than rolling down a little more
+  each time it's let go; one short one keeps it (as likely a Down's kick into reverse). `//route skip` while it's there
+  leaves out only the wait, "Skipped the wait; driving on.", with any others that would start where she is (a stop crept
+  on from is kept as two, a few metres apart); `//route resume` there says "Still playing the route NAME, at step 2 of 3,
+  waiting at one of the drive's stops. //route skip drives on without the wait; //route stop stops it." (until
+  2026-12-17 skip left out the whole drive; she sat through a 43 s one).
 - **A crossing**: the convoy's (nothing decided till the region sends her seat: the wheel straight, Up as it was, no
   Down); past 1.5 s of that, where she'd be by now (carried on the way she was going at her pace) along the track, and Up
   let go if the track turns over 25 degrees in the next 10 m there or slows by over 1 m/s.
@@ -2589,14 +2646,18 @@ goes only 1.5 m/s over it, and the convoy's turn paces stand (3 m/s over 90 degr
   over 12 m off the track for 2 s on end, or 25 m at once ("You ran wide of the route, 15 metres off it, so I've let go of
   the keys and I'm stopping.", stopped by its controls); whatever ends driving after someone, in its words with "driving
   the route" (not moving for 6 s with Up held, going backward with Up not stopping it, the keys let go, off the seat);
-  her arrow key ("The wheel's yours: no longer driving the route."); Space or `//stop` (stopped by its controls, "Route
-  stopped at step 2 of 3. ..."); `//route stop`, `//route skip` or `//kill` (ended, and stopped by its controls if
-  moving); `//follow NAME` (driving after them instead). `//route resume` drives on from the nearest place on the track
+  her arrow key ("The wheel's yours: no longer driving the route."; Page Up and Page Down go to the vehicle and it drives
+  on: until 2026-12-17 they took over whenever the drive held no key that moment, which stopped her route four times as
+  she changed gear, "Route stopped: you're walking by hand"); Space or `//stop` (stopped by its controls, "Route
+  stopped at step 2 of 3. ..."); `//route stop`, `//route skip` (but at a stop on the way, above) or `//kill` (ended, and
+  stopped by its controls if moving); `//follow NAME` (driving after them instead). `//route resume` drives on from the nearest place on the track
   within 40 m of where it got to (else the pass nearest along to it, above), a stop on the way within 6 m ahead counted
   as waited (she most likely took the wheel to cut its wait short).
 - **The log**: the convoy's lines, with `convoy: driving the route: N points, L m, S s as recorded, from A m along (O m
-  off it), in REGION`, every 2 s `route: A m along of L, O m off it, the pace asked V m/s` (`, coming to a jump`, `, in
-  the air`, `, in the air as recorded`, `, waiting`) with the convoy's speeds, aim and keys, each wait, running wide and the end with where; and the
+  off it), in REGION` (L and A on the track as played) and `the track as played: ...` after it where that changed
+  anything, every 2 s `route: A m along of L, O m off it, the pace asked V m/s` (`, coming to a jump`, `, in
+  the air`, `, in the air as recorded`, `, waiting`) with the convoy's speeds, aim and keys, each wait (and `route: the
+  stop at N m along left out (//route skip)`, or `(going backward there ...)`), running wide and the end with where; and the
   `air:` lines.
 - **Tested** (`tools/access.py`, "recording a drive and driving it again", `docs/access-testing.md`) on the local grid in
   the visitor's kart, which tops out at 10 m/s and whose Down is reverse thrust: recorded by keys from Atelier over the
@@ -2606,8 +2667,12 @@ goes only 1.5 m/s over it, and the convoy's turn paces stand (3 m/s over 90 degr
   read on it. Then a ramp 1.5 m high driven over straight at about 9 m/s: in the air for half a second by the seat's
   height, two points marked `,a`; played again it was "coming to a jump" from 15 m before it, Up held through 0.3 m/s
   over the pace, in the air 500-625 ms, at most 0.2-0.4 m off the track, stopped 2.2-2.6 m from the recording's end (two
-  runs). Not run on the local grid: a stop on the way, running wide, a seat not sent over a crossing during a drive, a
-  drive resumed partway (the convoy's own steps run the crossing's for driving after someone).
+  runs). A stop on the way (2026-12-17): a route whose drive waits 30 s at 18 m, said; Page Up while it waits, the drive
+  going on; `//route resume`'s words there; `//route skip` leaving out the wait, the route finished 8-12 s after the wait
+  began (six runs, the last on main merged in). Against the wall (a pocket since then), stuck 2.5 s after meeting it, backed off 2.1-2.2 and 3.0-3.2
+  m, then let go of (two runs in the pocket). Not run on the local grid: running wide, a seat not sent over a crossing during a drive, a drive resumed
+  partway (the convoy's own steps run the crossing's for driving after someone), a stop on a slope, a steep climb, a way
+  back cut (offline above).
 
 **Played backwards** (`Walk/RouteReverse.cs`, `Commands.PlayRouteBackAsync`; Claude Opus 5.5, 2026-12-16, for the blind
 tester's sky track, so one recording going up gives the way down too: `docs/access.md` > A route played backwards).
@@ -2667,6 +2732,72 @@ each place:
   driving it again" (`docs/access-testing.md`): the kart's route backwards from where it stopped, sat on by name, turned
   round (backing off 2 m first from a rise it couldn't climb from standing), at most 6 m off the track while turning
   and 4.9 after, stopped 1.3-3.0 m from where the drive began, seated (three runs).
+
+**Riding with someone** (`RouteRecorder`, `Walk/WalkMode.Aboard.cs`; Claude Opus 5.5, 2026-12-17, for the blind tester's
+question whether she could record riding second behind her partner on his bike rather than following on her own). A
+seat that carries her and isn't hers to drive (her keys not taken by it for most of its moves) was always a ride (sit,
+`//pause` as long, stand), which replays only if the same thing drives it again. Now it's kept as a drive, for her to
+drive herself on her own vehicle, when someone else aboard drives it, as far as can be told for most of its moves:
+- **its owner aboard** (his own bike), or she owns it and someone else is aboard (hers doesn't run by itself);
+- or **someone on its root prim**, the driver's seat on nearly every vehicle, where the region says which prim each sits
+  on: it has her on a part that isn't the root. A region that gives the root for everyone aboard says nothing this way,
+  and the owner is what's left (how Second Life sends a passenger's parent wasn't checked: OpenSim gives the part);
+- and not on rails or showing a throttle (her partner's train shows one): a route's drive can't drive those, so they
+  stay rides and nothing new is said.
+
+Once it's gone 20 m, what it's kept as is said, once a seat: "Kestrel is driving, so this ride is recorded as a drive,
+for you to drive yourself on your own vehicle. //record ride keeps it as a ride instead.", or "This ride is recorded as a
+ride: played, the route sits on Gondola and waits as long as the ride. //record drive keeps it as a drive instead, for
+you to drive yourself." (with "If Kestrel is driving it, ..." when someone's aboard but doesn't read as driving: a
+borrowed or rented vehicle). `//record drive` and `//record ride` (World > Recording a route > Record the ride as a
+drive, or as a ride, which turns it over) say which it is now, seated for the seat she's on (refused on rails or a
+throttle, and on one she drives); standing, for the last ride or drive someone else drove if she hasn't sat since (a
+ride keeps its way on its stand for that, worked out as she stands up: "The last ride, on Gondola, is recorded as a
+drive now, 640 metres, ..."). R says it ("the last the ride you're on, recorded as a drive, 640 metres so far"), and the
+step's tick "Step 4: the drive Kestrel drove, 640 metres.".
+
+The notecard: a note before the ride's `//sit`, then the `//drive` line and `//stand` as for her own drive:
+
+`Recorded riding on Harley, Kestrel driving: sit on your own vehicle, and the route drives it.`
+
+The `//sit` stays, naming his vehicle: played with her seated on her own (where the route begins, or anywhere within 25 m
+of the track), the player's seated-already path goes straight from it to the drive ("Step 2 of 3, as you're seated
+already: driving ..."), after reading the note if it comes before the first step; played standing, the note says what to
+do, the `//sit` finds nothing of his ("Nothing called Harley nearby.") or, his parked vehicle there, sits her on it, and
+the drive says she isn't seated ("Sit on it, then //route resume."). Played backwards, the note is first (a heading), then
+the `//sit` at the far end and the drive back. A seat with no name has no `//sit`, so the note goes just before the
+`//drive`. Pausing on it is as for her own drive (going on within 5 m carries it on); her word holds across a pause.
+
+Tested on the local grid by the step "recording a ride someone else drives"
+(`docs/access-testing.md`): the visitor's Pillion Kart, its root the driver's seat with the visitor on it and a linked
+pillion behind, which OpenSim put the tester on as its next free sit target (the owner aboard either way; which signal
+answered isn't logged); driven by its script for the visitor; and a kart that let go of her keys and drove itself, with
+nobody else aboard, for a ride.
+
+**A copy without its stops** (`DriveTrack.WithoutStops`, `MainForm.Routes.cs`; Claude Opus 5.5, 2026-12-17, for the
+blind tester's drive recorded behind her partner before stops behind him were left out: a 2747-point line in a notecard
+was too long to take the `,wN` out of by hand with a screen reader). Copy the route without its stops, on a notecard's
+Applications menu in the inventory (S), saves a copy beside it, in the same folder, as "NAME without stops" (a name taken
+there gets a number), and says what went: "Saved Sanctuary Oasis full route without stops in Routes, beside Sanctuary
+Oasis full route: 14 stops taken out of its drive (6 minutes 10 seconds of waiting), so it drives on through where they
+were, slowing only for a bend; about 58 minutes of driving now. //route Sanctuary Oasis full route without stops plays
+it." Every `//drive` line is written again in its own frame (its points unchanged, their speeds lifted round each stop
+and the waits gone, its words worked out again); every other line is as it was, `//pause` lines too (a scripted ride's,
+or a wait she put in). With none: "Bike route's drive has no stops on the way to take out." The log: `route: a copy
+without stops: ...`.
+
+What a stop taken out leaves, here and as it records: the point it was at stays, its wait goes, and its dip in the pace
+(the slowing from as far back as the pace kept rising going back from it, and the setting off as far as it kept rising
+going on, within 0.3 m/s and 200 m) is lifted to the slower of the two paces it came from and went to, a side that runs
+into the track's start or end not counting. Never faster round a bend than this track was driven round bends about as
+sharp elsewhere: the way's turn over 15 m each side of a point, and from 20 degrees, no faster than a quarter of the
+track's points away from any stop with a bend at least 0.8 of it went (with fewer than three such, as recorded); a
+jump's points are left as they were and end the look for a dip. So a stop on a straight is driven through at the
+straight's pace and one at a corner slows for the corner as the track did at its others, where without the lift the
+pace asked for came down to the floor of 1.5 m/s at each. Offline in `tools/routecheck` (14 to 16): a stop on a straight
+at 12 m/s driven through at 12; one at a 53-degree corner at 5 m/s, as the track's other corner went; the jump and the
+corner without a stop as they were; a drive with none and a route with no drive left alone; a recording's stop behind
+someone left out and driven through at 10 m/s while her own 4 s stop stays.
 
 While recording: each kept point ticks (the `route` cue, sound only by default; with text, "Step 5: a turn."), counted
 as `//route` will count them (its `//` lines); R says the count (with the waits among them: "12 steps (2 of them waits,

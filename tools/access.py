@@ -1884,6 +1884,8 @@ def step_list(run, nonce, tester_id, procs):
         ("driving with the window held mid-turn", lambda: driving_window_held(run)),
         ("turning a vehicle a step", lambda: vehicle_turn_steps(run)),
         ("recording a drive and driving it again", lambda: drive_recording(run)),
+        ("recording a ride someone else drives", lambda: ride_with_someone(run)),
+        ("recording a drive behind someone who stops", lambda: drive_behind_stops(run)),
         ("road lines in the log while driving", lambda: road_logging(run)),
         ("the road model on a test road", lambda: road_model(run)),
         ("road warnings while driving on a test road", lambda: road_warnings(run)),
@@ -17268,7 +17270,7 @@ def drive_faults(run, y, gz):
     """Drives typed as a route writes them, along the strip: one whose track is 15 m up (refused,
     said); one with a jump marked where it's flat, come to slowing with Up let go, where the blind tester's bike rolled to a
     stop and stood for good (2026-12-06): driven on to its end; one through a wall: backed off from it twice, then let go
-    of."""
+    of. Then a route whose drive stops on the way (drive_stop_skipped)."""
     if not fresh_kart(run, y, gz, "for a jump that isn't one") or not sit_kart(run):
         return
     m = mark()
@@ -17289,14 +17291,76 @@ def drive_faults(run, y, gz):
     run.check("(that kart cleared off the strip)", "error" not in v(f"derez {DRIVE_KART}", timeout=15).lower(), "")
     if not fresh_kart(run, y, gz, "for a wall"):
         return
-    wall = api("TesselBuild", "create", 20, shape="box", pos=[238, y, gz + 1], scale=[0.5, 10, 4], name="Drive Wall")["id"]
+    # a pocket: the wall and a side wall either side of the way in, 7 m apart and 8 m long, as the kart got round the
+    # end of a lone wall, pressed against it on the strip's slope and sliding along it (6 and 10 m along one 10 m wide
+    # before a route's drive counted that as stuck), or turned by its back-offs and glancing off it (12 m along one 20 m
+    # wide, 2026-12-17)
+    walls = [api("TesselBuild", "create", 20, shape="box", pos=p, scale=s, name="Drive Wall")["id"]
+             for p, s in (([238, y, gz + 1], [0.5, 10, 4]), ([234, y - 3.5, gz + 1], [8, 0.5, 4]), ([234, y + 3.5, gz + 1], [8, 0.5, 4]))]
     time.sleep(1)
     try:
         against_wall(run, y)
     finally:
         say_in_app("//stand")
         time.sleep(1.5)
-        gated(run, "(the wall deleted)", "TesselBuild", "delete", 30, ids=[wall])
+        gated(run, "(the walls deleted)", "TesselBuild", "delete", 30, ids=walls)
+    # (its kart cleared from beside the strip too: from where the visitor waits, "derezzed 0", and the next drive along the
+    # strip would meet it)
+    v(f"tp {REGION} 244 {y + 4} {gz + 1.5}", timeout=40)
+    time.sleep(2)
+    run.check("(the wall's kart cleared off the strip)", "error" not in v(f"derez {DRIVE_KART}", timeout=15).lower(), "")
+    drive_stop_skipped(run, y, gz)
+
+
+def drive_stop_skipped(run, y, gz):
+    """A route whose drive stops on the way (a 30 s wait at 240 m on the strip), the blind tester's catch-up stops
+    (2026-12-17): it comes to the stop and says the wait; Page Up in walk mode while it waits goes to the kart and the
+    drive goes on (it took over whenever the drive held no key, ending the route four times on her ride, each a change of
+    gear); //route resume says it's waiting at a stop and that skip drives on; //route skip leaves out only the wait, said,
+    and the drive goes on to its end, the route finished well inside the 30 s."""
+    if not fresh_kart(run, y, gz, "for a stop on the way"):
+        return
+    notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+    name = f"Drive Stop {uuid.uuid4().hex[:6]}"
+    text = f"//sit {DRIVE_KART}\n//drive 30 metres, about 40 seconds: 222,{y},0 226,{y},5 236,{y},5 240,{y},0,w30 244,{y},5 252,{y},0\n//stand"
+    api("TesselInventory", "createNotecard", name=name, text=text, folder_id=notes)
+    try:
+        m = mark()
+        say_in_app(f"//route {name}")
+        if not run.expect("a drive with a stop on the way comes to it and waits as recorded", ["Waiting 30 seconds, as recorded"], m, 40):
+            return
+        waited = time.time()
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        m = mark()
+        key("pgup")
+        time.sleep(1.5)
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
+        st = api("SojournWalk", "status")
+        stopped = [e.get("text") for e in said_since(m) if "Route stopped" in (e.get("text") or "")]
+        run.check("Page Up while it waits goes to the kart: the drive goes on", st.get("driving") == "driving the route" and not stopped,
+                  f"driving: {st.get('driving')}; {' | '.join(stopped)}")
+        m = mark()
+        say_in_app("//route resume")
+        run.expect("//route resume while it waits says it's at one of the drive's stops", ["waiting at one of the drive's stops", "//route skip drives on without the wait"], m, 5)
+        m = mark()
+        say_in_app("//route skip")
+        run.expect("//route skip there leaves out only the wait", ["Skipped the wait; driving on."], m, 5)
+        done = run.expect("and the drive goes on to its end", [f"Route finished: {name}"], m, 30)
+        run.check("the route finished well inside the stop's 30 s", done and time.time() - waited < 25, f"{time.time() - waited:.0f} s after the wait began")
+        log = latest_app_log().rsplit("convoy: driving the route", 1)[-1]
+        run.check("the session log has the stop left out by //route skip", "route: the stop at 18 m along left out (//route skip)" in log,
+                  " | ".join(re.findall(r"convoy: route: (?:waiting|the stop|waited).*", log)) or "none")
+    finally:
+        say_in_app("//route stop")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        # (cleared from beside it, as the jump's kart is: left at 250 m, it stopped the ramp's kart short of the border)
+        v(f"tp {REGION} 244 {y + 4} {gz + 1.5}", timeout=40)
+        time.sleep(2)
+        run.check("(that kart cleared off the strip)", "error" not in v(f"derez {DRIVE_KART}", timeout=15).lower(), "")
+        delete_by_search(run, name)
 
 
 def against_wall(run, y):
@@ -17319,6 +17383,314 @@ def drive_points(line, corner):
         if mm := DRIVE_POINT.match(w):
             out.append((corner[0] + float(mm[1]), corner[1] + float(mm[2]), float(mm[3]), mm[4]))
     return out
+
+
+PILLION_KART = "Pillion Kart"
+RIDE_KART = "Ride Kart"
+BEHIND_KART = "Behind Kart"
+
+
+def route_card(name, folder="Routes"):
+    """A notecard's text, by its name in a folder at the top of the inventory ("" when there's none)."""
+    root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
+    f = inv_items(root).get(folder)
+    card = f and inv_items(f).get(name)
+    return api("TesselInventory", "readNotecard", item_id=card).get("text", "") if card else ""
+
+
+def strip_row(run, row):
+    """A row of Atelier's east strip, as border_kart finds them (flat, as high as Atelier East's flat): the tester taken to
+    Atelier, (y, its ground's height), or None."""
+    back_to_chat()
+    m = mark()
+    say_in_app(f"//tp {REGION}/230/100/30")
+    if not run.expect("(to Atelier for the strip)", ["Arrived", REGION], m, 40):
+        return None
+    time.sleep(2)
+    ys = list(range(20, 120, 6))
+    xs = [214, 222, 230, 238, 246, 253]
+    h = api("TesselAgent", "ground", points=[[x, y] for y in ys for x in xs])["heights"]
+    rows = {y: h[i * len(xs):(i + 1) * len(xs)] for i, y in enumerate(ys)}
+    land = [y for y, hs in rows.items() if all(z is not None and 21 < z < 23 for z in hs)]
+    if not run.check("(a strip of land at Atelier's east edge)", land, f"rows: {rows}"):
+        return None
+    i = max(0, len(land) // 2 + row)
+    y = land[i if i < len(land) else max(0, len(land) // 2 - row)]
+    return y, max(rows[y])
+
+
+def ride_with_someone(run):
+    """A route recorded riding on a vehicle someone else drives (Walk/RouteRecorder.cs, Walk/WalkMode.Aboard.cs; the blind
+    tester's ask of 2026-12-17, to record riding behind her partner on his bike and drive it later on her own). On
+    Atelier's east strip, the visitor's Pillion Kart facing west, the visitor in its driver's seat (the root's) and the
+    tester on the pillion behind; //record, and the kart driven 4 s west by its script for the visitor: said as recorded
+    as a drive, the visitor driving, //record ride keeping it as a ride; //record ride and //record drive each said; R
+    says the ride is recorded as a drive; //stand, //record save: the notecard has the note that it was ridden, //sit
+    Pillion Kart, one //drive line going west, //stand, and no //pause. Then the tester seated on a kart of her own where
+    it began, //route: the note read, on straight to the drive as she's seated already, driven to near where the ride
+    stopped. Then a ride with nobody else aboard, on a kart that's let go of her keys and drives itself: said as recorded
+    as a ride, //record drive keeping it as a drive; //stand, then //record drive standing: the last ride recorded as a
+    drive, said; saved, the note without a driver's name, a //drive line and no //pause. Needs no renderer."""
+    at = strip_row(run, row=-5)
+    if not at:
+        return
+    y, gz = at
+    p0 = api("LLAgent", "getPosition")
+    corner = (p0["global"][0] - p0["region"][0], p0["global"][1] - p0["region"][1])
+    names = []
+    try:
+        v(f"tp {REGION} 246 {y + 3} {gz + 1.5}", timeout=40)
+        time.sleep(2)
+        made = v(f"kart {PILLION_KART} 250 {y} {gz + 0.4} facing 180 pillion 1", timeout=60)
+        kid = re.search(r" id ([0-9a-f-]{36})", made)
+        if not run.check("(the visitor's kart is out, with a pillion behind the driver's seat)", made.startswith("kart") and kid, made):
+            return
+        sat = v(f"sit {kid[1]}", timeout=20)
+        if not run.check("(the visitor in its driver's seat)", sat.startswith("sitting"), sat):
+            return
+        go_tp(run, "(the tester beside it)", 250, y - 2, gz + 1.5)
+        m = mark()
+        say_in_app(f"//sit {PILLION_KART}")
+        run.expect("(the tester sitting on it, behind the visitor)", [f"Sitting on {PILLION_KART}"], m, 10)
+        if not run.check("(seated)", wait(lambda: api("SojournWalk", "status").get("seated"), 10, 0.5), ""):
+            return
+        time.sleep(2)
+        m = mark()
+        say_in_app("//record")
+        if not run.expect("(recording, seated behind the visitor)", ["Recording a route"], m, 5):
+            return
+        m = mark()
+        v("chan 7134 go 4")
+        run.expect("riding where someone else drives: said as recorded as a drive, naming them, with how to keep it as a ride",
+                   [VNAME, "is driving, so this ride is recorded as a drive", "//record ride keeps it as a ride instead"], m, 15)
+        m = mark()
+        say_in_app("//record ride")
+        run.expect("//record ride while riding: recorded as a ride now, said", ["This ride is recorded as a ride now", f"sits on {PILLION_KART}"], m, 5)
+        m = mark()
+        say_in_app("//record drive")
+        run.expect("//record drive: recorded as a drive again, said", ["This ride is recorded as a drive now"], m, 5)
+        end = kart_still(15)
+        m = mark()
+        say_in_app("//record")
+        run.expect("R (//record) says the ride is recorded as a drive", ["the last the ride you're on, recorded as a drive"], m, 5)
+        m = mark()
+        say_in_app("//stand")
+        run.expect("(standing)", ["Standing"], m, 5)
+        time.sleep(2)
+        name = f"Ridden {uuid.uuid4().hex[:6]}"
+        m = mark()
+        say_in_app(f"//record save {name}")
+        run.expect("(saved)", [f"Saved {name}"], m, 20)
+        names.append(name)
+        lines = [l.strip() for l in route_card(name).splitlines() if l.strip()]
+        cmds = [l for l in lines if l.startswith("//")]
+        drives = [l for l in cmds if l.startswith("//drive ")]
+        pts = drive_points(drives[0], corner) if drives else []
+        print("     (the notecard: " + " | ".join(l if not l.startswith("//drive ") else f"{l.split(':')[0]}: {len(pts)} points" for l in lines) + ")")
+        note = next((l for l in lines if l.startswith("Recorded riding on")), "")
+        run.check("the notecard: the note that it was ridden with the visitor driving, then //sit, one //drive and //stand, no //pause",
+                  note.startswith(f"Recorded riding on {PILLION_KART}, {VNAME} driving") and cmds[:1] == [f"//sit {PILLION_KART}"]
+                  and len(drives) == 1 and cmds[-1] == "//stand" and not any(c.startswith("//pause") for c in cmds), " | ".join(l[:80] for l in lines))
+        went = pts[0][0] - pts[-1][0] if pts else 0
+        run.check("its drive goes west as far as the kart went", end and pts and abs(pts[-1][0] - end[0]) < 4 and went > 15, f"{went:.1f} m west")
+        if not pts or not end:
+            return
+
+        # played on a kart of her own where it began: seated already, so on straight to the drive
+        v("unsit")
+        time.sleep(1.5)
+        v(f"derez {PILLION_KART}", timeout=15)
+        v(f"tp {REGION} 246 {y + 3} {gz + 1.5}", timeout=40)   # (in chat range of the kart's "ready")
+        time.sleep(2)
+        made = v(f"kart {DRIVE_KART} 250 {y} {gz + 0.4} facing 180", timeout=60)
+        v(f"tp {COURSE_REGION} 110 {y} 22.5", timeout=40)
+        if not run.check("(a kart of her own where the ride began)", made.startswith("kart"), made):
+            return
+        go_tp(run, "(the tester beside it)", 250, y - 2, gz + 1.5)
+        if not sit_kart(run):
+            return
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("played seated on her own kart: the note read", ["Note: Recorded riding on", "sit on your own vehicle"], m, 15)
+        run.expect("and on straight to the drive, as she's seated already", ["as you're seated already", "driving", "as recorded"], m, 15)
+        done = run.expect("and driven to its end", [f"Route finished: {name}"], m, 60)
+        g = api("LLAgent", "getPosition")["global"]
+        off = math.hypot(g[0] - end[0], g[1] - end[1])
+        run.check("ending near where the ride stopped", done and off < 6, f"{off:.1f} m from it")
+        texts = [e.get("text") or "" for e in said_since(m)]
+        bad = [t for t in texts if any(w in t for w in ("ran wide", "isn't moving", "let go of your keys", "going backward", "Route paused", "Nothing called"))]
+        run.check("nothing said of running wide, the keys, it not moving, a pause or the visitor's kart", not bad, " | ".join(bad))
+        say_in_app("//stand")
+        time.sleep(1.5)
+
+        # a ride with nobody else aboard, its keys let go of (it drives itself): a ride, and //record drive after standing
+        v(f"tp {REGION} 246 {y + 3} {gz + 1.5}", timeout=40)
+        time.sleep(2)
+        v(f"derez {DRIVE_KART}", timeout=15)
+        made = v(f"kart {RIDE_KART} 250 {y} {gz + 0.4} facing 180", timeout=60)
+        if not run.check("(a kart for a ride)", made.startswith("kart"), made):
+            return
+        go_tp(run, "(the tester beside it)", 250, y - 2, gz + 1.5)
+        m = mark()
+        say_in_app(f"//sit {RIDE_KART}")
+        run.expect("(sitting on it)", [f"Sitting on {RIDE_KART}"], m, 10)
+        run.expect("(its script takes the keys)", ["kart controls taken"], m, 15)
+        time.sleep(2)
+        m = mark()
+        v("chan 7134 release")
+        run.expect("(and lets go of them)", ["kart controls released"], m, 10)
+        time.sleep(3)
+        m = mark()
+        say_in_app("//record")
+        if not run.expect("(recording, on the ride)", ["Recording a route"], m, 5):
+            return
+        m = mark()
+        v("chan 7134 go 4")
+        run.expect("a ride with nobody else aboard, not hers to drive: said as recorded as a ride, with how to keep it as a drive",
+                   ["This ride is recorded as a ride", f"sits on {RIDE_KART}", "//record drive keeps it as a drive instead"], m, 15)
+        kart_still(15)
+        m = mark()
+        say_in_app("//stand")
+        run.expect("(standing)", ["Standing"], m, 5)
+        time.sleep(2)
+        m = mark()
+        say_in_app("//record drive")
+        run.expect("//record drive once stood up: the last ride recorded as a drive, said", [f"The last ride, on {RIDE_KART}, is recorded as a drive now"], m, 5)
+        name = f"Ridden {uuid.uuid4().hex[:6]}"
+        m = mark()
+        say_in_app(f"//record save {name}")
+        run.expect("(saved)", [f"Saved {name}"], m, 20)
+        names.append(name)
+        lines = [l.strip() for l in route_card(name).splitlines() if l.strip()]
+        cmds = [l for l in lines if l.startswith("//")]
+        print("     (the notecard: " + " | ".join(l if not l.startswith("//drive ") else l.split(':')[0] for l in lines) + ")")
+        run.check("the notecard: the note with no driver named, //sit, one //drive and //stand, no //pause",
+                  f"Recorded riding on {RIDE_KART}: sit on your own vehicle, and the route drives it." in lines
+                  and [c.split(" ")[0] for c in cmds] == ["//sit", "//drive", "//stand"], " | ".join(l[:80] for l in lines))
+    finally:
+        back_to_chat()
+        say_in_app("//record discard")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        v("unsit")
+        v(f"tp {REGION} 246 {y + 3} {gz + 1.5}", timeout=40)
+        time.sleep(1.5)
+        for k in (PILLION_KART, DRIVE_KART, RIDE_KART):
+            try:
+                v(f"derez {k}", timeout=15)
+            except Exception:
+                pass
+        v(f"tp {COURSE_REGION} 110 {y} 22.5", timeout=40)
+        for n in names:
+            delete_by_search(run, n)
+
+
+def drive_behind_stops(run):
+    """A drive recorded while driving after someone who stops on the way (Walk/RouteRecorder.cs, DriveTrack.FromSamples;
+    the blind tester's drive of 2026-12-17 behind her partner, who stopped often so she could catch up, each stop in her
+    recording): on a flat patch of Atelier East in the visitor's Behind Kart, //record, a held Up and the kart left
+    standing 5 s (a stop of her own), then //follow the visitor 6 m behind, standing 30 m on: the kart drives up behind
+    them and waits; they walk 20 m on and stand, and again; //stand, //record save: said, with the stops left out where
+    she waited behind them; the //drive line has one stop on the way, hers. Then the inventory's "Copy the route without
+    its stops" on it: saved beside it as NAME without stops, said, its drive with none. Needs no renderer."""
+    patch = course_patch(run)
+    if not patch:
+        return
+    x0, y, gz = patch
+    p0 = api("LLAgent", "getPosition")
+    corner = (p0["global"][0] - p0["region"][0], p0["global"][1] - p0["region"][1])
+    names = []
+    try:
+        v(f"tp {COURSE_REGION} {x0 + 1} {y + 2} {gz + 1.5}", timeout=40)
+        time.sleep(2)
+        v(f"derez {BEHIND_KART}", timeout=15)
+        made = v(f"kart {BEHIND_KART} {x0 + 5} {y + 2} {gz + 0.4} facing 0", timeout=60)
+        if not run.check("(the visitor's kart is out)", made.startswith("kart"), made):
+            return
+        go_tp(run, "(the tester beside the kart)", x0 + 4, y, gz + 1.5)
+        m = mark()
+        say_in_app(f"//sit {BEHIND_KART}")
+        run.expect("(sitting in the kart)", [f"Sitting on {BEHIND_KART}"], m, 10)
+        if not run.expect("(the kart's script takes the keys)", ["kart controls taken"], m, 15):
+            return
+        time.sleep(3)
+        v(f"tp {COURSE_REGION} {x0 + 40} {y + 2} {gz + 1.5}", timeout=40)
+        time.sleep(1.5)
+        m = mark()
+        say_in_app("//record")
+        if not run.expect("(recording, in the kart)", ["Recording a route"], m, 5):
+            return
+        # a stop of her own: a held Up, then standing 5 s
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        u("keydown focus | 38")
+        time.sleep(1.0)
+        u("keyup focus | 38")
+        own = kart_still(15)
+        time.sleep(5)
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
+        m = mark()
+        say_in_app(f"//follow {VISITOR[0]} {VISITOR[1]} 6")
+        run.expect("(driving after the visitor)", [f"Driving {BEHIND_KART} after"], m, 8)
+        legs = []
+        for x in (x0 + 55, x0 + 68):
+            behind = kart_still(25)
+            time.sleep(5)   # waited behind them
+            legs.append(behind)
+            v(f"goto {x} {y + 2}")
+            time.sleep(1)
+        legs.append(kart_still(30))
+        at = lambda g: f"{g[0] - corner[0]:.0f}" if g else "?"
+        print(f"     (her own stop at x {at(own)}; behind the visitor at x {', '.join(at(g) for g in legs)}, the last the drive's end)")
+        m = mark()
+        say_in_app("//stand")
+        run.expect("(standing)", ["Standing"], m, 5)
+        time.sleep(2)
+        name = f"Behind {uuid.uuid4().hex[:6]}"
+        m = mark()
+        say_in_app(f"//record save {name}")
+        run.expect("saved, saying the stops left out where she waited behind the visitor", [f"Saved {name}", "leaves out", "where you waited behind", VNAME], m, 20)
+        names.append(name)
+        text = route_card(name)
+        drive = next((l.strip() for l in text.splitlines() if l.strip().startswith("//drive ")), "")
+        pts = drive_points(drive, corner)
+        waits = [(p[0] - corner[0], int(w)) for p in pts for w in re.findall(r"w(\d+)", p[3])]
+        print(f"     (the drive: {len(pts)} points, stops on the way {waits}; x and pace: "
+              + " ".join(f"{p[0] - corner[0]:.0f}:{p[2]:g}" for p in pts) + ")")
+        # (she stood 5 s and more: kart_still's 1.5 s to call it still, then //follow typed and the kart setting off, 9 s
+        # in all on 2026-12-17)
+        run.check("the drive keeps her own stop (5 s or more) and none where she waited behind the visitor",
+                  own and len(waits) == 1 and 5 <= waits[0][1] <= 14 and abs(waits[0][0] - (own[0] - corner[0])) < 3, f"{waits}")
+
+        # the inventory's "Copy the route without its stops"
+        key("alt+4")
+        wait_focus(lambda d: d["id"] == "inventory", 4)
+        if not run.check("(the route found in the inventory)", inv_search(name, name), selection("id=inventory")):
+            return
+        key("apps")
+        names_ = menu_names()
+        run.check("a notecard's Applications key has Copy the route without its stops", "Copy the route without its stops" in names_, "; ".join(names_))
+        m = mark()
+        key("s")
+        run.expect("it saves a copy beside it without its stop, said", [f"Saved {name} without stops", "1 stop taken out of its drive", f"//route {name} without stops plays it"], m, 20)
+        names.append(f"{name} without stops")
+        copy = route_card(f"{name} without stops")
+        cdrive = next((l.strip() for l in copy.splitlines() if l.strip().startswith("//drive ")), "")
+        run.check("the copy's drive has no stop, its points the drive's", cdrive and ",w" not in cdrive and len(drive_points(cdrive, corner)) == len(pts), cdrive[:120])
+        back_to_chat()
+    finally:
+        back_to_chat()
+        say_in_app("//record discard")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        try:
+            v(f"tp {COURSE_REGION} {x0 + 1} {y + 2} {gz + 1.5}", timeout=40)
+            v(f"derez {BEHIND_KART}", timeout=15)
+        except Exception:
+            pass
+        for n in names:
+            delete_by_search(run, n)
 
 
 ROAD_KART = "Road Kart"

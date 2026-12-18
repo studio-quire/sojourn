@@ -868,13 +868,45 @@ docstring with its checks in full):
   on from there (2026-12-05): "the drive carries on" said at both, the route kept on disk meanwhile with the drive under
   way in it, and the notecard one `//drive` line, no `//pause`, no stop on the way as long as the pause. Then drives typed as a route
   writes them (2026-12-06): one 15 m up refused, one with a jump marked on the flat driven on to its end, one through a wall
-  backed off from it twice and let go of. Then a ramp in Atelier 11-17 m on (a
+  (a pocket, a side wall either side of the way in, as the kart got round the end of a lone wall: pressed against it on
+  the strip's slope it slides along it, 6 and 10 m before a route's drive counted that as stuck, and turned by its
+  back-offs it once glanced off and drove 12 m along one 20 m wide, 2026-12-17) backed off from it
+  twice and let go of. Then a route whose drive stops 30 s on the way (2026-12-17, the blind tester's catch-up stops): "Waiting
+  30 seconds, as recorded.", Page Up in walk mode while it waits going to the kart with the drive going on, `//route
+  resume` saying it's waiting at one of the drive's stops, `//route skip` "Skipped the wait; driving on." and the route
+  finished well inside the 30 s, the log's `route: the stop at 18 m along left out (//route skip)`. A kart left at the
+  strip's east end is cleared by the visitor from beside it (from where it waits, "derezzed 0", and the next kart along
+  the strip met it: the ramp's stopped 8 m short of the border). Then a ramp in Atelier 11-17 m on (a
   box tilted 15 degrees, its top 1.5 m up, 10 m wide and more of it south, as the strip falls that way and a held Up
   drifted the kart 4 m past a ramp 3 m wide; its low end's top under the ground, as 15 cm proud it stopped the kart
   dead), driven straight over and recorded the same: points marked in the air in its line, and driven again over it, in
   the air by the session log's `air:` lines, to near its end. The run prints each drive's points, how far off the
   track it went and how near the end it stopped. A fresh kart is rezzed with the tester in Atelier already (rezzed while
   she was in Atelier East, its name never reached her session and the route's `//sit` found nothing).
+- **recording a ride someone else drives** (about 1.5 minutes, no renderer needed; Claude Opus 5.5, 2026-12-17, for the blind tester riding
+  behind her partner on his bike to record a route she'd drive herself): on Atelier's east strip (five rows south) the
+  visitor's Pillion Kart facing west, a linked seat behind its root (`kart ... pillion 1`), the visitor sat on the root
+  (`sit ID`) and the tester's `//sit Pillion Kart` put on the pillion (OpenSim's next free sit target). `//record`, then
+  the kart driven 4 s by its script for the visitor (`chan 7134 go 4`): "Walk Visitor is driving, so this ride is recorded
+  as a drive, ... //record ride keeps it as a ride instead."; `//record ride` and `//record drive` each said; `//record`
+  says "the last the ride you're on, recorded as a drive"; `//stand`, `//record save`: the notecard's note "Recorded riding
+  on Pillion Kart, Walk Visitor driving: ...", `//sit Pillion Kart`, one `//drive` going west as far as the kart went,
+  `//stand`, no `//pause`. Played from a Drive Kart of hers where it began, seated: the note read, "as you're seated
+  already: driving ...", "Route finished" within 6 m of where the ride stopped, nothing of running wide, the keys, a pause
+  or the visitor's kart. Then a Ride Kart told to let go of her keys (`release`) and driven by its script with nobody
+  else aboard: "This ride is recorded as a ride: ... //record drive keeps it as a drive instead"; stood up, `//record
+  drive`: "The last ride, on Ride Kart, is recorded as a drive now"; saved, the note without a name, `//sit`, `//drive`,
+  `//stand`.
+- **recording a drive behind someone who stops** (about 1.5 minutes, no renderer needed; Claude Opus 5.5, 2026-12-17, after her drive behind
+  her partner kept every stop he made for her): on the gentlest patch of Atelier East in the Behind Kart, `//record`, a held
+  Up and the kart left standing 5 s (her own stop: the control), then `//follow` the visitor 6 m behind, standing 35 m on;
+  the kart drives up behind them and waits 5 s; they walk 15 m on, it follows and waits, and again; `//stand`, `//record
+  save`: said with "leaves out ... where you waited behind Walk Visitor" (5 stops on 2026-12-17: the kart creeps up
+  behind someone standing), and the `//drive` line's only stop on the way hers, 5-14 s (9 that day: the 5 s, kart_still's
+  1.5 to call it still, and `//follow` typed and setting off), where she stopped; the run prints the line's paces. Then
+  in the inventory, the route's Applications key has Copy the route without its
+  stops, and S saves "NAME without stops" beside it, said ("1 stop taken out of its drive"), its drive with no `,w` and
+  as many points.
 - **road lines in the log while driving** (under a minute, no renderer needed; Claude Opus 5.5, 2026-12-13, for driving
   along roads): seated in a kart of its own name on Atelier's east strip (`border_kart`, two rows north), a flat box the
   visitor rezzes beside the way (24 by 3 m, its top at the ground, 5 m north; the visitor's, named before her session

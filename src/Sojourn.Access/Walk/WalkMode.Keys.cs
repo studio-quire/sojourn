@@ -144,8 +144,15 @@ public sealed partial class WalkMode
             }
             if (repeat || _pressedAs.ContainsKey(code)) return true;   // held: the key's repeats change nothing
             _pressedAs[code] = key;
-            CancelStop();
-            TakeOver();
+            // Page Up and Page Down while a drive holds the vehicle's keys (driving after someone, a route's drive, steering
+            // along the road) go to the vehicle and the drive goes on: they're no part of its driving, and on her motorbike
+            // they change gear. (They took over whenever the drive held no key that moment, which ended a route's drive four
+            // times on her ride of 2026-12-17, each as she changed gear)
+            if (!(key is K.Up or K.Down && _convoy != null && Me() is { Sitting: true }))
+            {
+                CancelStop();
+                TakeOver();
+            }
             _k[(int)key] = true;
             long now = Environment.TickCount64;
             _until[(int)key] = now + 200;
