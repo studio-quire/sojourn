@@ -17420,7 +17420,8 @@ def ride_with_someone(run):
     says the ride is recorded as a drive; //stand, //record save: the notecard has the note that it was ridden, //sit
     Pillion Kart, one //drive line going west, //stand, and no //pause. Then the tester seated on a kart of her own where
     it began, //route: the note read, on straight to the drive as she's seated already, driven to near where the ride
-    stopped. Then a ride with nobody else aboard, on a kart that's let go of her keys and drives itself: said as recorded
+    stopped; and a copy with a walk and a //stand before its //sit (her recording of one day), played seated there:
+    straight to the drive, not stood up. Then a ride with nobody else aboard, on a kart that's let go of her keys and drives itself: said as recorded
     as a ride, //record drive keeping it as a drive; //stand, then //record drive standing: the last ride recorded as a
     drive, said; saved, the note without a driver's name, a //drive line and no //pause. Needs no renderer."""
     at = strip_row(run, row=-5)
@@ -17512,6 +17513,26 @@ def ride_with_someone(run):
         texts = [e.get("text") or "" for e in said_since(m)]
         bad = [t for t in texts if any(w in t for w in ("ran wide", "isn't moving", "let go of your keys", "going backward", "Route paused", "Nothing called"))]
         run.check("nothing said of running wide, the keys, it not moving, a pause or the visitor's kart", not bad, " | ".join(bad))
+
+        # the same with a walk and a stand before its //sit (the blind tester's of one day: recorded taking back the
+        # sit it began with, then standing and sitting again), played seated on her own kart, here at the drive's end:
+        # still on straight to the drive, not stood up to walk
+        routes = inv_items(api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]).get("Routes")
+        walked = f"Walked first {uuid.uuid4().hex[:6]}"
+        card = lines[:1] + [f"//go xyz 250,{y - 2:.1f}", "//stand"] + lines[1:]
+        api("TesselInventory", "createNotecard", name=walked, text="\n".join(card), folder_id=routes)
+        names.append(walked)
+        time.sleep(1)
+        if not sit_kart(run):   # (the route ended with its //stand)
+            return
+        m = mark()
+        say_in_app(f"//route {walked}")
+        run.expect("a walk and a stand before its //sit, played seated on her own kart: on straight to the drive",
+                   ["as you're seated already", "driving"], m, 15)
+        run.expect("(and to its end)", [f"Route finished: {walked}"], m, 40)
+        texts = [e.get("text") or "" for e in said_since(m)]
+        bad = [t for t in texts if any(w in t for w in ("Standing up to walk", "Nothing called", "You're not seated", "Route paused"))]
+        run.check("not stood up to walk, nor looking for the visitor's kart", not bad, " | ".join(bad))
         say_in_app("//stand")
         time.sleep(1.5)
 
@@ -20505,7 +20526,8 @@ def route_crossing(run):
     walk ended (the ground there is flat at 21 m across the border). Then a route written as 0.1.0.1527 recorded hers on
     Second Life, its edge's point past the border (Commands.InFrameBefore), played to its last point, and played again
     with that point left out by //route skip as she walks to it (the line after still read in the frame before, as her
-    skip at a border of one day wasn't). Needs no renderer."""
+    skip at a border of one day wasn't); and one written as 1527 recorded her walk along a border, a
+    point back over it read in the frame before, played to its end. Needs no renderer."""
     x0 = 236
     back_to_chat()
     m = mark()
@@ -20619,6 +20641,30 @@ def route_crossing(run):
             if not done:
                 print("     (said: " + " | ".join(e.get("text") or "" for e in said_since(m))[-1500:] + ")")
             delete_by_search(run, old)
+            # walked along the border, as 0.1.0.1527 recorded her route to another tester's: a point back over it
+            # and two past it again, all in the frame before, then on in the new region's; read in hers, the first was at
+            # the region north's far side, 247 m off. Two running past the edge say that recorder wrote it, so it's read
+            # in the frame before, a couple of metres back
+            hover = f"Hover route {uuid.uuid4().hex[:6]}"
+            api("TesselInventory", "createNotecard", name=hover, folder_id=routes,
+                text=f"Starts in {COURSE_REGION}, at {x0}, 245, 22.\n//go xyz {x0},256.8\n//go xyz {x0},255.2\n//go xyz {x0},256.7\n"
+                     f"//go xyz {x0},259.5\n//go xyz {x0},8")
+            m = mark()
+            say_in_app(f"//tp {COURSE_REGION}/{x0}/245/25")
+            run.expect("(back to the start, for a route recorded along the border)", ["Arrived", COURSE_REGION], m, 40)
+            time.sleep(2)
+            m, ml = mark(), len(latest_app_log())
+            say_in_app(f"//route {hover}")
+            done = run.expect("a route recorded along the border plays to its end", [f"Route finished: {hover}"], m, 90)
+            time.sleep(1.5)
+            here = api("LLAgent", "getPosition")["global"]
+            off = math.dist(here[:2], want)
+            log = latest_app_log()[ml:]
+            run.check("its last point, 8 m into the region north, the point back over the border read in the frame before",
+                      done and off < 3 and "as the route was recorded through 0.1.0.1527" in log, f"{off:.1f} m from it")
+            if not done:
+                print("     (said: " + " | ".join(e.get("text") or "" for e in said_since(m))[-1500:] + ")")
+            delete_by_search(run, hover)
             # resumed where she's at a later point already (four resumes into "no way" at a point she'd gone past):
             # stopped on the way to the second point, walked by hand to the third, resumed on from it
             line = f"Line route {uuid.uuid4().hex[:6]}"

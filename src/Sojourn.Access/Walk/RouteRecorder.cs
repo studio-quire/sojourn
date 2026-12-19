@@ -414,8 +414,19 @@ public sealed class RouteRecorder
     void StoodUp(WalkMode.Body b, long now)
     {
         var samples = _drive;
+        int kept = _steps.Count;
         CloseDrive();
         _seated = false;
+        // her sit on this seat taken back while she sat on it (Backspace), nothing kept since: standing up from it isn't a
+        // step either, as the route never sits there (the blind tester's ride behind another person, began with
+        // the walk to the seat's place and a //stand, which stood her up off her own bike when she played it)
+        if (_seat is { Length: > 0 } && _steps.Count == kept && _steps.FindLastIndex(s => s.Kind is Kind.Sit or Kind.Stand) is var k
+            && (k < 0 || _steps[k].Kind == Kind.Stand))
+        {
+            _droveThisSit = false;
+            Restart(b);
+            return;
+        }
         int secs = Math.Max(1, (int)((now - _satAt) / 1000));
         bool ride = !_droveThisSit && Vector2.Distance(_satFrom, Global(b)) > 5;
         // (how long she sat, should a drive someone else drove be kept as a ride after all)

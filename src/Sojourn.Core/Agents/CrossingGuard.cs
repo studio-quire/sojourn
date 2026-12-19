@@ -119,6 +119,7 @@ public sealed class CrossingGuard
     static readonly FieldInfo? AckField = typeof(Simulator).GetField("GotUseCircuitCodeAck", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly FieldInfo? StateLock = typeof(AgentManager).GetField("_stateLock", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly MethodInfo? LmvCrossed = typeof(AgentManager).GetMethod("CrossedRegionEventHandler", BindingFlags.Instance | BindingFlags.NonPublic);
+    static readonly FieldInfo? UdpThrottleField = typeof(NetworkManager).GetField("_udpThrottle", BindingFlags.Instance | BindingFlags.NonPublic);
 
     static int _floorRaised;
 
@@ -150,7 +151,11 @@ public sealed class CrossingGuard
             g._superseded.Clear();   // (a teleport's reply is never a stale crossing's)
             g.Release(new IPEndPoint(tf.IP, tf.Port), "teleport");
         });
-        c.Network.SimConnected += (_, e) => { if (e.Simulator != null) g._up[e.Simulator] = true; };
+        c.Network.SimConnected += (_, e) =>
+        {
+            if (e.Simulator != null) g._up[e.Simulator] = true;
+            g.UnthrottleOutgoing();   // (made at the session's first circuit, again after a login afresh)
+        };
         c.Self.RegionCrossed += (_, e) => { if (e.NewSimulator == null) g.Failed(); };
         c.Objects.AvatarUpdate += (_, e) =>
         {
@@ -342,6 +347,31 @@ public sealed class CrossingGuard
             was.Dispose();
         }
         catch (Exception e) { _log.LogWarning("region crossing guard: the event queues' rate limit couldn't be opened ({Msg})", e.Message); }
+    }
+
+    int _outgoingSaid;
+
+    /// <summary>LibreMetaverse's own limit on the UDP it sends (UdpThrottle, its token buckets at the rates the agent
+    /// asks regions to send at) taken away, as the viewer sends unlimited. Every AgentThrottle.Set, one each time a region
+    /// connects, has it make new buckets and dispose the old, and its one sending loop, when it was waiting on an old
+    /// bucket for tokens just then, ends on the ObjectDisposedException ("OutgoingPacketHandler fatal exception"): nothing
+    /// is sent after that, acks and pings included, so the next crossing times out and the region lets go of her. The
+    /// blind tester's train, one day (0.1.0.1567): the loop ended 11 s before a border, the crossing failed 30 s on,
+    /// and the session logged in again at home; the only one in her logs since then. The loop reads the field for
+    /// each packet, so null takes it out; the old one is disposed once nothing can be waiting on it.</summary>
+    void UnthrottleOutgoing()
+    {
+        if (UdpThrottleField == null)
+        {
+            if (Interlocked.Exchange(ref _outgoingSaid, 1) == 0)
+                _log.LogWarning("region crossing guard: LibreMetaverse's NetworkManager has no _udpThrottle; its sending loop can still end when a region connects");
+            return;
+        }
+        if (UdpThrottleField.GetValue(_c.Network) is not IDisposable was) return;
+        UdpThrottleField.SetValue(_c.Network, null);
+        if (Interlocked.Exchange(ref _outgoingSaid, 1) == 0)
+            _log.LogInformation("region crossing guard: LibreMetaverse's limit on the UDP it sends taken away (the viewer has none; replacing it as each region connects could end its sending loop)");
+        _ = Task.Delay(TimeSpan.FromSeconds(30)).ContinueWith(_ => was.Dispose(), TaskScheduler.Default);
     }
 
     UUID _seatRoot;                                                // the seat's root while seated (read racily: a miss is one update)

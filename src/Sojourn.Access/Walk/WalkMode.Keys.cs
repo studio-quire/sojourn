@@ -147,8 +147,9 @@ public sealed partial class WalkMode
             // Page Up and Page Down while a drive holds the vehicle's keys (driving after someone, a route's drive, steering
             // along the road) go to the vehicle and the drive goes on: they're no part of its driving, and on her motorbike
             // they change gear. (They took over whenever the drive held no key that moment, which ended a route's drive four
-            // times on her ride of one day, each as she changed gear)
-            if (!(key is K.Up or K.Down && _convoy != null && Me() is { Sitting: true }))
+            // times on her ride of one day, each as she changed gear). So too while a stop brakes it: one meant as a gear
+            // change cancelled the stop begun as a drive ran wide, one day
+            if (!(key is K.Up or K.Down && (_convoy != null || _vstop != null) && Me() is { Sitting: true }))
             {
                 CancelStop();
                 TakeOver();

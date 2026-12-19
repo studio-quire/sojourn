@@ -311,7 +311,9 @@ class Log:
                     elif c is None:
                         self.on_foot += 1
                 continue
-            if m := re.match(r"^stood up from (.+?): ", x):
+            # ("stood up from X: ..." comes only where the seat's animations were stopped; "sitting: stood up from X" every
+            # time, a route's own "Standing up to walk" and a teleporter standing her up among them)
+            if m := re.match(r"^(?:sitting: )?stood up from (.+?)(?::|$)", x):
                 if seat:
                     close(ev, "she stood up")
                 continue

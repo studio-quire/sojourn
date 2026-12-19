@@ -576,6 +576,13 @@ lab 8300-8899; Tessel 9063, 9070, 9020, 9080.
   `SOJOURN_CROSSING_NOACK=MS` holds each crossing MS ms as the wait did. `SOJOURN_ARRIVAL_DELAY_MS` holds every reply
   (the guard hears it late too), as a slow region's. OpenSim takes a late CompleteAgentMovement 40 s on and keeps the
   rider seated; on Second Life the train found itself without a driver about 10 s in.
+  LibreMetaverse's own limit on the UDP it sends (`UdpThrottle`: token buckets at the rates the agent asks regions to
+  send at) is taken away as each region connects (`CrossingGuard.UnthrottleOutgoing`; the viewer's outgoing throttle is
+  off by default): every `AgentThrottle.Set`, one per region connecting, made new buckets and disposed the old, and its
+  single sending loop, if it was waiting on an old bucket just then, ended on the ObjectDisposedException
+  ("OutgoingPacketHandler fatal exception"). Nothing was sent after that, acks and pings included, so the next crossing
+  timed out and the session logged in again (the blind tester's train, the only one in her logs since
+  then). Claude Opus 5.5.
   `python tools/crossing.py [--sound] [--noack MS]`: a seated crossing in the visitor's kart through a console session
   (no GPU, no window): in Atelier East, still seated, connected, no CrossingFailed or RegionLost notice, and with
   `--sound` the kart's loop heard from the kart. `--corner` stages the blind tester's region corner: the kart, driving
