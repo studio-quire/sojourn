@@ -63,6 +63,7 @@ public sealed partial class WalkMode
     // 5 m/s² by itself with no key, which a 59 ms press's measure counted as 100 m/s² of braking, so none went where one was
     // needed)
     const long ConvoyKickShows = 450;
+    const float ConvoyKickDeadFrom = 3f, ConvoyStill = 0.3f;   // a Down's measure from this fast ending under that: a third
     // The seat not sent over a crossing for longer than ConvoyDoubtTrust (6 s into Rivula that day, as her scooter ran on
     // 70 m and past her partner): where she is by the region's map list, which names her. Her log's whole seconds put
     // the seat 0-1 s after 19 of that day's 20 crossings, which is up to 2 s, so 1.5 s keeps most of them out. A
@@ -138,6 +139,8 @@ public sealed partial class WalkMode
         // list not taken, and her pace by the lists (MapPaceAt the list it's from; -1: as before the crossing) and how far
         // off it could be
         public Vector2? LastMe, MapMe, MapFrom;
+        public Vector2? StartMe;                      // where she was as it began, and the furthest it's been from there
+        public float Furthest;
         public Vector2 Heading;
         public float LastPace, MapPace, MapPaceErr;
         public bool MapTold;
@@ -232,6 +235,7 @@ public sealed partial class WalkMode
         }
         if (_seatLearned?.Seat != b.SeatName) _seatLearned = new SeatLearned(b.SeatName);
         if (_convoy is { Route: not null } or { Road: not null }) EndConvoy($"No longer {_convoy.Doing}: driving after {name} instead.");
+        CancelStop(quiet: true);   // (a stop still under way would hold Down beside its Up: DriveRoute)
         _convoy = new Convoy(name, id, gap ?? ConvoyGap, _seatLearned!);
         // the seat's name on a line of its own: a log sent leaves out any line repeating words someone wrote, and on
         // 2026-11-08 that took every line naming her scooter (its name was most likely in an IM she was sent)
@@ -281,11 +285,16 @@ public sealed partial class WalkMode
         float drop = MathF.Max(0f, !c.KickMovesKnown || byMoves >= bySaid / 4 ? bySaid : byMoves);
         var l = c.Learned;
         float was = l.Kick;
-        l.Kick = drop > l.Kick ? drop : l.Kick + (drop - l.Kick) / 3;
+        // brought to a standstill from going well: as likely something it ran into as the press (her bike into a ramp's
+        // side at 6.8 m/s, 2026-12-18, and later 5.6 to 0, each taken at once as Down's, held Down back below that for
+        // the rest of the drive, so it coasted on through stops): a third of the way only, so a vehicle whose Down
+        // does brake that hard is still learned over a few presses
+        bool dead = c.KickSaid >= ConvoyKickDeadFrom && c.KickMinSaid < ConvoyStill && (!c.KickMovesKnown || c.KickMinMoved < ConvoyStill);
+        l.Kick = drop > l.Kick && !dead ? drop : l.Kick + (drop - l.Kick) / 3;
         l.Kicks++;
         if (l.Kicks == 1 || drop > was * 1.2f)
             ConvoyLog($"a Down took {drop:0.0} m/s off (the region's word {c.KickSaid:0.0} to {c.KickMinSaid:0.0}"
-                + $"{(c.KickMovesKnown ? $", its moves {c.KickMoved:0.0} to {c.KickMinMoved:0.0}" : "")}): one now taken to take {l.Kick:0.0} off");
+                + $"{(c.KickMovesKnown ? $", its moves {c.KickMoved:0.0} to {c.KickMinMoved:0.0}" : "")}){(dead ? ", to a standstill, so a third of it" : "")}: one now taken to take {l.Kick:0.0} off");
     }
 
     /// <summary>A convoy's own thread: lets go of a press when its time is up, as the stop's does, whatever the window's
@@ -593,10 +602,20 @@ public sealed partial class WalkMode
         // for a while counts too (RouteGotOn): pressed against a wall on a slope, the test's kart slid along it at about
         // 0.3 m/s, its moves reading either side of 0.3, and Up and the turn were held into it 20 to 35 s (2026-12-17)
         float crawl = SeatSpeed(2000) ?? speed;
+        c.StartMe ??= me;
+        c.Furthest = MathF.Max(c.Furthest, Vector2.Distance(me, c.StartMe.Value));
         if (c.Fwd && (crawl < 0.3f || route != null && crawl < 0.6f && now - route.GotOnAt > RouteGotOnFor) && c.KeysLostSince == 0)
         {
             if (c.StuckSince == 0) c.StuckSince = now;
-            else if (now - c.StuckSince > ConvoyStuckAfter) { EndConvoy($"{b.SeatName ?? "The vehicle"} isn't moving, so I've let go of the keys."); return; }
+            else if (now - c.StuckSince > ConvoyStuckAfter)
+            {
+                // never got going at all, Up held: most likely the vehicle wants something first, which nothing here can
+                // tell (the blind tester's new car, 2026-12-18, sat on in neutral twice, said nothing of its gear; she found
+                // Page Up in its instructions)
+                string first = c.Furthest < 1 ? " It hasn't moved at all since I took the keys: it may need a gear first (Page Up on many vehicles), or starting." : "";
+                EndConvoy($"{b.SeatName ?? "The vehicle"} isn't moving, so I've let go of the keys.{first}");
+                return;
+            }
         }
         else c.StuckSince = 0;
 

@@ -2879,6 +2879,8 @@ either way).
   where it is); it steers while braking into a stop; Page Up and Down go to the vehicle while a drive holds its keys;
   `//route skip` at a drive's stop skips only the wait. The drive step 109 of 109 on the local grid; her sky track
   itself can't be run here, so a log over that ramp is wanted.
+- All of it in 0.1.0.1567 (the ride steps and stops behind someone 102 of 102 on the merged tree, package check 55 of 55),
+  sent to her (#773) with the menu item, `//record drive`/`ride`, the ramp and a log over it asked for.
 - `tester-20261217T184238-b980fb` (sent 13:42), her note: her club route went off the wrong way again. Read (Claude Opus
   5.5): from home (Concinna) it walked on through its points to step 46 (256.5,97.3,41.9 in Berbera's metres, the
   older recorder's edge point, with a height), as last night: within 0.4 m of it, the region didn't cross her, and the
@@ -2893,6 +2895,108 @@ either way).
   older recorder's edge point is done near it without the crossing when the next point is past the border too.
   `route_crossing` checks the first two on the local grid (51 of 51). In 0.1.0.1560 (package check 55 of 55), sent to
   her (#772) with the drive's items said to be still in work; her friend told of its screen fix (#195).
+
+### Her first ride recorded riding second, driven on her own bike (the blind tester, 0.1.0.1567, 2026-12-17 night)
+
+`tester-20261218T023231-ab6cd7` (sent 21:32), her note: recorded a route on her partner's bike, then drove it; another
+from a different start to come. Read (Claude Opus 5.5) with `tools/ridelog.py`: seated behind him on his "Belli Bike"
+(her and one other aboard), `//record` at 21:25:13, and at 20 m "... is driving, so this ride is recorded as a drive"
+(the owner-aboard rule, as built that evening); 550 m over Concinna, Sponsa, Lunalis and Rivula, saved as "Home to
+local amusement park" (2 steps). Played seated on her own Blind Driver (21:28:58, "as you're seated already"): she
+started 7.6 m off the track's start, turned 76 degrees from it; his track leaves the road there for uneven ground, and
+at 16 m along her bike went from 8.1 to 1.5 m/s in a second, just as a Down went (the convoy put it all to the Down:
+"one now taken to take 6.6 off"; her bike's had been 2.8), then stuck there in gear 1, backed off once, and she
+stopped it. Resumed from 39 m along after moving on by hand: 39 to 547 m, a median 0.3 m off the track (0.9 at most),
+three clean crossings, "the drive's end reached ... 0.0 m off it" at the end. Told her (#774) it worked, what held
+it at the start, and to start with her bike where his was. Open: a drop the ground makes in the moment after a Down is
+learned as the Down's (a harder one taken at once, `ConvoyKick`), which then holds back Down below about 7 m/s for the
+rest of the session on that seat (`ConvoyMayPress`); not seen to cost anything on this ride's 8 m/s.
+`tester-20261218T024016-1a80e2` (sent 21:40, the same session on), her note: this route worked even better. Read: a
+second ride behind him ("h2p", said as a drive at 21:34:11, up to 21 m/s, saved with its stand at the end, 3 steps),
+played on her bike from 6.5 m off its start: 3 to 595 m of 596, a median 0.5 m off the track, three clean crossings,
+the end 0.2 m off, then "Standing." as recorded. It took 92 s against 52 as recorded: no gear change in the log, the
+bike most likely in gear 1, 30 of 44 looks over 3 m/s under the pace asked (9 m/s at most). Told her (#775), with
+Page Up while it drives now safe for a higher gear. The low gear was hers on purpose (#776: he had gone in third and told her not to go so fast); told her (#777) slower is fine, the route keeping his line at whatever her gear allows. Next (#778-#780, then good night): on Saturday they re-record the big sky track with her riding second, and she drives it later; a log over the ramp after the jump asked for (#781).
+
+### Her sky track recorded riding second and driven, a car in neutral, a train dropped at a border (the blind tester, 0.1.0.1567, 2026-12-18)
+
+On the line (#782-#784, 09:02 to 18:10; read at 18:35 by the evening's session): her car drove a route recorded behind
+her partner; a route she'd walked (behind him on a wearable horse) wouldn't play on a vehicle, and walked and driven
+routes can't really be swapped, she reckons, as you can walk where you can't drive; a route that failed was her error,
+the notecard edited and working; and must she walk to where his drive began, or can the route take her there seated on
+her bike from where the landmark lands her. Told her (#785): it records from `//record`, the 20 m being only when it's
+said; seated on her own bike the drive starts from within 25 m of where its track begins, and the landmark's spot is
+about 11 m off it; what stood her up at 12:11 was the walk and stand the recording began with, being fixed.
+- `tester-20261218T135023-856916` (sent 08:50), her note: the route worked both ways, she thinks, on a new vehicle. Read
+  (Claude Opus 5.5) with `tools/ridelog.py`: "h2p" on a Peel Trident car, twice "isn't moving" at the start: the car
+  sits in neutral and said nothing of it, until she found Page Up in its instructions (08:44:00, "Gear 1", "Gear 2");
+  then 3 to 590 m of 596, a median 0.8 m off, three clean crossings. Backwards ("Home to local amusement park
+  backwards", sat on again, so neutral again) the same, then 0 to 547 m of 549, a median 0.4 m off. Built: a drive
+  whose vehicle never got a metre from where it began adds "It hasn't moved at all since I took the keys: it may need
+  a gear first (Page Up on many vehicles), or starting." (`docs/access-app.md` > Driving after someone).
+- `tester-20261218T141053-1bfd2c` and `-142334-230a21` (sent 09:10 and 09:23), her notes: walking to her friend's,
+  further than before but couldn't get past step 78, then "really odd". Read by an agent (Claude Opus 5.5): "h2f" is
+  her club route (171 steps, recorded on 1527), and the border at step 46 that stopped her twice now played right,
+  twice. Both plays stopped at step 77: the 1527 recorder had written steps 76-79 in Ocellata's metres while she walked
+  along its edge with Murinata (76 0.8 m into Murinata, 77 0.8 m back inside Ocellata, 78 and 79 in Murinata), and 77,
+  read in Murinata, was inside it at its far side, 254 m off: "no way" (a teleport there tried, refused by the
+  parcel's landing point), three resumes the same; skipped, 78 and 79 were read there too, walks of 255 m that stuck
+  48 m in at a ramp, said as "207 metres from the destination (it didn't cross into the next region)". The 1560 rule
+  only reads a line in the frame before where her region puts it outside. The group-only parcel line (The Families
+  Farm) was at the Moneta crossing, step 36, and cost nothing. Seated: before those plays she'd twice started it on
+  her bike, which stood her up to walk ("Standing up to walk.", stopped within 10 s): a walked route walks, as she
+  reckoned; the ride reader took her as seated throughout, now fixed (it ends a ride on every "stood up" line). Fixed
+  (`docs/access-app.md` > Played from elsewhere, and past a point): in a route the 1527 recorder wrote (told by two
+  points running past one edge, which only it wrote), a point over 128 m off that the frame before puts within 10 m of
+  her is read there; a walk counts as crossing only within 10 m of the edge its point is past. Reviewed by the agent
+  against both plays: through 77-79 into 80, the near point by two pushes back and forth over the border. Its later borders (Murinata to Lythria) may hold the same; re-recorded on 1567 it would have none.
+- `tester-20261218T171326-29a261` (sent 12:13), her note: recorded a new route, then tried to ride it on her bike, and
+  it failed. Read (Claude Opus 5.5): "sor", recorded riding second behind her partner over the sky track, 11:15 to
+  12:07, said as a drive at 20 m. Begun seated on his bike, then `//record undo` took back the sit it began with, and
+  she stood and sat again, so the notecard began with a walk to the seat's place and a `//stand` before the note and
+  `//sit`. Played seated on her own bike, rezzed where the landmark put her, 11 m from where his bike had stood: the walk
+  stood her up, his bike wasn't there, and the drive said she wasn't seated. She took those lines out (#783). Fixed
+  (`docs/access-app.md` > A drive): seated on something she drives, a `//stand` among the walks and sits a route opens
+  with is passed over too, and the recorder writes no stand from a seat whose sit was taken back; the ride step plays
+  a copy with a walk and a stand seated on a kart of her own.
+- `tester-20261218T182236-c7e109` (sent 13:22), her note: driving the route, her partner had to move her at a couple
+  of points. Read by an agent (Claude Opus 5.5): "sor" (edited to its note and drive) on her bike, 12:15 to 13:21,
+  51,466 m in four goes and two short resumes, to its end ("Route finished: sor."). The ramp the old recording stalled
+  on went cleanly: riding second he'd taken it at 19.5 m/s with no stop, takeoff at 21,744 m, 3.6 s in the air, on at
+  7.3 m/s (none of 1567's track changes acted: no `the track as played:` line). The goes at 11,622 and 21,895 m were
+  her own `//route stop`: the first after `//route pause` three times ("No notecard called pause."), `//routestop` and
+  a bare `//route`, 63 s at 17 m/s, her partner having asked for a sample of what she hears; the second after 50 s
+  crawling in gear 1 in the bend after that jump's landing (the bike dropped to gear 1 at 7 m/s and swung its nose
+  90-150 degrees either way, ending hung on something), then "Stuck: backing off a little." on the resume, as built.
+  At 39,038 m, the end of a deck where he'd stopped and turned round on the spot (two stops recorded 4 m apart): given
+  Up for a tick between the two waits she lurched to 3.5 m/s and coasted west, and going on she was 11 m off and 118
+  degrees from the way, in gear 1; Up and the turn took her further, and it ran wide. Two resumes 16 and 17 m off let
+  go 2 s on (12 m for 2 s, though a start may be 25 m off); her partner moved her (13:05:37 to 13:06:17, no keys of
+  hers); from 10 m off it drove on to the end. "Couldn't stop it" at 13:06:53 was the stop begun as it ran wide, left
+  running under the resumed drive. Also: at 9,227 m "in the air as recorded" (the passenger seat read 3.7 s in the air
+  there recording, most likely a bounce) kept the wheel straight into a ramp's side, 6.8 m/s to 0; that and another
+  dead stop were learned as Down's strength, which held Down back through later stops; a 111 s wait recorded where he'd
+  stopped. She said Page Up and Down give her no trouble now, and liked hearing bends, edges and off-road cues.
+  Fixed (`docs/access-app.md` > A drive, Driving after someone, Stopping a vehicle): a start or resume clears a stop
+  under way; running wide judged from how far off it began (and 5 m more) till it's back within 12; no Up between two
+  stops a few metres apart; a Down's measure ending at a standstill counts a third; `//route pause` stops, `//route`
+  while playing says how to stop; long waits say `//route skip drives on.`; Page Up and Down pass through a stop. Told
+  her (#787), with Copy the route without its stops for the waits. Open: turning round on the spot (below).
+- `tester-20261218T215226-5dae3a` (sent 16:52), her note: riding a train with her partner, kicked off between region
+  crossings, SL being SL she figures. Read (Claude Opus 5.5): ours, not Second Life's. On the Yule Flyer from Red Hook
+  back toward home, at 16:49:26 in Banebury LibreMetaverse's one sending loop ended ("OutgoingPacketHandler fatal
+  exception", a disposed TokenBucketRateLimiter): its own limit on what it sends is rebuilt, the old buckets disposed,
+  each time a region connects, and the loop was waiting on an old one. Nothing was sent after that, acks included: the
+  crossing into Lantana 11 s on had no answer, failed at 30 s, Banebury didn't take her back, and the session logged in
+  again at home. The first such line in all her logs. Fixed: that limit taken away, as the viewer has none
+  (`docs/client.md`, the crossing guard). Also on that ride, not yet read: a facing switch at Myles 104, 129 said as
+  "takes you right", passed on the other line (the ride reader's FLAG).
+- #788 (19:21): recording a grid drive with her partner, begun in a car, then on a bike: will that matter played?
+  Told her (#789): two drives with a stand and a sit between, each drivable on her bike; played seated on it, the car's
+  part drives on it, then it stands her up and sits her on the bike by name, found if it's hers; if the bike was his
+  (riding second), it won't be found, and sitting on hers and `//route resume` drives the rest. A log asked for.
+  Then (#790, #791) she'd bounced off a region crossing while recording, and her little car had been going very fast;
+  told her (#792) the bounce is in the recording as it went, and a log once it's saved, before she drives it.
 
 ### A group mover (her friend, 0.1.0.1425, 2026-12-09 night)
 
@@ -3017,6 +3121,31 @@ screen reader can confirm (NVDA saying the menus' keys, Alt alone and F10, NVDA+
 
 ### Open threads (ours, not hers to answer)
 
+- The group steps failing late in a full run (2026-12-18, on `c1f6dab` with that evening's changes uncommitted):
+  "groups: running one" refused an invite as needing a power her roles don't give, and "settings and roles" refused
+  every change the same way, in a group she founded and wears Owners in; its window then kept the focus, and 40 steps
+  after it failed to find the main window's controls. All three pass alone (169 of 169), and with "the session itself"
+  before them (181 of 181), on the same build. So something earlier in a long session leaves `State.Groups`' powers for
+  that group stale (they come only from LibreMetaverse's CurrentGroups). The 12-09 full run passed them; 14 steps have
+  been added since. Not bisected yet (the run's app log went with the reruns); a group step that fails could also
+  close its window, so one failure doesn't take the rest of a run with it.
+
+- A drive's turn round on the spot (her sky track, 2026-12-18, at 39,038 m: her partner stopped at the end of a deck,
+  turned his bike round where it stood and rode back 10 m to one side). From standing, 118 degrees off, the drive holds
+  Up (3 m/s over 90 degrees off) with the turn, which needs room ahead the deck didn't have, and ran wide. Whether her
+  bike turns where it stands with only the turn key (as his did) isn't known; a local-grid turn round in the kart would
+  show what our drive does, and her log the bike. Also from that drive, low confidence: the nose swinging 90-150
+  degrees either way at a crawl in gear 1 (our steering overshooting at a crawl?), and a recording's "in the air" on a
+  passenger seat that most likely bounced (the drive then kept the wheel straight into a ramp's side).
+
+- A Down's strength learned from the ground (found 2026-12-17 night, her first ride recorded riding second, above):
+  `ConvoyKick` puts any drop in the moment after a press to the press, taking a harder one at once (on purpose: a brake
+  stronger than thought would stop or reverse the vehicle), so a bump or rough ground just then (8.1 to 1.5 m/s on her
+  bike, whose Down takes about 2.8) holds Down back below about 7 m/s for the rest of the session on that seat. Worth a
+  guard (not learning from a press whose drop the seat's floor or a bump explains, or a lone outlier only part of the
+  way) once a ride shows it costing a bend. Part done 2026-12-18 (her sky-track drive, two dead stops learned, Down
+  then held back through stops): a measure ending at a standstill counts only a third; a drop to a crawl that isn't a
+  standstill (8.1 to 1.5) still counts whole.
 - Steering along roads (mode 1 of `docs/access-roads.md`; built 2026-12-15, Claude Opus 5.5): the app steers what she
   drives along the road while she sets the pace (Shift+E, `//road`; `docs/access-app.md` > Walk mode > Steering along the
   road), staged on the test road and passing its step ("steering along a test road"), off by default and out of Alt+0,

@@ -1308,6 +1308,18 @@ public sealed partial class Commands
     /// <summary>A point past the edge of the region whose frame it's in (a recorded route's step across a border).</summary>
     static bool Beyond(Vector3 p) => p.X < 0 || p.X >= 256 || p.Y < 0 || p.Y >= 256;
 
+    /// <summary>How far she is from the edge of her region that <paramref name="target"/> lies past (the nearer, past a
+    /// corner); 0 for a target inside it.</summary>
+    static float ToEdge(Vector3 me, Vector3 target)
+    {
+        float d = float.MaxValue;
+        if (target.X < 0) d = MathF.Min(d, me.X);
+        if (target.X >= 256) d = MathF.Min(d, 256 - me.X);
+        if (target.Y < 0) d = MathF.Min(d, me.Y);
+        if (target.Y >= 256) d = MathF.Min(d, 256 - me.Y);
+        return d == float.MaxValue ? 0 : MathF.Max(0, d);
+    }
+
     /// <summary>The avatar's position in the frame of the region with this handle (where a walk began: its target stays
     /// in that frame after a crossing), or null between regions.</summary>
     Vector3? MeIn(ulong origin)
@@ -1707,8 +1719,9 @@ public sealed partial class Commands
             // a goal past the border not crossed yet: a route's next line is in the next region's frame, so it isn't done
             // till then. The region's autopilot stops the avatar at the edge and doesn't cross it (seen on the local grid:
             // standing there 15 s, across a second after a forward press), so stood there, it's walked across by the
-            // forward control, once
-            bool crossing = Beyond(target) && me.Region == origin && !_crossLater;
+            // forward control, once. Only near the edge it's past: stuck 207 m short of such a point (a line read in the
+            // wrong region's metres), her walk was pushed on 3 s and said not to have crossed (2026-12-18)
+            bool crossing = Beyond(target) && me.Region == origin && !_crossLater && ToEdge(me.Pos, target) < 10;
             if (dodge && people != null && me.Region == origin && off > Math.Max(near, 2) && Stepped(people, me.Pos, target) is { } met)
             {
                 people.Met = met;
@@ -2623,7 +2636,9 @@ public sealed partial class Commands
     async Task RouteAsync(List<string> a)
     {
         var arg = string.Join(" ", a).Trim();
-        if (arg.Equals("stop", StringComparison.OrdinalIgnoreCase))
+        // (pause too: a route's own words call where it stops "paused", and the blind tester typed //route pause three
+        // times at 17 m/s, each "No notecard called pause.", before //route stop, 2026-12-18)
+        if (arg.Equals("stop", StringComparison.OrdinalIgnoreCase) || arg.Equals("pause", StringComparison.OrdinalIgnoreCase))
         {
             if (_route == null)
             {
@@ -2660,6 +2675,13 @@ public sealed partial class Commands
         var back = Backwards(arg);
         var named = back != null ? await FindNotecardAsync(arg, contains: false) : null;
         if (back != null && named == null) { await RouteBackAsync(back); return; }
+        // playing: what to type to stop it, before anything else the words could mean
+        string playing = _route != null ? $" Playing {_playing ?? "a route"}: //route stop stops it." : "";
+        if (arg.Length == 0 && _route != null)
+        {
+            _say($"Playing {_playing ?? "a route"}. //route stop stops it; //route skip leaves out the step it's on.");
+            return;
+        }
         if (arg.Length == 0)
         {
             var clip = Clipboard?.Invoke() ?? "";
@@ -2668,7 +2690,7 @@ public sealed partial class Commands
             await PlayAsync("the clipboard's route", lines, 0);
             return;
         }
-        if ((named ?? await FindNotecardAsync(arg)) is not { } card) { _say($"No notecard called {arg}."); return; }
+        if ((named ?? await FindNotecardAsync(arg)) is not { } card) { _say($"No notecard called {arg}.{playing}"); return; }
         var r = await _ops.ReadAsync("TesselInventory", "readNotecard", new JsonObject { ["item_id"] = card.Id.ToString() });
         if (PersonOps.Error(r) is { } e) { _say($"Couldn't read {card.Name}: {e}"); return; }
         await PlayRouteAsync(card.Name, r.Str("text") ?? "");
@@ -2805,15 +2827,25 @@ public sealed partial class Commands
                 _say($"You're at step {at}'s point already: going on from there.");
                 (from, frame, before, step) = (past.Line + 1, Here(), past.Frame, at);
             }
+            bool played = false;   // (a step of this play's begun)
+            bool oldEdges = OldEdgePoints(lines);
             for (int i = from; i < lines.Count; i++)
             {
                 if (stop.IsCancellationRequested) { Stopped(i, frame, $"Route stopped before step {step + 1} of {steps}. //route resume goes on; //route skip goes on without it."); return; }
                 var line = lines[i];
                 if (!IsCommand(line)) { Quoted($"Note: {Theirs(line)}"); continue; }
                 // seated already where the route walks to a seat and sits on it before a drive (she sat on her vehicle
-                // herself, maybe not where it was): straight on to the drive, which starts from the nearest of its track
+                // herself, maybe not where it was): straight on to the drive, which starts from the nearest of its track.
+                // A stand on the way too, in the steps it's played or resumed from, on something she drives: a recording
+                // that took back its first sit, then stood and sat again, began with a walk and a stand, and played on her
+                // own bike stood her up (2026-12-18). Not on a seat that isn't driven (a couch the route begins on), nor
+                // after a step has been played or the route's first drive (the stand after a drive, before a walk to
+                // another vehicle)
                 string seated = "";
-                if (LineVerb(line) is "go" or "sit" && _ops.Client?.Self.SittingOn is not (null or 0) && DriveAhead(lines, i) is int d)
+                bool first = !played;
+                played = true;
+                if (LineVerb(line) is "go" or "sit" or "stand" && _ops.Client?.Self.SittingOn is not (null or 0)
+                    && DriveAhead(lines, i, stands: first && WalkMode?.ReadyToDrive == true && !lines.Take(i).Any(l => IsCommand(l) && LineVerb(l) == "drive")) is int d)
                 {
                     WalkNote($"route: seated already, so on from line {i + 1} to the drive at line {d + 1}");
                     step = lines.Take(d).Count(IsCommand);
@@ -2840,6 +2872,11 @@ public sealed partial class Commands
                 if (!drive && before != 0 && before != at && InFrameBefore(line, at, before))
                 {
                     WalkNote($"route: line {i + 1} ({line.Trim()}) read in the frame of the step before, as its point is outside the region it's in and inside it from there");
+                    at = before;
+                }
+                else if (!drive && oldEdges && before != 0 && before != at && NearerInFrameBefore(line, at, before))
+                {
+                    WalkNote($"route: line {i + 1} ({line.Trim()}) read in the frame of the step before, as the route was recorded through 0.1.0.1527 and its point is far off here and a few metres off there");
                     at = before;
                 }
                 bool flowing = !drive && FlowsOn(lines, i);
@@ -3001,6 +3038,41 @@ public sealed partial class Commands
         float sx = w?.SizeX ?? 256, sy = w?.SizeY ?? 256;
         bool Inside(Vector3 v) => v.X >= 0 && v.X < sx && v.Y >= 0 && v.Y < sy;
         return !Inside(p) && Inside(InFrame(p, before, at));
+    }
+
+    /// <summary>A `//go xyz` line the older recorder wrote in the frame of the region she'd just left while she walked
+    /// along its edge, whose point read in <paramref name="at"/> falls inside it but at its far side: read there over
+    /// 128 m off, read in <paramref name="before"/> within 10 m of her. Her route to her friend's, recorded on 1527,
+    /// crossed into Murinata and recorded three more points either side of Ocellata's edge in Ocellata's metres; the
+    /// first, 0.8 m inside Ocellata, read in Murinata was 254 m across it, "no way", and the next two after a skip sent
+    /// her walking 255 m (2026-12-18, twice). Only for a route OldEdgePoints says that recorder wrote: today's writes the
+    /// same text where she walks straight across a whole region after a border (its edge point at 255.5, the next
+    /// region's first at 256.5), and nothing else here tells the two apart (a reviewer's read, 2026-12-18; asking the
+    /// plan was tried first, but right after a crossing the model has little of the region and says "no way" to
+    /// good points too).</summary>
+    bool NearerInFrameBefore(string line, ulong at, ulong before)
+    {
+        if (LineVerb(line) != "go" || GoPoint(Split(line.TrimStart()[2..].TrimStart('/')).Skip(1).ToList()) is not { } p) return false;
+        if (_ops.Me() is not { } me || Here() is not (> 0 and var here)) return false;
+        static float Flat(Vector3 a, Vector3 b) => new System.Numerics.Vector2(a.X - b.X, a.Y - b.Y).Length();
+        return Flat(InFrame(p, at, here), me.Pos) > 128 && Flat(InFrame(p, before, here), me.Pos) <= 10;
+    }
+
+    /// <summary>Two walks' points running (notes between them aside) past the same edge of the frame they're written in:
+    /// only the recorder through 0.1.0.1527 wrote that (its frame stayed on the region left while she walked along its
+    /// edge; her route to her friend's has five such pairs). Today's never does: after the first point past an edge, the
+    /// next is in the new region's metres, and its own edge point is kept 255 m before the next crossing's.</summary>
+    static bool OldEdgePoints(List<string> lines)
+    {
+        Vector3? prev = null;
+        foreach (var l in lines)
+        {
+            if (!IsCommand(l)) continue;
+            if (LineVerb(l) != "go" || GoPoint(Split(l.TrimStart()[2..].TrimStart('/')).Skip(1).ToList()) is not { } p) { prev = null; continue; }
+            if (prev is { } q && (q.X >= 256 && p.X >= 256 || q.X < 0 && p.X < 0 || q.Y >= 256 && p.Y >= 256 || q.Y < 0 && p.Y < 0)) return true;
+            prev = p;
+        }
+        return false;
     }
 
     /// <summary>A route played from its first line while she's in another region than the one its "Starts in" line names
@@ -3183,15 +3255,16 @@ public sealed partial class Commands
     }
 
     /// <summary>The route's next //drive from line i, when only walks, sitting and notes come before it (a route recorded
-    /// from standing to a vehicle, or begun on it with its start point first); else null.</summary>
-    static int? DriveAhead(List<string> lines, int i)
+    /// from standing to a vehicle, or begun on it with its start point first), and standing up with
+    /// <paramref name="stands"/>; else null.</summary>
+    static int? DriveAhead(List<string> lines, int i, bool stands = false)
     {
         for (; i < lines.Count; i++)
         {
             if (!IsCommand(lines[i])) continue;
             var verb = LineVerb(lines[i]);
             if (verb == "drive") return i;
-            if (verb is not ("go" or "sit")) return null;
+            if (verb is not ("go" or "sit") && !(stands && verb == "stand")) return null;
         }
         return null;
     }

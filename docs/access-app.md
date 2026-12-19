@@ -903,7 +903,9 @@ Radegast's syntax, so blind residents' notecard routes run as they are; typed in
 | `//follow NAME` / `//follow NAME METRES` / `//follow stop` / `//follow` | follow as they move (2.5 m behind where they'll be in a moment, around what's in the way and up or down the stairs, or the way they walked where the collision model has none to their floor: Walk mode > Their trail; at the wheel, Driving after someone, below), stop, or say who; said: when you're with them and they've stopped, when they sit, when they're getting away, when it goes their way, when their floor is out of reach from where you can get to, when they're gone, and when a walk or your own key ends it |
 | `//tp list` / `N` / `NAME` / `Region/X/Y/Z` / an SLurl | landmarks in "Radegast Landmarks" (else Landmarks), by number or name; or a place |
 | `//status [doing|region|parcel|location|health|money|time|music]` | any or all of them; music: what the parcel's stream is playing ("Playing: ...", in the whole status only when the parcel has music); health: "Health 80%." (in the whole status only while it's below full; the region sends it only once something hurts you where damage is on, so before that it says so); doing says "always running" while that's on |
-| `//route NOTECARD` / `//route` / `//route back NOTECARD` / `//route back` / `//route stop` / `//route resume` / `//route skip` | play a route: a notecard's `//` lines one at a time (with no name, the lines on the clipboard, as copied from a blog), each walk or teleport finished before the next ("Step 2 of 7."), a wait said where it starts ("Step 17 of 78: waiting 19 seconds."; a run of `//pause` lines, as a long wait is written, once as their total; under a second not said), other lines read as notes; a step that doesn't get there pauses it, and so does a step to a point (`//go xyz`) that the walk called done 2.5 m or more across from it, or, given with its height, on another floor 2 m over or under ("as near as the way goes", trusted to the region, on straight: "Route paused at step 4 of 9: it ended 6 metres short of its point. //route resume tries it again; //route skip goes on without it; //route stop ends it."); `//route resume` tries that step again, `//route skip` goes on without it (Skipping a step, below), and `//route stop` on a paused route forgets it ("Route ended: NAME."). `//route back NAME` (or `//route NAME backwards`; back, backwards, reverse) plays it backwards, from its end to its start, and `//route back` the clipboard's (Walk mode > Recording a route > Played backwards). In the inventory, a notecard's Applications key has Play as a route and Play as a route backwards |
+| `//route NOTECARD` / `//route` / `//route back NOTECARD` / `//route back` / `//route stop` / `//route resume` / `//route skip` | play a route: a notecard's `//` lines one at a time (with no name, the lines on the clipboard, as copied from a blog), each walk or teleport finished before the next ("Step 2 of 7."), a wait said where it starts ("Step 17 of 78: waiting 19 seconds."; a run of `//pause` lines, as a long wait is written, once as their total; under a second not said), other lines read as notes; a step that doesn't get there pauses it, and so does a step to a point (`//go xyz`) that the walk called done 2.5 m or more across from it, or, given with its height, on another floor 2 m over or under ("as near as the way goes", trusted to the region, on straight: "Route paused at step 4 of 9: it ended 6 metres short of its point. //route resume tries it again; //route skip goes on without it; //route stop ends it."); `//route resume` tries that step again, `//route skip` goes on without it (Skipping a step, below), and `//route stop` on a paused route forgets it ("Route ended: NAME."); `//route pause` is the same as `//route stop`
+(a route's own words call where it stops "paused": the blind tester typed it three times at speed, 2026-12-18), and
+while one plays, `//route` alone, or a name no notecard has, says what's playing and that `//route stop` stops it. `//route back NAME` (or `//route NAME backwards`; back, backwards, reverse) plays it backwards, from its end to its start, and `//route back` the clipboard's (Walk mode > Recording a route > Played backwards). In the inventory, a notecard's Applications key has Play as a route and Play as a route backwards |
 | `//record` / `note [WORDS]` / `wait SECONDS` / `undo` / `pause` / `resume` / `save [NAME]` / `discard` | record a route by walking it: start, or while recording how it's going; a note here (no words: just a point); a wait in the route here (`20`, `2 minutes`, `1:30`; an hour at most), whether recording or paused; take back the last point, note or wait; pause recording, and go on (`resume`; within 2 m of where it paused, the route waits there as long as the pause, said, and `undo` takes that back); save it as a notecard in Routes (with no name, asked; `stop`, `end`, `finish`, `done` the same); throw it away (Walk mode > Recording a route) |
 | `//drive POINTS` | drive the vehicle she's on along a recorded drive's track at the pace it went: the line a route recorded while she drives writes, which `//route` plays (Walk mode > Recording a route > A drive); an arrow key or Space takes the wheel |
 | `//pause [SECONDS]` | wait (in a route, before its next line, said as its step starts; a second unless said; ten minutes at most a line); while recording a route, `//record wait SECONDS` puts one in it |
@@ -1732,7 +1734,10 @@ for the next `//follow` on the same seat (by its name), and the stop uses the of
   moves lag the word, so slowing already they'd start high); a word backward while the moves go on forward doesn't
   count (the test's reversed word, landing in one, had a press of the kart take 11 m/s off), nor a measure a crossing
   came in. What it loses by itself meanwhile with Up let go counts
-  too, which is on the safe side. A harder one is taken at once, a gentler one a third of the way; 3 m/s (the stop's
+  too, which is on the safe side. A harder one is taken at once, a gentler one a third of the way, and so is one that
+  ended at a standstill from 3 m/s or more (2026-12-18: her bike into a ramp's side at 6.8 m/s, and later 5.6 to 0,
+  each taken as Down's at once, held Down back below that for the rest of the drive, and it coasted on through stops;
+  `, to a standstill, so a third of it` in its log line); 3 m/s (the stop's
   30 m/s² for a tenth of a second) until one's been seen. A press goes only while that leaves 0.8 m/s (the stop's
   margin), and the next only once the last one's effect is in; held back, it coasts with Up let go (on a vehicle whose
   Down is that strong, Up let go is all the slowing it gets until it's faster). Shorter presses to leave the margin, as
@@ -1764,7 +1769,9 @@ velocity it last reported for up to 1.5 s since its place last changed, as a vie
 avatar's place only now and then). Any arrow, Space or `//stop`, `//follow stop`, `//stand` or standing up ends it (Page
 Up and Page Down go to the vehicle, a gear on her motorbike, and the drive goes on); so does
 the vehicle not moving for 6 s with Up held (by where the seat goes over 2 s: against a table on 2026-11-11 the word read
-0.5-0.8 m/s now and then, each starting the 6 s again, and Up was held into it 34 s), them seen over 100 m from where they
+0.5-0.8 m/s now and then, each starting the 6 s again, and Up was held into it 34 s; where it never got a metre from
+where it began, "It hasn't moved at all since I took the keys: it may need a gear first (Page Up on many vehicles), or
+starting." after it, as the blind tester's new car, 2026-12-18, sat on in neutral twice, said nothing of its gear), them seen over 100 m from where they
 could have got to for 2 s on end (a tick without them, or her own crossing, starts the 2 s again; a teleport, most
 likely; until then they count as unseen, Losing sight of them below:
 her partner riding into Astarte on 2026-11-11 was put that far for a moment and taken for a jump, while 33 s later he was
@@ -1903,7 +1910,9 @@ teleport away and walk to where she could rez it again). Her train says so in ne
   the train had already stopped itself, and only the debug walk log could say.
 - **How it stops**, as she would: the back control (CONTROL_BACK, Down's), through the same control flags the arrows
   send, held apart from them, so leaving walk mode, the window losing the focus or a notice arriving doesn't let go of
-  it; an arrow pressed meanwhile hands the controls back ("Stop cancelled: the keys are yours."). The first press is
+  it; an arrow pressed meanwhile hands the controls back ("Stop cancelled: the keys are yours."), but not Page Up or
+  Page Down, which go to the vehicle (a gear on her motorbike; one cancelled a stop, 2026-12-18), and driving after
+  someone, a route's drive or steering along the road ends one under way without a word. The first press is
   timed: without news from the region that it's slowing, it lasts only as long as a car with strong reverse thrust would
   take to lose the speed (the speed over 30 m/s², 0.15-0.4 s); news of hard slowing ends it while the speed it will have
   when the let-go acts (200 ms on) is over 0.8 m/s; news of gentle slowing (under 10 m/s², a gentle brake) holds it on,
@@ -2505,6 +2514,20 @@ regions on, was started again from there and teleported her round the wrong regi
   crossing, and the next walk crosses; the region had held her at its edge half a metre from one, and the route waited
   for a crossing that didn't come, two evenings running. A route written right goes on in the new region's metres after
   a point past a border, so there the crossing still comes first.
+- **A point read across the region from her** (Claude Opus 5.5, 2026-12-18, after her route to her friend's, recorded on
+  1527, stopped twice at step 77: `NearerInFrameBefore`, `OldEdgePoints`): the older recorder kept its frame on the
+  region left for points recorded either side of an edge she walked along, so the line after a crossing could read
+  inside her region but at its far side (0.8 m inside Ocellata read 254 m across Murinata, "no way", and a skip sent
+  her walking 255 m). In a route that recorder wrote, a walk's point over 128 m off that read in the frame of the step
+  before is within 10 m of her is read there. Which wrote it: two walks' points running past the same edge of the frame
+  they're in, which only it wrote (hers has five pairs); today's recorder writes the same text as her step 77 where she
+  walks straight across a whole region after a border (its edge point at 255.5, the next region's first at 256.5), so
+  routes without such a pair are read as before. (Asking the plan instead was tried first: a reviewer found that just
+  after a crossing the model has little of the region and says "no way" to good points too, 2026-12-18.) Logged
+  `route: line N (...) read in the frame of the step before, as the route was recorded through 0.1.0.1527 ...`. Not yet
+  shared with `AlreadyAt` or the way back (`RouteReverse.ReadBefore`), which still reads such a point across the region. And a walk to a point
+  past a border counts as crossing (pushed over by the forward control, ended "it didn't cross into the next region")
+  only within 10 m of the edge it's past: stuck 207 m short of one, it was said not to have crossed.
 
 **A drive** (`Walk/DriveTrack.cs`, `Walk/WalkMode.Replay.cs`; Claude Opus 5.5, 2026-12-04, before the blind tester
 rode a grid drive with jumps after her partner, to record it and ride it on her own; `docs/access.md` has her ask).
@@ -2556,7 +2579,13 @@ Played (by `//route`, or the line typed), a drive is one step, said as it starts
 about 2 minutes 30 seconds, as recorded; an arrow key or Space takes the wheel." It needs her seated on what she drives;
 after a route's `//sit` it waits up to 8 s for the seat's script to take her keys. Seated already where a route walks to
 a seat and sits on it before its drive (she sat on her vehicle herself, maybe not where it was), the route goes straight
-to the drive (", as you're seated already"). It starts from the nearest place on the track within 25 m on the ground (not a
+to the drive (", as you're seated already"). A `//stand` among those is passed over too, when it's in the steps the
+route is played or resumed from, before its first drive, and she's on something she drives (Claude Opus 5.5,
+2026-12-18: the blind tester's ride behind her partner, recorded taking back the sit it began with, then standing and
+sitting again, began with a walk and a `//stand`, and played on her own bike stood her up to walk; on a couch a route
+begins on, or the stand after a drive before a walk to another vehicle, it's played as written). The recorder no longer
+writes that `//stand`: standing up from a seat whose sit was taken back while she sat, with nothing kept since, isn't a
+step. It starts from the nearest place on the track within 25 m on the ground (not a
 jump's arc) and at her level (within 5 m of her height, where the track has heights): within its first
 60 m (resumed, within 40 m of where it got to), else where the track passes within 25 m of her so (and within 8 m of as
 near as it comes, so not a circuit's far side), the pass nearest along it to its start (resumed, to where it got to), as a track that laps passes a place once a lap and the nearest of them
@@ -2624,7 +2653,10 @@ goes only 1.5 m/s over it, and the convoy's turn paces stand (3 m/s over 90 degr
   vehicle can stall and roll back down it. Her bike landed on the ramp at 10 m/s, a Down press went as the pace asked
   came down for the stop just past the landing, and it stopped there and rolled back down.
 - **A stop on the way**: the pace asked for comes down to 0 at its point; stopped there (or 8 m past it), it waits as
-  long as the recording did, said from 5 s ("Waiting 30 seconds, as recorded."), then goes on. Come to at speed, past its
+  long as the recording did, said from 5 s ("Waiting 30 seconds, as recorded.", with " //route skip drives on." from
+  30 s), then goes on; another stop within reach there (one crept on from is kept as two, a few metres apart) is waited
+  next with no Up between (2026-12-18: given Up for a tick between two at a deck's end, her bike went to 3.5 m/s and
+  coasted on past where the track turned round). Come to at speed, past its
   point, it's steered while it brakes, till it's under 2 m/s (until 2026-12-17 the wheel was left alone from the moment
   the wait began: her bike came off a jump at 25 m/s onto a stop recorded just past its landing, and went straight on
   through the bend after it, 15 m off the track in 2 s, so the drive let go). Going backward there a second time, or for a second (a slope after
@@ -2643,7 +2675,9 @@ goes only 1.5 m/s over it, and the convoy's turn paces stand (3 m/s over 90 degr
   vehicle: "Stopped."), the step done once it's still (or 15 s on), so the route's `//stand` finds it stopped.
 - **What ends it**, said by the route with how to go on ("Route paused at step 2 of 3. Bike isn't moving, so I've let go
   of the keys. //route resume drives on from where you are; //route skip goes on without it; //route stop ends it."):
-  over 12 m off the track for 2 s on end, or 25 m at once ("You ran wide of the route, 15 metres off it, so I've let go of
+  over 12 m off the track for 2 s on end, or 25 m at once (begun further off, a resume up to 25 m from the track
+  where the last ran wide: from there and 5 m more, till it's back within 12; her two resumes 16 and 17 m off each let
+  go 2 s on, 2026-12-18) ("You ran wide of the route, 15 metres off it, so I've let go of
   the keys and I'm stopping.", stopped by its controls); whatever ends driving after someone, in its words with "driving
   the route" (not moving for 6 s with Up held, going backward with Up not stopping it, the keys let go, off the seat);
   her arrow key ("The wheel's yours: no longer driving the route."; Page Up and Page Down go to the vehicle and it drives

@@ -50,7 +50,15 @@ Whether she's moving is `SojournWalk status`' `reported.vel` (the region's last 
 (dead-reckoned). A check that something doesn't happen gets a control in the same run that makes it happen, so the run
 shows its measure can see it (`route_crossing`'s zigzag, then the same with a `//pause 0` after each point).
 
-Last full run 2026-12-09, 18:56, on main at `996c13c` (build 0.1.0.1423; Claude Opus 5.5, the evening's dev session,
+Last full run 2026-12-18, 18:42, on main at `c1f6dab` with that evening's changes (build of 0.1.0.1567's tree plus
+LibreMetaverse's UDP throttle taken away and the route fixes; Claude Opus 5.5, the evening's dev session): 133 steps,
+58 minutes, 2261 of 2331. The group steps found her powers in her own group stale ("groups: running one",
+"settings and roles", 14 misses) and left its window holding the focus, so 40 steps after them couldn't find the main
+window's controls; all three pass alone and with "the session itself" before them (an open thread in `docs/access.md`).
+Run again from the scripts step on, with the drive fixes built: 1345 of 1351, the misses (turning a step, a sit onto a
+second kart, the ride step's own new check, which played standing after the route's `//stand`, fixed) passing alone
+after. Two first-half misses (a menu's answer heard, an animation playing) passed alone. The one before, 2026-12-09,
+18:56, on main at `996c13c` (build 0.1.0.1423; Claude Opus 5.5, the evening's dev session,
 24 commits after the one before): 119 steps, 82 minutes, 3240 of 3245. The misses: the scripts step's second Space and
 the three checks after it, as on 12-07 (66 of 66 alone after, both times: a full run's own, not the step's); and
 inventory's unboxing folder listing one of its two notecards, as on 11-27 (67 of 67 alone after; the app's, through

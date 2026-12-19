@@ -18,7 +18,7 @@ Our own Second Life client, built for VR first, with a personal AI that operates
   launcher), and RLV/RLVa (2026-11-01, off by default: `docs/rlv.md`). The old phases 1-3 are done; phase 4 (embodiment) has its first pass.
 - **Sojourn Access**: milestones M0-M5 built (2026-10-29), M6's uploads (2026-11-01), a first build editor (2026-11-02)
   and About Land (2026-11-03); test builds (the assistant bundled) published as releases on its front door,
-  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1560 (2026-12-17; each build's changes in `docs/access.md`). A blind tester uses them daily, first on
+  studio-quire/sojourn-access, since 2026-10-30, the newest 0.1.0.1567 (2026-12-17; each build's changes in `docs/access.md`). A blind tester uses them daily, first on
   Second Life 2026-10-30, and sends logs from the app; most work now follows them, lately her train starting over at
   borders (all but gone on the Yule Flyer with a script change we suggested to her partner) and recorded drives. What each build changed and what
   her logs showed: `docs/access.md` > What a blind tester tells us (newest last) and its Open threads; how a session
@@ -147,7 +147,9 @@ The assistant (detail in `docs/assistant.md`):
 - **Local grid first** (`local/grid`, `tools/grid.py`). On the main grid
   Sojourn uses the user's old SL account; credentials stay in `local/` and are typed by the user. The grid's terms and
   MFA are answered by the person, never automatically or by the assistant. Main-grid rules for third-party viewers:
-  `docs/tpv-policy.md`.
+  `docs/tpv-policy.md`. The local grid listens on every interface, and Windows' firewall lets `dotnet.exe` in from
+  the house Wi-Fi; the user weighed that and chose to leave it (2026-12-17): low risk, since the console password is
+  long and there are only test accounts.
 - **The GPU is shared** with other sessions: one GPU-heavy agent at a time, real-time render tests short. Its driver
   resets under long heavy load (the studio's `docs/gpu-resets.md`); Sojourn restarts itself where the person was
   (`docs/client.md` > When the GPU is lost).

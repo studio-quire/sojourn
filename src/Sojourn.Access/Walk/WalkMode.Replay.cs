@@ -25,7 +25,7 @@ public sealed partial class WalkMode
     // RouteEndWithin of it; at least RouteFloor asked for where the track goes on (a crawl recorded isn't a stall). A start
     // within RouteStartWithin of the track. In the air as the seat's height says: for at most RouteAirFor (a floor the
     // collision model has only partly isn't a jump that long), and RouteAirAfter after a landing
-    const float RouteWide = 12f, RouteWideNow = 25f, RouteEndWithin = 2.5f, RouteFloor = 1.5f, RouteStartWithin = 25f;
+    const float RouteWide = 12f, RouteWideNow = 25f, RouteEndWithin = 2.5f, RouteFloor = 1.5f, RouteStartWithin = 25f, RouteWideRoom = 5f;
     const long RouteWideFor = 2000, RouteAirFor = 1500, RouteAirAfter = 400, RouteEndStopFor = 15_000;
     // Where the track was in the air, its word is taken only for RouteMarkTrust, till the seat's height can say (with no
     // floor known to measure from, as long as it was recorded and RouteMarkTrust more), never once landed since getting
@@ -71,6 +71,7 @@ public sealed partial class WalkMode
         public float GotOn = float.NegativeInfinity;   // the furthest along it has got, by RouteGotOn steps, and when
         public long GotOnAt = Environment.TickCount64;
         public long WaitUntil, OffSince, AirUntil, FallenSince;
+        public float StartOff;             // how far off it began (a resume beside the track), till it's back within RouteWide
         public readonly Queue<(long T, Vector2 P, float Z)> Rise = new();   // the seat on the ground lately, for how steeply it climbs
         public long MarkedSince, MarkedFor;   // on a stretch recorded in the air since (0: not), and how long it was there
         public bool ByMark;                   // in the air by the track's word alone (the log)
@@ -296,7 +297,11 @@ public sealed partial class WalkMode
         float past = from != null ? start.Along + RouteWaitWithin : start.Along - 2;
         while (run.Waited + 1 < run.P.Length && run.S[run.Waited + 1] < past) run.Waited++;
         if (_convoy is { } was) EndConvoy($"No longer {was.Doing}: driving the route instead.");
+        // (a stop begun as the last drive ran wide held Down beside this one's Up, and ran out its 10 s as "Couldn't stop
+        // it: it's still moving at 7 metres a second" while the resumed drive went on fine, 2026-12-18)
+        CancelStop(quiet: true);
         if (_seatLearned?.Seat != b.SeatName) _seatLearned = new SeatLearned(b.SeatName);
+        run.StartOff = start.Off;
         var c = _convoy = new Convoy("the route", UUID.Zero, ConvoyGap, _seatLearned!) { Route = run };
         ConvoyLog($"driving the route: {run.P.Length} points, {played.Length:0} m, {track.Secs:0} s as recorded, from {start.Along:0} m along ({start.Off:0.0} m off it), in {b.RegionName}");
         if (changes.Count > 0) ConvoyLog($"the track as played: {string.Join("; ", changes)}");
@@ -332,9 +337,14 @@ public sealed partial class WalkMode
         var (along, off) = r.Project(me, r.Along - 8, r.Along + ahead);
         (r.Along, r.Off) = (along, off);
         if (along > r.GotOn + RouteGotOn) (r.GotOn, r.GotOnAt) = (along, now);
-        if (off > RouteWide) { if (r.OffSince == 0) r.OffSince = now; }
+        // begun further off than running wide is (a resume where the last ran wide, up to RouteStartWithin): wide from
+        // there and RouteWideRoom more, till it's back within RouteWide (her two resumes 16 and 17 m off at a deck's end
+        // each let go 2 s on, the second already turning onto the track, 2026-12-18)
+        if (off <= RouteWide) r.StartOff = 0;
+        float wide = MathF.Max(RouteWide, r.StartOff + RouteWideRoom), wideNow = MathF.Max(RouteWideNow, r.StartOff + RouteWideRoom);
+        if (off > wide) { if (r.OffSince == 0) r.OffSince = now; }
         else r.OffSince = 0;
-        if (off > RouteWideNow || r.OffSince != 0 && now - r.OffSince > RouteWideFor)
+        if (off > wideNow || r.OffSince != 0 && now - r.OffSince > RouteWideFor)
         {
             ConvoyLog($"route: {off:0.0} m off the track at {along:0} m along, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0}: letting go");
             bool moving = Moving(b);
@@ -379,12 +389,16 @@ public sealed partial class WalkMode
             {
                 r.WaitUntil = now + secs * 1000L;
                 ConvoyLog($"route: waiting {secs} s at {r.S[w]:0} m along, as recorded");
-                if (secs >= 5) Line($"Waiting {RouteRecorder.WaitWords(secs)}, as recorded.");
+                if (secs >= 5) Line($"Waiting {RouteRecorder.WaitWords(secs)}, as recorded.{(secs >= 30 ? " //route skip drives on." : "")}");
             }
             else if (r.WaitUntil != 0 && now >= r.WaitUntil)
             {
                 (r.Waited, r.WaitUntil, r.StopAt, r.GotOnAt) = (w, 0, -1, now);
-                target = r.TargetAt(along, ground);
+                // another stop where she is (one crept on from is kept as two, a few metres apart): waited from the next
+                // tick, Up not held between (TargetAt looks only ahead: at a deck's end her bike was given Up for a tick
+                // between two such, went to 3.5 m/s and coasted on past where the track turned round, 2026-12-18)
+                if (r.PendingWait(along, RouteWaitWithin) is >= 0 and var next) (target, r.StopAt) = (0, next);
+                else target = r.TargetAt(along, ground);
                 ConvoyLog("route: waited; going on");
             }
             waiting = r.WaitUntil != 0;
