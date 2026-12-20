@@ -508,6 +508,23 @@ lab 8300-8899; Tessel 9063, 9070, 9020, 9080.
   handshake, so one lost datagram left a teleport's arrival waiting 60 s and never arriving (the main grid's way out). `Agents/CircuitGuard.cs` sends it again every 1.5 s until acknowledged (by reflection on its private
   acknowledgement flag: recheck on an upgrade). `SOJOURN_CIRCUIT_LOSS=PORT:MS` loses a new circuit's datagrams to that
   port for MS ms, for testing; `SOJOURN_CIRCUIT_GUARD=0` for comparing.
+- Circuits left open: when a region's handshake doesn't come within its wait (60 s, after up to 60 s for UseCircuitCode's
+  acknowledgement), LibreMetaverse 3.5.0 takes the Simulator out of `Network.Simulators` but leaves it connected,
+  starts its timers and returns it as connected; seeded, its event queue polls on. Out of the list, nothing closes it
+  (a logout or shutdown closes only the listed regions and the current one), so it lives as long as the process with
+  the whole old GridClient and its region's shared world. The blind tester's day of one day: two circuits to a
+  neighbour that never shook hands (09:17, 09:19) stayed open all day; once the session logged in again at 16:50 and
+  the old client was disposed, their event queues failed on its disposed HttpCapsClient about once a second each for
+  the six hours to the log's end (23,111 lines). ChildCapsGuard no longer seeds a circuit its connect returns out of the
+  list, and `Agents/RegionTeardown.cs` notes every Simulator a client makes (weakly) and closes one still open
+  (connected, capabilities, timers): mid-session, from the watchdog's 2 s tick, only one that's been out of the list
+  for the login timeout and 10 s more, isn't current and never shook hands, since out of the list alone doesn't mean
+  let go of (a move into a neighbour still waiting for its handshake reuses that circuit, and LibreMetaverse removes
+  from its list by endpoint); and every one as a session gives a client up (after the shutdown, before the client's
+  disposal; again once a connect still waiting then has run out). Each says `region circuit X left open ...: closed`.
+  `python tools/crossing.py --orphan` stages it (Atelier North's circuit never answers; then a failed crossing and a
+  fresh login) and checks the circuit is closed mid-session and no event queue polls through the old client. Claude
+  Opus 5.5.
 - Teleport outcomes: LibreMetaverse drops a TeleportFailed that comes before any TeleportStart (how refusals come) and
   reports arriving only once the new circuit is up. `Agents/TeleportWatch.cs` reads the raw messages (UDP, and the event
   queue through its catch-all handler, which runs apart from LibreMetaverse's blocking TeleportFinish handler): every

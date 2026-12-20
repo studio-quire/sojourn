@@ -50,6 +50,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / "local" / "relay-logs"
 
 STAMP = re.compile(r"^(\d\d):(\d\d):(\d\d) (.*)$")
+CUT = re.compile(r"^\.\.\. (\d+) lines left out here to fit \.\.\.$")
 LOGGED = re.compile(r"^(trce|dbug|info|warn|fail|crit): ([\w.]+)\[\d+\] (.*)$")
 READ = re.compile(r"^read out \((\w+)[^)]*\)(?:, (\w+))?: (.*)$")
 OBJECT = re.compile(r"^object (.*?), (nearby|IM)(?: \(emote\))?: (.*)$")
@@ -185,6 +186,7 @@ class Log:
         self.holds = []        # (t, seconds, free GB or None, hard faults or None)
         self.late_keys = []    # (t, key, seconds)
         self.has = Counter()
+        self.cut = None        # (t, lines) where the relay's limit left lines out
         self._read()
         self._follow()
 
@@ -207,6 +209,11 @@ class Log:
         for n, line in enumerate(lines[body:], body + 1):
             m = STAMP.match(line)
             if not m:
+                # (a log too long for the relay has lines left out, said on a line of its own: a ride open across it
+                # ends there, as what's between isn't known)
+                if last is not None and (g := CUT.match(line)):
+                    self.cut = (day + last, int(g[1]))
+                    self.events.append(Ev(day + last, n, "cut", line))
                 continue
             clock = int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3])
             if last is not None and clock < last - 43200:
@@ -264,6 +271,9 @@ class Log:
 
         for ev in self.events:
             x = ev.text
+            if ev.kind == "cut":
+                close(ev, "the log's lines left out to fit")
+                continue
             if ev.kind == "read" and ev.cat == "answer":
                 # ("Sitting on X. Region ..." answers where she is: it opens a seat only when the log has none open)
                 if m := re.match(r"^Sitting on (.+?)\.( Region .*)?$", x):
@@ -995,6 +1005,9 @@ def report(path, a):
     out.append(f"== {path.stem}: {h.get('App', 'app not named')}, {h.get('Session', '')[:10]} {hms(first)} to {hms(last)} ({span(last - first)}), lines: {h.get('Lines', '?')}")
     if h.get("Note"):
         out.append(f"   her note: {cut(h['Note'], 300)}")
+    if log.cut:
+        after = next((e.t for e in log.events if e.kind != "cut" and e.t > log.cut[0]), None)
+        out.append(f"   CUT to fit the relay: {log.cut[1]} lines left out after {hms(log.cut[0])}" + (f", the log going on at {hms(after)}" if after else ""))
     rides, still = [], []
     for s in log.seats:
         evs = [e for e in log.events if s.n0 <= e.n <= s.n1]

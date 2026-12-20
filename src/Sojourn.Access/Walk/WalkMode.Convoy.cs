@@ -570,7 +570,10 @@ public sealed partial class WalkMode
         long wait = MathF.Abs(fwdLow) > 6f ? 250 : MathF.Abs(fwdLow) > 3f ? 350 : 450;
         bool press = now - c.PressAt >= wait;
         bool due = slower && press && c.KickAt == 0;
-        c.Back = due && ConvoyMayPress(c, fwdLow);
+        // driving after someone, not a press that would leave it well under their pace, unless within the gap or slowing for
+        // a turn: the demo hoverboard's Down took 5-10 m/s a press, so behind another person at 6-12 m/s it went stop and go; her bike's and car's take 2-4 and aren't held back by it
+        bool under = !paced && !close && !(fwd > most + 2f) && fwdLow - l.Kick < c.Pace - MathF.Max(3f, c.Pace / 2f);
+        c.Back = due && ConvoyMayPress(c, fwdLow) && !under;
         if (due && !c.Back) c.HeldBack++;
         // Up: in the air as it was; a route's drive, while under the pace asked for (by 1.5 coming to a jump, so a small
         // overshoot doesn't cost the jump its speed; by RouteClimbOverPace climbing steeply, which slows it by itself), not
@@ -697,7 +700,7 @@ public sealed partial class WalkMode
                 c.Way.Clear();
                 foreach (var p in kept) c.Way.Enqueue(p);
                 c.Guesses = 0;
-                c.Last = null;
+                c.Last = kept.Count > 0 ? kept[^1] : null;   // (filled on from there to them, as a jump is)
                 c.PaceFrom = null;
                 c.Trail.Clear();
                 c.Lost = null;
@@ -709,7 +712,17 @@ public sealed partial class WalkMode
             c.SeenHow = s.How;
             c.SeenVel = s.Vel;
             if (c.Trail.Count == 0 || Vector2.Distance(c.Trail[^1], them) >= 1f) { c.Trail.Add(them); if (c.Trail.Count > 12) c.Trail.RemoveAt(0); }
-            if (c.Last is not { } was || Vector2.Distance(was, them) >= ConvoyCrumb) { c.Way.Enqueue(them); c.Last = them; }
+            // a jump in where they're seen (a crossing's seat sent late, their copy carried on over the border) is filled with
+            // points along it: with only a point left behind her and them 15 m on, the one behind was kept as the aim (the
+            // next no nearer), and the first decision after her bike's seat came over a border turned it round toward it,
+            // off a bend's edge and into the water (Region 5)
+            if (c.Last is not { } was) { c.Way.Enqueue(them); c.Last = them; }
+            else if (Vector2.Distance(was, them) is var step && step >= ConvoyCrumb)
+            {
+                for (float k = ConvoyCrumb; k < step - ConvoyCrumb / 2; k += ConvoyCrumb) c.Way.Enqueue(Vector2.Lerp(was, them, k / step));
+                c.Way.Enqueue(them);
+                c.Last = them;
+            }
             // their pace over half a second or more (positions come in steps), and the room it takes to come down to it
             if (c.PaceFrom is not { } from) { c.PaceFrom = them; c.PaceAt = now; }
             else if (now - c.PaceAt >= 500)
@@ -946,18 +959,23 @@ public sealed partial class WalkMode
         float top = lost.Z + 12f;
         var points = new List<Vector2>();
         var rays = new List<(Vector3, Vector3, float)>();
-        for (float k = 4f; k <= lost.Length; k += 4f)
+        // (from 0: where they were last seen, whether that was on the water, and the floor a drop is measured from)
+        for (float k = 0f; k <= lost.Length; k += 4f)
         {
             var g = lost.From + lost.Dir * k;
             points.Add(g);
             rays.Add((new Vector3(g.X - gx, g.Y - gy, top), -Vector3.UnitZ, 60f));
         }
-        if (points.Count == 0) return;
+        if (points.Count <= 1) return;
         Sojourn.Session.Collision.RayBatch? got;
         try { got = await _rays.CollideManyAsync(rays, b.Linkset); }
         catch (Exception) { return; }
         if (got is not { } batch || batch.Region != b.Region || _convoy?.Lost is not { } current || current.Id != lost.Id) return;
         float? before = lost.Z - 1f;   // about where they stood or sat
+        // on the water where they were last seen (the sea under them, and them within 4 m of its top: a boat, a hoverboard),
+        // water ahead is their way: hovering over the sea behind another person, every search on her board was cut to 0 m by
+        // "water", and from 3 m up by "a drop" to the seabed
+        bool onWater = false;
         for (int i = 0; i < points.Count; i++)
         {
             if (RegionAt(points[i]) is not { } w) { before = null; continue; }   // not in view: nothing to tell
@@ -965,17 +983,24 @@ public sealed partial class WalkMode
             float ground = w.TerrainHeight(points[i].X - wx, points[i].Y - wy) ?? float.NegativeInfinity;
             float prim = batch.Hits[i] is { } h ? top - h.Distance : float.NegativeInfinity;
             float floor = MathF.Max(ground, prim);
+            if (i == 0)
+            {
+                float water = w.Simulator?.WaterHeight ?? float.NegativeInfinity;
+                onWater = ground < water && lost.Z > water && lost.Z - water < 4f;
+                if (onWater) before = MathF.Min(lost.Z - 1f, water);   // (a drop measured from the water's top; on land, as before)
+                continue;
+            }
             if (!float.IsFinite(floor)) { before = null; continue; }
             // (water only when they were above it: under the sea, wet is the way)
-            string? why = w.Simulator is { } sim && sim.WaterHeight > floor + 0.3f && sim.WaterHeight < lost.Z ? "water"
+            string? why = !onWater && w.Simulator is { } sim && sim.WaterHeight > floor + 0.3f && sim.WaterHeight < lost.Z ? "water"
                 : before is { } f && f - floor > 3f ? "a drop" : null;
-            before = floor;
+            before = onWater && w.Simulator is { } ws ? MathF.Max(floor, ws.WaterHeight) : floor;
             if (why == null) continue;
-            float keep = MathF.Max(0, 4f * (i + 1) - 6f);
+            float keep = MathF.Max(0, 4f * i - 6f);
             if (keep >= lost.Length) return;
             lost.Length = keep;
             lost.Stop = why;
-            ConvoyLog($"the way on meets {why} {4f * (i + 1):0} m past where they were last seen: going no further than {keep:0} m past it");
+            ConvoyLog($"the way on meets {why} {4f * i:0} m past where they were last seen{(onWater ? " (on the water)" : "")}: going no further than {keep:0} m past it");
             return;
         }
     }

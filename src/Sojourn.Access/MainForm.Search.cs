@@ -306,7 +306,8 @@ public sealed partial class MainForm
         Answer(PersonOps.Error(r) is { } e ? $"Didn't go: {e}" : done);
     }
 
-    async Task GroupInfoAsync(UUID id, string name)
+    /// <param name="joinHint">How to join, where //join can't be typed (a profile's Groups list).</param>
+    async Task GroupInfoAsync(UUID id, string name, string joinHint = " To join, type //join.")
     {
         var r = await _ops.ReadAsync("TesselGroups", "profile", new JsonObject { ["group_id"] = id.ToString() });
         if (PersonOps.Error(r) is { } e) { Answer($"Couldn't read {name}: {e}"); return; }
@@ -320,7 +321,7 @@ public sealed partial class MainForm
         if (r["member"]?.GetValue<bool>() != true && r["open_enrollment"]?.GetValue<bool>() == true)
         {
             _joinable = (id, r.Str("name") ?? name);
-            join = " To join, type //join.";
+            join = joinHint;
         }
         if (r["member"]?.GetValue<bool>() == true && await WornTitleAsync(id) is { } title) mine += $" Your title: {title}.";
         var founder = r.Str("founder") is { Length: > 0 } fd ? $" Founded by {fd}." : "";

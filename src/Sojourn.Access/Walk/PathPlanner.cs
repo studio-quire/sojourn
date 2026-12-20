@@ -155,6 +155,24 @@ public sealed class PathPlanner
         }
     }
 
+    /// <summary>Every stuck spot taken out and handed over, to be put back (Restore) where a plan without them is no
+    /// better (Commands.RouteAsync: a goal out of reach with them counted).</summary>
+    public List<(Vector2 At, float R, float? Z, long Until)> TakeAll()
+    {
+        long now = Environment.TickCount64;
+        lock (_blocked)
+        {
+            var all = _blocked.Where(x => x.Until >= now).ToList();
+            _blocked.Clear();
+            return all;
+        }
+    }
+
+    public void Restore(IEnumerable<(Vector2 At, float R, float? Z, long Until)> spots)
+    {
+        lock (_blocked) _blocked.AddRange(spots);
+    }
+
     /// <summary>A stuck spot marked at <paramref name="at"/> no longer counts (it shut her in: Commands' walk).</summary>
     public void Unblock(Vector2 at)
     {

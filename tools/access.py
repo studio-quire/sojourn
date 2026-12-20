@@ -7595,6 +7595,23 @@ def search_and_people(run):
     prof = wait_focus(lambda d: d["id"] == "profileText", 8)
     if run.check("Applications key, P: the profile in its own window", prof, label(prof) if prof else focus_label()):
         run.check("its text names them", VNAME in value_of("id=profileText"), " / ".join(value_of("id=profileText")[:100].splitlines()))
+        # their groups as a list, a group's details on Enter and Join on its menu (the blind tester)
+        # (this grid's profile module sends no groups with someone else's profile, though the visitor is in one)
+        theirs = [g["name"] for g in (api("TesselAgent", "profile", 15, id=visitor_id()).get("groups") or [])]
+        if not theirs:
+            print("     (the grid sent no groups with the visitor's profile: its Groups list not checked)")
+        else:
+            key("alt+o")
+            got = wait_focus(lambda d: d["type"] == "ListItem" and any(n in d["name"] for n in theirs), 4)
+            if run.check("Alt+O: their Groups, a group selected", got, label(got) if got else focus_label()):
+                m = mark()
+                key("enter")
+                run.expect("Enter says the group's details", ["member"], m, 10)
+                key("apps")
+                names = menu_names()
+                run.check("its menu: About the group, Join", "About the group" in names and "Join" in names, " / ".join(names))
+                key("esc")
+                time.sleep(0.3)
         key("esc")
         back = wait_focus(lambda d: d["id"] == "results" or d["type"] == "ListItem", 4)
         run.check("Escape closes it, back in the results", back, label(back) if back else focus_label())
@@ -16008,6 +16025,77 @@ def rail_track(run, y1):
     places = re.findall(r"switch: lines (part|join) ", log)
     run.check("the log has the track followed and the places its lines part and join",
               tracks and "part" in places and "join" in places, (tracks[-1][:300] if tracks else "no track line") + f" | {places}")
+    rails_standless(run, y2, ground, LAG)
+
+
+def rails_standless(run, y2, ground, lag):
+    """rail_track's facing switch with no stand near it, as many of the Linden railroad's have none: a switch of rails
+    alone goes by one of its Alternate Guide rails, and when they swap names another rail is that (at Region 19 one
+    day they swapped 24 m ahead of the blind tester's train, the new part was taken for a switch not yet said,
+    and nothing more was said before the points). Its stands taken away and one set far off on its channel instead (the
+    rails hear it region-wide), a throttle kart toward it: the switch said with which side it takes her, then set to
+    the branch, "The switch ahead now takes you right." within 2.5 s of its rails, the switch still ahead. Called by
+    rail_track, last: it leaves the stands gone."""
+    say_in_app("//stand")
+    time.sleep(1)
+    for name in ("Walk Kart", "Switch Stand"):
+        try:
+            v(f"derez {name}", timeout=15)
+        except Exception:
+            pass
+    # (over 60 m from every rail and 12 m from the points: no switch's stand)
+    far = api("TesselAgent", "ground", points=[[215, y2]])["heights"][0]
+    if not run.check("(ground for a stand far off at x 215)", far is not None, ""):
+        return
+    visitor_tp(212, y2 - 3, far + 1.5)
+    time.sleep(1.5)
+    st = v(f"standscript 215 {y2} {far:.2f} Walk Remote.139~Main~Walk Halt~Hill Line~East Yard~139", timeout=40)
+    if not run.check("(a stand for the facing switch, 115 m off)", st.startswith("stand"), st):
+        return
+    v("chan 139 Main", timeout=10)
+    visitor_tp(40, y2 - 5, ground + 1.5)
+    time.sleep(lag + 1)
+    kart = v(f"kart 40 {y2} {ground + 0.4:.2f} facing 0 throttle 10", timeout=60)
+    if not run.check("(a throttle kart on the curved track's straight)", kart.startswith("kart"), kart):
+        return
+    go_tp(run, "(the tester beside it)", 39, y2 - 2, ground + 1.5)
+    m = mark()
+    say_in_app("//sit Walk Kart")
+    run.expect("(sitting in it)", ["Sitting on Walk Kart"], m, 10)
+    if not run.expect("(its script takes the keys)", ["kart controls taken"], m, 15):
+        return
+    key("f3")
+    wait_focus(lambda d: d["id"] == "walkPad", 5)
+    # (the visitor beside the far stand: its `chan` is a shout, heard 100 m off)
+    visitor_tp(212, y2 - 3, far + 1.5)
+    time.sleep(1.5)
+    try:
+        m = mark()
+        for _ in range(3):
+            key("up")
+            time.sleep(0.45)
+        run.expect("(its throttle opened to 30)", ["throttle 30"], m, 6)
+        said = walk_said(m, ["it takes you left"], 12)
+        run.check("the switch with no stand said as it comes, which side it takes her",
+                  said and "set to" not in said["text"], (said or {}).get("text") or "not said")
+        if not said or not run.check("(the kart under way toward the switch)", wait(lambda: walk_pos()[0] > 50, 12, 0.2), f"at {walk_pos()[0]:.1f}"):
+            return
+        m = mark()
+        v("chan 139 Branch", timeout=10)
+        t0 = time.time()
+        got = walk_said(m, ["switch ahead now takes you right"], lag + 7)
+        took, at = time.time() - t0, walk_pos()
+        heard = [e.get("text") or "" for e in said_since(m) if "switch" in (e.get("text") or "").lower()]
+        run.check("its rails renamed ahead of her: said as the switch ahead changing, which side it now takes her, within 2.5 s of the rails",
+                  got and took <= lag + 2.5 and at[0] < 96, f"{took:.1f} s after the change (its rails {lag} s after), at x {at[0]:.1f}: {heard}")
+        log = latest_app_log()
+        run.check("(the log has the renamed rails taken for the points already said)", "the points already said, now known by this rail" in log,
+                  " | ".join(re.findall(r"switch: .*in the way ahead.*", log)[-3:]))
+    finally:
+        key("space")
+        time.sleep(1.5)
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
 
 
 def rails_follow_late(run, y2, ground, lag):
@@ -17309,7 +17397,8 @@ def drive_stop_skipped(run, y, gz):
     """A route whose drive stops on the way (a 30 s wait at 240 m on the strip), the blind tester's catch-up stops: it comes to the stop and says the wait; Page Up in walk mode while it waits goes to the kart and the
     drive goes on (it took over whenever the drive held no key, ending the route four times on her ride, each a change of
     gear); //route resume says it's waiting at a stop and that skip drives on; //route skip leaves out only the wait, said,
-    and the drive goes on to its end, the route finished well inside the 30 s."""
+    and the drive goes on to its end, the route finished well inside the 30 s. Then on a fresh kart, played again, a
+    //route skip 2 s into its drive says how much of the drive it leaves out."""
     if not fresh_kart(run, y, gz, "for a stop on the way"):
         return
     notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
@@ -17344,6 +17433,23 @@ def drive_stop_skipped(run, y, gz):
         log = latest_app_log().rsplit("convoy: driving the route", 1)[-1]
         run.check("the session log has the stop left out by //route skip", "route: the stop at 18 m along left out (//route skip)" in log,
                   " | ".join(re.findall(r"convoy: route: (?:waiting|the stop|waited).*", log)) or "none")
+        # a skip partway along a drive says how much of it goes (her skip at a stuck spot of her sky track left out the
+        # last 15.8 of its 51.5 km, said only as "the drive" and "Route finished"): on a fresh kart, the route
+        # played again and skipped 2 s into its drive, before its stop 18 m along. (Played backwards instead, the kart
+        # drove back over the border, where the visitor's derez, by the local id it rezzed it with, can't take it, and the
+        # ramp's kart after met it on the strip.) The kart driven to the end is cleared first, as below
+        v(f"tp {REGION} 244 {y + 4} {gz + 1.5}", timeout=40)
+        time.sleep(2)
+        v(f"derez {DRIVE_KART}", timeout=15)
+        if fresh_kart(run, y, gz, "for a skip partway along its drive"):
+            m = mark()
+            say_in_app(f"//route {name}")
+            if run.expect("played again, it drives", ["Step 2 of 3", "driving"], m, 20):
+                time.sleep(2)
+                m = mark()
+                say_in_app("//route skip")
+                run.expect("//route skip partway along the drive says how much of it it leaves out",
+                           ["Skipped step 2 of 3, the rest of the drive,", "of its 30 metres", "Going on with step 3"], m, 8)
     finally:
         say_in_app("//route stop")
         say_in_app("//stand")
@@ -20664,6 +20770,22 @@ def route_crossing(run):
                       done and off < 3 and "as the route was recorded through 0.1.0.1527" in log, f"{off:.1f} m from it")
             if not done:
                 print("     (said: " + " | ".join(e.get("text") or "" for e in said_since(m))[-1500:] + ")")
+            # and backwards from there (her club route turned round, had its points along the edge read a region
+            # off, and began a region east of where it ended): the step back over the border and over again each crossed,
+            # as the next line is in the metres of the region it steps into, back to where it began in Atelier East
+            if done:
+                m, ml = mark(), len(latest_app_log())
+                say_in_app(f"//route back {hover}")
+                done = run.expect("the route recorded along the border played backwards to its start", [f"Route finished: {hover} backwards"], m, 120)
+                time.sleep(1.5)
+                here = api("LLAgent", "getPosition")["global"]
+                begun = (start[0] - (start[0] % 256) + x0, start[1] - (start[1] % 256) + 245)
+                off = math.dist(here[:2], begun)
+                log = latest_app_log()[ml:]
+                run.check("backwards, it ends where it was begun, with no teleport to a start elsewhere", done and off < 3 and "teleporting to its start" not in log,
+                          f"{off:.1f} m from it")
+                if not done:
+                    print("     (said: " + " | ".join(e.get("text") or "" for e in said_since(m))[-1500:] + ")")
             delete_by_search(run, hover)
             # resumed where she's at a later point already (four resumes into "no way" at a point she'd gone past):
             # stopped on the way to the second point, walked by hand to the third, resumed on from it

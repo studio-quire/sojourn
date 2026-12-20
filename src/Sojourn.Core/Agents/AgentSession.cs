@@ -324,6 +324,7 @@ public sealed partial class AgentSession : IAsyncDisposable
         while (!_life.IsCancellationRequested && _client == c)
         {
             try { await Task.Delay(2000, _life.Token); } catch (OperationCanceledException) { return; }
+            RegionTeardown.Sweep(c);
             // the grid moved the agent on and the new region never took it in: the old one has let go of it, so
             // waiting for the old circuit to drop (and 30 s more) only keeps the person between regions longer
             if (Teleports.Stalled(c) is { } where)
@@ -543,6 +544,9 @@ public sealed partial class AgentSession : IAsyncDisposable
                 await c.Network.ShutdownAsync(NetworkManager.DisconnectType.ClientInitiated, "").WaitAsync(TimeSpan.FromSeconds(5));
         }
         catch { }
+        // what the shutdown can't reach: a region circuit LibreMetaverse let go of without closing it, whose event queue
+        // would otherwise go on polling through the disposed client for good (RegionTeardown)
+        try { await RegionTeardown.CloseAllAsync(c).WaitAsync(TimeSpan.FromSeconds(6)); } catch { }
         try { await c.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
     }
 

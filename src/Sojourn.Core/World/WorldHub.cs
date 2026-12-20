@@ -163,6 +163,13 @@ public sealed class WorldHub
     /// <summary>Forget a client (after it's disposed).</summary>
     public void Unbind(GridClient client) => _clients.TryRemove(client, out _);
 
+    /// <summary>A simulator its client let go of without a disconnect, closed since (RegionTeardown): out of the shared
+    /// world as at a disconnect, or its region's world would stay, stale, for as long as the session.</summary>
+    public void Drop(GridClient client, Simulator sim)
+    {
+        if (_clients.TryGetValue(client, out var gridKey)) Guard(() => Detach(gridKey, sim));
+    }
+
     /// <summary>Any logged-in client on a grid, preferring one in <paramref name="handle"/>'s region.</summary>
     public GridClient? ClientFor(string gridKey, ulong handle = 0)
     {

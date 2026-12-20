@@ -229,9 +229,12 @@ public sealed partial class MainForm
             actions.Show(on, new Point(10, Math.Min(on.Height, 40)));
         }
         more.Click += (_, _) => ShowActions(more);
+        // (the lists with menus of their own, picks and groups, keep the Applications key for theirs)
+        var ownMenu = new List<Control>();
+        T OwnMenu<T>(T c) where T : Control { ownMenu.Add(c); return c; }
         form.KeyDown += (_, e) =>
         {
-            if (e.KeyCode == Keys.Apps || e.KeyData == (Keys.Shift | Keys.F10))
+            if ((e.KeyCode == Keys.Apps || e.KeyData == (Keys.Shift | Keys.F10)) && !ownMenu.Any(c => c.Focused))
             {
                 e.Handled = e.SuppressKeyPress = true;
                 ShowActions(text);
@@ -278,7 +281,8 @@ public sealed partial class MainForm
             rows++;
         }
         Row(null, text, new RowStyle(SizeType.Percent, 100));
-        if (picks is { Count: > 0 }) Row("Pic&ks", PicksList(form, id, picks, mine: false), new RowStyle(SizeType.Absolute, 90));
+        if (picks is { Count: > 0 }) Row("Pic&ks", OwnMenu(PicksList(form, id, picks, mine: false)), new RowStyle(SizeType.Absolute, 90));
+        if (r["groups"] is JsonArray { Count: > 0 } groupsIn) Row("Gr&oups", OwnMenu(TheirGroupsList(form, groupsIn)), new RowStyle(SizeType.Absolute, 90));
         Row("&Notes", notes, new RowStyle(SizeType.Absolute, 80));
         Row(null, row, new RowStyle(SizeType.AutoSize));
         form.Controls.Add(table);
@@ -294,6 +298,42 @@ public sealed partial class MainForm
         var typed = notes.Text.TrimEnd();
         if (notesWere != null && typed != notesWere) await SaveNotesAsync(id, shownName, typed.ReplaceLineEndings("\n"));
         form.Dispose();
+    }
+
+    sealed record TheirGroupRow(UUID Id, string Name);
+
+    /// <summary>The groups in someone's profile as a list, as the viewers' profiles have them (the blind tester:
+    /// a group in another person's profile was only a line of text, with no way to join it): Enter says the group's details,
+    /// the Applications key has About the group and Join, which closes the window first so the grid's question in
+    /// Notices can be answered.</summary>
+    ListView TheirGroupsList(Form form, JsonArray groups)
+    {
+        var list = List("profileGroups", "Groups");
+        Fill(list, groups.OfType<JsonObject>()
+            .Select(g => (UUID.TryParse(g.Str("group_id"), out var gid) ? gid : UUID.Zero, g.Str("name") ?? "", g.Str("title") ?? ""))
+            .Where(g => g.Item1 != UUID.Zero && g.Item2.Length > 0)
+            .Select(g => (g.Item3.Length > 0 ? $"{g.Item2}, as {g.Item3}" : g.Item2, g.Item1.ToString(), (object)new TheirGroupRow(g.Item1, g.Item2)))
+            .ToList(), "No groups.");
+        TheirGroupRow? On() => list.FocusedItem?.Tag as TheirGroupRow;
+        void About(TheirGroupRow g) => _ = GroupInfoAsync(g.Id, g.Name, joinHint: " Join is on its Applications key.");
+        var menu = new ContextMenuStrip { Name = "profileGroupMenu", AccessibleName = "Actions" };
+        menu.Items.Add(new ToolStripMenuItem("&About the group", null, (_, _) => { if (On() is { } g) About(g); }) { ShortcutKeyDisplayString = "Enter" });
+        menu.Items.Add(new ToolStripMenuItem("&Join", null, (_, _) =>
+        {
+            if (On() is not { } g) return;
+            form.Close();
+            _ = JoinGroupAsync(g.Id, g.Name);
+        }));
+        MenuOn(list, menu);
+        list.KeyDown += (_, e) =>
+        {
+            if (e.KeyData != Keys.Enter || On() is not { } g) return;
+            e.Handled = e.SuppressKeyPress = true;
+            About(g);
+        };
+        list.Enter += (_, _) => { if (list.FocusedItem == null && list.Items.Count > 0) list.Items[0].Focused = true; };
+        form.FormClosed += (_, _) => menu.Dispose();
+        return list;
     }
 
     /// <summary>Her notes on someone: typing over them is her own edit, as a notecard's is; clearing what was there goes

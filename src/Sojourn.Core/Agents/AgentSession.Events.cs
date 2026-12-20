@@ -12,6 +12,7 @@ namespace Sojourn.Core.Agents;
 /// </summary>
 public sealed partial class AgentSession
 {
+    string? _groupsSaid;   // the groups and powers last logged
     public NameCache Names => World.Names(GridKey);
     public RegionWorld? Region => Client?.Network.CurrentSim is { } sim ? World.Region(GridKey, sim.Handle) : null;
     public Notifications Notify => State.Notify;
@@ -110,6 +111,10 @@ public sealed partial class AgentSession
         {
             State.Groups.Clear();
             foreach (var (id, g) in e.Groups) State.Groups[id] = g;
+            // (each group's powers as the grid sent them, when they change: late in a full test run, the group
+            // steps found her powers in her own group stale, though they pass alone, and nothing in the log said why)
+            var said = string.Join("; ", e.Groups.Values.OrderBy(g => g.Name).Select(g => $"{g.Name} {(ulong)g.Powers:x}"));
+            if (said != _groupsSaid) { _groupsSaid = said; Log.LogInformation("groups: {Count} from the grid, with my powers: {Groups}", e.Groups.Count, said); }
             foreach (var s in State.Ims.Values) if (s.Type == "p2p" && IsMyGroup(s.Id)) Retype(s);
         });
         c.Self.GroupChatJoined += (_, e) => Guard("groupchat", () => OnGroupChatJoined(e));
@@ -141,6 +146,7 @@ public sealed partial class AgentSession
         CrossingGuard.Attach(c, Log, msg => Notify.Add("CrossingFailed", "notify", msg, Notifications.None));
         SelfUpdateGuard.Attach(c, Log);
         ChildCapsGuard.Attach(c, Log);
+        RegionTeardown.Attach(c, Log, sim => World.Drop(c, sim));
         CircuitGuard.Attach(c, Log);
         SelfTrace.Attach(c, Log);
         Teleports.Wire(c);

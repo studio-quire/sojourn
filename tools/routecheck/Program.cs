@@ -385,5 +385,48 @@ var stoppy = new DriveTrack(new List<DriveTrack.Point>
           Show(nl));
 }
 
+// --- 17. the 1527 recorder's points along an edge, in the metres of the region left (her club route) -------------------
+{
+    // her club route's steps 73-80 and 104-108 as written: along Region 21's edge with Region 18, 76 0.8 m into Region 18,
+    // 77 back in Region 21, 78 and 79 in Region 18, all in Region 21's metres; then into Region 9, two points past Region 18's
+    // edge in its metres. Read without the nearer rule, every place from 78 on was a region east, and backwards it began
+    // in the region east of Region 9's neighbour (Region 3 for her, east of Region 2), one day
+    const uint OX = 330240, OY = 330240;
+    ulong Oce = Utils.UIntsToLong(OX, OY), Mur = Utils.UIntsToLong(OX + 256, OY), Cla = Utils.UIntsToLong(OX + 512, OY);
+    regions[("Region 21", 1, 0)] = "Region 18";
+    regions[("Region 21", 2, 0)] = "Region 9";
+    regions[("Region 21", 3, 0)] = "Region 3";
+    var fwd = new List<string>
+    {
+        "Starts in Region 21, at 242, 247, 56.", "//go xyz 241.7,236.4,53.8", "//go xyz 243.5,227.2,51.7", "//go xyz 247.9,215,48.9",
+        "//go xyz 256.8,198.2,45.3", "//go xyz 255.2,200.2", "//go xyz 256.7,197.8", "//go xyz 259.5,195.5", "//go xyz 9.6,182.3,41.4",
+        "//go xyz 12.4,173.9", "//go xyz 230.9,30", "//go xyz 256.9,17.3", "//go xyz 260.3,18.9", "//go xyz 17,22.2", "//go xyz 31.2,24.2",
+    };
+    var want = new List<(double, double)>
+    {
+        G(Oce, 241.7, 236.4), G(Oce, 243.5, 227.2), G(Oce, 247.9, 215), G(Oce, 256.8, 198.2), G(Oce, 255.2, 200.2), G(Oce, 256.7, 197.8),
+        G(Oce, 259.5, 195.5), G(Mur, 9.6, 182.3), G(Mur, 12.4, 173.9), G(Mur, 230.9, 30), G(Mur, 256.9, 17.3), G(Mur, 260.3, 18.9),
+        G(Cla, 17, 22.2), G(Cla, 31.2, 24.2),
+    };
+    var places = PlacesOf(fwd, Oce);
+    Check("17. the 1527 recorder's points along an edge read where the player read them on 1575", places.Count == want.Count && places.Zip(want).All(x => Near((x.First.X, x.First.Y), x.Second)),
+          string.Join(" ", places.Select(q => Pt((q.X, q.Y)))));
+    var back = await Back(fwd);
+    if (back.Lines == null) Check("17. turned round", false, back.Why ?? "");
+    else
+    {
+        Check("17. backwards it starts in Region 9, where it ended", back.Lines[0].StartsWith("Starts in Region 9, at 31, 24"), back.Lines[0]);
+        var bp = PlacesOf(back.Lines, Cla);
+        var rev = Enumerable.Reverse(want).Append(G(Oce, 242, 247)).ToList();   // (and on to where it was begun)
+        Check("17. backwards it walks the same places, over the edge and back as they went", bp.Count == rev.Count && bp.Zip(rev).All(x => Near((x.First.X, x.First.Y), x.Second)),
+              Show(back.Lines) + " / " + string.Join(" ", bp.Select(q => Pt((q.X, q.Y)))));
+        // (written right: no two points past the same edge, so the player has each step past a border cross before the next)
+        var pts = back.Lines.Where(l => l.StartsWith("//go xyz ")).Select(l => l[9..].Split(',').Select(n => double.Parse(n, CultureInfo.InvariantCulture)).ToArray()).ToList();
+        bool same = pts.Zip(pts.Skip(1)).Any(x => x.First[0] >= 256 && x.Second[0] >= 256 || x.First[0] < 0 && x.Second[0] < 0
+                                                  || x.First[1] >= 256 && x.Second[1] >= 256 || x.First[1] < 0 && x.Second[1] < 0);
+        Check("17. backwards it's written as today's recorder writes: no two points past the same edge", !same, Show(back.Lines));
+    }
+}
+
 Console.WriteLine(failed == 0 ? "all passed" : $"{failed} failed");
 return failed;

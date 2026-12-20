@@ -134,7 +134,7 @@ public sealed class RouteRecorder
         _pausedAt = null;
         _walked = 0;
         _jump = null;
-        _steps.Add(new Step(Kind.Go, b.Region, b.RegionName, b.Pos, Why: "the start"));
+        AddStep(new Step(Kind.Go, b.Region, b.RegionName, b.Pos, Why: "the start"));
         _seated = false;
         (_drive, _droveThisSit, _heldDrive, _heldBehind) = (null, false, null, null);
         if (b.Sitting) SatDown(b, Environment.TickCount64);
@@ -212,7 +212,7 @@ public sealed class RouteRecorder
             int secs = Rounded((now - p.At) / 1000.0);
             if (secs > 0)
             {
-                _steps.Add(new Step(Kind.Wait, p.Region, b.RegionName, p.Pos, Secs: secs));
+                AddStep(new Step(Kind.Wait, p.Region, b.RegionName, p.Pos, Secs: secs));
                 if (_seated) _satAt += now - p.At;   // (a ride's length, should the seat carry her after, leaves the wait out)
             }
             Restart(b);
@@ -226,14 +226,14 @@ public sealed class RouteRecorder
         if (b.Sitting) { }
         else if (last is { } l && (l.Region != b.Region || Vector2.Distance(Global(l.Region, l.Pos), Global(b)) > 30))
         {
-            _steps.Add(new Step(Kind.Teleport, b.Region, b.RegionName, b.Pos, Why: $"a teleport to {b.RegionName}"));
+            AddStep(new Step(Kind.Teleport, b.Region, b.RegionName, b.Pos, Why: $"a teleport to {b.RegionName}"));
             said = paused != null
                 ? " You're far from where you paused, so the route doesn't wait there: it goes on from here by a teleport."
                 : " The route goes on from here by a teleport, as you're far from its last point.";
         }
         else if (last is { } l2 && Vector2.Distance(Global(l2.Region, l2.Pos), Global(b)) >= MinGap)
         {
-            _steps.Add(new Step(Kind.Go, b.Region, b.RegionName, b.Pos, Why: "where you went on"));
+            AddStep(new Step(Kind.Go, b.Region, b.RegionName, b.Pos, Why: "where you went on"));
             var far = Bearings.Metres(Vector2.Distance(paused is { } p2 ? Global(p2.Region, p2.Pos) : Global(l2.Region, l2.Pos), Global(b)));
             said = paused != null
                 ? $" You're {far} from where you paused, so the route doesn't wait there: it walks on to here."
@@ -250,7 +250,7 @@ public sealed class RouteRecorder
         if (!On || Here() is not { } b) return 0;
         int s = (int)Math.Clamp(Math.Round(secs), 1, MaxWait);
         if (!b.Sitting) KeepHere(b, "where the route waits");
-        _steps.Add(new Step(Kind.Wait, b.Region, b.RegionName, b.Pos, Secs: s));
+        AddStep(new Step(Kind.Wait, b.Region, b.RegionName, b.Pos, Secs: s));
         _pausedAt = null;
         return s;
     }
@@ -282,7 +282,7 @@ public sealed class RouteRecorder
         if (!On || Here() is not { } b) return;
         if (!b.Sitting) KeepHere(b, "a note");
         var t = text.Replace("\r", " ").Replace("\n", " ").Trim().TrimStart('/').Trim();
-        if (t.Length > 0) _steps.Add(new Step(Kind.Note, b.Region, b.RegionName, b.Pos, t));
+        if (t.Length > 0) AddStep(new Step(Kind.Note, b.Region, b.RegionName, b.Pos, t));
     }
 
     /// <summary>Just a point where she is (a note left empty): false when there's one here already.</summary>
@@ -299,7 +299,7 @@ public sealed class RouteRecorder
     {
         if (!On || Paused || Here() is not { } b) return;
         if (!b.Sitting) KeepHere(b, "a touch");
-        _steps.Add(new Step(Kind.Touch, b.Region, b.RegionName, b.Pos, name.Trim()));
+        AddStep(new Step(Kind.Touch, b.Region, b.RegionName, b.Pos, name.Trim()));
         _walk.PointCue($"Step {CountSteps()}: touching {name.Trim()}.");
     }
 
@@ -384,7 +384,7 @@ public sealed class RouteRecorder
         if (far > Crossed || from.Region == to.Region)
         {
             KeepHere(from, "before the teleport");
-            _steps.Add(new Step(Kind.Teleport, to.Region, to.RegionName, to.Pos, Why: $"a teleport to {to.RegionName}"));
+            AddStep(new Step(Kind.Teleport, to.Region, to.RegionName, to.Pos, Why: $"a teleport to {to.RegionName}"));
             _walk.PointCue($"Step {CountSteps()}: a teleport to {to.RegionName}.");
         }
         else if (from.Region != to.Region)
@@ -405,7 +405,7 @@ public sealed class RouteRecorder
         (_drive, _droveThisSit, _keepAs, _keptSaid) = (new DriveSamples(), false, null, false);
         if (_seat is { Length: > 0 } name)
         {
-            _steps.Add(new Step(Kind.Sit, b.Region, b.RegionName, b.Pos, name));
+            AddStep(new Step(Kind.Sit, b.Region, b.RegionName, b.Pos, name));
             _walk.PointCue($"Step {CountSteps()}: sitting on {name}.");
         }
         else _walk.LeftOut("Sitting on something with no name: the route can't sit there by name, and goes on from where you stand up.");
@@ -434,7 +434,7 @@ public sealed class RouteRecorder
         _droveThisSit = false;
         // a ride keeps its way too, so //record drive can keep it as a drive after all (not on rails or a throttle)
         var way = ride && samples is { Raw.Count: >= 2, Along: >= 5 } s && s.OwnWay * 4 < s.Moves ? DriveTrack.FromSamples(s.Raw) : null;
-        _steps.Add(new Step(Kind.Stand, b.Region, b.RegionName, b.Pos, _seat, ride ? secs : 0, Track: way, Driver: way != null ? samples!.Driver ?? samples.Aboard : null));
+        AddStep(new Step(Kind.Stand, b.Region, b.RegionName, b.Pos, _seat, ride ? secs : 0, Track: way, Driver: way != null ? samples!.Driver ?? samples.Aboard : null));
         _walk.PointCue($"Step {CountSteps()}: standing up.");
         Restart(b);
     }
@@ -581,7 +581,7 @@ public sealed class RouteRecorder
         var step = DriveStep();
         _drive = null;
         if (step == null) return null;
-        _steps.Add(step);
+        AddStep(step);
         _droveThisSit = true;
         _walk.PointCue($"Step {CountSteps()}: {Words(step)}.");
         return step;
@@ -678,7 +678,7 @@ public sealed class RouteRecorder
         // wrong one (her route of one day, step 11 sent 258 m off)
         pos = new Vector3(Math.Clamp(pos.X, 0.5f, 255.5f), Math.Clamp(pos.Y, 0.5f, 255.5f), pos.Z);
         if (LastPlace() is { } l && Vector2.Distance(Global(l.Region, l.Pos), Global(region, pos)) < MinGap) return false;
-        _steps.Add(new Step(Kind.Go, region, regionName, pos, Why: why));
+        AddStep(new Step(Kind.Go, region, regionName, pos, Why: why));
         _walk.PointCue($"Step {CountSteps()}: {why}.");
         return true;
     }
@@ -786,6 +786,18 @@ public sealed class RouteRecorder
         $"Recorded riding on {seat ?? "a vehicle"}{(driver is { Length: > 0 } d ? $", {d} driving" : "")}: sit on your own vehicle, and the route drives it.";
 
     /// <summary>What a step was, for taking it back.</summary>
+    /// <summary>A step kept, and a line in the session log for it, so a log says what a recording made of the way she
+    /// went: her grid drive of one day (car, bike, boats, a van, a train, a hoverboard, walks and teleports, 390 steps)
+    /// was never saved, and its log had nothing of what was kept.</summary>
+    void AddStep(Step s)
+    {
+        _steps.Add(s);
+        var extra = (s.Kind is Kind.Stand && s.Secs > 0 ? $", a ride of {Duration(s.Secs)}" : "")
+            + (s.Kind is not Kind.Drive && s.Track is { } way ? $", its way {DriveTrack.LengthWords(way.Length)}" : "")
+            + (s.Kind is not Kind.Drive && s.Driver != null ? $", {Who(s.Driver)} aboard" : "");
+        _walk.Note(FormattableString.Invariant($"record: kept {Words(s)}{extra}, in {s.RegionName} at {s.Pos.X:0.0},{s.Pos.Y:0.0},{s.Pos.Z:0.0} ({_steps.Count} kept)"));
+    }
+
     public static string Words(Step s) => s.Kind switch
     {
         Kind.Go => $"the point at {s.Why ?? "a turn"}",

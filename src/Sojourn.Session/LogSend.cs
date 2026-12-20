@@ -27,17 +27,22 @@ public static class LogSend
 
     /// <summary>
     /// The log's text with whatever goes beside it (doc: the JSON for a given text, the text under "log") as gzipped
-    /// JSON. A log too long for the relay loses lines from its middle (the start and the end tell most), saying so in
-    /// the text. Cut: whether it did.
+    /// JSON. A log too long for the relay loses lines after its start (the app, the PC and the login: its first tenth
+    /// of what's kept, Head lines at most) and keeps as much of its end as fits, saying so in the text: someone sends a
+    /// log after what went wrong, so the end is what's asked about. Until lately it kept the start and the end as
+    /// halves, and a blind tester's 14-hour session, sent for its last four hours, came with its morning (sent in five
+    /// logs of its own already) and without the evening's first hour she'd named. Cut: whether it did.
     /// </summary>
     public static (byte[] Body, bool Cut) Pack(string text, Func<string, JsonObject> doc)
     {
+        const int Head = 1500;
         var lines = text.Split('\n');
         int keep = lines.Length;
         while (true)
         {
+            int head = Math.Min(keep / 10, Head);
             var t = keep >= lines.Length ? text
-                : string.Join('\n', lines.Take(keep / 2)) + $"\n... {lines.Length - keep} lines left out here to fit ...\n" + string.Join('\n', lines.Skip(lines.Length - keep / 2));
+                : string.Join('\n', lines.Take(head)) + $"\n... {lines.Length - keep} lines left out here to fit ...\n" + string.Join('\n', lines.Skip(lines.Length - (keep - head)));
             using var ms = new MemoryStream();
             using (var gz = new GZipStream(ms, CompressionLevel.SmallestSize, leaveOpen: true))
                 gz.Write(Encoding.UTF8.GetBytes(doc(t).ToJsonString(LogShare.Json)));

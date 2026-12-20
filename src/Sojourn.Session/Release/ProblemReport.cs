@@ -105,7 +105,7 @@ public static class ProblemReport
         var (body, cut) = Pack(r);
         var res = await LogSend.PostAsync(body, token, $"{App}/{r.Version}", ct);
         if (res.Unreached is { } u) return (false, $"Not sent: Studio Quire couldn't be reached ({u}).");
-        if (res.Ok) return (true, "Report sent to Studio Quire. Thank you." + (cut ? " The log was long, so part of its middle was left out." : ""));
+        if (res.Ok) return (true, "Report sent to Studio Quire. Thank you." + (cut ? " The log was long, so its start and as much of its end as fits were sent." : ""));
         return (false, res.Status switch
         {
             401 => "Studio Quire didn't accept your token. Nothing was sent.",

@@ -42,6 +42,7 @@ public sealed class Trails
         public readonly List<Sample> Samples = new();
         public bool Broken = true;          // the next sample doesn't join the last
         public string? BrokenBy;            // the last break, for the log: "a seat", "flying", ...
+        public string? BrokenHow;           // its measure, for the log: a steep climb's metres up and across
         public Vector3 BrokenAt;
         public Vector3 Now;                 // where they are, as last looked at (sampled or not)
         public long Seen;
@@ -68,6 +69,14 @@ public sealed class Trails
     /// <summary>Steep: up or down more than this from a sample of the run, over less ground across than that height
     /// (stairs rise one for one at the steepest), looked back over at most SteepBack of ground.</summary>
     const float Steeper = 1.5f, SteepBack = 12f;
+    /// <summary>A climb on which the region had them standing on something at every look (a foot plane) is stairs up to
+    /// this many metres up for one across (63 degrees): Second Life's are often one for one or steeper, a spiral's
+    /// inner side steeper still, and at one for one another person's walk up a tower's steps read as steeper than stairs
+    /// and wasn't followed (Bay City: "Climb the steps", her tour's HUD said, and every follow said "no way
+    /// up from here"). A lift ridden standing, also on something at every look, rises far steeper than this; a jump
+    /// or a flight should have looks with nothing under them (whether Second Life sends a foot plane mid-jump isn't
+    /// known: a steep break's log line says how many looks had one). Climbs only: a steep way down stays a drop.</summary>
+    const float StairsOnFoot = 2f;
 
     public Trails(AgentSession s)
     {
@@ -113,11 +122,13 @@ public sealed class Trails
                 string? off = av.ParentID != 0 ? "a seat" : Off(av);
                 if (off != null)
                 {
-                    if (!p.Broken || p.BrokenBy != off) (p.BrokenBy, p.BrokenAt) = (off, pos);
+                    if (!p.Broken || p.BrokenBy != off) (p.BrokenBy, p.BrokenHow, p.BrokenAt) = (off, null, pos);
                     p.Broken = true;
                     continue;
                 }
                 var vel = new Vector3(av.Velocity.X, av.Velocity.Y, av.Velocity.Z);
+                var fp = av.CollisionPlane;
+                bool plane = fp.X * fp.X + fp.Y * fp.Y + fp.Z * fp.Z > 0.25f;
                 bool joined = false;
                 if (p.Samples.Count > 0)
                 {
@@ -126,13 +137,13 @@ public sealed class Trails
                     if (new Vector2(d.X, d.Y).Length() < Moved && MathF.Abs(d.Z) < Moved) continue;
                     if (!p.Broken)
                     {
-                        var why = Unwalked(last, pos, vel, now) ?? Steep(p.Samples, pos);
+                        string? how = null;
+                        var why = Unwalked(last, pos, vel, now) ?? Steep(p.Samples, pos, plane, out how);
                         joined = why == null;
-                        if (why != null) (p.BrokenBy, p.BrokenAt) = (why, pos);
+                        if (why != null) (p.BrokenBy, p.BrokenHow, p.BrokenAt) = (why, how, pos);
                     }
                 }
-                var fp = av.CollisionPlane;
-                p.Samples.Add(new Sample(pos, pos.Z - half, now, vel, joined, fp.X * fp.X + fp.Y * fp.Y + fp.Z * fp.Z > 0.25f));
+                p.Samples.Add(new Sample(pos, pos.Z - half, now, vel, joined, plane));
                 p.Broken = false;
                 if (p.Samples.Count > Most) p.Samples.RemoveRange(0, p.Samples.Count - Most);
             }
@@ -192,18 +203,29 @@ public sealed class Trails
 
     /// <summary>Whether the run so far and a new position make a climb or a drop no stairs make: more than Steeper up or
     /// down from one of the run's samples over less ground across (along the samples, so a spiral stair's turns count)
-    /// than that height. Each look's step is too small to tell (a quarter metre or so), however slowly someone rides a
-    /// lift standing or flies down; null: not.</summary>
-    static string? Steep(List<Sample> samples, Vector3 b)
+    /// than that height, or for a climb on something underfoot at every look from there (<paramref name="plane"/> the
+    /// new one's), StairsOnFoot times it. Each look's step is too small to tell (a quarter metre or so), however slowly
+    /// someone rides a lift standing or flies down; null: not. <paramref name="how"/>: its measure, for the log.</summary>
+    static string? Steep(List<Sample> samples, Vector3 b, bool plane, out string? how)
     {
+        how = null;
         float across = 0;
         var next = b;
+        bool footed = plane;
+        int looks = 1, planes = plane ? 1 : 0;
         for (int k = samples.Count - 1; k >= 0; k--)
         {
             var s = samples[k];
             across += Vector2.Distance(new(next.X, next.Y), new(s.Pos.X, s.Pos.Y));
+            looks++;
+            if (s.Plane) planes++;
+            footed &= s.Plane;
             float up = b.Z - s.Pos.Z;
-            if (MathF.Abs(up) > Steeper && MathF.Abs(up) > across) return up > 0 ? "a climb steeper than stairs" : "a drop steeper than stairs";
+            if (MathF.Abs(up) > Steeper && MathF.Abs(up) > across * (up > 0 && footed ? StairsOnFoot : 1))
+            {
+                how = FormattableString.Invariant($"{MathF.Abs(up):0.0} m {(up > 0 ? "up" : "down")} over {across:0.0} m across, on something at {planes} of {looks} looks");
+                return up > 0 ? "a climb steeper than stairs" : "a drop steeper than stairs";
+            }
             if (!s.Joined || across > SteepBack) break;
             next = s.Pos;
         }
@@ -239,10 +261,16 @@ public sealed class Trails
     /// steps from a deck it had walked a lap of, she was sent round the lap again from its start. None while
     /// they're flying or mid-jump, or where they are isn't where their last steps ended, as their way ends where they
     /// left the ground; and why not, or why one was left out, for the log.</summary>
-    public (List<Way> Ways, string Why) Find(UUID who, Vector3 her, float feet, float within, long after = 0)
+    public (List<Way> Ways, string Why) Find(UUID who, Vector3 her, float feet, float within, long after = 0) =>
+        Find(who, her, feet, within, out _, after);
+
+    /// <summary>As Find, and <paramref name="offLevel"/>: steps of theirs there were, but none on her level (from
+    /// <paramref name="after"/> on: on their way, the rest of it is up or down past a step from where she has come).</summary>
+    public (List<Way> Ways, string Why) Find(UUID who, Vector3 her, float feet, float within, out bool offLevel, long after = 0)
     {
+        offLevel = false;
         List<Sample> run;
-        string? brokenBy;
+        string? brokenBy, brokenHow;
         Vector3 brokenAt, now;
         bool broken;
         lock (_lock)
@@ -251,9 +279,9 @@ public sealed class Trails
             int s = RunStart(p.Samples);
             run = p.Samples.GetRange(s, p.Samples.Count - s);
             // (the last break is where this run starts, or one going on now: seated, flying)
-            (brokenBy, brokenAt, now, broken) = (p.BrokenBy, p.BrokenAt, p.Now, p.Broken);
+            (brokenBy, brokenHow, brokenAt, now, broken) = (p.BrokenBy, p.BrokenHow, p.BrokenAt, p.Now, p.Broken);
         }
-        string Since() => brokenBy != null ? FormattableString.Invariant($" since {brokenBy} at {brokenAt.X:0.0},{brokenAt.Y:0.0},{brokenAt.Z:0.0}") : "";
+        string Since() => brokenBy != null ? FormattableString.Invariant($" since {brokenBy}{(brokenHow != null ? $" ({brokenHow})" : "")} at {brokenAt.X:0.0},{brokenAt.Y:0.0},{brokenAt.Z:0.0}") : "";
         // (following someone who took off had her taken to where they left the ground and held there, up to three
         // minutes, as the run ending there was all there was)
         if (broken && brokenBy is "flying" or "a jump")
@@ -279,7 +307,11 @@ public sealed class Trails
             // (as near, or nearly: the later, further along their way)
             if (off <= best + 0.3f) { if (off < best) best = off; nearest = i; }
         }
-        if (nearest < 0) return (new(), $"none of their {run.Count} steps{Since()} on her level");
+        if (nearest < 0)
+        {
+            offLevel = true;
+            return (new(), $"none of their {run.Count} steps{Since()} on her level");
+        }
         if (best > within) return (new(), FormattableString.Invariant($"the nearest of their steps{Since()} on her level {best:0.0} m from her"));
         var joins = new List<List<Sample>>();
         if (left >= 0)
@@ -307,6 +339,14 @@ public sealed class Trails
             ways.Add(new Way(pts, kept.Select(i => from[i].At).ToList(), at, joinOff, len, from.Count, from.Count(x => x.Plane)));
         }
         return (ways, why);
+    }
+
+    /// <summary>Where someone's last jump began (where a look first had the jump playing: their middle, a moment into
+    /// it), while it's the last break in their way; null otherwise. Known only by the default jump animation.</summary>
+    public Vector3? JumpedAt(UUID who)
+    {
+        lock (_lock)
+            return _people.TryGetValue(who, out var p) && p.BrokenBy == "a jump" ? p.BrokenAt : null;
     }
 
     /// <summary>Their way from LeadIn back along it before <paramref name="left"/>, on her floor all the way (a point

@@ -109,7 +109,20 @@ public sealed partial class WalkMode
             if (!WayAhead(b, yaw, s, _switchAhead, out float along)) continue;
             bool fresh = !_switchInWay.TryGetValue(s.Id, out var last) || now - last > 60_000;
             _switchInWay[s.Id] = now;
-            if (fresh)
+            if (SaidAtPointsAs(s, now) is { } was)
+            {
+                // Points already said, now known by another rail. A switch with no stand goes by the rail of the line
+                // it doesn't take, so when its rails swap names another rail is that switch. At Region 19 one day
+                // they swapped 24 m ahead of her train; the new one came in as a switch not said yet, too near by the
+                // time it was read, and nothing more was said ("it takes you right", passed on the left line). What
+                // was said carries over, so this look's track against it shows the change, said at once.
+                _switchToldAs[s.Id] = _switchToldAs.GetValueOrDefault(was, "");
+                _switchToldWay[s.Id] = _switchToldWay.GetValueOrDefault(was, "");
+                if (_switchPassing.Remove(was, out var passing)) _switchPassing[s.Id] = passing;
+                _switchPending.Remove(s.Id);
+                SwitchLog($"{PartWords(s)} in the way ahead, {along:0} m along the track: the points already said, now known by this rail");
+            }
+            else if (fresh)
             {
                 _switchPending.Add(s.Id);
                 SwitchLog($"{PartWords(s)} came into the way ahead, {along:0} m {(s.Along != null ? "along the track" : "along")}, {Aside(b, yaw, s.Pos):0} m aside, at {speed:0} m/s");
@@ -159,9 +172,35 @@ public sealed partial class WalkMode
             }
             // Within 5 s of travel its stand is asked again each look (one ask: a description comes only when asked
             // for), so a stand that changes as the train comes (Region 11's, Region 31's, Region 34's) shows in the next look
-            else if (next.Stand && nextAlong <= MathF.Max(30f, speed * 5f) && RegionOf(next) is { } rw)
-                _ = RenewQuietly(rw, next.LocalId, TimeSpan.FromSeconds(1));
+            else if (nextAlong <= MathF.Max(30f, speed * 5f))
+            {
+                if (next.Stand && RegionOf(next) is { } rw) _ = RenewQuietly(rw, next.LocalId, TimeSpan.FromSeconds(1));
+                // with no stand, only its rails' names say it changed: the two at its points, asked each look
+                else if (next.Junction is { } nj)
+                    _ = RenewRailsAsync(new[] { nj.OwnRail, nj.OtherRail }.Where(i => i >= 0 && i < _railPrims.Count).Select(i => _railPrims[i]).ToList(),
+                        TimeSpan.FromSeconds(1));
+            }
         }
+    }
+
+    /// <summary>The switch with no stand last said at this one's points in the last minute, when that's another (the same
+    /// kind of place on the track within 3 m, in this look's frame) and no longer in the way: this one has taken its
+    /// place. (A stand found for points said without one is said as new, as before: carried over, its setting would be
+    /// said as a change.)</summary>
+    UUID? SaidAtPointsAs(RailSwitch s, long now)
+    {
+        if (s.Stand || s.Junction is not { } sj) return null;
+        UUID? latest = null;
+        long latestAt = long.MinValue;
+        foreach (var (id, (j, region, at)) in _switchPassing)
+            if (now - at < 60_000 && at > latestAt && j.Kind == sj.Kind
+                && Vector2.Distance(Flat2(j.At + Shift(region, _railRegion)), Flat2(sj.At)) < 3f)
+                (latest, latestAt) = (id, at);
+        if (latest is not { } was || was == s.Id || _switchToldAs.GetValueOrDefault(was, "") != ""
+            || _switches.Any(x => x.Id == was && x.Junction != null)) return null;
+        return was;
+
+        static Vector2 Flat2(Vector3 v) => new(v.X, v.Y);
     }
 
     async Task AnnounceAsync(RailSwitch s)

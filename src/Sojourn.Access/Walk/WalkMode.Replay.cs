@@ -37,8 +37,10 @@ public sealed partial class WalkMode
     const float RouteFallen = 5f;
     const long RouteFallenFor = 1500;
     // Not moving with Up held for RouteStuckFor: backed off by Down, held till it's gone RouteBackOff (half as far again
-    // the second time) or RouteBackFor is up, then on; twice within RouteStuckAgain of one place, then let go as before
-    const long RouteStuckFor = 2500, RouteBackFor = 1500;
+    // the second time) or RouteBackFor is up, then on; twice within RouteStuckAgain of one place, then let go as before.
+    // RouteBackFor was 1.5 s until lately: her motorbike reverses at 0.5-0.7 m/s, and hung on a staircase's base on
+    // her sky track it backed off 0.6 and 0.4 m, not enough to come free (1.5 m on a resume did)
+    const long RouteStuckFor = 2500, RouteBackFor = 3000;
     const float RouteBackOff = 2f, RouteBackPace = 2.5f, RouteStuckAgain = 15f;
     // Climbing steeper than DriveTrack.SlopeStop by the seat's own moves over RouteClimbOver ms on the ground (at least
     // RouteClimbRun of them): no Down, and Up let go only RouteClimbOverPace over the pace asked. Letting go of Up there
@@ -572,6 +574,9 @@ public sealed partial class WalkMode
                 if (got is not { } batch || batch.Region != region) return;
                 float prim = batch.Hits[0] is { Avatar: false } h ? at.Z - h.Distance : float.NegativeInfinity;
                 float floor = MathF.Max(ground, prim);
+                // the water's top is a floor for a seat above it: over the sea the ray went to the seabed, and her hoverboard
+                // read "in the air" 107 times behind another person, each holding the wheel straight
+                if (w.Simulator is { } sim && sim.WaterHeight < at.Z) floor = MathF.Max(floor, sim.WaterHeight);
                 if (float.IsFinite(floor)) AirSample(at.Z - floor, climbing, Environment.TickCount64);
             }
             catch (Exception) { /* a region left meanwhile: the next look asks again */ }

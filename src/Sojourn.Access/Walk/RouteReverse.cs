@@ -12,8 +12,8 @@ namespace Sojourn.Access.Walk;
 /// what's done at each place (notes, waits, touches, sitting, standing); backwards it's the places from the last to the
 /// first, each move turned round and what was done at each place kept there:
 /// - positions are made whole across borders by following the frames as the player does (each line in the frame of the
-///   region the step before ended in, 256 m regions, the old routes' edge points read as Commands.InFrameBefore reads
-///   them), then written again in the frame of the region the step before ends in going back;
+///   region the step before ended in, 256 m regions, the old routes' edge points read as Commands.InFrameBefore and
+///   NearerInFrameBefore read them), then written again in the frame of the region the step before ends in going back;
 /// - heights as the route carries them (its start, the Zs written, a teleport's, a drive's): a Z where that changes by
 ///   over a metre going back, as the recorder writes them; only an estimate, as sub-metre steps never wrote one;
 /// - sitting and standing at a place: what's done there split at each sit and stand, the pieces in reverse order, each
@@ -103,6 +103,7 @@ public static class RouteReverse
         Thing? openSit = null;
         int step = 0;
         bool any = false, touchLast = false;
+        bool oldEdges = Commands.OldEdgePoints(lines);
         Parsed Refused(string why) => new(places, islands, null, heading, why);
 
         for (int i = 0; i < lines.Count; i++)
@@ -154,8 +155,9 @@ public static class RouteReverse
                     openSit = null;
                     break;
                 case "go" when GoTarget(words) is { } g:
-                    // (an old route's point after one kept just past a border: in the frame before, as the player reads it)
-                    if (!g.Tp && before is { } b && b != at && ReadBefore(g.X, g.Y, at, b)) at = b;
+                    // (an old route's point after one kept just past a border, or one the 1527 recorder wrote in the frame
+                    // of the region she'd left as she walked along its edge: in the frame before, as the player reads them)
+                    if (!g.Tp && before is { } b && b != at && (ReadBefore(g.X, g.Y, at, b) || oldEdges && NearerBefore(g.X, g.Y, at, b, cur))) at = b;
                     cur = new Place { Island = at.I, X = at.X + g.X, Y = at.Y + g.Y, Z = g.Z ?? z, By = g.Tp ? By.Teleport : By.Walk, Step = step };
                     places.Add(cur);
                     frame = (at.I, Region(cur.X), Region(cur.Y));
@@ -210,6 +212,18 @@ public static class RouteReverse
         if (at.I != before.I) return false;
         static bool Inside(double a, double b) => a >= 0 && a < Size && b >= 0 && b < Size;
         return !Inside(x, y) && Inside(x + before.X - at.X, y + before.Y - at.Y);
+    }
+
+    /// <summary>Commands.NearerInFrameBefore's rule, for a route OldEdgePoints says the 1527 recorder wrote: read in the
+    /// frame she's in, the point is over 128 m from where the step before ended (<paramref name="last"/>, standing in for
+    /// where she is), and read in the frame before, within 10 m of it. Without it her club route's steps 77 to 79, along
+    /// Region 21's edge with Region 18 in Region 21's metres, put every place after them a region east, and played
+    /// backwards it started in Region 3 instead of Region 2 and walked the club's coordinates there.</summary>
+    static bool NearerBefore(double x, double y, (int I, double X, double Y) at, (int I, double X, double Y) before, Place last)
+    {
+        if (at.I != before.I || !last.Known) return false;
+        static double Off(double px, double py, Place q) => Math.Sqrt((px - q.X) * (px - q.X) + (py - q.Y) * (py - q.Y));
+        return Off(at.X + x, at.Y + y, last) > 128 && Off(before.X + x, before.Y + y, last) <= 10;
     }
 
     // --- turning round -----------------------------------------------------------------------------------------------

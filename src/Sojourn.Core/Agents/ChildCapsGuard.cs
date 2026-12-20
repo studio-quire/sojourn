@@ -21,8 +21,9 @@ namespace Sojourn.Core.Agents;
 /// for a region nobody is connecting waits 1.5 s for its EnableSimulator (or a crossing or teleport's own connect)
 /// before connecting with what it has, as LibreMetaverse did. A check over the next half minute still connects one
 /// that was announced and is missing (once) and sets missing caps. A region that closes its child agent (the circuit
-/// ends) is forgotten, so nothing deliberately closed comes back. Written by Claude Opus 5.5, 2026-10-25, the race
-/// found and the handlers replaced 2026-10-26.
+/// ends) is forgotten, so nothing deliberately closed comes back. A connect that comes back with a circuit
+/// LibreMetaverse no longer lists (its handshake never came) gets no seed; RegionTeardown closes it (2026-12-19).
+/// Written by Claude Opus 5.5, 2026-10-25, the race found and the handlers replaced 2026-10-26.
 /// </summary>
 public sealed class ChildCapsGuard
 {
@@ -166,6 +167,11 @@ public sealed class ChildCapsGuard
             seed = a.Seed;
         }
         if (sim == null) _log.LogInformation("neighbour {Ep} didn't connect", ep);
+        // LibreMetaverse gave up on its handshake (or a DisableSimulator came meanwhile): out of its list, though returned
+        // as connected. Seeded, its event queue would poll for good; RegionTeardown closes it, unless a crossing or
+        // teleport into the region made it current meanwhile (which sets its seed itself)
+        else if (!ReferenceEquals(_c.Network.FindSimulator(ep), sim))
+            _log.LogInformation("neighbour {Ep}: LibreMetaverse let go of the circuit (no handshake from it); no seed for it", ep);
         else if (seed != null) sim.SetSeedCaps(seed);
     }
 

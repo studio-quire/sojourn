@@ -3,7 +3,7 @@ Rider) sits in the visitor's physical kart at Atelier's east edge and drives it 
 agent API; then checks the session is in Atelier East, still seated (the kart's own script says "kart empty" when its
 driver goes, as a train's "Driver missing!"), and connected. No GPU, no window.
 
-  python tools/crossing.py [--sound] [--noack MS] [--corner [--slow MS]] [--lost] [--guard-off] [--keep]
+  python tools/crossing.py [--sound] [--noack MS] [--corner [--slow MS]] [--lost] [--orphan] [--guard-off] [--keep]
       --sound      the kart loops a sound while driven (tools/audio.py's fixture noise; `python tools/audio.py fixtures`
                    once), the session hears the world (to a file, never the speakers), and the loop must be heard from
                    the kart's new region after the crossing, close by, not from where it crossed
@@ -21,6 +21,12 @@ driver goes, as a train's "Driver missing!"), and connected. No GPU, no window.
                    every arrival reply held 40 s, so LibreMetaverse gives up at 30 s and "recovers" into Atelier, which
                    doesn't send the avatar back; checks the CrossingFailed notice, then about 20 s on the "lost between
                    regions" one (CrossingGuard.Lost), and a fresh login
+      --orphan     --lost with a neighbour LibreMetaverse lets go of without closing (RegionTeardown): Atelier North's
+                   circuit never answers (SOJOURN_CIRCUIT_LOSS), so after its two 60 s waits LibreMetaverse drops it from
+                   its list still open, as two of Region 13's on the blind tester's day of one day; the drive waits for
+                   that, then for the circuit to be closed while the session goes on (about 70 s on: RegionTeardown).
+                   Checks no region's event queue outlives the client given up on (none of its polls through the
+                   disposed client in the 20 s after the new login: her log had 23,111) and says what was closed
       --guard-off  SOJOURN_CROSSING_GUARD=0 (CrossingGuard's 3 and 4 off), for seeing the failure the guard prevents
       --keep       leave the probe and the visitor running at the end (they log out on their own after 15 minutes)
 
@@ -135,7 +141,8 @@ def main():
     args = sys.argv[1:]
     noack = int(args[args.index("--noack") + 1]) if "--noack" in args else 0
     corner = "--corner" in args
-    lost = "--lost" in args
+    orphan = "--orphan" in args
+    lost = "--lost" in args or orphan
     slow = int(args[args.index("--slow") + 1]) if "--slow" in args else 6000 if corner else 40000 if lost else 0
     sound = "--sound" in args
     if not grid.ready():
@@ -154,6 +161,8 @@ def main():
         env["SOJOURN_CROSSING_NOACK"] = str(noack)
     if slow:
         env["SOJOURN_ARRIVAL_DELAY_MS"] = str(slow)
+    if orphan:
+        env["SOJOURN_CIRCUIT_LOSS"] = "9701:600000"   # Atelier North's UDP port (local/grid/bin/Regions/AtelierNorth.ini)
     vlog = open(OUT / "visitor.log", "w", encoding="utf-8", errors="replace")
     plog = open(OUT / "probe.log", "w", encoding="utf-8", errors="replace")
     visitor = subprocess.Popen([str(DOTNET), str(VISITOR), "--port", str(V_PORT), "--first", GUEST[0], "--last", GUEST[1],
@@ -208,6 +217,15 @@ def main():
                      status().get("status_message")):
             return 1
         time.sleep(2 + slow / 1000)
+        if orphan:
+            # UseCircuitCode unanswered for 60 s, then the handshake for 60 s more, from a few seconds after login
+            given_up = wait(lambda: any("Giving up waiting for RegionHandshake" in l for l in probe_log_lines()), 150, 2)
+            if not check("Atelier North's circuit given up on by LibreMetaverse (it never answered)", given_up):
+                return 1
+            # out of LibreMetaverse's list for its login timeout and 10 s more (a crossing or teleport could still make
+            # it current until then), then closed while the session goes on
+            swept = wait(lambda: next((l.strip() for l in probe_log_lines() if "left open out of" in l), None), 100, 2)
+            check("its circuit closed while the session goes on", swept, (swept or "")[:220])
         _, since = events(0)
         sat = api("LLAgent", "requestSit", obj_uuid=kart, timeout=15)
         check("sits in the kart", sat.get("sitting_on"), sat)
@@ -238,6 +256,14 @@ def main():
                   gone and f"{gone['t'] - failed['t']:.1f} s after: {gone['data']['message']}")
             back = gone and wait(lambda: (st := status()).get("connected") and st.get("connected_at", 0) > gone["t"] and st, 90)
             check("logs in again", back, (back or status()).get("status_message"))
+            if orphan:
+                time.sleep(20)
+                after = probe_log_lines()[mark:]
+                polls = [l for l in after if "event queue" in l and "disposed object" in l]
+                check("no event queue polls through the client given up on", not polls,
+                      f"{len(polls)} lines, the first: {polls[0].strip()[:220]}" if polls else "")
+                closed = [l.strip()[:220] for l in after if "left open" in l]
+                print("     closed:", *(closed or ["nothing said"]), sep="\n       ")
             return 0 if all(results) else 1
         if corner:
             # each reply is held `slow` ms; the crossing machine gives up after 30 s and the session's watchdog logs in

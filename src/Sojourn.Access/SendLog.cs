@@ -230,8 +230,8 @@ sealed class SendLogForm : Form
             if (res.Ok)
             {
                 _log?.LogInformation("sendlog: {File} sent ({Lines} lines, {Out} with words left out, {Kb} KB{Cut})", Path.GetFileName(chosen.Path),
-                    r.Lines, r.LeftOutLines, body.Length / 1024, cut ? ", cut in the middle to fit" : "");
-                Said = "Log sent to Studio Quire. Thank you." + (cut ? " It was long, so part of the middle was left out." : "");
+                    r.Lines, r.LeftOutLines, body.Length / 1024, cut ? ", cut to fit: its start and as much of its end as fits" : "");
+                Said = "Log sent to Studio Quire. Thank you." + (cut ? " It was long, so its start and as much of its end as fits were sent, without the part between." : "");
                 DialogResult = DialogResult.OK;
                 return;
             }
