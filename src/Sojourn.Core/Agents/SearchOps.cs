@@ -53,7 +53,7 @@ public sealed class SearchOps
     }
 
     /// <summary>Every reply to one query, gathered until the grid has been quiet a moment (empty if it never answers).</summary>
-    static async Task<List<T>> GatherAsync<TArgs, T>(Action<EventHandler<TArgs>> add, Action<EventHandler<TArgs>> remove,
+    internal static async Task<List<T>> GatherAsync<TArgs, T>(Action<EventHandler<TArgs>> add, Action<EventHandler<TArgs>> remove,
         Func<TArgs, IEnumerable<T>?> ours, Action send, CancellationToken ct)
     {
         var got = new List<T>();

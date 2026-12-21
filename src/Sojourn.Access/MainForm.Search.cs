@@ -237,7 +237,9 @@ public sealed partial class MainForm
                 if (run.Next > 0) args["start"] = run.Next;
                 var r = await _ops.ReadAsync("TesselGroups", "search", args);
                 error = PersonOps.Error(r);
-                foreach (var g in (r["groups"] as JsonArray ?? new()).OfType<JsonObject>())
+                // (the grid's order has little to do with the words: a tester typed a group's whole name and it wasn't among
+                // the first 20. So those named most like the words come first, the rest as the grid sent them)
+                foreach (var g in (r["groups"] as JsonArray ?? new()).OfType<JsonObject>().OrderBy(g => NameMatch(g.Str("name") ?? "", words)))
                     if (UUID.TryParse(g.Str("group_id"), out var id))
                     {
                         int members = (int)(Json.AsDouble(g["members"]) ?? 0);
@@ -259,6 +261,16 @@ public sealed partial class MainForm
             }
         }
         return (found, error, full);
+    }
+
+    /// <summary>How near a name is to the words searched for, 0 the nearest: the same, starting so, having them together,
+    /// having every one of them, not all.</summary>
+    static int NameMatch(string name, string words)
+    {
+        const StringComparison I = StringComparison.OrdinalIgnoreCase;
+        var split = words.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var (n, w) = (string.Join(' ', name.Split(' ', StringSplitOptions.RemoveEmptyEntries)), string.Join(' ', split));
+        return n.Equals(w, I) ? 0 : n.StartsWith(w, I) ? 1 : n.Contains(w, I) ? 2 : split.All(x => n.Contains(x, I)) ? 3 : 4;
     }
 
     void ShowResultMenu(Found f)

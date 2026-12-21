@@ -102,18 +102,29 @@ public sealed class GroupOps
 
     // ---------- finding and making ----------
 
+    /// <summary>A page of the groups listed in search. The grid sends it over several packets, some 20 groups in each, so
+    /// they're gathered as the other searches' are: until lately the first packet was taken for the page, so a tester
+    /// heard 20 of a common word's groups, and 20 not being a full page, was never offered the next.</summary>
     public async Task<JsonObject> SearchAsync(JsonObject a, CancellationToken ct)
     {
         var c = C;
         var text = a.Str("text") ?? a.Str("name") ?? "";
         UUID q = UUID.Zero;
-        var groups = await AskAsync<DirGroupsReplyEventArgs, List<DirectoryManager.GroupSearchData>>(
+        int packets = 0;
+        var groups = await SearchOps.GatherAsync<DirGroupsReplyEventArgs, DirectoryManager.GroupSearchData>(
             h => c.Directory.DirGroupsReply += h, h => c.Directory.DirGroupsReply -= h,
-            e => (e.QueryID == q, e.MatchedGroups), () => q = c.Directory.StartGroupSearch(text, a.Int("start", 0)), "group search (does the grid have groups enabled?)", ct);
+            e =>
+            {
+                if (e.QueryID != q) return null;
+                Interlocked.Increment(ref packets);
+                return e.MatchedGroups.Where(g => g.GroupID != UUID.Zero);
+            },
+            () => q = c.Directory.StartGroupSearch(text, a.Int("start", 0)), ct);
+        if (packets == 0) throw new LeapError("group search (does the grid have groups enabled?): no answer from the grid");
         var arr = new JsonArray();
-        foreach (var g in groups.Where(g => g.GroupID != UUID.Zero))
+        foreach (var g in groups.DistinctBy(g => g.GroupID))
             arr.Add(new JsonObject { ["group_id"] = g.GroupID.ToString(), ["name"] = g.GroupName, ["members"] = g.Members });
-        return new JsonObject { ["groups"] = arr };
+        return new JsonObject { ["groups"] = arr, ["packets"] = packets };
     }
 
     public async Task<JsonObject> CreateAsync(JsonObject a, CancellationToken ct)

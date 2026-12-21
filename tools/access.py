@@ -6174,6 +6174,28 @@ def chat_logs(run, nonce, tester_id):
     back_to_chat()
 
 
+PAGING_GROUPS = 61   # (more than one of the grid's packets holds, some 20 groups each)
+
+
+def paging_groups():
+    """PAGING_GROUPS groups with "Paging Choir" in their names, listed in search on the local grid, put in its groups
+    database once (made through the grid, each would join someone to it): a member each, since the grid leaves empty groups out of a search."""
+    import sqlite3
+    import uuid
+    db = sqlite3.connect(LOCAL / os.environ.get("SOJOURN_GRID", "grid") / "bin" / "groups.db", timeout=10)
+    try:
+        # (the last one comes before the others by name, for the check that the nearest name is listed first)
+        for name in [f"Paging Choir {i:02}" for i in range(1, PAGING_GROUPS)] + ["A Paging Choir 01 Echo"]:
+            gid, who, role = (str(uuid.uuid5(uuid.NAMESPACE_URL, f"quire:{name}:{part}")) for part in ("group", "member", "role"))
+            db.execute("INSERT OR IGNORE INTO os_groups_groups (GroupID, Name, Charter, InsigniaID, FounderID, OpenEnrollment, ShowInList,"
+                       " AllowPublish, OwnerRoleID) VALUES (?, ?, ?, ?, ?, '0', 1, 1, ?)",
+                       (gid, name, "For the search test's further packets", str(uuid.UUID(int=0)), who, role))
+            db.execute("INSERT OR IGNORE INTO os_groups_membership (GroupID, PrincipalID, SelectedRoleID) VALUES (?, ?, ?)", (gid, who, role))
+        db.commit()
+    finally:
+        db.close()
+
+
 def search_more_and_links(run, nonce, tester_id):
     """Search's further pages and its boxes for what's being looked for; People nearby's reach and a friend's Where; links
     that read as what they are, and still open."""
@@ -6205,6 +6227,27 @@ def search_more_and_links(run, nonce, tester_id):
     run.check("Places: Category, no Day", wait(lambda: find("id=searchCategory") and not find("id=searchDay"), 3), value_of("id=searchKind"))
     key("down", "down")   # (Groups)
     run.check("Groups: neither", wait(lambda: not find("id=searchCategory"), 3), value_of("id=searchKind"))
+    # ---- a page of groups comes in several packets: all of them, not the first one's 20 (a tester)
+    paging_groups()
+    r = api("TesselGroups", "search", text="Paging Choir")
+    run.check("a search's groups gathered from all the grid's packets", len(r.get("groups", [])) == PAGING_GROUPS and r.get("packets", 0) > 1,
+              f"{len(r.get('groups', []))} groups in {r.get('packets')} packets")
+    u("set id=searchWords | Paging Choir")
+    m = mark()
+    key("enter")
+    run.expect("and all listed in Search", [f"{PAGING_GROUPS} found"], m, 12)
+    wait_focus(lambda e: e["id"] == "results" or e["type"] == "ListItem", 4)
+    key("alt+5")
+    wait_focus(lambda e: e["id"] == "searchWords", 4)
+    sent = [g["name"] for g in api("TesselGroups", "search", text="Paging Choir 01").get("groups", [])]
+    u("set id=searchWords | paging choir 01")
+    m = mark()
+    key("enter")
+    run.expect("(a group's whole name searched)", ["2 found"], m, 12)
+    run.check("the group of just that name first, whatever the grid's order",
+              wait(lambda: selection("id=results").startswith("Paging Choir 01,"), 4), f"{selection('id=results')}; the grid sent {sent}")
+    key("alt+5")
+    wait_focus(lambda e: e["id"] == "searchWords", 4)
     # ---- a last row for more (SOJOURN_TEST_GROUPS_PAGE: a page of one, here)
     words = "Access"
     made = api("TesselGroups", "search", text=words).get("groups", [])
