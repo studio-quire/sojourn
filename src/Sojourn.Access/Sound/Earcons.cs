@@ -15,7 +15,7 @@ namespace Sojourn.Access.Sound;
 /// there (Shift+F6). In Sojourn Access these stand in for the viewer's new-IM, alert and call sounds (AudioWiring
 /// .ConversationSound and .CallSound, SocialWiring.AppAlertSound), so a line never sounds twice. Every one has its words: the line
 /// itself, read out and in its history. Someone given a sound of their own (ImSounds) rings it in place of the IM's (a
-/// group: the group chat's). Written by Claude Opus 5.5, 2026-10-29.
+/// group: the group chat's), a made one or one from her inventory (InventorySounds). Written by Claude Opus 5.5.
 /// </summary>
 public sealed class Earcons
 {
@@ -23,6 +23,14 @@ public sealed class Earcons
     readonly CueSounds _sounds;
     readonly WalkMode _walk;
     readonly Func<FeedEntry, bool> _quiet;
+
+    /// <summary>Sounds from her inventory given to someone (set by the window once the session's audio is up).</summary>
+    public InventorySounds? Inventory { get; set; }
+
+    /// <summary>Said when someone's sound from her inventory couldn't be had for their IM, so the usual one played: the
+    /// asset, and the entry it was for (once a sound until it plays again).</summary>
+    public Action<UUID, FeedEntry>? Missing { get; set; }
+    readonly HashSet<UUID> _told = new();
 
     /// <param name="quiet">True for a line the person is reading where it is (the conversation in focus) or has muted.</param>
     public Earcons(AccessSettings set, WalkMode walk, Func<FeedEntry, bool> quiet)
@@ -80,14 +88,14 @@ public sealed class Earcons
         if (_quiet(e)) return;
         var own = OwnSound(e);
         // an IM from someone given a sound of their own: that sound, even when it names you (an IM is to you anyway)
-        if (own is { Kind: "im" } && Ring(own.Value)) return;
+        if (own is { Kind: "im" } && Ring(own.Value, e)) return;
         // a mention or keyword sounds as one, whatever chat it's in; with that kind off, as its own kind
         if (!e.Mine && e.Alert && _set.EarconLevel("mention") > 0)
         {
             if (Due(CueSounds.Cue.EarMention)) _sounds.Play(CueSounds.Cue.EarMention, _set.EarconLevel("mention"), null);
             return;
         }
-        if (own is { Kind: "group" } && Ring(own.Value)) return;
+        if (own is { Kind: "group" } && Ring(own.Value, e)) return;
         if (Classify(e) is not { } c) return;
         float level = _set.EarconLevel(c.Kind);
         if (level <= 0 || !Due(c.Cue)) return;
@@ -101,8 +109,8 @@ public sealed class Earcons
     }
 
     /// <summary>The sound the person gave who an IM is from, or a group's chat (ImSounds), with the kind whose level it
-    /// plays at; null for none.</summary>
-    (string Kind, CueSounds.Cue Cue)? OwnSound(FeedEntry e)
+    /// plays at; a made one's cue, or ImInventory with the asset of one from her inventory; null for none.</summary>
+    (string Kind, CueSounds.Cue Cue, UUID Asset)? OwnSound(FeedEntry e)
     {
         if (e.Mine) return null;
         var (kind, id) = e.Kind switch
@@ -111,26 +119,44 @@ public sealed class Earcons
             FeedKind.Group when !e.Conference && UUID.TryParse(e.Session, out var g) => ("group", g),
             _ => ("", UUID.Zero),
         };
-        return id != UUID.Zero && ImSounds.CueOf(_set.ImSoundOf(id)) is { } cue ? (kind, cue) : null;
+        if (id == UUID.Zero) return null;
+        var sound = _set.ImSoundOf(id);
+        if (ImSounds.IsAsset(sound, out var asset)) return (kind, CueSounds.Cue.ImInventory, asset);
+        return ImSounds.CueOf(sound) is { } cue ? (kind, cue, UUID.Zero) : null;
     }
 
     /// <summary>Plays someone's own sound at their kind's level, one at a time with that kind's usual sound (offline IMs
-    /// from several people at login ring once); false when the kind is off, so it goes on as if they had none.</summary>
-    bool Ring((string Kind, CueSounds.Cue Cue) own)
+    /// from several people at login ring once); false when the kind is off, so it goes on as if they had none. One from
+    /// her inventory that isn't ready (its kept copy gone and the grid not giving it) plays the usual sound instead, is
+    /// asked for again, and after a try that failed is said once.</summary>
+    bool Ring((string Kind, CueSounds.Cue Cue, UUID Asset) own, FeedEntry e)
     {
         float level = _set.EarconLevel(own.Kind);
         if (level <= 0) return false;
-        if (Due(own.Kind == "im" ? CueSounds.Cue.EarIm : CueSounds.Cue.EarGroup)) _sounds.Play(own.Cue, level, null);
+        var usual = own.Kind == "im" ? CueSounds.Cue.EarIm : CueSounds.Cue.EarGroup;
+        if (!Due(usual)) return true;
+        if (own.Asset == UUID.Zero) { _sounds.Play(own.Cue, level, null); return true; }
+        if (Inventory?.Ready(own.Asset) != null)
+        {
+            _told.Remove(own.Asset);
+            _sounds.PlayOwn(InventorySounds.BankId(own.Asset), own.Asset, level);
+            return true;
+        }
+        _sounds.Play(usual, level, null);
+        bool failed = Inventory?.Failed(own.Asset) == true;
+        _ = Inventory?.PrepareAsync(own.Asset);
+        if (failed && _told.Add(own.Asset)) Missing?.Invoke(own.Asset, e);
         return true;
     }
 
     /// <summary>A sound being chosen for someone (as she moves through the list): played at the IM's (or group chat's)
     /// level, or medium while that kind is off, so it can be heard to choose.</summary>
-    public void Try(CueSounds.Cue cue, bool group)
-    {
-        float level = _set.EarconLevel(group ? "group" : "im");
-        _sounds.Play(cue, level > 0 ? level : 0.45f, null);
-    }
+    public void Try(CueSounds.Cue cue, bool group) => _sounds.Play(cue, TryLevel(group), null);
+
+    /// <summary>The same for a sound from her inventory, shaped and in the bank (InventorySounds).</summary>
+    public void TryOwn(UUID asset, bool group) => _sounds.PlayOwn(InventorySounds.BankId(asset), asset, TryLevel(group));
+
+    float TryLevel(bool group) => _set.EarconLevel(group ? "group" : "im") is var level and > 0 ? level : 0.45f;
 
     /// <summary>The sound a setting's row stands for, to play when the person changes it (Alt+0), so each can be learned.</summary>
     public static CueSounds.Cue? SoundOf(string setting) => setting switch

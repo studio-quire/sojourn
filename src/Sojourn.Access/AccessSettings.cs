@@ -196,20 +196,54 @@ public sealed class AccessSettings
     public static readonly string[] EarconLevels = { "off", "quiet", "medium", "loud", "full" };
 
     /// <summary>A sound of its own for someone's IMs, or a group's chat (Sound/ImSounds.cs): their key (a person's or a
-    /// group's, so it outlasts a change of name) to the sound's name. Replaced whole, never changed in place (read as IMs
-    /// arrive, set from the agent API's thread too).</summary>
+    /// group's, so it outlasts a change of name) to the sound: a made one's name, or a sound from her inventory by its
+    /// asset's key (Sound/InventorySounds.cs), named in <see cref="ImSoundNames"/>. Replaced whole, never changed in place
+    /// (read as IMs arrive, set from the agent API's thread too).</summary>
     public Dictionary<string, string> ImSoundFor { get; set; } = new();
+
+    /// <summary>The name to say for each inventory sound someone has (asset key to the item's name when chosen, or since
+    /// if it was renamed), so it's said by name though the item is renamed, moved or deleted.</summary>
+    public Dictionary<string, string> ImSoundNames { get; set; } = new();
 
     public string? ImSoundOf(LibreMetaverse.UUID id) => ImSoundFor.TryGetValue(id.ToString(), out var s) ? s : null;
 
-    /// <summary>Someone's (or a group's) sound set, or with null the usual one again.</summary>
-    public void SetImSound(LibreMetaverse.UUID id, string? sound)
+    /// <summary>A kept sound in words: a made one's name, an inventory one's.</summary>
+    public string ImSoundWords(string sound) => !Sojourn.Access.Sound.ImSounds.IsAsset(sound, out _) ? sound
+        : ImSoundNames.TryGetValue(sound, out var n) ? n : "a sound from your inventory";
+
+    /// <summary>The inventory sounds someone has (asset keys).</summary>
+    public HashSet<LibreMetaverse.UUID> ImSoundAssets() => ImSoundFor.Values
+        .Select(v => Sojourn.Access.Sound.ImSounds.IsAsset(v, out var a) ? a : LibreMetaverse.UUID.Zero).Where(a => a != LibreMetaverse.UUID.Zero).ToHashSet();
+
+    /// <summary>Someone's (or a group's) sound set, or with null the usual one again; an inventory sound with its name.</summary>
+    public void SetImSound(LibreMetaverse.UUID id, string? sound, string? name = null)
     {
         var all = new Dictionary<string, string>(ImSoundFor);
         if (sound == null) all.Remove(id.ToString()); else all[id.ToString()] = sound;
         ImSoundFor = all;
+        KeepNames(sound != null && name != null ? (sound, name) : null);
         Save();
     }
+
+    /// <summary>An inventory sound someone has, renamed in her inventory: said by its new name.</summary>
+    public void RenameImSound(string asset, string name)
+    {
+        KeepNames((asset, name));
+        Save();
+    }
+
+    /// <summary>The inventory sounds' names: one added or renamed, those nobody has any more gone.</summary>
+    public void KeepNames((string Asset, string Name)? also)
+    {
+        var names = ImSoundNames.Where(kv => ImSoundFor.ContainsValue(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        if (also is { } a) names[a.Asset] = a.Name;
+        ImSoundNames = names;
+    }
+
+    /// <summary>Set by the window: an inventory sound by name or by its item's or asset's key (the agent API's setting
+    /// takes those), and word that the kept sounds changed (so a new one is fetched, and one nobody has let go).</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public Func<string, (LibreMetaverse.UUID Asset, string Name)?>? FindInventorySound { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public Action? ImSoundsChanged { get; set; }
 
     public string EarconLevelName(string kind) => Earcons.TryGetValue(kind, out var v) ? v : EarconKinds.FirstOrDefault(k => k.Name == kind).Level ?? "off";
     /// <summary>The earcon's gain (0-1), 0 when off.</summary>
@@ -375,22 +409,46 @@ public sealed class AccessSettings
         }
         api.Add("access_im_sounds", new SettingsApi.Setting("access", "Sojourn Access: a sound of its own for someone's IMs, or a "
             + "group's chat, in place of the usual one (at the IM's or group chat's level, earcon_im, earcon_group), by their key: "
-            + "{\"KEY\": \"ocean wave\"}. The sounds: " + Sojourn.Access.Sound.ImSounds.Names + ". Setting merges: the keys given "
-            + "change, \"usual\" takes one back to the usual sound", "an object", () => new JsonObject(ImSoundFor.Select(kv =>
-                KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))), v =>
+            + "{\"KEY\": \"ocean wave\"}. The made sounds: " + Sojourn.Access.Sound.ImSounds.Names + "; or a sound item in her "
+            + "inventory, by its name or its item's or asset's key (shaped to at most 2 seconds and the IM's loudness), read back as "
+            + "{\"asset\": KEY, \"name\": NAME}, which is taken too. Setting merges: the keys given change, \"usual\" takes one back to "
+            + "the usual sound", "an object", () => new JsonObject(ImSoundFor.Select(kv => KeyValuePair.Create(kv.Key,
+                Sojourn.Access.Sound.ImSounds.IsAsset(kv.Value, out _)
+                    ? (JsonNode?)new JsonObject { ["asset"] = kv.Value, ["name"] = ImSoundWords(kv.Value) } : kv.Value))), v =>
             {
                 if (v is not JsonObject o) return "access_im_sounds is an object: {\"KEY\": \"ocean wave\"}";
                 var all = new Dictionary<string, string>(ImSoundFor);
+                var named = new List<(string Asset, string Name)>();
                 foreach (var (key, val) in o)
                 {
                     if (!LibreMetaverse.UUID.TryParse(key, out var id) || id == LibreMetaverse.UUID.Zero) return $"access_im_sounds: {key} isn't a key";
-                    if (val is not JsonValue j || !j.TryGetValue<string>(out var words) || Sojourn.Access.Sound.ImSounds.Find(words) is not { } sound)
-                        return $"access_im_sounds: the sounds are {Sojourn.Access.Sound.ImSounds.Names}, or usual";
+                    string? sound = null;
+                    if (val is JsonObject kept && LibreMetaverse.UUID.TryParse(kept["asset"]?.GetValue<string>(), out var asset) && asset != LibreMetaverse.UUID.Zero)
+                    {
+                        sound = asset.ToString();
+                        named.Add((sound, kept["name"]?.GetValue<string>() ?? FindInventorySound?.Invoke(sound)?.Name ?? "a sound from your inventory"));
+                    }
+                    else if (val is JsonValue j && j.TryGetValue<string>(out var words))
+                    {
+                        sound = Sojourn.Access.Sound.ImSounds.Find(words);
+                        if (sound == null && FindInventorySound?.Invoke(words) is { } item)
+                        {
+                            sound = item.Asset.ToString();
+                            named.Add((sound, item.Name));
+                        }
+                    }
+                    if (sound == null)
+                        return $"access_im_sounds: {key}'s isn't one of the made sounds ({Sojourn.Access.Sound.ImSounds.Names}), usual, or a sound item in her inventory by name or key";
                     if (sound.Length == 0) all.Remove(id.ToString()); else all[id.ToString()] = sound;
                 }
                 ImSoundFor = all;
+                KeepNames(null);
+                var names = new Dictionary<string, string>(ImSoundNames);
+                foreach (var (a, n) in named) names[a] = n;
+                ImSoundNames = names;
                 Save();
                 changed();
+                ImSoundsChanged?.Invoke();
                 return null;
             }));
         if (audio != null) audio.AppVolume = (float)SoundsVolume;

@@ -266,7 +266,7 @@ public sealed partial class Commands
         ("voice", "//voice | //voice people | //voice mute all | //voice unmute all | //voice reconnect | //voice call NAME | //voice call | //voice hangup | //voice answer | //voice decline | //voice mute NAME | //voice unmute NAME | //voice volume NAME N",
             "who's in voice and speaking, your mic; the people in voice to act on (Control+F4); everyone else muted for you, or everyone heard again; voice started afresh; call someone or a group of yours in voice (alone, in a conversation: call it); leave the call; answer or decline a call ringing; one person muted, or how loud they are from 0 to 2, for you alone"),
         ("imsound", "//imsound NAME SOUND | //imsound NAME usual | //imsound NAME | //imsound",
-            "a sound of its own for someone's IMs, or a group's chat, in place of the usual one; usual takes it back; with only a name, theirs; with nothing, the sounds and who has one"),
+            "a sound of its own for someone's IMs, or a group's chat, in place of the usual one: a made one, or a sound in your inventory by its name; usual takes it back; with only a name, theirs; with nothing, the sounds and who has one"),
         ("point", "//point NAME | //point off | //point",
             "point at the nearest thing within 30 metres with that name (else a part within 10) for a minute, as Control+P in Objects: people nearby see your arm and a beam on it; off stops; with nothing, what you're pointing at"),
         ("pointing", "//pointing NAME | //pointing off | //pointing",

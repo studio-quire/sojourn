@@ -214,6 +214,7 @@ public sealed partial class MainForm : Form
         _earcons = new Sojourn.Access.Sound.Earcons(_set, _walk, e => _set.IsMuted(SourceOf(e)) || InFriendsBurst(e)
             || (e.Kind is FeedKind.Im or FeedKind.Group && e.Session != null && e.Session == _focusedSource));
         host.Feed.Joined += e => BeginInvoke(() => _earcons.Arrived(e));
+        StartImSounds(host);   // (someone's sound from her inventory: MainForm.ImSounds.cs)
         if (host.Audio is { } audio) { audio.ConversationSound = false; audio.CallSound = false; }
         host.Social.AppAlertSound = true;
         host.Session.Api.Register(new Sojourn.Access.Walk.WalkApi(host.Session, _walk, f => (Task)Invoke(f)));

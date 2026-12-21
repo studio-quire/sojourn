@@ -59,6 +59,8 @@ public sealed class WalkApi : LeapApi
         {
             ["cue"] = c.Cue.ToString(), ["ms_ago"] = Environment.TickCount64 - c.At, ["level"] = Math.Round(c.Level, 3),
             ["bearing"] = c.Bearing, ["distance"] = c.Distance,
+            // (a sound from her inventory as someone's IM sound: its asset)
+            ["asset"] = c.Asset == LibreMetaverse.UUID.Zero ? null : c.Asset.ToString(),
         }).ToArray()),
         ["beacon"] = _walk.BeaconTarget() is { } t ? new JsonObject
         {

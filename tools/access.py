@@ -79,12 +79,14 @@ import os
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import threading
 import time
 import urllib.request
 import uuid
+import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1410,6 +1412,30 @@ def grid_lock():
 RUN_LOGS = LOCAL / "access-runs"   # each run's every line, the newest 40 runs kept
 
 
+class Tee:
+    """Every line printed also kept in a file of local/access-runs (the package check: a check that stopped early on
+    2026-12-20 was read only by its last lines, and why it stopped went with the rest)."""
+
+    def __init__(self, kind):
+        RUN_LOGS.mkdir(parents=True, exist_ok=True)
+        self.path = RUN_LOGS / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{kind}.log"
+        self.file = open(self.path, "w", encoding="utf-8")
+        self.out = sys.stdout
+        sys.stdout = self
+
+    def write(self, text):
+        self.file.write(text)
+        return self.out.write(text)
+
+    def flush(self):
+        self.file.flush()
+        self.out.flush()
+
+    def close(self):
+        sys.stdout = self.out
+        self.file.close()
+
+
 class Brief:
     """What a run prints, cut to its answer (ACCESS_BRIEF=0: every line, as it was until 2026-11-10): every line goes
     to the run's own file in local/access-runs, and of them the FAILs come out whole, under their step's name; a step
@@ -1870,6 +1896,7 @@ def step_list(run, nonce, tester_id, procs):
         ("review keys and arrivals", lambda: review_and_arrivals(run, nonce)),
         ("sound as a map", lambda: sound_map(run, tester_id)),
         ("someone's own IM sound", lambda: own_im_sound(run, tester_id)),
+        ("a sound from her inventory as someone's IM sound", lambda: inventory_im_sound(run, nonce, tester_id)),
         ("walk mode", lambda: walk_mode(run)),
         ("walk mode's warning, its name not in", lambda: walk_unnamed(run)),
         ("walking between floors", lambda: walk_floors(run)),
@@ -14179,8 +14206,8 @@ def own_im_sound(run, tester_id):
     picked = select_in("id=soundList", "ocean wave")
     time.sleep(0.5)
     heard = [c["cue"] for c in cues_since(t0) if c["cue"].startswith("Im")]
-    run.check("each sound plays as the arrows reach it", picked and heard[:7] == ["ImBird", "ImCricket", "ImHarp", "ImHeartbeat", "ImHorn",
-              "ImMusicBox", "ImWave"], f"selected {selection('id=soundList')}; played {heard}")
+    run.check("each sound plays as the arrows reach it", picked and heard[:14] == ["ImBee", "ImBird", "ImBoing", "ImBongos", "ImCarHorn", "ImCat",
+              "ImCricket", "ImDuck", "ImFrog", "ImHarp", "ImHeartbeat", "ImHorn", "ImMusicBox", "ImWave"], f"selected {selection('id=soundList')}; played {heard}")
     m = mark()
     key("enter")
     run.expect("Enter chooses it, said", [f"IMs from {VNAME}: ocean wave."], m, 5)
@@ -14235,6 +14262,146 @@ def own_im_sound(run, tester_id):
     if wait_focus(lambda d: d["id"] == "convInput", 4):
         key("ctrl+w")
     back_to_chat()
+
+
+def open_im_sounds(run):
+    """People nearby beside chat, on the visitor, its Applications key's IM sound for them, S: the list of sounds open.
+    The mark before it opened (what it said then), or None if it didn't."""
+    back_to_chat()
+    near_visitor()
+    key("tab")
+    wait_focus(lambda d: d["id"] == "chatPeople" or d["type"] == "ListItem", 4)
+    on = None
+    for _ in range(4):
+        on = wait(lambda: next((c for c in find("type=ListItem;focused=1") if VNAME in c["name"]), None), 5, 0.5)
+        if on:
+            break
+        key("down")
+    if not run.check("(People nearby beside chat, on the visitor)", on, label(on) if on else focus_label()):
+        return None
+    key("apps")
+    if not run.check("(the Applications key on them: IM sound for them)", menu_open(f"IM sound for {VNAME}..."), "; ".join(m["name"] for m in find("type=MenuItem")) or "no menu"):
+        key("esc")
+        return None
+    m = mark()
+    key("s")
+    return m if run.check("(the list of sounds open)", wait_focus(lambda d: d["id"] == "soundList" or d["type"] == "ListItem", 5), focus_label()) else None
+
+
+def inventory_im_sound(run, nonce, tester_id):
+    """A sound from her own inventory as someone's IM sound (docs/access-app.md > Someone's own IM sound): one uploaded
+    into her inventory (3.2 seconds after its silence), found in the list by typing in Find (how many said), heard as the
+    list reaches it, chosen, how much of it plays said, kept by its asset with its name and its asset kept on disk; the
+    visitor's IM plays it; renamed,
+    it's said by its new name; //imsound gives a made one (its copy on disk let go) and hers again by her words for its
+    name; with its item deleted it still plays; one that can't be fetched rings the usual bells and is said once."""
+    visitor = visitor_id()
+    root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
+    folder = api("TesselInventory", "createFolder", name=f"Access Sounds {nonce}", parent_id=root)["folder_id"]
+    name, renamed = f"Access Purr {nonce}", f"Access Kitten {nonce}"
+    purr = OUT / f"purr-{nonce}.wav"
+    rate = 44100
+    with wave.open(str(purr), "wb") as w:   # a low purring, 3.2 s after 0.3 s of silence
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"".join(struct.pack("<h", int(12000 * math.sin(2 * math.pi * 110 * i / rate) * (0.5 + 0.5 * math.sin(2 * math.pi * 25 * i / rate)))
+                                           if i >= 0.3 * rate else 0) for i in range(int(3.5 * rate))))
+    gated(run, "a sound uploaded into her inventory", "TesselAgent", "upload", 120, path=str(purr), name=name, folder_id=folder)
+    got = wait(lambda: next(((k, x) for k, x in (api("LLInventory", "getDirectDescendants", folder_id=folder).get("items") or {}).items()
+                             if x.get("name") == name), None), 8, 0.5)
+    item, asset = (got[0], got[1].get("asset_id")) if got else (None, None)
+    kept = OUT / "app" / "im-sounds" / f"{asset}.ogg"
+    gone = False
+    try:
+        if not run.check("(a sound in her inventory under a name of its own)", item and asset, json.dumps(got)[:200]):
+            return
+        opened = open_im_sounds(run)
+        if opened is None:
+            return
+        run.expect("it says how many are made and how many hers, and Find", ["18 sounds, then", "from your inventory, the newest first. Find, Alt+F, narrows the list."], opened, 5)
+        m = mark()
+        key("alt+f")
+        run.check("Alt+F: Find, above the sounds", wait_focus(lambda d: d["id"] == "soundFind", 3), focus_label())
+        type_text(f"purr {nonce}")
+        run.expect("typing narrows the list, how many said once it pauses", ["1 sound."], m, 6)
+        t0 = time.time()
+        key("down")
+        d = wait_focus(lambda d: d["id"] == "soundList" or d["type"] == "ListItem", 4)
+        run.check("Down goes to it, named with its folder", d and f"{name}, in Access Sounds {nonce}" in selection("id=soundList"),
+                  (label(d) if d else focus_label()) + " | " + selection("id=soundList"))
+        c = cue_after(t0, ("ImInventory",), 15)
+        run.check("and it plays, fetched and shaped", c and c.get("asset") == asset, json.dumps(cues_since(t0)))
+        m = mark()
+        key("enter")
+        run.expect("Enter gives it to them, said with how much of it plays",
+                   [f"IMs from {VNAME}: {name}, from your inventory.", "It's 3 seconds long, so its first 2 seconds play."], m, 8)
+        time.sleep(0.5)
+        played = cues_since(t0, "ImInventory")
+        run.check("and it isn't played again as it's chosen", len(played) == 1, json.dumps(played))
+        run.check("kept by its asset, with its name", setting("access_im_sounds") == {visitor: {"asset": asset, "name": name}},
+                  json.dumps(setting("access_im_sounds")))
+        run.check("its asset kept on disk", kept.exists(), str(kept))
+        back_to_chat()
+        t0 = time.time()
+        v(f"im {tester_id} purring")
+        c = cue_after(t0, ("ImInventory",), 10)
+        run.check("an IM from the visitor plays it, at the IM's level", c and c.get("asset") == asset and abs(c["level"] - 0.45) < 0.01,
+                  json.dumps(cues_since(t0)))
+        run.check("and not the usual IM sound", not cues_since(t0, "EarIm"), json.dumps(cues_since(t0)))
+
+        api("TesselInventory", "update", id=item, name=renamed)
+        time.sleep(1)
+        m = mark()
+        say_in_app(f"//imsound {VNAME}")
+        run.expect("renamed in her inventory, it's said by its new name", [f"IMs from {VNAME}: {renamed}, from your inventory."], m, 5)
+        m = mark()
+        say_in_app(f"//imsound {VNAME} harp")
+        run.expect("//imsound NAME SOUND: a made one", [f"IMs from {VNAME}: harp."], m, 5)
+        run.check("hers no longer given, its copy on disk goes", not kept.exists(), str(kept))
+        m = mark()
+        say_in_app(f"//imsound {VNAME} kitten {nonce}")
+        run.expect("//imsound NAME SOUND: one from her inventory by words of its name", [f"IMs from {VNAME}: {renamed}, from your inventory."], m, 15)
+        run.check("(kept on disk again)", wait(lambda: kept.exists(), 3), str(kept))
+
+        gated(run, "its folder deleted", "TesselInventory", "delete", 30, ids=[folder], purge=True)
+        gone = True
+        t0 = time.time()
+        v(f"im {tester_id} still purring")
+        c = cue_after(t0, ("ImInventory",), 10)
+        run.check("with its item deleted, the visitor's IM still plays it", c and c.get("asset") == asset, json.dumps(cues_since(t0)))
+
+        # one that can't be fetched (the kept copy gone, the grid without it): the usual bells, and said, once
+        setting("access_im_sounds", {visitor: {"asset": str(uuid.uuid4()), "name": "Lost song"}})
+        time.sleep(3)
+        c = said = None
+        for _ in range(2):   # (an IM before its first try has failed rings the usual bells without a word)
+            t0, m = time.time(), mark()
+            v(f"im {tester_id} where is my song")
+            c = cue_after(t0, ("EarIm",), 10)
+            said = wait(lambda: next((e for e in said_since(m) if "couldn't be fetched" in (e.get("text") or "")), None), 6)
+            if said:
+                break
+        run.check("one that can't be fetched rings the usual bells", c, json.dumps(cues_since(t0)))
+        run.check("and says so", said and f"{VNAME}'s IM sound, Lost song, couldn't be fetched from Second Life, so the usual one played" in said["text"],
+                  said["text"] if said else "not said")
+        t0, m = time.time(), mark()
+        v(f"im {tester_id} still no song")
+        cue_after(t0, ("EarIm",), 10)
+        time.sleep(1.5)
+        run.check("said only once", not [e for e in said_since(m) if "couldn't be fetched" in (e.get("text") or "")],
+                  " | ".join(e.get("text") or "" for e in said_since(m))[-300:])
+    finally:
+        setting("access_im_sounds", {visitor: "usual"})
+        left = lambda: list((OUT / "app" / "im-sounds").glob("*.ogg")) if (OUT / "app" / "im-sounds").exists() else []
+        run.check("(taken back: nothing kept on disk)", wait(lambda: not left(), 3), str(left()))
+        if not gone:
+            gated(run, "its folder deleted", "TesselInventory", "delete", 30, ids=[folder], purge=True)
+        purr.unlink(missing_ok=True)
+        key("ctrl+tab")
+        if wait_focus(lambda d: d["id"] == "convInput", 4):
+            key("ctrl+w")
+        back_to_chat()
 
 
 def sound_map(run, tester_id):
@@ -21501,6 +21668,8 @@ def package_check():
         print(f"{' '.join(CHECK_ACCOUNT)} is logged in already (another check?)")
         return 1
 
+    tee = Tee("package-check")
+    tee.file.write(f"checking {zip_path.name}{' (bare)' if bare else ''}\n")
     run = Run()
     check = run.check
     work = Path(tempfile.mkdtemp(prefix="sojourn-package-check-"))   # under %TEMP%, outside the repo
@@ -21839,6 +22008,8 @@ def package_check():
         check("the check's folder removed", not work.exists(), str(work))
     total = run.ok + len(run.failed)
     print(f"\n{zip_path.name}: {run.ok} of {total} passed" + (f"; failed: {', '.join(run.failed)}" if run.failed else ""))
+    tee.close()
+    print(f"every line of the check: {tee.path.relative_to(ROOT) if tee.path.is_relative_to(ROOT) else tee.path}")
     return 0 if not run.failed else 1
 
 

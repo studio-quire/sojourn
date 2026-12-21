@@ -42,6 +42,10 @@ public sealed partial class CueSounds
         EarCall,
         // driving along roads (Walk/RoadWarnings.cs): near the edge, off the road, back on, a bend ahead, a junction ahead
         RoadEdge, RoadOff, RoadOn, RoadBend, RoadJunction,
+        // the second batch of IM sounds (CueSounds.OwnMore.cs)
+        ImCat, ImDuck, ImFrog, ImTrainWhistle, ImCarHorn, ImBongos, ImBoing, ImBee,
+        // (not made: a sound from the person's inventory given to someone, recorded as this when it plays; Sound/InventorySounds.cs)
+        ImInventory,
     }
 
     const int Rate = 48000;
@@ -60,7 +64,7 @@ public sealed partial class CueSounds
 
     /// <summary>One cue sent: when, at what level, and where it was placed relative to the person (degrees clockwise
     /// from where they face, metres from the head; null: centred).</summary>
-    public readonly record struct Sent(Cue Cue, long At, float Level, double? Bearing, double? Distance);
+    public readonly record struct Sent(Cue Cue, long At, float Level, double? Bearing, double? Distance, UUID Asset = default);
     readonly Queue<Sent> _recent = new();
     /// <summary>The last 60 cues sent, oldest first (the status op, tests).</summary>
     public Sent[] Recent { get { lock (_recent) return _recent.ToArray(); } }
@@ -74,6 +78,7 @@ public sealed partial class CueSounds
         if (audio == null) return;
         foreach (var cue in Enum.GetValues<Cue>())
         {
+            if (cue == Cue.ImInventory) continue;
             int takes = IsStep(cue) ? Takes : 1;
             for (int t = 0; t < takes; t++)
             {
@@ -97,16 +102,37 @@ public sealed partial class CueSounds
         int take = IsStep(cue) ? _take[(int)cue]++ % Takes : 0;
         if (!_ids.TryGetValue((cue, take), out var id)) return;
         _audio.Sounds.Trigger(id, _self(), Math.Clamp(level, 0, 1), WorldSounds.Kind.App, at);
+        Record(cue, level, at, default);
+    }
+
+    /// <summary>A cue sent, in <see cref="Recent"/> and <see cref="Last"/>.</summary>
+    void Record(Cue cue, float level, Vector3d? at, UUID asset)
+    {
         Interlocked.Increment(ref _played);
         long now = Environment.TickCount64;
         Last = (cue, now);
         var rel = at is { } g ? Relative?.Invoke(g) : null;
         lock (_recent)
         {
-            _recent.Enqueue(new Sent(cue, now, level, rel?.Bearing, rel?.Distance));
+            _recent.Enqueue(new Sent(cue, now, level, rel?.Bearing, rel?.Distance, asset));
             while (_recent.Count > 60) _recent.Dequeue();
         }
     }
+
+    /// <summary>A sound of the person's own put in world audio's bank (Sound/InventorySounds.cs: one from her inventory,
+    /// given to someone as their IM sound), played centred as the cues are; recorded as ImInventory with its asset.</summary>
+    public void PlayOwn(UUID bankId, UUID asset, float level)
+    {
+        if (_audio == null || level <= 0) return;
+        _audio.Sounds.Trigger(bankId, _self(), Math.Clamp(level, 0, 1), WorldSounds.Kind.App, null);
+        Record(Cue.ImInventory, level, null, asset);
+    }
+
+    /// <summary>Stops one of the person's own sounds that's sounding now (a preview passed by in the list).</summary>
+    public void StopOwn(UUID bankId) => _audio?.Sounds.Silence((sound, _, _) => sound == bankId);
+
+    /// <summary>A made cue's samples (48 kHz mono), as the bank has them.</summary>
+    internal static float[] Render(Cue cue) => Make(cue, 0);
 
     /// <summary>Stops a cue that's sounding now (a call's ring once it's answered), faded out over 10 ms.</summary>
     public void Stop(Cue cue)
@@ -203,6 +229,7 @@ public sealed partial class CueSounds
             // a junction ahead: one note parting into two, as a rail switch's does but lower and without its clack
             Cue.RoadJunction => Mix(Len(0.42), At(0, Tone(440, 0.12, 0.004, 0.08, 0.26f)), At(0.1, Glide(440, 370, 0.3, 0.22f)), At(0.1, Glide(440, 554, 0.3, 0.22f))),
             _ when Own(cue, rnd) is { } own => own,
+            _ when OwnMore(cue, rnd) is { } more => more,
             _ => Tone(440, 0.05, 0.002, 0.02, 0.2f),
         };
     }

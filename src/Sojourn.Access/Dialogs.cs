@@ -145,21 +145,62 @@ public static class Dialogs
 
     /// <summary>
     /// One of a list of sounds chosen by ear: each played as the selection reaches it (the arrows, a first letter), the
-    /// one in use selected and said so; Enter takes the one selected, Escape leaves it as it was. Its index, or null.
+    /// one in use selected and said so; Enter takes the one selected, Escape leaves it as it was. Above the list, Find
+    /// (Alt+F, or Shift+Tab from the list) narrows it to the sounds with all the words typed, how many said once typing
+    /// pauses; Down or Enter there goes to them, playing the first. Its index in sounds, or null.
     /// </summary>
-    public static int? ChooseSound(IWin32Window owner, string title, IReadOnlyList<string> sounds, int current, Action<int> play)
+    public static int? ChooseSound(IWin32Window owner, string title, IReadOnlyList<string> sounds, int current, Action<int> play, Action<string>? say = null)
     {
         using var f = Frame(title);
+        var box = new LineBox { Name = "soundFind", AccessibleName = "Find", Width = 300 };
         var list = new ListBox { Name = "soundList", AccessibleName = "Sounds", Width = 300, Height = 220, IntegralHeight = false };
-        for (int i = 0; i < sounds.Count; i++) list.Items.Add(i == current ? $"{sounds[i]}, in use" : sounds[i]);
-        list.SelectedIndex = Math.Clamp(current, 0, sounds.Count - 1);
-        list.SelectedIndexChanged += (_, _) => { if (list.SelectedIndex >= 0) play(list.SelectedIndex); };
-        var t = Table(f, 2);
-        t.Controls.Add(new Label { Text = "&Sounds", AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Top }, 0, 0);
-        t.Controls.Add(list, 1, 0);
-        t.Controls.Add(Buttons(f), 1, 1);
+        var shown = new List<int>();   // the rows: indices into sounds
+        bool filling = false;
+        void Fill()
+        {
+            var words = box.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            int keep = list.SelectedIndex >= 0 ? shown[list.SelectedIndex] : current;
+            filling = true;
+            list.BeginUpdate();
+            list.Items.Clear();
+            shown.Clear();
+            for (int i = 0; i < sounds.Count; i++)
+                if (words.All(w => sounds[i].Contains(w, StringComparison.OrdinalIgnoreCase)))
+                {
+                    shown.Add(i);
+                    list.Items.Add(i == current ? $"{sounds[i]}, in use" : sounds[i]);
+                }
+            list.SelectedIndex = shown.IndexOf(keep) is >= 0 and var at ? at : shown.Count > 0 ? 0 : -1;
+            list.EndUpdate();
+            filling = false;
+        }
+        Fill();
+        list.SelectedIndexChanged += (_, _) => { if (!filling && list.SelectedIndex >= 0) play(shown[list.SelectedIndex]); };
+        using var pause = new System.Windows.Forms.Timer { Interval = 600 };
+        pause.Tick += (_, _) =>
+        {
+            pause.Stop();
+            say?.Invoke(shown.Count == 0 ? "No sound has those words." : shown.Count == 1 ? "1 sound." : $"{shown.Count} sounds.");
+        };
+        box.TextChanged += (_, _) => { Fill(); pause.Stop(); pause.Start(); };
+        box.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode is not (Keys.Down or Keys.Enter) || e.Modifiers != Keys.None) return;
+            e.Handled = e.SuppressKeyPress = true;
+            pause.Stop();
+            if (shown.Count == 0) { say?.Invoke("No sound has those words."); return; }
+            if (list.SelectedIndex < 0) { filling = true; list.SelectedIndex = 0; filling = false; }
+            list.Focus();
+            play(shown[list.SelectedIndex]);
+        };
+        var t = Table(f, 3);
+        t.Controls.Add(new Label { Text = "&Find", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
+        t.Controls.Add(box, 1, 0);
+        t.Controls.Add(new Label { Text = "&Sounds", AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Top }, 0, 1);
+        t.Controls.Add(list, 1, 1);
+        t.Controls.Add(Buttons(f), 1, 2);
         f.ActiveControl = list;
-        return f.ShowDialog(owner) == DialogResult.OK && list.SelectedIndex >= 0 ? list.SelectedIndex : null;
+        return f.ShowDialog(owner) == DialogResult.OK && list.SelectedIndex >= 0 ? shown[list.SelectedIndex] : null;
     }
 
     sealed record Shown(Someone P)

@@ -70,10 +70,12 @@ public sealed class SoundBank : IDisposable
     }
 
     /// <summary>A sound the client makes itself (Sojourn Access's walking cues), under an id of its own: ready at once,
-    /// played like any other (WorldSounds.Trigger), never fetched or let go. Mono, any rate. Any thread.</summary>
+    /// played like any other (WorldSounds.Trigger), never fetched or let go (but by <see cref="RemoveLocal"/>). One
+    /// already there and ready is kept; one asked for while it wasn't there (a source still holding a removed one) is
+    /// taken over, its failed fetch from the grid with it. Mono, any rate. Any thread.</summary>
     public unsafe void AddLocal(UUID id, float[] pcm, int rate)
     {
-        if (pcm.Length == 0 || _entries.ContainsKey(id)) return;
+        if (pcm.Length == 0 || _entries.TryGetValue(id, out var have) && have.State == State.Ready) return;
         int native;
         fixed (float* p = pcm) native = AudioNative.sv_buf_load(p, pcm.Length, rate, 1);
         if (native <= 0) { _log($"audio: the mixer refused the local sound {id}"); return; }
@@ -82,6 +84,12 @@ public sealed class SoundBank : IDisposable
             State = State.Ready, Native = native, Local = true, Seconds = pcm.Length / (double)rate,
             Bytes = (long)Math.Ceiling(pcm.Length * 48000.0 / rate) * 4,
         };
+    }
+
+    /// <summary>A sound added by <see cref="AddLocal"/> let go (one sounding now plays on to its end). Any thread.</summary>
+    public void RemoveLocal(UUID id)
+    {
+        if (_entries.TryGetValue(id, out var e) && e.Local && _entries.TryRemove(id, out _)) AudioNative.sv_buf_free(e.Native);
     }
 
     /// <summary>The native buffer for a sound that's ready, else 0 (and it's asked for).</summary>
