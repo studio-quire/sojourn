@@ -359,7 +359,9 @@ public sealed partial class MainForm
     }
 
     /// <summary>A route as a notecard in Routes (a name taken there already gets a number): the words saying it's saved, with
-    /// how to play it.</summary>
+    /// how to play it. One too long for a notecard is saved in parts that play on into each other (Walk/RouteParts.cs):
+    /// "NAME part 1", "NAME part 2" and so on, all or none (a part that fails takes back the ones saved before it), said
+    /// as saved in parts with why.</summary>
     async Task<string> SaveRouteCardAsync(string text, int steps, string? startRegion, string name)
     {
         var inv = Host!.Session.Inventory;
@@ -375,10 +377,86 @@ public sealed partial class MainForm
             folder = fid;
             made = true;
         }
+        var where = made ? "a new folder, Routes, at the top of your inventory" : "Routes";
         var given = name;
+        if (System.Text.Encoding.UTF8.GetByteCount(text) > PartBytes && await SaveRoutePartsAsync(folder.Value, text, steps, startRegion, name, where, root) is { } inParts)
+            return inParts;
         name = await SaveCardInAsync(folder.Value, text, name, n => $"A route recorded in Sojourn Access, from {startRegion}: //route {n} plays it", root);
         var renamed = name != given ? $" (there's a {given} already)" : "";
-        return $"Saved {name}{renamed} in {(made ? "a new folder, Routes, at the top of your inventory" : "Routes")}: {Steps(steps)}. //route {name} plays it.";
+        return $"Saved {name}{renamed} in {where}: {Steps(steps)}. //route {name} plays it.";
+    }
+
+    /// <summary>The most a route's notecard is given (RouteParts.MostBytes; SOJOURN_ROUTE_PART_BYTES sets it for the
+    /// scripted test, so a short route comes out in parts).</summary>
+    static int PartBytes => int.TryParse(Environment.GetEnvironmentVariable("SOJOURN_ROUTE_PART_BYTES"), out var b) && b >= 200
+        ? Math.Min(b, RouteParts.MostBytes) : RouteParts.MostBytes;
+
+    /// <summary>A route too long for one notecard saved as parts (Walk/RouteParts.cs) under a name nothing in the folder
+    /// has, nor any of its parts (else "NAME 2" on), so `//route NAME` finds its first part. All or none: a part that
+    /// fails takes back those saved before it (made moments ago by this save), and the error says which. Null when it
+    /// fits one after all (its blank lines and spaces left out).</summary>
+    async Task<string?> SaveRoutePartsAsync(UUID folder, string text, int steps, string? startRegion, string name, string where, UUID root)
+    {
+        var inv = Host!.Session.Inventory;
+        var store = _ops.Client!.Inventory.Store;
+        await inv.EnsureLoadedAsync(folder, CancellationToken.None);
+        var taken = store.GetContents(folder).Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        // (an inventory name holds 63 characters: room for " part 12")
+        var given = name = name.Length > 54 ? name[..54].TrimEnd() : name;
+        RouteParts.Split split;
+        for (int i = 2; ; i++)
+        {
+            // (off the window's thread: an evening's route, its drives read at each cut, took 0.2 s on the main PC)
+            split = await Task.Run(() => RouteParts.SplitAsync(lines, name, _cmd.RegionNameAsync, PartBytes));
+            int n = split.Parts.Count;
+            if (n == 1) return null;
+            if (!taken.Contains(name) && !Enumerable.Range(1, n).Any(k => taken.Contains(RouteParts.PartName(name, k)))) break;
+            name = $"{given} {i}";
+        }
+        int count = split.Parts.Count;
+        Host.Log.LogInformation("record: {Bytes} bytes, cut into {Parts} parts of {Sizes} bytes{Cut}", System.Text.Encoding.UTF8.GetByteCount(text), count,
+            string.Join(", ", split.Parts.Select(RouteParts.Bytes)), split.DrivesCut > 0 ? $", {split.DrivesCut} drives cut into pieces" : "");
+        var saved = new List<UUID>();
+        for (int k = 1; k <= count; k++)
+        {
+            var part = RouteParts.PartName(name, k);
+            var desc = $"Part {k} of {count} of a route recorded in Sojourn Access, from {startRegion}: //route {name} plays it";
+            var r = await _ops.DoAsync("TesselInventory", "createNotecard", new JsonObject
+            {
+                ["name"] = part, ["folder_id"] = folder.ToString(), ["text"] = string.Join("\n", split.Parts[k - 1]),
+                ["desc"] = desc.Length <= 127 ? desc : desc[..127],   // (what an inventory description holds)
+            });
+            if (PersonOps.Error(r) is { } e)
+            {
+                // (the parts saved already are this save's own, seconds old: taken back, so trying again starts clean
+                // rather than leaving parts that go on into one that isn't there)
+                foreach (var id in saved)
+                {
+                    try { await _ops.Client!.Inventory.RemoveItemAsync(id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)); }
+                    catch (Exception x) { Host.Log.LogWarning("record: part of a failed save not taken back: {Error}", x.Message); }
+                }
+                RefreshAfterSave(folder, root);
+                throw new InvalidOperationException($"saving part {k} of {count} failed: {e.Replace("saving the notecard failed: ", "")}");
+            }
+            if (UUID.TryParse(r.Str("item_id"), out var made)) saved.Add(made);
+        }
+        RefreshAfterSave(folder, root);
+        var renamed = name != given ? $" (there's a {given} already)" : "";
+        var cut = split.DrivesCut switch
+        {
+            0 => "",
+            1 => " A drive too long for one notecard is cut where one part goes on into the next, so the vehicle stops there a moment.",
+            var d => $" {d} drives too long for one notecard are cut where one part goes on into the next, so the vehicle stops there a moment.",
+        };
+        return $"Saved {name}{renamed} in {where} in {count} parts, as it's too long for one notecard: {name} part 1 to part {count}, "
+               + $"{Steps(steps)} in all, each part going on into the next.{cut} //route {name} plays it.";
+    }
+
+    void RefreshAfterSave(UUID folder, UUID root)
+    {
+        try { RefreshInventory([root, folder]); }
+        catch (Exception x) { Host?.Log.LogWarning("record: saved, the inventory's view not refreshed: {Error}", x.Message); }   // (saved all the same)
     }
 
     /// <summary>A notecard saved in <paramref name="folder"/> (a name taken there already gets a number, " 2" on): the name

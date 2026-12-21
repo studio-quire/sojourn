@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- A route played backwards (src/Sojourn.Access/Walk/RouteReverse.cs) checked offline over routes the recorder writes
+  <!-- A route played backwards (src/Sojourn.Access/Walk/RouteReverse.cs), and one too long for a notecard cut into parts
+       (Walk/RouteParts.cs: each part read alone goes where the whole did), checked offline over routes the recorder writes
        (RouteRecorder.LinesOf) and some written by hand: each read back to the places it walks, drives and teleports to,
        the way back read the same way to the same places in reverse, and what's done at each place where it should be.
          dotnet run, the project tools/routecheck (exit code: the number of failed checks); given a route's text file after

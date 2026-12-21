@@ -50,6 +50,9 @@ public sealed class PathPlanner
     /// the planner as often as not. This one lets a path's middle come within 0.125 to 0.375 m of something, a gap of
     /// 0.25 to 0.75 m, some of which she won't fit (the stuck handling marks it and goes round).</summary>
     const float NarrowBody = 0.1f;
+    /// <summary>How much longer than the way to where the floors meet by steps (Plan.AtMeeting) and on to the goal a
+    /// narrower body's way may be and still be taken instead.</summary>
+    const float NarrowLonger = 10f;
     /// <summary>The room a path keeps from walls where there's that much (a corner closer than this was bumped).</summary>
     const float Room = 0.55f;
     /// <summary>Two floors over a cell nearer than this are one (what a body stands on is the same within a knee's height;
@@ -101,6 +104,9 @@ public sealed class PathPlanner
         /// <summary>For each waypoint, the lowest floor the way crosses getting there from the one before (from the start,
         /// for the first): a walk more than a metre under it has come off the way (Commands' walk of a narrow way).</summary>
         public IReadOnlyList<float> Lows { get; init; } = Array.Empty<float>();
+        /// <summary>The floor under the goal's height over its cell, as the model has it, whether or not the way reaches
+        /// it (the why line's "the floor under the goal's height"); null with no height given or none there.</summary>
+        public float? Under { get; init; }
     }
 
     /// <summary>A surface the model has over a cell: flat enough to stand on or not, its heights there, and its prim (a
@@ -230,8 +236,12 @@ public sealed class PathPlanner
         {
             var narrow = await Task.Run(() => Solve(solids, from, feet, to, toZ, lo, hi, nearGround ? Ground : null, people, thing,
                 _ => { }, wayOn, NarrowBody), ct);
+            // (not a way round far longer than walking to where the floors meet and up the steps there by the region: her
+            // club's curved stairs on Second Life, steps of 0.53 m in the model, a point 3.5 m off up them
+            // was "Walking 66 metres ...: 41 stretches", up other steps and back down these, stuck on the way)
             if (narrow is { FloorKnown: true, Beneath: false, InWay: null, OnGoalFloor: true }
-                && (plan == null || plan.Beneath || !plan.OnGoalFloor || plan.GoalMoved && !narrow.GoalMoved))
+                && (plan == null || plan.Beneath || !plan.OnGoalFloor || plan.GoalMoved && !narrow.GoalMoved)
+                && !(plan is { AtMeeting: true } && narrow.Length > plan.Length + (plan.Meets ?? 0) + NarrowLonger))
                 plan = narrow with { Narrow = true };
         }
         if (found is { } diagnosis)
@@ -1032,7 +1042,7 @@ public sealed class PathPlanner
                 StartFloor = startFloor, GoalFloor = floor[goal], FloorKnown = !level, Around = around, InWay = inWay,
                 OnGoalFloor = level || (under is { } uf ? MathF.Abs(floor[goal] - uf) < Same : toZ is not { } tzf || StandsOn(tzf, floor[goal])),
                 Meets = meets * Cell, Beneath = beneath, Spots = stuckSpots, AtMeeting = atMeeting,
-                Lows = lows ?? pts.Select(_ => MathF.Min(startFloor, floor[goal])).ToList(),
+                Lows = lows ?? pts.Select(_ => MathF.Min(startFloor, floor[goal])).ToList(), Under = under,
             };
         bool Roomy(int m, float need) => !blocked[m] && (clear[m] >= need || NearEnd(m));
         bool NearEnd(int m)

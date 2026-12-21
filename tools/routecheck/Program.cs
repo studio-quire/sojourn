@@ -1,4 +1,5 @@
-// tools/routecheck: a route played backwards (src/Sojourn.Access/Walk/RouteReverse.cs) over routes the recorder writes
+// tools/routecheck: a route played backwards (src/Sojourn.Access/Walk/RouteReverse.cs), and one too long for a notecard cut
+// into parts (Walk/RouteParts.cs, sections 18-19), over routes the recorder writes
 // (RouteRecorder.LinesOf) and a few written by hand. Exit code: the number of failed checks. With a path: that route
 // printed backwards. Written by Claude Opus 5.5, 2026-12-16.
 using System.Globalization;
@@ -14,6 +15,7 @@ const uint AX = 256000, AY = 256000, CX = 262144, CY = 262144, BX = 300032, BY =
 var regions = new Dictionary<(string, int, int), string>
 {
     [("Atelier", 1, 0)] = "Atelier East", [("Concinna", 0, -1)] = "Region 28", [("Bay City", 1, 0)] = "Bay City East",
+    [("Atelier", 2, 0)] = "Atelier Far East",
 };
 RouteReverse.RegionNamer namer = (r, e, n) => Task.FromResult(regions.TryGetValue((r, e, n), out var name) ? name : null);
 
@@ -426,6 +428,198 @@ var stoppy = new DriveTrack(new List<DriveTrack.Point>
                                                   || x.First[1] >= 256 && x.Second[1] >= 256 || x.First[1] < 0 && x.Second[1] < 0);
         Check("17. backwards it's written as today's recorder writes: no two points past the same edge", !same, Show(back.Lines));
     }
+}
+
+// --- 18. a route too long for one notecard, in parts (RouteParts) ---------------------------------------------------------
+// An evening's driving as the recorder writes it: walks over a border, a car driven round Atelier (a line that fits a
+// part by itself), a teleport to Bay City, a bike driven far further than a notecard holds (stops, jumps, heights), walks
+// over a border with a note and a wait. Cut into parts, each read by itself from its own "Starts in" line must go where
+// the whole route went, its drives' points the same; and turned round part by part, from the last, as the whole would.
+var StartsRe = new System.Text.RegularExpressions.Regex(@"^Starts in (.+), at (-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)(?:, (-?\d+(?:\.\d+)?))?\.$");
+bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
+{
+    var handles = new Dictionary<string, ulong> { ["Atelier"] = A, ["Atelier East"] = AE, ["Atelier Far East"] = Utils.UIntsToLong(AX + 512, AY), ["Bay City"] = Bay, ["Bay City East"] = BayE };
+    // (the map: any of these regions from any other)
+    RouteReverse.RegionNamer map = (r, e, n) =>
+    {
+        if (!handles.TryGetValue(r, out var h)) return Task.FromResult<string?>(null);
+        Utils.LongToUInts(h, out var hx, out var hy);
+        var want = Utils.UIntsToLong((uint)(hx + 256 * e), (uint)(hy + 256 * n));
+        return Task.FromResult(handles.FirstOrDefault(kv => kv.Value == want).Key);
+    };
+    // a lawnmower's way over x0..x1 east of a region's corner, a point each 10 m, with a stop each 400 points and a jump
+    // each 650, its height rising and falling
+    DriveTrack Zigzag(uint cx, uint cy, int count, double x0, double x1, double y0, double dy, int seed)
+    {
+        var rnd = new Random(seed);
+        var pts = new List<DriveTrack.Point>();
+        double x = x0, y = y0, dir = 1;
+        for (int i = 0; i < count; i++)
+        {
+            bool air = i % 650 is 300 or 301 or 302;
+            int wait = i > 0 && i < count - 1 && i % 400 == 200 ? 5 + i % 7 : 0;
+            float v = wait > 0 ? 0 : (float)Math.Round(6 + 8 * rnd.NextDouble(), 1);
+            pts.Add(new DriveTrack.Point(cx + x, cy + y, v, air, wait, 22 + (float)Math.Round(6 * Math.Sin(i / 40.0))));
+            x += 10 * dir;
+            if (x > x1 || x < x0) { dir = -dir; x += 10 * dir; y += dy; }
+        }
+        return new DriveTrack(pts);
+    }
+    var car = Zigzag(AX, AY, 700, 30, 700, 30, 1.5, 1);    // (about 9 KB, over three regions)
+    var bike = Zigzag(BX, BY, 14000, 20, 490, 20, 0.7, 2);  // (about 180 KB: three parts' worth)
+    (ulong R, V3 P) End(DriveTrack t)
+    {
+        var p = t.Points[^1];
+        foreach (var h in handles.Values)
+        {
+            Utils.LongToUInts(h, out var hx, out var hy);
+            if (p.X >= hx && p.X < hx + 256 && p.Y >= hy && p.Y < hy + 256) return (h, new V3((float)(p.X - hx), (float)(p.Y - hy), p.Z ?? 22));
+        }
+        throw new Exception($"no region for {p.X},{p.Y}");
+    }
+    var (carR, carP) = End(car);
+    var (bikeR, bikeP) = End(bike);
+    var steps = new List<Step>
+    {
+        Go(A, 200, 20, 22), Go(A, 230, 25, 22), Go(A, 255.5f, 28, 22), Go(AE, 0.5f, 28, 22), Go(AE, 20, 30, 22), Go(A, 250, 30, 22),
+        Go(A, 30, 30, 22), S(K.Sit, A, 30, 30, 22, "Car"), S(K.Drive, carR, carP.X, carP.Y, carP.Z, "Car", track: car), S(K.Stand, carR, carP.X + 1, carP.Y, carP.Z, "Car"),
+        S(K.Note, carR, carP.X + 1, carP.Y, carP.Z, "the car park"), S(K.Wait, carR, carP.X + 1, carP.Y, carP.Z, secs: 20),
+        S(K.Teleport, Bay, 20, 20, 30), S(K.Sit, Bay, 20, 20, 30, "Bike"), S(K.Drive, bikeR, bikeP.X, bikeP.Y, bikeP.Z, "Bike", track: bike),
+        S(K.Stand, bikeR, bikeP.X + 1, bikeP.Y, bikeP.Z, "Bike"), Go(BayE, 100, 240, 22), Go(BayE, 120, 250, 22), S(K.Touch, BayE, 120, 250, 22, "Door"),
+        Go(BayE, 125, 255.5f, 22),
+    };
+    var fwd = RouteRecorder.LinesOf(steps);
+    int bytes = RouteParts.Bytes(fwd);
+    var watch = System.Diagnostics.Stopwatch.StartNew();
+    var split = await RouteParts.SplitAsync(fwd, "Evening", map);
+    watch.Stop();
+    var parts = split.Parts;
+    Check($"18. {bytes} bytes cut into parts of at most {RouteParts.MostBytes} ({watch.ElapsedMilliseconds} ms)", parts.Count >= 3 && parts.All(p => RouteParts.Bytes(p) <= RouteParts.MostBytes),
+          string.Join(", ", parts.Select(RouteParts.Bytes)));
+    Check("18. one drive cut, the bike's, twice or more", split.DrivesCut == 1 && parts.Count(p => p.Count(l => l == "//sit Bike") > 0 && p.Where(Cmd).First() == "//sit Bike" && p.Any(l => l.StartsWith("Comes after"))) >= 2, $"{split.DrivesCut}");
+    Check("18. part 1 begins as the route did", parts[0][0] == fwd[0], parts[0][0]);
+    bool marked = Enumerable.Range(0, parts.Count).All(k =>
+        (k == parts.Count - 1 ? RouteParts.GoesOnFrom(parts[k]) == null : RouteParts.GoesOnFrom(parts[k]) == ($"Evening part {k + 2}", false))
+        && (k == 0 ? RouteParts.ComesAfterOf(parts[k]) == null : RouteParts.ComesAfterOf(parts[k]) == $"Evening part {k}"));
+    Check("18. each part goes on in the next and comes after the one before", marked, string.Join(" / ", parts.Select(p => $"{p.FirstOrDefault(l => l.StartsWith("Comes"))} .. {p[^1]}")));
+    Check("18. a part after the first begins with where it starts", parts.Skip(1).All(p => StartsRe.IsMatch(p[0])), string.Join(" / ", parts.Select(p => p[0][..Math.Min(60, p[0].Length)])));
+
+    // each part read by itself from its "Starts in" region: where it goes, in the grid's metres
+    List<(double X, double Y, K Kind, DriveTrack? Track)> Real(IReadOnlyList<string> lines)
+    {
+        var p = RouteReverse.Parse(lines);
+        if (p.Why != null) throw new Exception(p.Why);
+        (double X, double Y) Off(int island)
+        {
+            Utils.LongToUInts(handles[p.Islands[island] ?? "?"], out var hx, out var hy);
+            return (hx - (double)RouteReverse.Corner, hy - (double)RouteReverse.Corner);
+        }
+        return p.Places.Where(q => q.By != RouteReverse.By.Start).Select(q =>
+        {
+            var o = Off(q.Island);
+            var t = q.Track is { } tr ? new DriveTrack(tr.Points.Select(x => x with { X = x.X + o.X, Y = x.Y + o.Y }).ToList()) : null;
+            return (q.X + o.X, q.Y + o.Y, q.By switch { RouteReverse.By.Walk => K.Go, RouteReverse.By.Teleport => K.Teleport, _ => K.Drive }, t);
+        }).ToList();
+    }
+    var whole = Real(fwd);
+    var inParts = parts.SelectMany(Real).ToList();
+    var still = whole.Where(q => q.Kind != K.Drive).ToList();
+    var stillParts = inParts.Where(q => q.Kind != K.Drive).ToList();
+    Check("18. read part by part, its walks and teleport go where the whole route's do", still.Count == stillParts.Count
+          && still.Zip(stillParts).All(x => Near((x.First.X, x.First.Y), (x.Second.X, x.Second.Y))),
+          string.Join(" ", stillParts.Select(q => Pt((q.X, q.Y)))) + " / " + string.Join(" ", still.Select(q => Pt((q.X, q.Y)))));
+    // the drives: the bike's in pieces, one after another, the same points as it (the cut point shared, no wait there)
+    var drives = inParts.Where(q => q.Kind == K.Drive).Select(q => q.Track!).ToList();
+    var joined = new List<DriveTrack.Point>();
+    var cutAt = new List<DriveTrack.Point>();
+    foreach (var t in drives.Skip(1))
+    {
+        if (joined.Count > 0) cutAt.Add(t.Points[0]);
+        joined.AddRange(joined.Count == 0 ? t.Points : t.Points.Skip(1));
+    }
+    bool Same(DriveTrack.Point a, DriveTrack.Point b, bool cut) => Near((a.X, a.Y), (b.X, b.Y)) && a.V == b.V && a.Air == b.Air && a.Z == b.Z && (cut || a.Wait == b.Wait);
+    Check("18. the car's drive whole, in the part it's in", drives.Count > 0 && drives[0].Points.Count == car.Points.Count && drives[0].Points.Zip(car.Points).All(x => Same(x.First, x.Second, false)),
+          $"{drives.FirstOrDefault()?.Points.Count} points against {car.Points.Count}");
+    var cutSet = cutAt.Select(p => (Math.Round(p.X, 1), Math.Round(p.Y, 1))).ToHashSet();
+    Check("18. the bike's drive in pieces, read in their parts' frames, the same points as it", drives.Count >= 3 && joined.Count == bike.Points.Count
+          && joined.Zip(bike.Points).All(x => Same(x.First, x.Second, cutSet.Contains((Math.Round(x.First.X, 1), Math.Round(x.First.Y, 1))))),
+          $"{drives.Count} drives, {joined.Count} points against {bike.Points.Count}");
+    Check("18. cut on the ground, not in a jump, and no wait where it's cut", cutAt.Count >= 1 && cutAt.All(p => !p.Air && p.Wait == 0)
+          && drives.Skip(1).All(t => t.Points[0].Wait == 0 && t.Points[^1].Wait == 0), string.Join(" ", cutAt.Select(p => $"{p.V}{(p.Air ? "a" : "")}")));
+    // a part that begins on the bike: its sit, then the drive's rest
+    var seated = parts.Skip(1).Where(p => p.Any(l => l == "//sit Bike") && p.First(Cmd) == "//sit Bike").ToList();
+    Check("18. a part beginning partway through the bike's drive: Starts in, Comes after, //sit Bike, //drive",
+          seated.Count >= 1 && seated.All(p => p.Where(Cmd).Skip(1).First().StartsWith("//drive ")), string.Join(" / ", parts.Select(p => string.Join(" | ", p.Take(4).Select(l => l.Length > 40 ? l[..40] : l)))));
+    Check("18. a cut where she stands goes before a step, not between the touch and its pause", parts.All(p => !p.Where(Cmd).First().StartsWith("//pause")),
+          string.Join(" / ", parts.Select(p => p.Where(Cmd).First())));
+    // the note after the car's stand goes with the part after when cut there, read where that part begins; every line kept
+    var body = parts.SelectMany((p, k) => p.Where((l, i) => !(k > 0 && (i == 0 && StartsRe.IsMatch(l))) && !RouteParts.Marker(p, i))).ToList();
+    var kept = fwd.Where(l => !l.StartsWith("//drive ") && l != "//sit Bike").ToList();
+    var bodyKept = body.Where(l => !l.StartsWith("//drive ") && l != "//sit Bike").ToList();
+    Check("18. every other line kept, in order", kept.SequenceEqual(bodyKept), $"{kept.Count} lines against {bodyKept.Count}");
+    // a part played by itself from elsewhere finds its start: the "Starts in" of part 2 is where part 1 ended
+    for (int k = 1; k < parts.Count; k++)
+    {
+        var endOfLast = Real(parts[k - 1])[^1];
+        var m = StartsRe.Match(parts[k][0]);
+        Utils.LongToUInts(handles.GetValueOrDefault(m.Groups[1].Value), out var sx, out var sy);
+        var at = (sx + double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), sy + double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture));
+        Check($"18. part {k + 1} starts in {m.Groups[1].Value} where part {k} ended", m.Success && Near(at, (endOfLast.X, endOfLast.Y), 0.71), $"{Pt(at)} against {Pt((endOfLast.X, endOfLast.Y))}");
+    }
+    // backwards, part by part from the last, as the whole route backwards (which a teleport and a touch don't stop)
+    var backWhole = await RouteReverse.ReverseAsync(fwd, map);
+    var backParts = new List<(double X, double Y, K Kind, DriveTrack? Track)>();
+    string? why = backWhole.Why;
+    for (int k = parts.Count - 1; k >= 0 && why == null; k--)
+    {
+        var b = await RouteReverse.ReverseAsync(parts[k], map);
+        why = b.Why;
+        if (b.Lines != null)
+        {
+            try { backParts.AddRange(Real(b.Lines)); }
+            catch (Exception x) { why = $"part {k + 1} turned round: {x.Message}: " + Show(b.Lines.Where(l => !l.StartsWith("//drive")).Take(8)); }
+        }
+    }
+    if (why != null || backWhole.Lines == null) Check("18. turned round", false, why ?? "");
+    else
+    {
+        // (each part turned round begins with a walk to where it ends, where the part after it, turned round, ended)
+        List<(double X, double Y, K Kind, DriveTrack? Track)> Once(IEnumerable<(double X, double Y, K Kind, DriveTrack? Track)> s) =>
+            s.Aggregate(new List<(double X, double Y, K Kind, DriveTrack? Track)>(), (o, q) => { if (o.Count == 0 || !Near((o[^1].X, o[^1].Y), (q.X, q.Y), 0.71)) o.Add(q); return o; });
+        var bw = Once(Real(backWhole.Lines).Where(q => q.Kind != K.Drive));
+        var bp = Once(backParts.Where(q => q.Kind != K.Drive));
+        Check("18. turned round part by part from the last, its walks and teleport go where the whole route's backwards do",
+              bw.Count == bp.Count && bw.Zip(bp).All(x => Near((x.First.X, x.First.Y), (x.Second.X, x.Second.Y))),
+              string.Join(" ", bp.Select(q => Pt((q.X, q.Y)))) + " / " + string.Join(" ", bw.Select(q => Pt((q.X, q.Y)))));
+    }
+    // fits: as it was; a part's own lines aren't notes going backwards
+    var small = RouteRecorder.LinesOf(steps.Take(7).ToList());
+    var one = await RouteParts.SplitAsync(small, "Short", namer);
+    Check("18. a route that fits is one part, as it was", one.Parts.Count == 1 && one.Parts[0].SequenceEqual(small), Show(one.Parts[0]));
+    var b2 = await RouteReverse.ReverseAsync(parts[1], map);
+    Check("18. a part turned round doesn't read its Goes on or Comes after lines as notes", b2.Lines != null && !b2.Lines.Any(l => l.StartsWith("Goes on in") || l.StartsWith("Comes after")),
+          b2.Why ?? Show(b2.Lines!.Take(6)));
+}
+
+// --- 19. walks only, cut where she stands and never before a wait ----------------------------------------------------------
+{
+    var steps = new List<Step> { Go(A, 10, 10, 22) };
+    for (int i = 0; i < 400; i++)
+    {
+        steps.Add(Go(A, 10 + (i % 40) * 5, 10 + (i / 40) * 20, 22));
+        if (i % 7 == 3) steps.Add(S(K.Note, A, 0, 0, 0, new string('n', 120)));
+        if (i % 9 == 4) steps.Add(S(K.Wait, A, 0, 0, 0, secs: 15));
+        if (i % 11 == 5) steps.Add(S(K.Touch, A, 0, 0, 0, "Gate"));
+    }
+    var fwd = RouteRecorder.LinesOf(steps);
+    var split = await RouteParts.SplitAsync(fwd, "Walks", namer, 4000);
+    var parts = split.Parts;
+    Check($"19. {RouteParts.Bytes(fwd)} bytes of walks in parts of at most 4000", parts.Count > 3 && parts.All(p => RouteParts.Bytes(p) <= 4000), string.Join(", ", parts.Select(RouteParts.Bytes)));
+    Check("19. no part begins with a wait, the touch's or her own", parts.All(p => !p.First(Cmd).StartsWith("//pause")), string.Join(" / ", parts.Select(p => p.First(Cmd))));
+    Check("19. each part but the last nearly full (over 3500 bytes)", parts.SkipLast(1).All(p => RouteParts.Bytes(p) > 3500), string.Join(", ", parts.Select(RouteParts.Bytes)));
+    var places = parts.SelectMany(p => PlacesOf(p, A)).ToList();
+    var want = PlacesOf(fwd, A);
+    Check("19. read part by part, the same places", places.Count == want.Count && places.Zip(want).All(x => Near((x.First.X, x.First.Y), (x.Second.X, x.Second.Y))), $"{places.Count} against {want.Count}");
 }
 
 Console.WriteLine(failed == 0 ? "all passed" : $"{failed} failed");

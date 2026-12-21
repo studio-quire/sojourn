@@ -88,8 +88,11 @@ public static class RouteReverse
     // --- reading ---------------------------------------------------------------------------------------------------
 
     /// <summary>A route's lines read as places, its first region's corner at (<paramref name="cornerX"/>,
-    /// <paramref name="cornerY"/>) in the grid's metres.</summary>
-    public static Parsed Parse(IReadOnlyList<string> lines, double cornerX = Corner, double cornerY = Corner)
+    /// <paramref name="cornerY"/>) in the grid's metres. A part's lines saying which part goes on from it or comes before
+    /// (RouteParts) aren't notes of a place. <paramref name="lenient"/> (where a route in parts is cut): nothing refused,
+    /// a ride read as its sit, waits and stand, and a move it can't follow (to someone, by landmark) leaving the places
+    /// after it in a region nobody can name.</summary>
+    public static Parsed Parse(IReadOnlyList<string> lines, double cornerX = Corner, double cornerY = Corner, bool lenient = false)
     {
         var places = new List<Place>();
         var islands = new List<string?> { null };
@@ -112,6 +115,7 @@ public static class RouteReverse
             if (line.Length == 0) continue;
             if (!Commands.IsCommand(line))
             {
+                if (RouteParts.Marker(lines, i)) continue;
                 if (!any && StartsLine.Match(line) is { Success: true } s)
                 {
                     islands[0] = s.Groups[1].Value;
@@ -121,7 +125,7 @@ public static class RouteReverse
                     start.Known = true;
                     continue;
                 }
-                if (RideNote.Match(line) is { Success: true } r)
+                if (!lenient && RideNote.Match(line) is { Success: true } r)
                     return Refused($"step {step + 1} is a ride on {r.Groups[1].Value}, which goes only where its seat takes it.");
                 if (!any) heading.Add(line);
                 else cur.Things.Add(new Thing(Do.Note, line));
@@ -168,6 +172,13 @@ public static class RouteReverse
                     places.Add(cur);
                     frame = (cur.Island, Region(cur.X), Region(cur.Y));
                     break;
+                case "drive" or "go" or "tp" or "follow" when lenient && (verb != "drive" || DriveTrack.Parse(words.Skip(1), Handle(at)) == null):
+                    // (somewhere it can't follow: what comes after is in a region it can't name)
+                    islands.Add(null);
+                    cur = new Place { Island = islands.Count - 1, X = cornerX + Size / 2, Y = cornerY + Size / 2, Known = false, By = By.Walk, Step = step };
+                    places.Add(cur);
+                    frame = (cur.Island, cornerX, cornerY);
+                    break;
                 case "drive":
                     if (DriveTrack.Parse(words.Skip(1), Handle(at)) is not { } track) return Refused($"step {step}, a drive with no way written, can't be turned round.");
                     var end = track.Points[^1];
@@ -178,6 +189,7 @@ public static class RouteReverse
                 case "route" or "record":
                     break;   // (the player passes over them)
                 default:
+                    if (lenient) break;   // (a line done where she is)
                     return Refused($"step {step}, {Short(line)}, can't be turned round.");
             }
             z = cur.Z ?? z;
@@ -393,8 +405,8 @@ public static class RouteReverse
 
     // --- small things ------------------------------------------------------------------------------------------------
 
-    static double Region(double v) => Math.Floor(v / Size) * Size;
-    static ulong Handle((int I, double X, double Y) frame) => Utils.UIntsToLong((uint)frame.X, (uint)frame.Y);
+    internal static double Region(double v) => Math.Floor(v / Size) * Size;
+    internal static ulong Handle((int I, double X, double Y) frame) => Utils.UIntsToLong((uint)frame.X, (uint)frame.Y);
     static double Dist(Place a, Place b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
     static double D(string s) => double.Parse(s, CultureInfo.InvariantCulture);
     static string N(double v) => Math.Round(v, 1).ToString("0.#", CultureInfo.InvariantCulture);

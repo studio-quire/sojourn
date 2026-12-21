@@ -511,13 +511,90 @@ public sealed partial class InventoryOps
         return j;
     }
 
+    /// <summary>A notecard's asset saved to the item, as the viewer saves one: UpdateNotecardAgentInventory asked where to
+    /// upload, then the asset sent there; its new asset. LibreMetaverse's RequestUploadNotecardAssetAsync does the same
+    /// but hands back only the message of whatever it caught, and the blind tester's long route, refused when she saved
+    /// it on Second Life, said only "An error occurred while sending the request.": here a failure is logged
+    /// with its step, the bytes sent, the HTTP status and the exceptions inside, and said as what happened. A connection
+    /// that broke off is tried once more, 2 s on.</summary>
     async Task<UUID> SaveNotecardAsync(InventoryItem item, byte[] content, CancellationToken ct)
     {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var asset = await UploadNotecardAsync(item, content, ct);
+                if (asset != UUID.Zero) item.AssetUUID = asset;
+                return asset;
+            }
+            catch (UploadFailed f) when (f.BrokeOff && attempt == 1)
+            {
+                _s.Log.LogInformation("notecard: saving {Name} again in 2 s", item.Name);
+                await Task.Delay(2000, ct);
+            }
+            catch (UploadFailed f) { throw new LeapError($"saving the notecard failed: {f.Message}"); }
+        }
+    }
+
+    sealed class UploadFailed(string said, bool brokeOff) : Exception(said)
+    {
+        public bool BrokeOff { get; } = brokeOff;
+    }
+
+    async Task<UUID> UploadNotecardAsync(InventoryItem item, byte[] content, CancellationToken ct)
+    {
         var c = C;
-        var (ok, status, _, asset) = await c.Inventory.RequestUploadNotecardAssetAsync(content, item.UUID, ct);
-        if (!ok) throw new LeapError($"saving the notecard failed: {status}");
-        if (asset != UUID.Zero) item.AssetUUID = asset;
-        return asset;
+        var cap = c.Network.CurrentSim?.Caps?.CapabilityURI("UpdateNotecardAgentInventory");
+        if (cap == null)
+        {
+            _s.Log.LogWarning("notecard: {Name} not saved: the region has no UpdateNotecardAgentInventory", item.Name);
+            throw new UploadFailed("this region doesn't take notecards just now", false);
+        }
+        var where = await PostAsync("asking where to upload", cap, "application/llsd+xml",
+            OSDParser.SerializeLLSDXmlBytes(new OSDMap { ["item_id"] = OSD.FromUUID(item.UUID) }));        if (where["state"].AsString() != "upload" || where["uploader"].AsUri() is not { } uploader)
+            throw Refused("asking where to upload", where);
+        var done = await PostAsync("uploading", uploader, "application/octet-stream", content);
+        if (done["state"].AsString() != "complete" || !done.ContainsKey("new_asset")) throw Refused("uploading", done);
+        c.Inventory.RequestFetchInventory(item.UUID, c.Self.AgentID);
+        return done["new_asset"].AsUUID();
+
+        UploadFailed Refused(string step, OSDMap m)
+        {
+            var message = m["message"].AsString() is { Length: > 0 } said ? said : m["error"] is OSDMap e && e["message"].AsString() is { Length: > 0 } em ? em : "";
+            _s.Log.LogWarning("notecard: {Name} not saved {Step} ({Bytes} bytes): the region answered {Answer}", item.Name, step, content.Length,
+                Clip(OSDParser.SerializeJsonString(m)));
+            return new UploadFailed(message.Length > 0 ? $"the grid said: {message}" : "the grid didn't take it", false);
+        }
+
+        async Task<OSDMap> PostAsync(string step, Uri uri, string type, byte[] body)
+        {
+            HttpResponseMessage resp;
+            byte[] data;
+            try { (resp, data) = await c.HttpCapsClient.PostAsync(uri, type, body, ct); }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                // (the exceptions inside are what say why: "An error occurred while sending the request." is only the outside)
+                var chain = new List<string>();
+                for (var x = e; x != null; x = x.InnerException) chain.Add($"{x.GetType().Name}: {x.Message}");
+                _s.Log.LogWarning("notecard: {Name} not saved {Step} ({Bytes} bytes to {Host}): {Chain}", item.Name, step, body.Length, uri.Host,
+                    string.Join(" < ", chain));
+                throw e is OperationCanceledException ? new UploadFailed("the grid didn't answer in time", false)
+                    : new UploadFailed("the grid broke off the connection", true);
+            }
+            if (!resp.IsSuccessStatusCode)
+            {
+                _s.Log.LogWarning("notecard: {Name} not saved {Step} ({Bytes} bytes to {Host}): HTTP {Status} {Reason}: {Body}", item.Name, step,
+                    body.Length, uri.Host, (int)resp.StatusCode, resp.ReasonPhrase, Clip(Encoding.UTF8.GetString(data ?? [])));
+                throw new UploadFailed($"the grid refused it (HTTP {(int)resp.StatusCode})", false);
+            }
+            try { if (OSDParser.Deserialize(data) is OSDMap m) return m; }
+            catch (Exception) { }
+            _s.Log.LogWarning("notecard: {Name} not saved {Step} ({Bytes} bytes to {Host}): an answer that isn't LLSD: {Body}", item.Name, step,
+                body.Length, uri.Host, Clip(Encoding.UTF8.GetString(data ?? [])));
+            throw new UploadFailed("the grid's answer made no sense", false);
+        }
+
+        static string Clip(string s) => s.Length <= 300 ? s : s[..300] + "...";
     }
 
     public async Task<JsonObject> WriteNotecardAsync(JsonObject a, CancellationToken ct)

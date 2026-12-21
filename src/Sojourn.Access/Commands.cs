@@ -848,8 +848,8 @@ public sealed partial class Commands
                 : $"{Walking(Length(me.Pos, legs))}, around something in the way: {legs.Count} stretches{Short()}.";
             _say(r.InWay is { } cutAt ? $"{line} {await OnlyAsFarAsync(cutAt, target)}" : line);
         }
-        int replans = 0, dodges = 0;
-        bool trustedGoal = false;   // (the region trusted with the goal itself: once a walk)
+        int replans = 0, dodges = 0, lifts = 0;
+        bool trustedGoal = false;   // (the region trusted with the goal itself: once a walk, and again after a lift, Lifts)
         bool shutIn = false;   // (a stuck spot that left no way taken back and the region trusted: once a walk)
         for (int i = 0; i < legs.Count; i++)
         {
@@ -916,7 +916,7 @@ public sealed partial class Commands
                     // as near as the way goes to a person or a point on a floor the model can't reach from hers: on to it
                     // straight by the region, trusted, where that can't be a fall of more than a few metres (OnFromAsync)
                     trustedGoal = true;
-                    if (await OnFromAsync(leg, target, what, near, ct, origin, people) is { } ended) return ended;
+                    if (await OnFromAsync(leg, target, what, near, ct, origin, people, r.Of?.Under) is { } ended) return ended;
                     onItsFloor = true;
                 }
                 else return r.Beside ? await WatchWalkAsync(leg, BesideReach, ct, origin, null, people, beside: (toPerson, what))
@@ -990,6 +990,22 @@ public sealed partial class Commands
             Vector3? cutStood = cutEnd && who is { } blocker && people.Stood.TryGetValue(blocker, out var stoodAt) ? stoodAt : null;
             var again = await PlanAsync(from.Pos, target, ct, people, foot);
             if (ct.IsCancellationRequested) return false;
+            // on its floor by the trust's measure (level with the goal), and the model, planning from there, still has
+            // the goal's floor out of reach: a step short of it, a step the planner can't take. Her club's curved stairs
+            // on Second Life: steps of 0.53 m in the model, the region lifted her onto the landing one step
+            // under the club's floor, her middle 0.54 m under the point's height, and the walk went to the stand-in beside
+            // her and ended there "as near as the way goes", 9 m short, the route paused. On by the region again from
+            // where she is, unsaid, while each go lifts her (OnItsFloor is a climb of half a metre or more), Lifts at most
+            while (onItsFloor && foot == null && lifts < Lifts && again is { Moved: true, Beyond: true, InWay: null, Legs.Count: > 0 } stillOut)
+            {
+                lifts++;
+                WalkNote("go: the model still has the goal's floor out of reach from here: on by the region again");
+                if (await OnFromAsync(from.Pos, target, what, near, ct, origin, people, stillOut.Of?.Under, again: true) is { } onEnded) return onEnded;
+                if (_ops.Me() is not { } upNow) return false;
+                from = upNow;
+                again = await PlanAsync(from.Pos, target, ct, people, foot);
+                if (ct.IsCancellationRequested) return false;
+            }
             if (again is { Legs.Count: 0, InWay: null })
             {
                 // the spot just marked left her no way, where the model had one through it: the only way it has, which
@@ -1164,6 +1180,9 @@ public sealed partial class Commands
     /// <summary>How far a walk on from as near as the way goes to a goal out of reach may fall (OnFromAsync): off a deck
     /// or a storey (another person's deck stands 2.3 m over the ground, the ground under his floor 2.7 m under hers).</summary>
     const float OnFromDrop = 4f;
+    /// <summary>How many more times a walk goes on by the region after it lifted her level with the goal and the model
+    /// still has its floor out of reach from there (RouteAsync).</summary>
+    const int Lifts = 3;
 
     /// <summary>As near as the way goes (<paramref name="standIn"/>, where she's got to) to a person or a point on a floor
     /// the model can't reach from hers: on to it straight by the region's autopilot, trusted (TrustRegionAsync), unless
@@ -1174,15 +1193,26 @@ public sealed partial class Commands
     /// had aimed straight at him and the region had carried her up. Something the model hasn't got is the likeliest
     /// reason a floor someone stands on is out of reach from hers; a stage with no steps or a wall stops her in 3 s,
     /// where she'd have stopped anyway, and the worst is a fall of a few metres, which Second Life doesn't hurt and walk
-    /// mode says. "Trying straight on to ..." once; on its floor (OnItsFloor) the model plans the rest: null. Else how
-    /// the walk ended, said.</summary>
-    async Task<bool?> OnFromAsync(Vector3 standIn, Vector3 target, string what, double near, CancellationToken ct, ulong origin, Bystanders people)
+    /// mode says. "Trying straight on to ..." once (not <paramref name="again"/>, after a lift short of its floor); on its
+    /// floor (OnItsFloor) the model plans the rest: null. Else how the walk ended, said. <paramref name="under"/>: the
+    /// goal's floor as the model has it (Plan.Under).</summary>
+    async Task<bool?> OnFromAsync(Vector3 standIn, Vector3 target, string what, double near, CancellationToken ct, ulong origin, Bystanders people,
+        float? under = null, bool again = false)
     {
-        Task<bool> AsBefore() => WatchWalkAsync(standIn, 0.8, ct, origin, (target, what), people);
+        Task<bool> AsBefore()
+        {
+            if (again) CancelAutoPilot();   // (still going on to the goal from the lift before)
+            return WatchWalkAsync(standIn, 0.8, ct, origin, (target, what), people);
+        }
         if (WalkMode is not { } walk || _ops.Client?.Network.CurrentSim?.Handle != origin || MeIn(origin) is not { } at) return await AsBefore();
         float feet = FeetZ?.Invoke() ?? at.Z - 0.95f;
-        // (looked down from over the goal's floor where that's above her: its edge is where she'd fall from)
-        if (await walk.DropOnWayAsync(new(at.X, at.Y, at.Z), feet, new(target.X, target.Y, target.Z), OnFromDrop, feet + (target.Z - at.Z) + 0.3f) is { } drop)
+        // (looked down from over the goal's floor where that's above her: its edge is where she'd fall from. That floor
+        // as the model has it, or where the goal's height puts it, whichever is higher: by the height alone, a route
+        // resumed on her club's landing, a stair step under its floor, took the point at her own height (its line gives
+        // none), the rays started under the floor and found the ground 9 m down, and the region wasn't trusted)
+        float top = feet + (target.Z - at.Z) + 0.3f;
+        if (under is { } floor && floor + 0.3f > top) top = floor + 0.3f;
+        if (await walk.DropOnWayAsync(new(at.X, at.Y, at.Z), feet, new(target.X, target.Y, target.Z), OnFromDrop, top) is { } drop)
         {
             WalkNote($"go: as near as the way goes, and not on to the goal by the region: {drop}");
             return await AsBefore();
@@ -1195,7 +1225,7 @@ public sealed partial class Commands
             return await AsBefore();
         }
         float rise = target.Z - at.Z;
-        _say($"Trying straight on to {what}{(Math.Abs(rise) >= 1 ? $", {(rise > 0 ? "up" : "down")} {Bearings.Metres(Math.Abs(rise))}" : "")}.");
+        if (!again) _say($"Trying straight on to {what}{(Math.Abs(rise) >= 1 ? $", {(rise > 0 ? "up" : "down")} {Bearings.Metres(Math.Abs(rise))}" : "")}.");
         // (no nearer, never "close": short of its floor, she isn't there however near across, as at a plinth's foot)
         var trust = await TrustRegionAsync(target, $"as near as the way goes to a goal on a floor out of reach, and no drop of over {OnFromDrop:0} m the model has on the straight way",
             near, itsFloor: true, end: false, "so it ends as near as the way goes", ct, origin, ontoItsFloor: true);
@@ -2701,8 +2731,9 @@ public sealed partial class Commands
 
     CancellationTokenSource? _route;
     /// <summary>A route paused or stopped: its lines, the line it goes on from, and the region whose coordinates that
-    /// line is in (where its step began: a `//go xyz` is in the frame of the region the step before it ended in).</summary>
-    (string Name, List<string> Lines, int Next, ulong Frame)? _routeAt;
+    /// line is in (where its step began: a `//go xyz` is in the frame of the region the step before it ended in); and the
+    /// height that line was taken at, when its line gives none (PlayLinesAsync's carry), and how many such in a row.</summary>
+    (string Name, List<string> Lines, int Next, ulong Frame, (float Z, int Count)? Carry)? _routeAt;
     /// <summary>The route playing now and the step it's on (//threads).</summary>
     volatile string? _playing;
     public bool RoutePlaying => _route != null;
@@ -2740,7 +2771,7 @@ public sealed partial class Commands
                 return;
             }
             if (_routeAt is not { } at) { _say("No route to resume."); return; }
-            await PlayAsync(at.Name, at.Lines, at.Next, at.Frame);
+            await PlayAsync(at.Name, at.Lines, at.Next, at.Frame, carry: at.Carry);
             return;
         }
         if (arg.Equals("skip", StringComparison.OrdinalIgnoreCase) || arg.Equals("next", StringComparison.OrdinalIgnoreCase))
@@ -2795,7 +2826,7 @@ public sealed partial class Commands
             await PlayRouteBackAsync("the clipboard's route", clip);
             return;
         }
-        if (await FindNotecardAsync(name) is not { } card) { _say($"No notecard called {name}."); return; }
+        if (await FindNotecardAsync(name, lastPart: true) is not { } card) { _say($"No notecard called {name}."); return; }
         var r = await _ops.ReadAsync("TesselInventory", "readNotecard", new JsonObject { ["item_id"] = card.Id.ToString() });
         if (PersonOps.Error(r) is { } e) { _say($"Couldn't read {card.Name}: {e}"); return; }
         await PlayRouteBackAsync(card.Name, r.Str("text") ?? "");
@@ -2804,8 +2835,9 @@ public sealed partial class Commands
     /// <summary>A route played backwards, from its end to its start (Walk/RouteReverse.cs): its lines turned round and
     /// played as any route, as "NAME backwards", so resume and skip go on with them; said as it starts, with any jump its
     /// drives take from the side they landed on. One it can't turn round (a ride, a line it doesn't know, a teleport back
-    /// to a region the map can't name) says why, with the step.</summary>
-    public async Task PlayRouteBackAsync(string name, string text)
+    /// to a region the map can't name) says why, with the step. A part of a route in parts goes on backwards with the
+    /// part before it when it's done (<paramref name="after"/>: the part it goes on from, said as it starts).</summary>
+    public async Task PlayRouteBackAsync(string name, string text, string? after = null)
     {
         var lines = RouteLines(text);
         if (!lines.Any(IsCommand)) { _say($"{name} has no // lines to play."); return; }
@@ -2816,6 +2848,7 @@ public sealed partial class Commands
             _say($"{name} can't be played backwards: {back.Why}");
             return;
         }
+        if (Walk.RouteParts.ComesAfterOf(lines) is { } before) turned.Add(Walk.RouteParts.GoesOn(before, backwards: true));
         int steps = turned.Count(IsCommand);
         WalkNote($"route: played backwards, {steps} steps from {lines.Count(IsCommand)}: {back.Moved} touches done further back along the way, {back.LeftOut} before a teleport left out, "
                  + $"{back.Shortened} walks to a seat's place stopped short, {back.Jumps} jumps taken from their landing side");
@@ -2825,13 +2858,14 @@ public sealed partial class Commands
             1 => " Going back, its jump is taken from the side it landed on, so it may not work.",
             var n => $" Going back, its {n} jumps are taken from the side they landed on, so they may not work.",
         };
-        await PlayAsync($"{name} backwards", turned, 0, opening: $"Playing {name} backwards: {steps} {(steps == 1 ? "step" : "steps")}.{jumps} //route stop stops.");
+        var playing = after != null ? $"Finished {after}; going on with {name} backwards" : $"Playing {name} backwards";
+        await PlayAsync($"{name} backwards", turned, 0, opening: $"{playing}: {steps} {(steps == 1 ? "step" : "steps")}.{jumps} //route stop stops.");
     }
 
     /// <summary>The name of the region <paramref name="east"/> and <paramref name="north"/> regions from the one called
-    /// <paramref name="region"/> (a route played backwards teleports back to where it left from), from the regions in view
-    /// or the map; null when it can't say within 8 s.</summary>
-    async Task<string?> RegionNameAsync(string region, int east, int north)
+    /// <paramref name="region"/> (a route played backwards teleports back to where it left from; a route saved in parts
+    /// names where each part starts), from the regions in view or the map; null when it can't say within 8 s.</summary>
+    internal async Task<string?> RegionNameAsync(string region, int east, int north)
     {
         if (_ops.Client is not { } c) return null;
         try
@@ -2854,25 +2888,32 @@ public sealed partial class Commands
 
     /// <summary>A notecard's (or any text's) route played: its `//` lines run one at a time, each walk or teleport
     /// finished before the next; other lines are read as notes. Stops where a step didn't get there, said, and
-    /// `//route resume` goes on from that step, `//route skip` from the one after (SkipAsync).</summary>
-    public async Task PlayRouteAsync(string name, string text)
+    /// `//route resume` goes on from that step, `//route skip` from the one after (SkipAsync). A part of a route in parts
+    /// goes on with the next when it's done (<paramref name="after"/>: the part it goes on from, said as it starts).</summary>
+    public async Task PlayRouteAsync(string name, string text, string? after = null)
     {
         var lines = RouteLines(text);
         if (!lines.Any(IsCommand)) { _say($"{name} has no // lines to play."); return; }
-        await PlayAsync(name, lines, 0);
+        int steps = lines.Count(IsCommand);
+        await PlayAsync(name, lines, 0, opening: after == null ? null
+            : $"Finished {after}; going on with {name}: {steps} {(steps == 1 ? "step" : "steps")}. //route stop stops.");
     }
 
     static List<string> RouteLines(string text) => text.Replace("\r\n", "\n").Split('\n')
         .Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
 
-    Task PlayAsync(string name, List<string> lines, int from, ulong frame = 0, string? opening = null, ulong frameBefore = 0) =>
-        _played = PlayLinesAsync(name, lines, from, frame, opening, frameBefore);
+    Task PlayAsync(string name, List<string> lines, int from, ulong frame = 0, string? opening = null, ulong frameBefore = 0,
+        (float Z, int Count)? carry = null) =>
+        _played = PlayLinesAsync(name, lines, from, frame, opening, frameBefore, carry);
 
     /// <param name="frame">The region whose coordinates the line at <paramref name="from"/> is in; 0, hers.</param>
     /// <param name="opening">Said first, instead of that it's playing or resuming.</param>
     /// <param name="frameBefore">The frame the step before <paramref name="from"/> was read in, when a skip moved the
     /// frame on past it (InFrameBefore); 0, none.</param>
-    async Task PlayLinesAsync(string name, List<string> lines, int from, ulong frame, string? opening, ulong frameBefore = 0)
+    /// <param name="resumed">Resumed: the height the line at <paramref name="from"/> was taken at when it paused, its
+    /// line giving none, and how many in a row.</param>
+    async Task PlayLinesAsync(string name, List<string> lines, int from, ulong frame, string? opening, ulong frameBefore = 0,
+        (float Z, int Count)? resumed = null)
     {
         _route?.Cancel();
         var stop = _route = new CancellationTokenSource();
@@ -2880,11 +2921,24 @@ public sealed partial class Commands
         int steps = lines.Count(IsCommand);
         int step = lines.Take(from).Count(IsCommand);
         _playing = $"the route {name}";
-        _say(opening ?? (from == 0 ? $"Playing {name}: {steps} {(steps == 1 ? "step" : "steps")}. //route stop stops." : $"Resuming {name} at step {step + 1} of {steps}."));
+        // (resumed at its end, a part stopped before the next began: the next says itself)
+        if (opening != null || from < lines.Count)
+            _say(opening ?? (from == 0 ? $"Playing {name}: {steps} {(steps == 1 ? "step" : "steps")}. //route stop stops." : $"Resuming {name} at step {step + 1} of {steps}."));
+        // a point whose line gives no height, after a point given one that she ended half a metre or more under or
+        // over: taken at that point's height, not hers, for up to three such points in a row. The recorder writes a
+        // height only where it changes by over a metre, so a point without one is within a metre of the point
+        // before; her own height there was 1.1 m under it, part way up stairs the region stopped her on, and the
+        // club floor the route's last three points were on (by its heights) fell outside the floor looked for
+        // under her height: they were walked 8 m down on the ground under it (her club route). Kept
+        // where it pauses for a resume: resumed at her own height, a step paused short of the club's floor on its
+        // stairs would have been looked for on the ground too
+        float? carry = resumed?.Z;
+        int carried = resumed?.Count ?? 0;
+        (float, int)? Carried() => carry is { } cz ? (cz, carried) : null;
         // stopped (by //route stop, walking by hand, //kill) or by //route skip, which says what comes next itself
         void Stopped(int i, ulong at, string said)
         {
-            _routeAt = (name, lines, i, at);
+            _routeAt = (name, lines, i, at, Carried());
             if (!_skipping) _say(said);
         }
         ulong before = frameBefore;   // (the frame the step before was read in)
@@ -2893,7 +2947,7 @@ public sealed partial class Commands
             // played from the top in another region than the one it starts in: its first lines are in that one's metres
             if (frame == 0 && from == 0 && await ToStartAsync(lines) is { } start)
             {
-                if (start == 0) { _routeAt = (name, lines, 0, 0); return; }   // (the teleport said why; resume tries again)
+                if (start == 0) { _routeAt = (name, lines, 0, 0, null); return; }   // (the teleport said why; resume tries again)
                 frame = start;
             }
             if (frame == 0) frame = Here();
@@ -2904,22 +2958,19 @@ public sealed partial class Commands
                 WalkNote($"route: at line {past.Line + 1}'s point already, so on from line {past.Line + 2}");
                 _say($"You're at step {at}'s point already: going on from there.");
                 (from, frame, before, step) = (past.Line + 1, Here(), past.Frame, at);
+                (carry, carried) = (null, 0);
             }
             bool played = false;   // (a step of this play's begun)
             bool oldEdges = OldEdgePoints(lines);
-            // a point whose line gives no height, after a point given one that she ended half a metre or more under or
-            // over: taken at that point's height, not hers, for up to three such points in a row. The recorder writes a
-            // height only where it changes by over a metre, so a point without one is within a metre of the point
-            // before; her own height there was 1.1 m under it, part way up stairs the region stopped her on, and the
-            // club floor the route's last three points were on (by its heights) fell outside the floor looked for
-            // under her height: they were walked 8 m down on the ground under it (her club route)
-            float? carry = null;
-            int carried = 0;
             for (int i = from; i < lines.Count; i++)
             {
                 if (stop.IsCancellationRequested) { Stopped(i, frame, $"Route stopped before step {step + 1} of {steps}. //route resume goes on; //route skip goes on without it."); return; }
                 var line = lines[i];
-                if (!IsCommand(line)) { Quoted($"Note: {Theirs(line)}"); continue; }
+                if (!IsCommand(line))
+                {
+                    if (!Walk.RouteParts.Marker(lines, i)) Quoted($"Note: {Theirs(line)}");
+                    continue;
+                }
                 // seated already where the route walks to a seat and sits on it before a drive (she sat on her vehicle
                 // herself, maybe not where it was): straight on to the drive, which starts from the nearest of its track.
                 // A stand on the way too, in the steps it's played or resumed from, on something she drives: a recording
@@ -3001,7 +3052,7 @@ public sealed partial class Commands
                 }
                 if (!ok || missed != null)
                 {
-                    _routeAt = (name, lines, i, at);
+                    _routeAt = (name, lines, i, at, Carried());
                     _say(drive ? $"Route paused at step {step} of {steps}.{why} //route resume drives on from where you are; //route skip goes on without it; //route stop ends it."
                         : $"Route paused at step {step} of {steps}{(missed != null ? $": {missed}" : "")}. //route resume tries it again; //route skip goes on without it; //route stop ends it.");
                     return;
@@ -3020,9 +3071,38 @@ public sealed partial class Commands
                 if (!flowing) await Task.Delay(300);
             }
             _routeAt = null;
+            if (Walk.RouteParts.GoesOnFrom(lines) is { } on) { await GoOnAsync(name, lines, frame, on, stop); return; }
             _say($"Route finished: {name}.");
         }
         finally { if (_route == stop) { _route = null; _playing = null; } }
+    }
+
+    /// <summary>A part of a route saved in parts finished (Walk/RouteParts.cs): the next played on, as `//route NAME`
+    /// plays it, its "Starts in" line naming where this one ended; backwards, the part before played backwards. Said as
+    /// it goes on; the notecard missing or unreadable, said with how to go on by hand. Stopped meanwhile, it's paused at
+    /// this part's end, and `//route resume` goes on.</summary>
+    async Task GoOnAsync(string name, List<string> lines, ulong frame, (string Card, bool Back) on, CancellationTokenSource stop)
+    {
+        var next = on.Back ? $"{on.Card} backwards" : on.Card;
+        var card = await FindNotecardAsync(on.Card, contains: false, exact: true);
+        var r = card is { } c ? await _ops.ReadAsync("TesselInventory", "readNotecard", new JsonObject { ["item_id"] = c.Id.ToString() }) : null;
+        if (stop.IsCancellationRequested)
+        {
+            _routeAt = (name, lines, lines.Count, frame, null);
+            if (!_skipping) _say($"Route stopped: {name} finished, and {next} wasn't begun. //route resume goes on with it.");
+            return;
+        }
+        string? why = r == null ? "there's no notecard called that" : PersonOps.Error(r) is { } e ? $"it couldn't be read: {e}" : null;
+        if (why != null)
+        {
+            WalkNote($"route: {name} goes on in {on.Card}, which {(r == null ? "isn't in the inventory" : "couldn't be read")}");
+            _say($"Route finished: {name}. It goes on in {on.Card}, but {why}.");
+            return;
+        }
+        WalkNote($"route: {name} finished, going on in {on.Card}{(on.Back ? " backwards" : "")}");
+        var text = r!.Str("text") ?? "";
+        if (on.Back) await PlayRouteBackAsync(on.Card, text, after: name);
+        else await PlayRouteAsync(on.Card, text, after: name);
     }
 
     /// <summary>`//route skip`: the route goes on without the step it's paused or stopped at, from where she is; playing,
@@ -3044,10 +3124,17 @@ public sealed partial class Commands
             finally { _skipping = false; }
         }
         if (_routeAt is not { } paused) { _say("No route playing or paused, so no step to skip."); return; }
-        var (name, lines, i, frame) = paused;
+        var (name, lines, i, frame, _) = paused;
         // (stopped between steps: the notes before the next are read, as resuming would)
-        for (; i < lines.Count && !IsCommand(lines[i]); i++) Quoted($"Note: {Theirs(lines[i])}");
-        if (i >= lines.Count) { _routeAt = null; _say($"Route finished: {name}."); return; }
+        for (; i < lines.Count && !IsCommand(lines[i]); i++) if (!Walk.RouteParts.Marker(lines, i)) Quoted($"Note: {Theirs(lines[i])}");
+        if (i >= lines.Count)
+        {
+            // (a part of a route in parts: on with the next)
+            if (Walk.RouteParts.GoesOnFrom(lines) != null) { await PlayAsync(name, lines, lines.Count, frame); return; }
+            _routeAt = null;
+            _say($"Route finished: {name}.");
+            return;
+        }
         var line = lines[i];
         var words = Split(line.TrimStart()[2..].TrimStart('/'));
         var rest = words.Skip(1).ToList();
@@ -3129,7 +3216,7 @@ public sealed partial class Commands
                    + (lines.Skip(next).Any(IsCommand) ? $" Going on with step {last + 1}{(moved ? " from where you are" : "")}." : "");
         WalkNote($"route: skipped {which} ({line}), on from line {next + 1} of {lines.Count}");
         // (the rest of a drive that was the last step: not "Route finished", which said she'd got to its end)
-        if (partway && !lines.Skip(next).Any(IsCommand))
+        if (partway && !lines.Skip(next).Any(IsCommand) && Walk.RouteParts.GoesOnFrom(lines) == null)
         {
             _routeAt = null;
             _say(said + $" That was its last step, so {name} ends here.");
@@ -3405,8 +3492,10 @@ public sealed partial class Commands
         return new Vector3((float)nums[0], (float)nums[1], 0);
     }
 
-    /// <summary>A notecard by name: the exact name, else the first starting with it, else containing it.</summary>
-    async Task<(UUID Id, string Name)?> FindNotecardAsync(string name, bool contains = true)
+    /// <summary>A notecard by name: the exact name; else a route saved in parts under that name (Walk/RouteParts.cs), its
+    /// first part (<paramref name="lastPart"/>: its last, to play it all backwards); else the first starting with it, else
+    /// containing it. <paramref name="exact"/>: the exact name only.</summary>
+    async Task<(UUID Id, string Name)?> FindNotecardAsync(string name, bool contains = true, bool exact = false, bool lastPart = false)
     {
         var inv = _s.Inventory;
         var root = inv.FolderFor(FolderType.Root);
@@ -3415,6 +3504,15 @@ public sealed partial class Commands
         var cards = (found["items"] as JsonObject ?? new()).Select(kv => kv.Value as JsonObject).OfType<JsonObject>()
             .Select(j => (Id: UUID.TryParse(j.Str("id"), out var id) ? id : UUID.Zero, Name: j.Str("name") ?? "")).Where(c => c.Id != UUID.Zero).ToList();
         var hit = cards.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (exact) return hit.Id == UUID.Zero ? null : hit;
+        if (hit.Id == UUID.Zero)
+        {
+            var part = new System.Text.RegularExpressions.Regex($@"^{System.Text.RegularExpressions.Regex.Escape(name)} part (\d+)$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            var parts = cards.Select(c => (Card: c, M: part.Match(c.Name))).Where(p => p.M.Success && int.TryParse(p.M.Groups[1].Value, out _))
+                .OrderBy(p => int.Parse(p.M.Groups[1].Value)).ToList();
+            if (parts.Count > 0) hit = lastPart ? parts[^1].Card : parts[0].Card;
+        }
         if (hit.Id == UUID.Zero) hit = cards.FirstOrDefault(c => c.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase));
         if (hit.Id == UUID.Zero && contains) hit = cards.FirstOrDefault(c => c.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
         return hit.Id == UUID.Zero ? null : hit;
