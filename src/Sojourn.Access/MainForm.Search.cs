@@ -164,7 +164,7 @@ public sealed partial class MainForm
                 ReaderList.MakeCurrent(firstNew);
                 firstNew.EnsureVisible();
             }
-            _results.Focus();
+            if (ActiveControl != _walkPad) _results.Focus();   // (not out of walk mode, gone into while the grid looked)
             var plenty = full ? ", and there are more: the last row lists them" : "";
             Reader?.Answer(error != null ? $"The search didn't work: {error}"
                 : more ? (fresh.Count == 0 ? "No more." : $"{fresh.Count} more, {run.Found.Count} in all{plenty}.")

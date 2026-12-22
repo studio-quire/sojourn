@@ -43,7 +43,8 @@ public sealed class MediaItem
     public int Width, Height;      // the media's size (0: the default)
     public MediaPermission Interact = MediaPermission.Anyone, Control = MediaPermission.Anyone;
     public string[]? Whitelist;
-    public string? Mime;           // parcel media's type; prim media's after the probe
+    public string? Mime;           // parcel media's type; after a probe, what the server said
+    public string RegionMime = ""; // parcel media's type as the region gave it (often none)
     public string? Desc;
 
     // the object's place and owner, refreshed by the scan
@@ -69,7 +70,7 @@ public sealed class MediaItem
     public string? PlayingUrl;      // what the player was opened or last sent to
     public DateTime NotRankedSince;
     public Task<(MediaKind Kind, string? Mime)>? Probe;
-    public string? ProbedUrl;
+    public string? ProbedUrl, ProbingUrl;   // whose kind ProbedKind is; whose Probe is asking
     public MediaKind ProbedKind;
     public string? Refusal;         // why it can't play (a URL the rules refuse, the probe failed)
     public string Tier = "unloaded";
@@ -434,6 +435,8 @@ public sealed partial class MediaManager : IDisposable
             // what kind of media the URL is: the viewer asks the server (a HEAD) before it picks a plugin
             if (i.ProbedUrl != url)
             {
+                // (an address changed since it was asked about: the answer is the old one's)
+                if (i.Probe is { IsCompleted: true } && i.ProbingUrl != url) i.Probe = null;
                 if (i.Probe == null)
                 {
                     if (MediaUrls.Parse(url).Scheme is "rtsp" or "rtmp" or "rtmps" or "mms" or "mmsh" or "rtp" or "udp" or "data" or "about")
@@ -442,6 +445,7 @@ public sealed partial class MediaManager : IDisposable
                     }
                     else if (refusal == null)
                     {
+                        i.ProbingUrl = url;
                         i.Probe = MimeProbe.RunAsync(url, _privateOk);
                         i.Probe.ContinueWith(_ => _wake.Set());
                         return false;

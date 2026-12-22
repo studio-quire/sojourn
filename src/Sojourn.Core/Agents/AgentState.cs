@@ -68,7 +68,7 @@ public sealed class AgentState : IDisposable
             ["session_id"] = s.Id.ToString(), ["type"] = s.Type, ["name"] = s.Name, ["other_id"] = s.OtherId.ToString(),
             ["from"] = line.From, ["from_id"] = line.FromId.ToString(), ["message"] = line.Message, ["timestamp"] = line.Timestamp,
         };
-        if (line.Private) return;
+        if (line.Private || _s.Config.KeepsWords?.Invoke("ims") == false) return;
         // written off the caller's thread, in order: an IM she sent is recorded on the window's, and on her PC at login,
         // short of memory, one append held it 10 s (tester-20261119T223104-61551a). Read back only at start
         var text = o.ToJsonString(Json.Compact) + "\n";

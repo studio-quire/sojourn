@@ -339,17 +339,42 @@ public sealed class AccessSettings
         try { s = File.Exists(path) ? JsonSerializer.Deserialize<AccessSettings>(File.ReadAllText(path)) ?? new() : new(); }
         catch (Exception) { s = new(); }
         s._path = path;
+        s._written = JsonSerializer.SerializeToNode(s, Json) as JsonObject;
         return s;
     }
 
+    readonly object _saveLock = new();
+    JsonObject? _written;   // the settings as this window last read or wrote them
+
+    /// <summary>What this window has changed, into the file: another account's window (//newwindow) has the same one, so
+    /// what it has changed since stays (written whole, a login in one window undid a mute made in the other). By way of a
+    /// file beside it, so one cut off halfway never leaves the settings unreadable, which reads as none.</summary>
     public void Save()
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            File.WriteAllText(_path, JsonSerializer.Serialize(this, Json));
+            lock (_saveLock)
+            {
+                var mine = (JsonObject)JsonSerializer.SerializeToNode(this, Json)!;
+                var into = (JsonObject)mine.DeepClone();
+                if (_written is { } was && InFile() is { } theirs)
+                    foreach (var (name, value) in mine)
+                        if (was.TryGetPropertyValue(name, out var had) && JsonNode.DeepEquals(value, had) && theirs.TryGetPropertyValue(name, out var now))
+                            into[name] = now?.DeepClone();
+                Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+                var tmp = $"{_path}.{Environment.ProcessId}.tmp";
+                File.WriteAllText(tmp, into.ToJsonString(Json));
+                File.Move(tmp, _path, overwrite: true);
+                _written = mine;
+            }
         }
         catch (Exception) { /* a setting not kept isn't worth stopping for */ }
+    }
+
+    JsonObject? InFile()
+    {
+        try { return File.Exists(_path) ? JsonNode.Parse(File.ReadAllText(_path)) as JsonObject : null; }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
     public bool IsMuted(string source) { lock (Muted) return Muted.Contains(source); }

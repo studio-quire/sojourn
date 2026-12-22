@@ -352,7 +352,14 @@ public sealed class ScriptEditor
             return saved;
         }
         var vm = p.Str("vm") ?? (_vm.TryGetValue(itemId, out var v) ? v : "mono");
-        var running = p.Bool("running") ?? await RunningAsync(prim.ID, itemId, ct);
+        bool running;
+        if (p.Bool("running") is { } wanted) running = wanted;
+        else
+        {
+            // (not told whether it runs: taken to, as nearly all do, rather than the save stopping it)
+            var (runs, answered) = await ScriptStateAsync(prim.ID, itemId, ct);
+            running = answered is null || runs;
+        }
         var (compiled, diags) = await CompileTaskAsync(prim, item, content, vm, running, ct);
         var r = new JsonObject
         {
@@ -540,7 +547,7 @@ public sealed class ScriptEditor
         {
             // sojourn: the two boxes of the viewer's script window, Running and Mono (a Lua script is Lua whatever)
             var (running, mono) = await ScriptStateAsync(prim.ID, itemId, ct);
-            result["running"] = running;
+            if (mono is not null) result["running"] = running;   // (left out when the region didn't answer)
             var vm = IsLua(item) ? "luau" : mono is { } m ? (m ? "mono" : "lsl2") : _vm.TryGetValue(itemId, out var v) ? v : null;
             if (vm is not null) result["vm"] = vm;
         }

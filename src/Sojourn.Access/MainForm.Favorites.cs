@@ -46,11 +46,16 @@ public sealed partial class MainForm
     /// <summary>After arriving: once the inventory has loaded, every favourite read from the service (Second Life only).</summary>
     async Task ReadFavoritesAfterLoadingAsync()
     {
+        bool waited = _ops.Session.Inventory.Loading is { IsCompleted: false };
         try
         {
             if (_ops.Session.Inventory.Loading is { } loading) await loading;
         }
         catch (Exception e) when (e is not OperationCanceledException) { }   // (a partial load: the sweep reads the service itself)
+        // what she opened meanwhile showed only what had come by then
+        if (waited && !IsDisposed)
+            foreach (var p in Panes)
+                if (p.ShownOnce && p.Mode == "" && p.Finding == null && Store?.RootFolder is { } root) FillFolder(p, null, root.UUID);
         if (IsDisposed || !Meta.Available || Meta.Swept) return;
         await ReadFavorites(refresh: false);
     }

@@ -221,14 +221,14 @@ public sealed partial class MainForm
         if (made != null) words.Add(when is { } w ? $"{made}, {w.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}." : $"{made}.");
         // (its description and sign are its owner's words: the log leaves out just them)
         bool quotes = false;
-        if (o.Str("desc") is { Length: > 0 } d && d != "(No Description)")
+        if (o.Str("desc")?.Trim() is { Length: > 0 } d && d != "(No Description)")   // (some are only a space)
         {
-            words.Add($"Description: {LineSources.Theirs(d.Trim())}{(".!?".Contains(d.Trim()[^1]) ? "" : ".")}");
+            words.Add($"Description: {LineSources.Theirs(d)}{(".!?".Contains(d[^1]) ? "" : ".")}");
             quotes = true;
         }
-        if (o.Str("text") is { Length: > 0 } sign)
+        if (o.Str("text")?.Trim() is { Length: > 0 } sign)
         {
-            words.Add($"Its sign says: {LineSources.Theirs(sign.ReplaceLineEndings(", ").Trim())}.");
+            words.Add($"Its sign says: {LineSources.Theirs(sign.ReplaceLineEndings(", "))}.");
             quotes = true;
         }
         if (o.Str("attach_point") is { } point) words.Add($"Worn on {point}.");

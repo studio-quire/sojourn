@@ -32,6 +32,10 @@ public static class DeviceLoss
     const string MarkerName = "restarted.json";
     const string RestartsVar = "SOJOURN_RESTARTS";
     internal const string AfterVar = "SOJOURN_RESTART_AFTER_PID";
+    /// <summary>Incognito was on: the next run comes up with it on, since only the person ends it (and what they were at
+    /// would otherwise go into its logs, with nothing said). What had turned it on.</summary>
+    const string IncognitoVar = "SOJOURN_RESTART_INCOGNITO";
+    static string? _incognito;
     /// <summary>Arguments the next run needs besides the start (a login from the login screen hands itself over:
     /// Login/LoginSheet.cs); called just before it's started.</summary>
     public static Func<IEnumerable<string>>? BeforeRelaunch;
@@ -83,6 +87,7 @@ public static class DeviceLoss
         if (Interlocked.CompareExchange(ref _claimedBy, me, 0) is int by && by != 0 && by != me) Thread.Sleep(Timeout.Infinite);
         string? where = Where(session);
         bool quiet = session.Private.On;   // private mode: the place stays out of the log
+        string why = session.Private is { Automatic: false, Why: { } w } ? w : "menu";   // (a trigger's: theirs to end now)
         string at = where == null ? "" : quiet ? " where you were" : $" at {where[4..].Replace('&', ' ')}";
         if (e is KeptHiddenException) log.LogError("{Msg}: Sojourn starts again{Where}", e.Message, at);
         else log.LogError("the GPU was lost ({Msg}): Windows reset the display driver. Sojourn starts again{Where}", e.Message, at);
@@ -123,6 +128,7 @@ public static class DeviceLoss
             psi.Environment[RestartsVar] = string.Join(",", recent);
             psi.Environment[AfterVar] = System.Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
             psi.Environment.Remove(FakeVar);
+            if (quiet) psi.Environment[IncognitoVar] = why;
             var child = Process.Start(psi);
             log.LogInformation("started again (pid {Pid})", child?.Id);
         }
@@ -171,11 +177,21 @@ public static class DeviceLoss
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         _afterLoss = (System.Environment.GetEnvironmentVariable(RestartsVar) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Any(s => long.TryParse(s, out var t) && now - t < 180);
+        _incognito = System.Environment.GetEnvironmentVariable(IncognitoVar);
+        System.Environment.SetEnvironmentVariable(IncognitoVar, null);
         if (!int.TryParse(System.Environment.GetEnvironmentVariable(AfterVar), out int pid)) return;
         System.Environment.SetEnvironmentVariable(AfterVar, null);
         try { using var p = Process.GetProcessById(pid); p.WaitForExit(20_000); }
         catch (ArgumentException) { }   // already gone
         catch (InvalidOperationException) { }
+    }
+
+    /// <summary>As soon as everything that follows incognito is up, while the login is still under way: on again if the run
+    /// that lost the GPU had it on.</summary>
+    public static void ResumeIncognito(AgentSession session)
+    {
+        if (_incognito is { Length: > 0 } why) session.Private.Set(true, why);
+        _incognito = null;
     }
 
     // --- a loss the frame loop can't reach ---------------------------------------------------------------------------

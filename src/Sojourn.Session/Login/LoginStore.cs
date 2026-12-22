@@ -156,8 +156,23 @@ public sealed class LoginStore
 
     FileShape Read()
     {
-        try { return File.Exists(FilePath) ? JsonSerializer.Deserialize<FileShape>(File.ReadAllText(FilePath), Json) ?? new() : new(); }
-        catch (Exception) { return new(); }
+        try { return ReadToChange(); }
+        catch (IOException) { return new(); }
+    }
+
+    /// <summary>The file as it stands, to be written back changed: one held for a moment (the launcher's or the client's
+    /// write, a virus scan) is tried again, and one that still can't be read throws, since writing what was read then
+    /// would take every other account and password off the list.</summary>
+    FileShape ReadToChange()
+    {
+        for (int i = 0; ; i++)
+            try { return File.Exists(FilePath) ? JsonSerializer.Deserialize<FileShape>(File.ReadAllText(FilePath), Json) ?? new() : new(); }
+            catch (JsonException) { return new(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (i == 9) throw new IOException($"the saved accounts couldn't be read: {e.Message}", e);
+                Thread.Sleep(50);
+            }
     }
 
     void Write(FileShape f)
@@ -182,7 +197,7 @@ public sealed class LoginStore
     {
         lock (_lock)
         {
-            var f = Read();
+            var f = ReadToChange();
             var old = f.Accounts.FirstOrDefault(a => a.Id == account.Id);
             f.Accounts.RemoveAll(a => a.Id == account.Id);
             string? secret = !remember ? null : hash != null ? Protect(hash) : old?.Secret;
@@ -197,7 +212,7 @@ public sealed class LoginStore
     {
         lock (_lock)
         {
-            var f = Read();
+            var f = ReadToChange();
             int i = f.Accounts.FindIndex(a => a.Id == id);
             if (i < 0 || f.Accounts[i].Secret == null) return;
             f.Accounts[i] = f.Accounts[i] with { Secret = null };
@@ -210,7 +225,7 @@ public sealed class LoginStore
     {
         lock (_lock)
         {
-            var f = Read();
+            var f = ReadToChange();
             f.Accounts.RemoveAll(a => a.Id == id);
             if (f.Last == id) f.Last = null;
             Write(f);

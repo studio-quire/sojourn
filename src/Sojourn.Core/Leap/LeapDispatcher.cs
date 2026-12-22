@@ -75,6 +75,10 @@ public sealed class LeapDispatcher
     // between (moving things into a folder being given, linking more onto an object being deleted, teleporting
     // before a parcel return). Ops already running when it was asked carry on.
     static readonly AsyncLocal<bool> InGate = new();
+    static readonly AsyncLocal<CancellationToken> AskingFor = new();
+    /// <summary>For the gate as it asks: cancelled once whoever asked has gone (its request timed out or was dropped).
+    /// The op won't run then whatever the person answers, so the question is taken away.</summary>
+    public static CancellationToken CallerGone => AskingFor.Value;
     static readonly TimeSpan HeldThroughStart = TimeSpan.FromSeconds(2);
     readonly object _holdLock = new();
     int _holds;
@@ -118,6 +122,7 @@ public sealed class LeapDispatcher
         {
             Task<string?> asking;
             InGate.Value = true;
+            AskingFor.Value = ct;
             try { asking = ask(); }
             finally { InGate.Value = false; }
             if (await asking.WaitAsync(ct) is { } refusal) return (refusal, null);

@@ -138,13 +138,14 @@ public sealed class PathPlanner
     /// <summary>Whether a plan can be asked for now (the view is up): a null plan then means there's no way.</summary>
     public bool CanAsk => _rays.Ready;
 
-    /// <summary>Spots to treat as walls (where a walk got stuck), region frame, until they expire; with a height (the
+    /// <summary>Spots to treat as walls (where a walk got stuck), in the frame of the region they were marked in and only
+    /// there, until they expire or she plans a way in another; with a height (the
     /// avatar's middle where it stuck), only on the floor it was walking.</summary>
-    readonly List<(Vector2 At, float R, float? Z, long Until)> _blocked = new();
+    readonly List<(Vector2 At, float R, float? Z, long Until, ulong Region)> _blocked = new();
 
     public void Block(Vector2 at, float radius, TimeSpan forHowLong, float? z = null)
     {
-        lock (_blocked) _blocked.Add((at, radius, z, Environment.TickCount64 + (long)forHowLong.TotalMilliseconds));
+        lock (_blocked) _blocked.Add((at, radius, z, Environment.TickCount64 + (long)forHowLong.TotalMilliseconds, _s.Region?.Handle ?? 0));
     }
 
     /// <summary>Every stuck spot taken back (a walk's first plan found no way with them counted: Commands.RouteAsync);
@@ -163,7 +164,7 @@ public sealed class PathPlanner
 
     /// <summary>Every stuck spot taken out and handed over, to be put back (Restore) where a plan without them is no
     /// better (Commands.RouteAsync: a goal out of reach with them counted).</summary>
-    public List<(Vector2 At, float R, float? Z, long Until)> TakeAll()
+    public List<(Vector2 At, float R, float? Z, long Until, ulong Region)> TakeAll()
     {
         long now = Environment.TickCount64;
         lock (_blocked)
@@ -174,7 +175,7 @@ public sealed class PathPlanner
         }
     }
 
-    public void Restore(IEnumerable<(Vector2 At, float R, float? Z, long Until)> spots)
+    public void Restore(IEnumerable<(Vector2 At, float R, float? Z, long Until, ulong Region)> spots)
     {
         lock (_blocked) _blocked.AddRange(spots);
     }
@@ -549,8 +550,8 @@ public sealed class PathPlanner
         // this may have been)
         lock (_blocked)
         {
-            _blocked.RemoveAll(x => x.Until < now);
-            foreach (var (spot, r, z, _) in _blocked)
+            _blocked.RemoveAll(x => x.Until < now || x.Region != solids.Region);
+            foreach (var (spot, r, z, _, _) in _blocked)
             {
                 int ci = (int)((spot.X - lo.X) / Cell), cj = (int)((spot.Y - lo.Y) / Cell), cr = (int)MathF.Ceiling(r / Cell) + 1;
                 bool counted = false;

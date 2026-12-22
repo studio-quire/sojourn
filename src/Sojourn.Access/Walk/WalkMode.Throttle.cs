@@ -58,6 +58,14 @@ public sealed partial class WalkMode
         _stepsSeen.Clear();
     }
 
+    /// <summary>The seat's script may have started over at a border: its throttle isn't where her taps left it. Counted on
+    /// from there, a stop would tap Down past 0, into reverse; not known, it goes one tap at a time by their effect.</summary>
+    void ThrottleUnknown()
+    {
+        _throttleTaps = 0;
+        if (_vstop == null) ThrottleReset();   // (a stop under way goes by what the seat says next)
+    }
+
     /// <summary>A press of Up or Down sent while seated (the person's, or the stop's tap).</summary>
     void ThrottleEdge(int sign, long now)
     {

@@ -374,7 +374,7 @@ public sealed class BuildUndo
         }
         if (Has("shape") || Has("flexi")) o.SetShape(sim, id, was.Shape);
         if (Has("faces") && was.Te is { } te) o.SetTextures(sim, id, new Primitive.TextureEntry(te, 0, te.Length), p.MediaURL ?? "");
-        if (Has("name") && was.Name is { } n) o.SetName(sim, id, n);
+        if (Has("name") && was.Name is { } n) _s.SetObjectName(sim, p, n);
         if (Has("desc") && was.Desc is { } d) o.SetDescription(sim, id, d);
         if (Has("material")) o.SetMaterial(sim, id, was.Mat);
         if (Has("flags"))

@@ -105,7 +105,12 @@ public sealed partial class MainForm
         Host?.Log.LogInformation("media: playing {Name} here, {Site} (Windows {Os})", s.Called, PageWords(s.Url), Environment.OSVersion.Version);
         try
         {
-            if (!await OpenPageAsync() || gen != _playGen) return;
+            if (!await OpenPageAsync()) return;
+            if (gen != _playGen)
+            {
+                if (_playing == null) ClosePage();   // (stopped while its page was being made: nothing else ends WebView2's processes)
+                return;
+            }
             var page = _page!;
             var core = page.Core!;
             core.IsMuted = false;
@@ -269,6 +274,11 @@ public sealed partial class MainForm
             _screenSound = null;
             await Task.WhenAny(sound.StopAsync(), Task.Delay(2000));
         }
+        ClosePage();
+    }
+
+    void ClosePage()
+    {
         _page?.Close();
         _webEnv = null;
         if (_screenPage != null && _areas.TabPages.Contains(_screenPage) && _areas.SelectedTab != _screenPage) _areas.TabPages.Remove(_screenPage);

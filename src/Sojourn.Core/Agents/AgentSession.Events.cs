@@ -978,13 +978,32 @@ public sealed partial class AgentSession
 
     // ---------- objects: properties, created objects ----------
 
+    /// <summary>Names an object, and leaves its name to be asked again. The region doesn't tell the one naming it, and an
+    /// answer already on its way has the name before: a box just made and named stayed "Object" in Access's Objects for five
+    /// minutes, F5 or not, when its name happened to be asked in between (2026-12-21).</summary>
+    public void SetObjectName(Simulator sim, Primitive p, string name)
+    {
+        if (Client is not { } c) return;
+        if (World.Region(GridKey, sim.Handle) is { } world)
+        {
+            var meta = world.PropsMeta.GetOrAdd(p.ID, _ => new PropsMeta());
+            meta.Named = name;
+            meta.FetchedAt = meta.RequestedAt = DateTime.MinValue;
+        }
+        c.Objects.SetName(sim, p.LocalID, name);
+    }
+
     void OnProperties(Simulator sim, Primitive.ObjectProperties props, bool full)
     {
         var world = World.Region(GridKey, sim.Handle);
         if (world is not null)
         {
             var meta = world.PropsMeta.GetOrAdd(props.ObjectID, _ => new PropsMeta());
-            meta.FetchedAt = DateTime.UtcNow;
+            // an answer from before we named it: asked once more (once, as a name can be refused or cut short)
+            bool before = meta.Named is { } named && props.Name != named;
+            meta.Named = null;
+            if (before) Client?.Objects.RequestObjectPropertiesFamily(sim, props.ObjectID);
+            else meta.FetchedAt = DateTime.UtcNow;
             if (full) meta.Full = true;
         }
         if (State.PropsRequested.TryRemove(props.ObjectID, out _))

@@ -108,22 +108,25 @@ public sealed partial class MainForm
             try
             {
                 Reader?.Answer("Saving.", keep: false);
+                // (as they are now: she may type on while it saves, and that isn't saved yet)
+                var sentAs = changed.ToDictionary(f => f.Op, f => f.Box.Text);
                 var args = new JsonObject();
-                foreach (var f in changed) args[f.Op] = f.Box.Text.TrimEnd().ReplaceLineEndings("\n");
+                foreach (var f in changed) args[f.Op] = sentAs[f.Op].TrimEnd().ReplaceLineEndings("\n");
                 var w = await _ops.DoAsync("TesselAgent", "setProfile", args);
                 if (PersonOps.Error(w) is { } why) { Reader?.Answer($"Not saved: {why}.", keep: false); return false; }
                 var lost = new List<string>();
                 foreach (var f in changed)
                 {
                     var kept = f.Op is "want_to" or "skills" or "languages" ? (w["interests"] as JsonObject)?.Str(f.Op) : w.Str(f.Op);
-                    var sent = f.Box.Text.TrimEnd().ReplaceLineEndings("\n");
+                    var sent = sentAs[f.Op].TrimEnd().ReplaceLineEndings("\n");
+                    saved[f.Op] = sentAs[f.Op];
                     if (kept != null && kept.TrimEnd().ReplaceLineEndings("\n") != sent)
                     {
                         lost.Add(f.Words);
                         // what's there now, so the box says what the profile says
-                        f.Box.Text = kept.TrimEnd().ReplaceLineEndings("\r\n");
+                        saved[f.Op] = kept.TrimEnd().ReplaceLineEndings("\r\n");
+                        if (f.Box.Text == sentAs[f.Op]) f.Box.Text = saved[f.Op];
                     }
-                    saved[f.Op] = f.Box.Text;
                 }
                 Reader?.Answer(lost.Count > 0
                     ? $"Saved, but the grid didn't keep all of {Join(lost)}: the box shows what it kept."
@@ -161,11 +164,13 @@ public sealed partial class MainForm
         };
         async Task SaveThenCloseAsync()
         {
-            if (await SaveAsync()) form.Close();   // (a failed save keeps it open)
+            while (saving) await Task.Delay(100);   // (Control+S, then Escape straight after)
+            if (form.IsDisposed) return;   // (closed meanwhile, No to saving)
+            if (!Changed() || await SaveAsync()) form.Close();   // (a failed save keeps it open)
         }
         form.FormClosed += (_, _) =>
         {
-            _myProfile = _confirmFrom = null;
+            _myProfile = null;
             _myPicture = null;
             if (!IsDisposed) Activate();
         };
@@ -176,7 +181,7 @@ public sealed partial class MainForm
             fields[0].Box.SelectionLength = 0;
             Reader?.Answer("Your profile. Control+S saves, Escape closes, F1 says the rest.", keep: false);
         };
-        _myProfile = _confirmFrom = form;
+        _myProfile = form;
         form.Show(this);
     }
 
@@ -229,7 +234,9 @@ public sealed partial class MainForm
     async Task UploadPictureAsync(Form form)
     {
         _uploadedItem = UUID.Zero;
-        await UploadAsync(null, null, PicturesFilter);
+        _confirmFrom = form;   // (the fee's confirmation comes back here)
+        try { await UploadAsync(null, null, PicturesFilter); }
+        finally { _confirmFrom = null; }
         var item = _uploadedItem;
         if (form.IsDisposed) return;
         form.Activate();

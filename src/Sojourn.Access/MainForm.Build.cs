@@ -617,6 +617,7 @@ public sealed partial class MainForm
     /// change), so a change while the person is in it doesn't move them.</summary>
     async Task ShowBuildRowsAsync(bool said = false)
     {
+        int asked = ++_buildRowsAsked;
         var tab = BuildTabName;
         if (BuildLook() is not { } l)
         {
@@ -628,6 +629,8 @@ public sealed partial class MainForm
         if (tab == "Content")
         {
             var contents = await ContentsAsync();
+            // (another tab, another thing or a newer reading shown while these were on their way: they'd fill its list)
+            if (asked != _buildRowsAsked) return;
             if (contents != null) _contentMarked.IntersectWith(contents.Select(c => c.Id));
             items = contents == null ? new() : contents.Select(c => (ContentRowWords(c), "item:" + c.Id, (object)c)).ToList();
             _buildRows.AccessibleName = (l.Whole ? $"Contents of the root of {l.RootName}" : $"Contents of {l.Name}") + (l.WornOn is { } on ? $", worn on {on}" : "");
@@ -645,6 +648,8 @@ public sealed partial class MainForm
         }
         if (said) Answer(items.Count == 0 ? "None." : $"{items.Count} settings.");
     }
+
+    int _buildRowsAsked;
 
     static void RowsInto(ListView list, List<(string Text, string Key, object Tag)> items, string empty)
     {
@@ -2014,9 +2019,10 @@ public sealed partial class MainForm
         var put = new List<string>();
         var not = new List<string>();
         var other = new List<string>();
+        var into = _buildId;   // (she may go on to edit something else while they go in, one after another)
         foreach (var it in items)
         {
-            var (went, words) = await PutInsideAsync(it);
+            var (went, words) = await PutInsideAsync(into, it);
             if (went == Put.In) put.Add(it.Name);
             else if (went is Put.Not or Put.Unconfirmed) not.Add(words);
             else other.Add(words);
@@ -2039,19 +2045,19 @@ public sealed partial class MainForm
     /// two minutes of that puts in another copy.</summary>
     readonly Dictionary<(UUID, UUID), DateTime> _toldMaybeInside = new();
 
-    /// <summary>One item put inside what she's editing, and what to say of it: put in; not, with why ("NAME: why"); or a
+    /// <summary>One item put inside a thing (what she was editing when she asked), and what to say of it: put in; not, with why ("NAME: why"); or a
     /// whole sentence for the rest. A drop whose outcome Second Life didn't show (the op's unsure) is said as not known,
     /// with F5 to look; the next paste of the same in the five minutes after says it may already be inside, and only a
     /// paste after that puts in another copy, so a second press never adds one unheard. Another while one is still going
     /// in is said so, not sent (the blind tester pasted her sound three times into her worn HUD, and heard
     /// "not put in", "not put in", then "something went wrong").</summary>
-    async Task<(Put, string)> PutInsideAsync(InventoryItem it)
+    async Task<(Put, string)> PutInsideAsync(UUID into, InventoryItem it)
     {
         var contents = _ops.Session.Contents;
-        var key = (_buildId, it.UUID);
-        if (contents.Going(_buildId, it.UUID)) return (Put.Going, $"{it.Name} is still going in from the last paste.");
+        var key = (into, it.UUID);
+        if (contents.Going(into, it.UUID)) return (Put.Going, $"{it.Name} is still going in from the last paste.");
         bool again = false;
-        if (contents.UnsureSince(_buildId, it.UUID) is { } at)
+        if (contents.UnsureSince(into, it.UUID) is { } at)
         {
             if (_toldMaybeInside.TryGetValue(key, out var told) && told > at && DateTime.UtcNow - told < TimeSpan.FromMinutes(2)) again = true;
             else
@@ -2063,14 +2069,14 @@ public sealed partial class MainForm
                     + "F5 here reads what's inside again; Control+V again puts in another copy anyway.");
             }
         }
-        var args = new JsonObject { ["id"] = _buildId.ToString(), ["item_id"] = it.UUID.ToString() };
+        var args = new JsonObject { ["id"] = into.ToString(), ["item_id"] = it.UUID.ToString() };
         if (again) args["again"] = true;
         var asked = DateTime.UtcNow;
         var r = await ConfirmedAsync("TesselBuild", "addToContents", args);
         if (r == null) return (Put.Unconfirmed, $"{it.Name}, not confirmed");
         _toldMaybeInside.Remove(key);
         if (PersonOps.Error(r) is not { } e) return (Put.In, "");
-        if (contents.UnsureSince(_buildId, it.UUID) is { } u && u >= asked)
+        if (contents.UnsureSince(into, it.UUID) is { } u && u >= asked)
             return (Put.Unsure, $"Not sure {it.Name} went in: Second Life hadn't shown it inside after 15 seconds, and it may still land. "
                 + "F5 here reads what's inside again; look before pasting it again.");
         const string Nothing = "nothing was added: ";
@@ -2086,6 +2092,7 @@ public sealed partial class MainForm
         if (name.Length == 0) { Answer("add NAME: an item from your inventory, by its name."); return; }
         if (Store is not { RootFolder: { } root } store) { Answer("The inventory isn't loaded yet."); return; }
         var found = new List<InventoryItem>();
+        var into = _buildId;
         var trash = Host?.Session.Inventory.FolderFor(FolderType.Trash) ?? UUID.Zero;
         await Task.Run(() => Walk(store, root.UUID, "", trash, CancellationToken.None, (n, _) =>
         {
@@ -2094,7 +2101,7 @@ public sealed partial class MainForm
         }));
         var item = found.FirstOrDefault(i => i.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? found.FirstOrDefault();
         if (item == null) { Answer($"No item called {name} in your inventory."); return; }
-        var (went, words) = await PutInsideAsync(item);
+        var (went, words) = await PutInsideAsync(into, item);
         if (went == Put.Unconfirmed) return;
         Answer(went switch { Put.In => $"Put {item.Name} inside.", Put.Not => $"Not added: {words}.", _ => words });
         if (BuildTabName == "Content") await ShowBuildRowsAsync();

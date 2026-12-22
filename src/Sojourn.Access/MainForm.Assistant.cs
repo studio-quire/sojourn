@@ -1,3 +1,6 @@
+using System.Text.Json.Nodes;
+using LibreMetaverse;
+
 namespace Sojourn.Access;
 
 /// <summary>The assistant: a typed request in a real edit control, feeding the session's assistant host (the same as the
@@ -31,6 +34,52 @@ public sealed partial class MainForm
             _assistantInput.Clear();
             Ask(text);
         };
+    }
+
+    // what she last had selected in Objects (or its parts and faces) or People, and when she left that list: "this" and
+    // "the board" to the assistant, which is typed to in another tab. Kept as she leaves: the lists refresh behind her
+    (object Tag, long At)? _picked;
+
+    void WirePicked()
+    {
+        foreach (var list in new[] { _objects, _parts, _faces, _people, _chatPeople })
+            list.Leave += (_, _) => { if (list.FocusedItem?.Tag is { } tag) _picked = (tag, Environment.TickCount64); };
+    }
+
+    /// <summary>The assistant's target for a request (AssistantHost.Picked): what's selected now, else last, within ten
+    /// minutes and still here.</summary>
+    JsonObject? PickedJson()
+    {
+        if (InvokeRequired) return null;
+        var focused = new[] { _objects, _parts, _faces, _people, _chatPeople }.FirstOrDefault(l => l.Focused);
+        var (tag, at) = focused?.FocusedItem?.Tag is { } now ? (now, Environment.TickCount64) : _picked ?? (null, 0);
+        long ago = Environment.TickCount64 - at;
+        if (tag == null || ago > 600_000 || Host?.Session.Region is not { } w || _ops.Me() is not { } me) return null;
+        // (a HUD's faces and read buttons: the HUD they're on)
+        (UUID Id, UUID Root, string Name, bool Person)? t = tag switch
+        {
+            PersonOps.Person p => (p.Id, p.Id, p.Name, true),
+            PersonOps.Thing o => (o.Id, o.Id, o.Name, false),
+            Linkset.Part p => (p.Id, p.Root, PartName(p), false),
+            FaceItem f => (f.Part.Id, f.Part.Root, PartName(f.Part), false),
+            HudFaceItem f => (f.Part.Id, f.Part.Root, PartName(f.Part), false),
+            HudButtonItem b => (b.Hud, b.Hud, b.HudName, false),
+            ReadButtonsItem r => (r.Hud, r.Hud, r.HudName, false),
+            _ => null,
+        };
+        if (t is not { } x) return null;
+        var o2 = new JsonObject { ["kind"] = x.Person ? "avatar" : "object", ["name"] = x.Name, ["id"] = x.Id.ToString(), ["picked"] = true, ["ago_s"] = ago / 1000 };
+        if (x.Root != x.Id) o2["root_id"] = x.Root.ToString();
+        if ((x.Person ? w.AvatarById(x.Id) : w.PrimById(x.Id)) is not { } prim) return null;   // (gone, or a region behind)
+        if (!x.Person && Host.Session.Objects.IsAttachment(w, prim, out var wearer, out _))
+        {
+            if (wearer != null) o2["worn_by"] = wearer.ID.ToString();
+            return o2;
+        }
+        var pos = w.RegionPosition(prim);
+        o2["position"] = new JsonArray(Math.Round(pos.X, 2), Math.Round(pos.Y, 2), Math.Round(pos.Z, 2));
+        o2["distance"] = Math.Round(Vector3.Distance(pos, me.Pos), 1);
+        return o2;
     }
 
     /// <param name="shown">the request's words in the history, when they differ from what the model is sent</param>

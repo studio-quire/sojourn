@@ -291,7 +291,8 @@ sealed class UploadForm : Form
         Row("&Description", _desc);
         Row("Into the &folder", _folder);
 
-        if (_kind == "animation")
+        // (an .anim goes up as it is, its priority and loop in the file: offered for it, they were asked for and not used)
+        if (_kind == "animation" && look.Str("format") == "BVH")
         {
             // the viewer's animation floater's two that matter most; the rest keep its defaults
             _priority = new ComboBox { Name = "uploadPriority", AccessibleName = "Priority", DropDownStyle = ComboBoxStyle.DropDownList, Width = 460 };
@@ -396,6 +397,7 @@ sealed class UploadForm : Form
             case "animation":
             {
                 lines.Add($"{file}: an animation, {l.Str("format")}, {Secs(l.Num("seconds", 0))}, {Count(l.Int("joints", 0), "joint")} moving, {size}.");
+                if (_priority == null) lines.Add($"It goes up as it is: its priority, {l.Int("priority", 0)}, and that it {(l.Bool("loop", false) ? "loops" : "doesn't loop")} are set in the file.");
                 if (l["warnings"] is JsonArray warns && warns.Count > 0)
                     lines.Add("Notes from reading it: " + string.Join(" ", warns.Select(w => w?.ToString()).Take(4)));
                 break;

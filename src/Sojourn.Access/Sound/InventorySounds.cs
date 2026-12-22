@@ -128,7 +128,11 @@ public sealed class InventorySounds
         lock (_gate)
         {
             drop = _ready.Keys.Where(a => !inUse.Contains(a)).ToList();
-            foreach (var a in drop) _ready.Remove(a);
+            foreach (var a in drop)
+            {
+                _ready.Remove(a);
+                _going.Remove(a);   // (its done try holds the samples too: every sound heard in the list stayed in memory)
+            }
         }
         if (drop.Count > 0)
             _ = Task.Delay(3000).ContinueWith(_ =>

@@ -349,7 +349,7 @@ class Proxy:
                     return _reply(h, 502, {"type": "error", "error": {"type": "api_error", "message": f"couldn't reach the provider ({type(e).__name__})"}})
         if r.status in (401, 402, 403) and self.on_refused:
             self.on_refused(r.status)
-        elif r.status == 200 and self.on_ok:
+        elif r.status == 200 and self.on_ok and path.split("?")[0].endswith("/v1/messages"):
             self.on_ok()
         try:
             h.send_response(r.status)
@@ -357,8 +357,8 @@ class Proxy:
                 if k.lower() in ("content-type", "request-id", "retry-after", "x-should-retry") or k.lower().startswith("anthropic-ratelimit"):
                     h.send_header(k, v)
             length = r.getheader("Content-Length")
-            if length is not None and r.getheader("Transfer-Encoding") is None:
-                data = r.read()
+            if r.status >= 400 or length is not None and r.getheader("Transfer-Encoding") is None:
+                data = r.read()   # (an error whole, chunked or not: what it says is read here)
                 if kind == "openrouter" and deny_data and r.status in (400, 404) and self.on_policy and _policy_refusal(data):
                     self.on_policy()
                 h.send_header("Content-Length", str(len(data)))
@@ -564,8 +564,9 @@ class Provider:
         self.log(f"provider: the {self.kind} {'token' if self.kind == 'relay' else 'key'} was refused ({status})")
 
     def went_through(self):
-        """A request went through after a refusal (a new month's allowance, credits topped up): working again."""
-        if self.state in ("allowance", "credits", "refused"):
+        """A request went through after a refusal (a new month's allowance, credits topped up, a provider that keeps to no
+        data collection back): working again."""
+        if self.state in ("allowance", "credits", "refused", "no_private"):
             self.state, self.words = "ready", self.ok_words
             self.log(f"provider: {self.kind} answers again")
 

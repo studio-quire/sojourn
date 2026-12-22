@@ -272,11 +272,30 @@ public sealed partial class MainForm
             };
         }
 
+        /// <summary>One change at a time, each from what the last one left: a role's abilities go to the grid all together, so
+        /// a second one turned on while the first was still on its way was sent without it, and took it off again.</summary>
+        readonly SemaphoreSlim _turn = new(1, 1);
+        readonly HashSet<(string? Role, string Key, string Value)> _waiting = new();
+
         async Task ApplyAsync(BuildRow r, string value)
         {
             if (Refusal(r) is { } no) { Say(no); return; }
-            if (r.Key.StartsWith("g.", StringComparison.Ordinal)) await GeneralAsync(r, value);
-            else if (Role is { } role) await RoleAsync(r, role, value);
+            bool general = r.Key.StartsWith("g.", StringComparison.Ordinal);
+            var rid = general ? null : Role?.Str("role_id");
+            if (!general && rid == null) return;
+            // (the same again before the first has shown: a second press of a key held, or a press unheard yet)
+            if (!_waiting.Add((rid, r.Key, value))) return;
+            try
+            {
+                await _turn.WaitAsync();
+                try
+                {
+                    if (general) await GeneralAsync(r, value);
+                    else if (_roles.FirstOrDefault(x => x.Str("role_id") == rid) is { } role) await RoleAsync(r, role, value);
+                }
+                finally { _turn.Release(); }
+            }
+            finally { _waiting.Remove((rid, r.Key, value)); }
         }
 
         async Task GeneralAsync(BuildRow r, string value)
@@ -374,8 +393,10 @@ public sealed partial class MainForm
             }
             var before = r.Words;
             var res = confirm ? await _m.ConfirmedFromAsync(Form, "TesselGroups", "updateRole", args) : await Ops.DoAsync("TesselGroups", "updateRole", args);
-            if (res == null || Form.IsDisposed) return;
+            if (res == null) return;
             if (PersonOps.Error(res) is { } e) { Say($"Not changed: {e}"); return; }
+            role["power_bits"] = want.ToString();   // (what the next change starts from, should the window close before the grid shows it)
+            if (Form.IsDisposed) return;
             bool shows = await ShownAsync(rid, x =>
                 (args.Str("name") is not { } n || x.Str("name") == n) && (args.Str("title") is not { } t || x.Str("title") == t)
                 && (args.Str("desc") is not { } d || x.Str("desc") == d) && GroupRows.Bits(x) == want);

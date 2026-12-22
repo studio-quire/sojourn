@@ -230,7 +230,15 @@ public sealed class LoginForm : Form
     void RememberChanged()
     {
         if (_filling || _remember.Checked || _remembered is not { } r) return;
-        _store.ForgetPassword(r.Id);
+        try { _store.ForgetPassword(r.Id); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _filling = true;
+            _remember.Checked = true;
+            _filling = false;
+            Say("Password not forgotten: the saved accounts couldn't be changed just now. Try again in a moment.");
+            return;
+        }
         _remembered = null;
         _password.AccessibleDescription = null;
         _password.PlaceholderText = "";

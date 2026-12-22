@@ -140,6 +140,7 @@ public sealed partial class MainForm
         {
             var r = await _ops.ReadAsync("TesselGroups", "profile", new JsonObject { ["group_id"] = id.ToString() });
             if (r.Str("name") is { Length: > 0 } n) _groupNames[id] = n;
+            else _groupNames.TryRemove(id, out _);   // (asked again the next time it's said)
         });
         return null;
     }

@@ -67,6 +67,7 @@ class Job:
         self.session = None
         self.reply = ""
         self.told = []         # what the assistant told it, until its next tool call
+        self.ending = False    # its last turn is over and it's closing up (_run): nothing left to cancel
 
     def line(self):
         return f"{self.title}: {self.progress or self.step or 'starting'}"
@@ -238,7 +239,8 @@ class JobRunner:
             raise RuntimeError(f"no job {jid}")
         if (r := self.running()) and r.id == jid:
             raise RuntimeError(f"{jid} is already running")
-        if any(q[0] == jid for q in self.queue):
+        waiting = next((q for q in self.queue if q[0] == jid), None)
+        if waiting and self.running():
             raise RuntimeError(f"{jid} is already waiting its turn")
         was = (header(file, "model") or "opus medium").split()
         self._check(model or was[0], effort or (was[1] if len(was) > 1 else "medium"), queue)
@@ -251,6 +253,8 @@ class JobRunner:
         title = (file.read_text(encoding="utf-8").splitlines() or [jid])[0].lstrip("# ").strip() or jid
         what = ("Carry on with this job from its notes: read them, check what's in the world now (the objects they "
                 "list), and do what's left." + (f"\nFrom the person, through the assistant: {note.strip()}" if note.strip() else ""))
+        if waiting:   # the job before it failed or was stopped, which starts nothing by itself: it starts now
+            self.queue.remove(waiting)
         if self.running():
             set_header(file, "state", "queued")
             self.queue.append((jid, title, what, ctx))
@@ -374,6 +378,7 @@ class JobRunner:
             if job.state == "running":
                 job.state = "stopped"
         finally:
+            job.ending = True
             try:
                 await job.session.close()
             except Exception:
@@ -411,13 +416,19 @@ class JobRunner:
         if not job or job.state != "running":
             raise RuntimeError(f"{jid} isn't running" if jid else "no job is running")
         job.state = "stopped"
-        await job.session.interrupt()
-        job.task.cancel()
+        await self._cut(job)
         try:
             await asyncio.wait_for(asyncio.shield(job.task), 15)
         except Exception:
             pass
         return job.id
+
+    async def _cut(self, job):
+        """The running job's turn cut short. Interrupted, it may be over already and the job closing up: a cancel then
+        would cut that off (its state left as running in its notes, its things left on screen)."""
+        await job.session.interrupt()
+        if not job.ending:
+            job.task.cancel()
 
     async def pause_all(self, why):
         """Incognito came on: the running job and the queue stop as at a restart (paused, carried on from their notes
@@ -430,8 +441,7 @@ class JobRunner:
         if job := self.running():
             job.state = f"paused ({why})"
             titles.insert(0, job.title)
-            await job.session.interrupt()
-            job.task.cancel()
+            await self._cut(job)
             try:
                 await asyncio.wait_for(asyncio.shield(job.task), 15)
             except Exception:
@@ -485,13 +495,14 @@ def own_server(brain, session):
                 why.append(f"{p}: not a note in your folder")
                 continue
             f.unlink()
-            done.append(p)
+            done.append(f.relative_to(root).as_posix())
         # and their lines in the index
         index = home.root / "MEMORY.md"
         if done and index.is_file():
-            names = {Path(p).as_posix() for p in done}
             lines = index.read_text(encoding="utf-8").splitlines()
-            kept = [l for l in lines if not any(n in l for n in names)]
+            # (the whole name: forgetting ann.md leaves joann.md's line)
+            gone = re.compile("|".join(rf"(?<![\w-]){re.escape(n)}" for n in done))
+            kept = [l for l in lines if not gone.search(l)]
             if len(kept) != len(lines):
                 index.write_text("\n".join(kept) + "\n", encoding="utf-8", newline="\n")
         return ok(("deleted " + ", ".join(done) if done else "deleted nothing") + ("; " + "; ".join(why) if why else ""))

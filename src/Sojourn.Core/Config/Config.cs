@@ -38,6 +38,10 @@ public sealed class AgentConfig
     /// nothing, the user's decision 2026-10-16); set true to hand out looks.</summary>
     public bool? AutoLook { get; set; }
 
+    /// <summary>Whether words may be kept on disk (events.jsonl, ims.jsonl), asked as each comes: "nearby" for nearby
+    /// chat, "ims" for IMs and group chat. Sojourn Access's chat log setting; null: all kept, as the viewer's logs are.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public Func<string, bool>? KeepsWords { get; set; }
+
     public string LoginName => $"{First} {Last}";
 }
 

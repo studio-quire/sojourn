@@ -119,6 +119,7 @@ public sealed partial class WalkMode
         {
             Log($"{seat} took the keys afresh at the border into {_restartRegion}, and she pressed its keys after: not said");
             _restartAt = 0;
+            ThrottleUnknown();
             return;
         }
         if (Speed(b) >= 0.5f) _restartStillSince = 0;
@@ -130,6 +131,7 @@ public sealed partial class WalkMode
                 Line($"{seat}'s script started over as you crossed into {_restartRegion}, as if you'd just sat on it, so it's stopped."
                      + (KeysKept ? " It has your keys." : ""));
             _restartAt = 0;
+            ThrottleUnknown();
         }
         else if (now - _restartAt > 10_000)
         {

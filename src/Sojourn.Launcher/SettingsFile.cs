@@ -29,6 +29,11 @@ sealed class SettingsFile
 
     void Change(Action<JsonObject> change)
     {
+        // (a file the client or a virus scan holds for a moment is waited for, half a second at most: written back from
+        // nothing, it would lose every other setting)
+        for (int i = 0; i < 10 && File.Exists(_path); i++)
+            try { using var _ = File.OpenRead(_path); break; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (i == 9) return; Thread.Sleep(50); }
         var o = Read();
         change(o);
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);

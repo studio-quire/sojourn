@@ -293,6 +293,7 @@ var privacy = sessionHost.Privacy;
 // ...and in the person's hands: the switch, the token, its automatic triggers, dictation (Private/PrivateControls.cs)
 var privateUi = Sojourn.Client.Private.PrivateControls.Start(session, privacy, assistant, social, settingsMenu, vrSettings,
     () => vrSettings.Save(vrSettingsPath, m => log.LogWarning("{Msg}", m)), headset != null);
+DeviceLoss.ResumeIncognito(session);
 // what the assistant shows the person (Showing/): cards and labels, information only (a close key at most)
 var showing = new Sojourn.Client.Showing.ShownView(new Sojourn.Client.Showing.Shown(session, () => assistant.Panel.LookFor(InkSheet.Cards)), () => assistant.Panel.Look);
 session.Api.Register(new Sojourn.Client.Showing.ShowApi(session, showing.Shown));

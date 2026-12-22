@@ -188,7 +188,12 @@ sealed class AccessApp : ApplicationContext
         };
         var main = _main;
         try { await main.StartAsync(choice); }
-        catch (Exception e) { if (!main.SessionEnded) _login.Failed($"Couldn't start: {e.Message}"); return; }
+        catch (Exception e)
+        {
+            LogWhileHeld($"couldn't start: {e}");   // (where, for the log: the login window has the words alone)
+            if (!main.SessionEnded) _login.Failed($"Couldn't start: {e.Message}");
+            return;
+        }
         if (main.SessionEnded) return;   // (quit while it started: the login window is gone)
         _watch.Start();
     }

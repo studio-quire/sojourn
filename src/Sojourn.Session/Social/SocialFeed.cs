@@ -74,6 +74,11 @@ public sealed class SocialFeed
     /// <summary>A line or notice joined the feed (off the feed's lock; the alert sound, the translator).</summary>
     public event Action<FeedEntry>? Joined;
 
+    /// <summary>An IM or group line that came in Do Not Disturb: not on the feed, so not read, shown or sounded. An app
+    /// whose conversations are made from the feed (Sojourn Access) puts it in its conversation by this; the VR client's
+    /// are the session's own.</summary>
+    public event Action<FeedEntry>? Held;
+
     public SocialFeed(AgentSession session)
     {
         _s = session;
@@ -536,7 +541,7 @@ public sealed class SocialFeed
     void Im(JsonObject d)
     {
         bool outgoing = S(d, "dir") == "out";
-        if (!outgoing && _s.Presence.Quiet) return;   // Do Not Disturb: kept in the conversation, not shown (Agents/Presence.cs)
+        bool held = !outgoing && _s.Presence.Quiet;   // Do Not Disturb: kept in the conversation, not shown (Agents/Presence.cs)
         var type = S(d, "session_type");
         var kind = type == "p2p" ? FeedKind.Im : FeedKind.Group;
         var from = outgoing ? _s.AgentId : Id(d, "from_id");
@@ -549,6 +554,12 @@ public sealed class SocialFeed
         if (msg.StartsWith("/me ") || msg.StartsWith("/me'")) { style = FeedStyle.Emote; msg = msg[3..].TrimStart(); }
         bool mention = Mentions(msg);
         msg = Shown(msg);
+        if (held)
+        {
+            if (!string.IsNullOrWhiteSpace(msg))
+                Held?.Invoke(new FeedEntry(0, kind, S(d, "session_id"), sessionName, from, name, msg.Trim(), style, false, Now, 0) { Conference = type == "conference" });
+            return;
+        }
         Add(kind, S(d, "session_id"), sessionName, from, name, msg, style, outgoing, Life(kind, msg), mention: mention, conference: type == "conference");
     }
 

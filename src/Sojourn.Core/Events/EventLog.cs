@@ -39,6 +39,9 @@ public sealed class EventLog : IDisposable
     /// <summary>The spell of private mode under way (0: none): events logged in one are sealed with it.</summary>
     public Func<int> Spell { get; set; } = () => 0;
 
+    /// <summary>Whether an event (its kind and data) goes to the file; one that doesn't is served as any other.</summary>
+    public Func<string, JsonNode?, bool> Keeps { get; set; } = (_, _) => true;
+
     /// <summary>Whether the spell under way lets callers see ("let it see"): then /events serves all of it while it lasts.</summary>
     public Func<bool> Sees { get; set; } = () => false;
 
@@ -79,6 +82,7 @@ public sealed class EventLog : IDisposable
         TaskCompletionSource toSignal;
         long seq;
         int spell = Spell();
+        bool keep = spell == 0 && Keeps(kind, data);
         lock (_lock)
         {
             seq = ++_seq;
@@ -93,7 +97,7 @@ public sealed class EventLog : IDisposable
             _events.Add((seq, line));
             _meta.Add((seq, kind, spell));
             if (_events.Count > MaxInMemory) { _events.RemoveRange(0, TrimBy); _meta.RemoveRange(0, TrimBy); }
-            if (spell == 0)
+            if (keep)
             {
                 try { _writer?.WriteLine(line); }
                 catch { /* disk trouble must not stop the agent */ }

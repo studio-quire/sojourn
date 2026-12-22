@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using LibreMetaverse;
+using Microsoft.Extensions.Logging;
 using Sojourn.Core.Agents;
 using Sojourn.Core.Leap;
 
@@ -251,6 +252,7 @@ public sealed class Wardrobe
             }
             else if (item.AssetType == AssetType.Object)
             {
+                if (replace) UnlinkReplaced(c, item);
                 c.Appearance.Attach(item, AttachmentPoint.Default, replace);
                 link.Add(item);
             }
@@ -330,10 +332,57 @@ public sealed class Wardrobe
         return me is not null && w!.Prims.Values.Any(p => p.ParentID == me.LocalID && AgentInventory.AttachItemId(p) == itemId);
     }
 
+    /// <summary>What I wear in this region, by item: the point it's on.</summary>
+    static Dictionary<UUID, int> OnPoints(GridClient c, Sojourn.Core.World.RegionWorld w)
+    {
+        var on = new Dictionary<UUID, int>();
+        if (w.AvatarById(c.Self.AgentID) is { } me)
+            foreach (var p in w.Prims.Values)
+                if (p.ParentID == me.LocalID && AgentInventory.AttachItemId(p) is var id && id != UUID.Zero) on[id] = (int)p.PrimData.AttachmentPoint;
+        return on;
+    }
+
+    /// <summary>Called as an object is about to be worn in place of what's on its point, which only the region knows (its own
+    /// last one): once it's on, in the background, what it took the place of leaves the outfit, as the viewer drops the
+    /// link of anything that comes off. Left linked, it was attached again beside the new one at the next login
+    /// (Look.RezOutfitAttachmentsAsync): two pairs of shoes. Nothing's judged once the region has changed.</summary>
+    void UnlinkReplaced(GridClient c, InventoryItem item)
+    {
+        if (_s.Region is not { } w) return;
+        var before = OnPoints(c, w);
+        before.Remove(item.UUID);
+        if (before.Count == 0) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                HashSet<UUID>? off = null;
+                for (int i = 0, seen = 0; i < 60 && seen < 8; i++)
+                {
+                    await Task.Delay(1000);
+                    if (_s.Client != c || !ReferenceEquals(_s.Region, w)) return;
+                    var now = OnPoints(c, w);
+                    if (!now.TryGetValue(item.UUID, out var point)) continue;
+                    seen++;
+                    var there = before.Where(x => x.Value == point).Select(x => x.Key).ToList();
+                    off = there.Where(x => !now.ContainsKey(x)).ToHashSet();
+                    if (off.Count == there.Count && seen > 1) break;   // (all of it gone, and a second look says so)
+                }
+                if (off is not { Count: > 0 }) return;
+                var links = (await Look.ReadWornAsync(c, CancellationToken.None)).Where(x => off.Contains(x.ItemId)).Select(x => x.LinkId).ToList();
+                if (links.Count == 0) return;
+                await _s.Look.UnlinkAsync(c, links, CancellationToken.None);
+                _s.Log.LogInformation("outfit: {Name} took the place of {Count}, out of the outfit now", item.Name, links.Count);
+            }
+            catch (Exception e) { _s.Log.LogWarning(e, "outfit: what {Name} took the place of", item.Name); }
+        });
+    }
+
     /// <summary>Attach (TesselAgent attach) with the outfit link the viewer keeps for attachments.</summary>
     public async Task AttachAsync(GridClient c, InventoryItem item, AttachmentPoint point, bool replace, CancellationToken ct)
     {
         Rlv(r => r.CanAttach(item.UUID, point == AttachmentPoint.Default ? (int)(item.Flags & 0xFF) : (int)point, add: !replace));
+        if (replace && point == AttachmentPoint.Default) UnlinkReplaced(c, item);
         c.Appearance.Attach(item, point, replace);
         var worn = await Look.ReadWornAsync(c, ct);
         if (replace && point != AttachmentPoint.Default)

@@ -324,13 +324,14 @@ public sealed partial class MediaManager
             return;
         }
         var m = media!.Value;
-        bool fresh = item == null || moved || item.Url != url || item.Texture != m.MediaID || item.Mime != type;
+        bool fresh = item == null || moved || item.Url != url || item.Texture != m.MediaID || item.RegionMime != type;
         if (item != null && fresh) Remove(item);
         if (!fresh) return;
         // a new parcel or new media: as the viewer does, nothing carries over (started, stopped, the player)
         item = new MediaItem { Key = "parcel", Kind = MediaItemKind.Parcel, Region = region };
         item.Url = url;
         item.Texture = m.MediaID;
+        item.RegionMime = type;
         item.Mime = type.Length > 0 ? type : null;
         item.Width = m.MediaWidth;
         item.Height = m.MediaHeight;

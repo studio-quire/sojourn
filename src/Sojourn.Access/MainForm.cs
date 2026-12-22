@@ -65,6 +65,7 @@ public sealed partial class MainForm : Form
         BuildObjects();
         BuildNotices();
         BuildAssistant();
+        WirePicked();
         BuildSettings();
         BuildBuild();
         BuildLand();
@@ -129,6 +130,9 @@ public sealed partial class MainForm : Form
         host.Config.Grids[key] = new Sojourn.Core.Config.GridConfig { LoginUri = c.Grid };
         host.Agent.Grid = key;
         host.Agent.StateDir = StartPlaces.StateDir(_opt.BaseDir, c.Grid, c.First, c.Last);
+        // the session's own records of what's said follow Alt+0's Chat logs: with IMs, or everything, off there, they were
+        // still kept in two files of the session's beside them
+        host.Agent.KeepsWords = what => _set.ChatLogs == "all" || _set.ChatLogs == (what == "ims" ? "conversations" : "nearby");
         // names worded as she chose from the first line (friends online at login): Alt+0's People's names (MainForm.Names.cs)
         Sojourn.Core.World.NameCache.Style = _set.NameStyle;
         // no greeting while logging in (arriving says where the keys are); after that, when a screen reader starts.
@@ -137,6 +141,7 @@ public sealed partial class MainForm : Form
         // reflection, voice listing sound devices), however much of that is compiling
         await (_starting = Task.Run(() => host.StartAllAsync(_args, handle, new FormVoice(this), "")));
         if (_ended) return;   // (the login window closed meanwhile: the window's thread was free to take it)
+        host.Assistant.Picked = PickedJson;   // (made by StartAllAsync, not there before it)
         StartChatLogs(key, c.First, c.Last);
         // no frame loop here: the autopilot (the assistant's walks) steers by the avatar dead-reckoned between updates
         host.Session.Motion.DeadReckon = Environment.GetEnvironmentVariable("SOJOURN_DEAD_RECKON") != "0";
@@ -252,6 +257,13 @@ public sealed partial class MainForm : Form
         host.Feed.Joined += e =>
         {
             bool spell = host.Session.Private.On;   // (as it arrived, whatever has changed once the window gets to it)
+            BeginInvoke(() => Joined(e, spell));
+        };
+        // in Do not disturb, IMs and group chat go into their conversations and logs unheard: whoever wrote was told she'd
+        // see it later, and nothing else here has them
+        host.Feed.Held += e =>
+        {
+            bool spell = host.Session.Private.On;
             BeginInvoke(() => Joined(e, spell));
         };
         host.Feed.OwnScriptErrors = () => _set.ScriptErrors;
@@ -415,11 +427,19 @@ public sealed partial class MainForm : Form
 
     const int WM_SYSCOMMAND = 0x0112, SC_CLOSE = 0xF060;
 
+    /// <summary>For the question before quitting or logging out: the notecards and scripts open with changes, which go with
+    /// the window (closing one alone asks), or nothing.</summary>
+    string LosesEdits(string doing)
+    {
+        var unsaved = OwnedForms.OfType<EditorForm>().Where(f => f.Unsaved).Select(f => f.Text).ToList();
+        return unsaved.Count == 0 ? "" : $"Not saved yet: {string.Join("; ", unsaved)}. {doing} loses the changes. ";
+    }
+
     protected override async void OnFormClosing(FormClosingEventArgs e)
     {
         if (_ended) { base.OnFormClosing(e); return; }
         // Alt+F4 is next to Alt+4 (the inventory): in world, quitting asks, Enter quits and Escape stays
-        if (_closeByHand && !_quitAsked && Host?.Session.Online == true && !QuitDialog.Ask(this))
+        if (_closeByHand && !_quitAsked && Host?.Session.Online == true && !QuitDialog.Ask(this, LosesEdits("Quitting") + "Log out and quit?"))
         {
             e.Cancel = true;
             Reader?.Answer("Still here.", keep: false);
@@ -1163,7 +1183,9 @@ public sealed partial class MainForm : Form
         return r;
     }
 
-    /// <summary>A window of her own she's working from (her profile): a confirmation asked meanwhile goes back there.</summary>
+    /// <summary>A window of her own she's working from (her profile, uploading a picture for it): a confirmation asked meanwhile
+    /// goes back there. Only for as long as that lasts: left on while the window was open, everything she confirmed in the
+    /// main window after (a Delete in the inventory) took her to it.</summary>
     Form? _confirmFrom;
 
     /// <summary>How soon Enter takes on a confirmation her own key raised that moment, for something that can be undone

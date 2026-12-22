@@ -353,6 +353,7 @@ public sealed partial class EditorForm : Form
             bool mono = Mono;
             _say("Saving.");
             var (said, errors, now) = await _save(text.Replace("\r\n", "\n"));
+            if (IsDisposed) { _say(said); return; }
             if (now != null && _text.Text == text)
             {
                 var at = _text.SelectionStart;
@@ -370,6 +371,9 @@ public sealed partial class EditorForm : Form
 
     /// <summary>Something here not yet saved: the text, Mono, or what a card is to hold.</summary>
     bool Changed => _text.Text != _saved || (_mono != null && _mono.Checked != _monoSaved) || (PendingChanges?.Invoke() ?? false);
+
+    /// <summary>Changes here that quitting would lose.</summary>
+    public bool Unsaved => !_readOnly && Changed;
 
     /// <summary>A card's things to put in or take off at the next save (MainForm.Notecards.cs).</summary>
     public Func<bool>? PendingChanges;
@@ -396,7 +400,9 @@ public sealed partial class EditorForm : Form
 
     async Task SaveThenCloseAsync()
     {
-        await SaveAsync();
+        while (_saving) await Task.Delay(100);   // (Control+S, then Escape straight after: that save first)
+        if (IsDisposed) return;
+        if (Changed) await SaveAsync();
         if (!Changed) Close();
     }
 

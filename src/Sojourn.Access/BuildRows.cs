@@ -528,11 +528,10 @@ public static class BuildRows
             {
                 var w = v.ToLowerInvariant();
                 if (w is "no" or "not" or "off" or "none" or "not for sale") return Ok(new JsonObject { ["sale"] = false });
-                var m = Regex.Match(w, @"(?:l\$\s*)?(\d+)");
-                if (!m.Success) return No("For sale: a price in L$ (and original, copy or contents), or no.");
+                if (Price(w) is not { } price) return No("For sale: a price in L$ (and original, copy or contents), or no.");
                 var kind = w.Contains("contents") ? "contents" : w.Contains("copy") ? "copy" : w.Contains("original") ? "original"
                     : l.Props is { SaleType: not SaleType.Not } sp ? SaleWords(sp.SaleType) : "original";
-                return Ok(new JsonObject { ["sale"] = new JsonObject { ["type"] = kind, ["price"] = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) } });
+                return Ok(new JsonObject { ["sale"] = new JsonObject { ["type"] = kind, ["price"] = price } });
             }
             case "click":
                 return Choice(ClickWords) is { } ci ? Ok(new JsonObject { ["click_action"] = ClickOps[ci] }) : No($"When left-clicked: {Choices(ClickWords)}.");
@@ -799,12 +798,24 @@ public static class BuildRows
         return (nums[0] / scale, nums[1] / scale, nums[2] / scale);
     }
 
+    /// <summary>The first amount of L$ in the words, its thousands set apart or not ("1,500", "L$1500"): 1,500 read as far
+    /// as its comma would sell a thing, or her land, for L$1. Null for none, or one too big to be a price.</summary>
+    public static int? Price(string words) =>
+        Regex.Match(words, @"\d{1,3}(?:[,.]\d{3})+(?!\d)|\d+") is { Success: true } m
+        && int.TryParse(m.Value.Replace(",", "").Replace(".", ""), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
+
     static readonly Regex NumberWithUnit = new(@"(?<n>-?\d+(?:[.,]\d+)?)\s*(?<u>cm|centimetres?|centimeters?|mm|millimetres?|millimeters?|m|metres?|meters?|ft|feet|foot|%|percent|degrees?|deg)?",
+        RegexOptions.Compiled);
+
+    /// <summary>Numbers set apart by commas with no spaces ("128,64,25", "255,0,0", "0,0.5"): a comma is a decimal one
+    /// ("0,5") only where there's one alone and no point beside it.</summary>
+    static readonly Regex CommaList = new(@"(?<![\d.,])-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?){2,}|(?<![\d.,])-?\d+\.\d+,-?\d+(?:\.\d+)?|(?<![\d.,])-?\d+,-?\d+\.\d+",
         RegexOptions.Compiled);
 
     /// <summary>The numbers in the words, metres from centimetres, millimetres and feet where they're lengths.</summary>
     public static List<double> Numbers(string text, bool metres)
     {
+        text = CommaList.Replace(text, m => m.Value.Replace(',', ' '));
         var list = new List<double>();
         foreach (Match m in NumberWithUnit.Matches(text))
         {

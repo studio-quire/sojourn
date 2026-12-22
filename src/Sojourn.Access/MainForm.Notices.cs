@@ -25,6 +25,7 @@ public sealed partial class MainForm
     Label _replyLabel = null!;
     long _noticesVersion = -1;
     object? _confirmShown;
+    Notice? _buttonsFor;       // the notice the buttons are for
     string? _shownKeys;
     (string Object, long At)? _answeredMenu;
     object? _selectedWas;      // the selected notice's id, or the confirmation itself: what an answer acts on
@@ -232,6 +233,12 @@ public sealed partial class MainForm
         // a reply belongs to the notice it was typed for: another shown, the box starts empty
         if (n?.Id != _replyFor) { _replyFor = n?.Id; _noticeReply.Clear(); }
         _noticeText.Text = n == null ? "" : n.Confirm != null ? n.Words + WholeLists(n.Confirm) : $"{n.Words}\r\n\r\n{n.Detail}";
+        _noticeReply.Visible = _replyLabel.Visible = n?.TextBox == true;
+        _noticeIgnore.Enabled = n != null && n.Confirm == null;
+        // the same one with the same keys (another notice arrived meanwhile): its buttons stay, as the focus may be on one
+        // of them. Made again, it went to whatever came next, her next Enter pressing that
+        if (n != null && _buttonsFor is { } was && was.Id == n.Id && ReferenceEquals(was.Confirm, n.Confirm) && was.Buttons.SequenceEqual(n.Buttons)) return;
+        _buttonsFor = n;
         _noticeButtons.SuspendLayout();
         foreach (Control c in _noticeButtons.Controls.Cast<Control>().ToList()) { _noticeButtons.Controls.Remove(c); c.Dispose(); }
         if (n != null)
@@ -247,8 +254,6 @@ public sealed partial class MainForm
                 _noticeButtons.Controls.Add(b);
             }
         _noticeButtons.ResumeLayout();
-        _noticeReply.Visible = _replyLabel.Visible = n?.TextBox == true;
-        _noticeIgnore.Enabled = n != null && n.Confirm == null;
     }
 
     /// <summary>The key that presses a notice's button i: 1 to 9, 0, minus, equals (twelve, a script menu's most).</summary>

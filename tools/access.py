@@ -1810,6 +1810,7 @@ def step_list(run, nonce, tester_id, procs):
         ("her own lines read back", lambda: own_lines(run, nonce)),
         ("lines cut by typing", lambda: typed_cut(run, nonce)),
         ("an IM", lambda: im(run, nonce, tester_id)),
+        ("an IM kept in Do not disturb", lambda: im_held(run, nonce, tester_id)),
         ("a chat relay's lines", lambda: chat_relay(run, nonce, tester_id)),
         ("a long line in parts", lambda: long_lines(run, nonce, tester_id)),
         ("the builders' tab", lambda: builders(run, nonce)),
@@ -1820,6 +1821,7 @@ def step_list(run, nonce, tester_id, procs):
         ("keys", lambda: keys(run, nonce)),
         ("the assistant's last answer", lambda: assistant_answer(run, nonce)),
         ("a request typed while another works", lambda: typed_while_working(run)),
+        ("the assistant told what's selected", lambda: assistant_selected(run, nonce)),
         ("the menu bar and the review's new keys", lambda: menu_bar(run, nonce, tester_id)),
         ("settings", lambda: settings(run)),
         ("settings typed and in words", lambda: settings_rows(run, nonce)),
@@ -1835,6 +1837,7 @@ def step_list(run, nonce, tester_id, procs):
         ("pasting into what's inside an object, and copying all of it out", lambda: paste_into_contents(run, nonce, tester_id)),
         ("marking several things inside an object, copied and removed at once", lambda: contents_marking(run, nonce)),
         ("inventory", lambda: inventory(run, nonce)),
+        ("things worn together, and in place of each other", lambda: worn_together(run, nonce)),
         ("notecards with things in them", lambda: notecards_embedded(run, nonce, tester_id)),
         ("a no-modify notecard", lambda: notecard_no_modify(run, nonce, tester_id)),
         ("every part", lambda: parts(run)),
@@ -1920,6 +1923,7 @@ def step_list(run, nonce, tester_id, procs):
         ("steering along a test road", lambda: road_steering(run)),
         ("a seat letting go of the keys", lambda: seat_keys(run)),
         ("a seat's script starting over at a border", lambda: seat_restart(run)),
+        ("stopping a train just over a border", lambda: border_stop(run)),
         ("a worn copy of what she sits on", lambda: worn_twin(run)),
         ("links", lambda: links(run)),
         ("walking round people", lambda: walking_round_people(run)),
@@ -2323,11 +2327,11 @@ def own_deletes(run, nonce):
                   "; ".join(names))
         m = mark()
         key("l")
-        said = wait(lambda: next((e for e in said_since(m) if "Enter confirms" in (e.get("text") or "")), None), 10)
+        said = wait(lambda: next((e for e in said_since(m) if "Enter confirms" in (e.get("text") or "")), None), 10, 0.05)
         if not run.check("Delete on its menu asks first", said and "Remove" in said["text"] and lm in said["text"],
                          said["text"] if said else "; ".join(e.get("text") or "" for e in said_since(m))):
             return
-        time.sleep(0.45)
+        time.sleep(max(0, said["t"] / 1000 + 0.45 - time.time()))   # (from when it was said: it takes Enter from 0.8 s on)
         m = mark()
         key("enter")
         run.expect("half a second on is too soon there (it can't be undone)", ["just as it appeared"], m, 4)
@@ -2355,13 +2359,15 @@ def own_deletes(run, nonce):
         select_in("id=inventory", card)
         m = mark()
         key("del")
-        run.expect("Delete again meanwhile: not done, the waiting one first", ["Not done", "answer it first", card, "Enter confirms"], m, 6)
-        run.check("and the focus is on it in Notices", wait_focus(lambda d: d["id"] == "notices" or d["type"] == "ListItem" and "Confirm" in d.get("name", ""), 4), focus_label())
         # brought to it rather than having just asked it: its full wait again, so an Enter meant for her Delete can't
-        # answer it unheard (the review of one day)
-        m = mark()
+        # answer it unheard (the review of one day). Pressed before anything's checked: on a busy PC the checks alone
+        # took the 0.8 s, and the Enter was in time
+        wait(lambda: any("Not done" in (e.get("text") or "") for e in said_since(m)), 6, 0.05)
+        pressed = mark()
         key("enter")
-        run.expect("an Enter at once there is too soon", ["just as it appeared"], m, 4)
+        run.expect("Delete again meanwhile: not done, the waiting one first", ["Not done", "answer it first", card, "Enter confirms"], m, 6)
+        run.expect("an Enter at once there is too soon", ["just as it appeared"], pressed, 4)
+        run.check("and the focus is on it in Notices", wait_focus(lambda d: d["id"] == "notices" or d["type"] == "ListItem" and "Confirm" in d.get("name", ""), 4), focus_label())
         time.sleep(0.5)
         m = mark()
         key("esc")
@@ -2508,6 +2514,9 @@ def paste_into_contents(run, nonce, tester_id):
     def contents_of_box():
         key("alt+7")
         wait_focus(lambda d: d["id"] == "objects" or d["type"] == "ListItem", 4)
+        # (the session's first fill can have the box as "Object", its name before it was given; an F5 pressed while the
+        # list is still looking asks for nothing more: 2026-12-21, this step run first)
+        wait(lambda: find("type=ListItem"), 10)
         key("f5")
         object_row(boxname)
         if not select_in("id=objects", boxname):
@@ -3038,6 +3047,40 @@ def im(run, nonce, tester_id):
         time.sleep(1)
         gone = not [t for t in tab_items() if VNAME in t]
         run.check("Ctrl+W closes the conversation", gone, f"then {after}" if gone else "its tab is still there")
+
+
+def im_held(run, nonce, tester_id):
+    """In Do not disturb an IM isn't read out or shown in Notices, and is in its conversation afterwards (SocialFeed.Held;
+    until 340d806a it was nowhere). Then, with it off, an IM is said, so the silence is known to be the setting's."""
+    held, after = f"kept for later {nonce}", f"said again {nonce}"
+    try:
+        api("SojournSettings", "set", do_not_disturb="on")
+        if not run.check("(Do not disturb on)", wait(lambda: api("SojournPeople", "status").get("do_not_disturb"), 4), ""):
+            return
+        m = mark()
+        v(f"im {tester_id} {held}")
+        time.sleep(5)
+        said = [e.get("text") for e in said_since(m) if nonce in (e.get("text") or "")]
+        run.check("in Do not disturb, an IM isn't read out", not said, "; ".join(said) or "nothing said")
+        f = focused()
+        run.check("and the focus stays in the Say box", f and f["id"] == "chatInput", label(f) if f else "nothing")
+        api("SojournSettings", "set", do_not_disturb="off")
+        key("ctrl+tab")
+        d = wait_focus(lambda d: d["id"] == "convInput", 4)
+        if run.check("afterwards Ctrl+Tab goes to its conversation", d and VNAME in d["name"], label(d) if d else focus_label()):
+            hist = wait(lambda: (lambda h: h if held in h else None)(value_of("id=convHistory")), 4)
+            run.check("which has the IM", hist, held if hist else value_of("id=convHistory")[-200:])
+        back_to_chat()
+        m = mark()
+        v(f"im {tester_id} {after}")
+        run.expect("with it off, the next IM is said", [VNAME, after], m, 10)
+    finally:
+        api("SojournSettings", "set", do_not_disturb="off")
+        key("ctrl+tab")
+        if wait_focus(lambda d: d["id"] == "convInput", 4):
+            key("ctrl+w")
+            time.sleep(1)
+        back_to_chat()
 
 
 def long_text(tag, nonce, sentences=20, typed=False):
@@ -3911,6 +3954,52 @@ def typed_while_working(run):
     run.check("the second waited for the first (the log's timing: queued 1)", log_text().count("'queued': 1") > waited,
               "it did" if log_text().count("'queued': 1") > waited else "no queued timing: the first was done before the second came")
     back_to_chat()
+
+
+def assistant_selected(run, nonce):
+    """With ACCESS_RELAY: the assistant knows what she last selected in Objects (MainForm.PickedJson), so "this", typed to it
+    in its own tab, is that thing: asked to join a contest board, it had told a blind person to point at it (another tester). Of two boxes of hers alike but for a letter, the one selected is named, and "touch this" touches it."""
+    if not RELAY:
+        print("     (no assistant without ACCESS_RELAY: nothing to check)", flush=True)
+        return
+    x, y, z, _ = tester_where()
+    names = [f"Access Panel {c} {nonce}" for c in "AB"]
+    ids = []
+
+    def asked(text):
+        key("alt+9")
+        wait_focus(lambda d: d["id"] == "assistantInput", 5)
+        n = len(value_of("id=assistantHistory") or "")
+        u("set id=assistantInput |")
+        type_text(text, "id=assistantInput")
+        wait(lambda: value_of("id=assistantInput") == text, 3, 0.2)
+        key("enter", target="id=assistantInput")
+        got = wait(lambda: re.findall(r"Assistant: (.+)", (value_of("id=assistantHistory") or "")[n:]), 120, 1)
+        return " ".join(got or []) or "no answer in 120 s"
+
+    try:
+        for i, name in enumerate(names):
+            ids.append(api("TesselBuild", "create", 20, shape="box", pos=[x + 1.5, y + 1.5 * i, z], scale=[0.4, 0.4, 0.4], name=name)["id"])
+            script = api("TesselInventory", "createScript", 60, name=f"{name} script",
+                         text=f'default {{ touch_start(integer n) {{ llSay(0, "{name} was touched"); }} }}')
+            if not gated(run, f"{name}'s script put in", "TesselBuild", "addToContents", id=ids[-1], item_id=script["item_id"]):
+                return
+        for name in reversed(names):   # (both ways, so a lucky pick can't pass)
+            key("alt+7")
+            wait_focus(lambda d: d["id"] == "objects" or d["type"] == "ListItem", 4)
+            wait(lambda: find(f"type=ListItem;name~={name}, "), 15)
+            if not run.check(f"({name} selected)", select_in("id=objects", name + ","), selected_text("id=objects")):
+                return
+            said = asked("What have I selected? Reply with only its name.")
+            run.check(f"the assistant knows {name} is selected", name in said, said)
+        n = visitor_n()
+        said = asked("Touch this for me.")
+        run.heard_by_visitor("and \"touch this\" touches it", lambda d: "was touched" in d["msg"], n, 15, f"{names[0]} was touched")
+        run.check("without asking her to point at anything", "point" not in said.lower(), said)
+    finally:
+        if ids:
+            api("TesselBuild", "take", 30, ids=ids, folder_id=api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"])
+        back_to_chat()
 
 
 def gestures(run, nonce):
@@ -7379,8 +7468,13 @@ def inventory(run, nonce):
                      + f"; me {tester_where()}"):
             o = objs[0]
             ground = api("TesselAgent", "ground", points=[o["pos"][:2]])["heights"][0]
-            bottom = o["pos"][2] - (o.get("scale") or [0, 0, 0.4])[2] / 2
-            run.check("resting on the ground", ground is not None and abs(bottom - ground) < 0.15, f"bottom {bottom:.2f}, ground {ground}")
+
+            def bottom():
+                at = next(iter(api("TesselObjects", "nearby", dist=10, query=crate_name).get("objects") or []), o)
+                return at["pos"][2] - (at.get("scale") or [0, 0, 0.4])[2] / 2
+            # (set down a moment after it's rezzed: the region's word of that can come after the app's)
+            resting = ground is not None and wait(lambda: abs(bottom() - ground) < 0.15, 3)
+            run.check("resting on the ground", resting, f"bottom {bottom():.2f}, ground {ground}")
             api("TesselBuild", "take", 30, ids=[o["id"]], folder_id=folder)
 
     # unboxing: the box rezzed, its contents copied into a new folder, the box put away
@@ -7518,6 +7612,91 @@ def inventory(run, nonce):
         key("esc", target="id=inventorySearch")
     except ToolError:
         pass
+
+
+def worn_together(run, nonce):
+    """A folder left open in the tree shows, on coming back, what came into it meanwhile. An object worn in place of another
+    takes the other's link out of Current Outfit, not only the object off her (Wardrobe.UnlinkReplaced: left linked, both
+    came back at the next login). Two shirts marked and worn together both stay on."""
+    root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
+    cof = api("LLInventory", "getBasicFolderID", ft_name="current")["id"]
+    clothing = api("LLInventory", "getBasicFolderID", ft_name="clothing")["id"]
+    name = f"Access Together {nonce}"
+    old, new, shirt1, shirt2 = f"Access Old {nonce}", f"Access New {nonce}", f"Access Shirt {nonce} one", f"Access Shirt {nonce} two"
+    folder = api("TesselInventory", "createFolder", name=name, parent_id=root)["folder_id"]
+    items = {}
+    worn_before = set(inv_items(cof))
+    try:
+        # the folder opened while it has only one thing in it
+        api("TesselInventory", "createNotecard", name=f"Access First {nonce}", text="first", folder_id=folder)
+        key("alt+4")
+        wait_focus(lambda d: d["id"] == "inventory", 4)
+        inv_search_off()
+        key("f5")
+        time.sleep(2)
+        if not run.check("(the folder selected in the tree)", select_top(name), selected_text("id=inventory")):
+            return
+        key("right")
+        run.check("(opened, with the one thing in it)", wait(lambda: find(f"type=TreeItem;name~=Access First {nonce}"), 5), "")
+        back_to_chat()
+
+        x, y, z, _ = tester_where()
+        for n in (old, new):
+            box = api("TesselBuild", "create", 20, shape="box", pos=[x + 1.5, y + 0.6, z], scale=[0.1, 0.1, 0.1], name=n)["id"]
+            api("TesselBuild", "take", 30, ids=[box], folder_id=folder)
+            items[n] = wait(lambda: inv_items(folder).get(n), 10)
+        if not run.check("(two boxes taken into it meanwhile)", all(items.values()), str(items)):
+            return
+        key("alt+4")
+        wait_focus(lambda d: d["id"] == "inventory", 4)
+        shown = wait(lambda: find(f"type=TreeItem;name~={old}") and find(f"type=TreeItem;name~={new}"), 5)
+        run.check("coming back to the inventory, the open folder shows what was taken into it", shown,
+                  "; ".join(label(t) for t in find("type=TreeItem;name~=Access"))[:300])
+        run.check("the selection still on the folder", name in selected_text("id=inventory"), selected_text("id=inventory"))
+
+        # one in place of the other
+        for n in (old, new):
+            inv_search(n, n)
+            m = mark()
+            key("enter")
+            run.expect(f"Enter wears {n}", [f"Wearing {n}"], m, 10)
+            run.check("and it's on", wait(lambda: attached(items[n]), 10), "")
+        if run.check("the first came off as the second went on in its place", wait(lambda: not attached(items[old]), 10), "both on"):
+            run.check("and left Current Outfit too", wait(lambda: old not in inv_items(cof), 75, 1), ", ".join(inv_items(cof)))
+            run.check("the second still in it", new in inv_items(cof), ", ".join(inv_items(cof)))
+
+        # two shirts, marked and worn together
+        source = next((i for i, k in api("LLInventory", "getDirectDescendants", folder_id=clothing).get("items", {}).items()
+                       if "shirt" in (k.get("name") or "").lower() and "under" not in (k.get("name") or "").lower()), None)
+        if source is None:
+            print("     (no shirt in this account's Clothing folder: two shirts worn together not tried)")
+        else:
+            for n in (shirt1, shirt2):
+                api("TesselInventory", "copy", 20, item_id=source, dest_id=folder, name=n)
+            if run.check("(two shirts copied)", wait(lambda: {shirt1, shirt2} <= set(inv_items(folder)), 10), ", ".join(inv_items(folder))):
+                inv_search(f"Access Shirt {nonce}", shirt1)
+                key("space")
+                key("down")
+                m = mark()
+                key("space")
+                run.expect("(both marked)", ["2 marked"], m, 4)
+                key("apps")
+                if run.check("(Wear on their menu)", menu_open("Wear"), "; ".join(menu_names())):
+                    m = mark()
+                    menu_pick("Wear")
+                    run.expect("Wear on the marked wears both", ["Wearing", shirt1, shirt2], m, 15)
+                run.check("both are in Current Outfit", wait(lambda: {shirt1, shirt2} <= set(inv_items(cof)), 10), ", ".join(inv_items(cof)))
+    finally:
+        for n, i in inv_items(folder).items():
+            if n in inv_items(cof):
+                api("TesselAgent", "detach", 20, item_id=i)
+        gone = worn_before - set(inv_items(cof))   # (her own shirt, taken off by the first of the two)
+        for n, i in inv_items(clothing).items():
+            if n in gone:
+                api("TesselAgent", "attach", 20, item_id=i, replace=False)
+        inv_search_off()
+        gated(run, "the folder deleted", "TesselInventory", "delete", 30, ids=[folder], purge=True)
+        back_to_chat()
 
 
 def selected_text(sel):
@@ -16848,6 +17027,48 @@ def seat_restart(run):
         back_to_chat()
 
 
+def border_stop(run):
+    """A throttle train opened by taps of Up in Atelier, over the border by itself, and stopped by Space just inside
+    Atelier East: her taps are still counted there (WalkMode.StopTick; forgotten at nearly every border until 49395326, a
+    stop felt its way down one at a time), its throttle comes back to 0 and never below, and the stop is said. Needs no
+    renderer."""
+    at = border_kart(run, row=6, kart="Border Train", options="throttle 5")
+    if not at:
+        return
+    try:
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        m = mark()
+        for _ in range(8):
+            key("up")
+            time.sleep(0.45)
+        run.expect("(the throttle opened to 40)", ["throttle 40"], m, 6)
+        if not run.check("(the train goes into Atelier East)", walk_said(m, ["Now in Atelier East"], 25), f"not said; at {walk_pos()}"):
+            return
+        taps = api("SojournWalk", "status").get("throttle_taps")
+        run.check("her 8 taps of Up are still counted over the border", taps == 8, f"{taps}")
+        m, t0 = mark(), time.time()
+        key("space")
+        stopped = walk_said(m, ["Stopped."], 14)
+        lines = [e.get("text") or "" for e in said_since(m)]
+        run.check("Space just over the border: Stopping, then Stopped", "Stopping." in lines and stopped, " | ".join(lines))
+        print(f"     (it stopped in {time.time() - t0:.1f} s, at {walk_pos()[0]:.1f})")
+        time.sleep(1.5)
+        tl = [t for t in (e.get("text") or "" for e in said_since(m)) if "throttle" in t]
+        run.check("its throttle back to 0 and never below", tl and tl[-1].endswith("throttle 0") and not any("throttle -" in t for t in tl),
+                  " | ".join(tl) or "no throttle lines")
+        a = walk_pos()[0]
+        time.sleep(1)
+        run.check("and it stands still", abs(walk_pos()[0] - a) < 0.5, f"{a:.1f}, then {walk_pos()[0]:.1f}")
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
+    finally:
+        say_in_app("//stand")
+        time.sleep(2)
+        v("derez Border Train", timeout=15)
+        back_to_chat()
+
+
 TWIN_SCRIPT = """// Access Twin (tools/access.py, a worn copy of what she sits on): says a train's line when its owner says "speak" on 7312
 default
 {
@@ -17674,9 +17895,11 @@ def drive_recording(run):
             waits = [int(w) for *_, f in pts for w in re.findall(r"w(\d+)", f)]
             print("     (the notecard: " + " | ".join(l if not l.startswith("//drive ") else f"{l.split(':')[0]}: {len(pts)} points" for l in cmds)
                   + f"; waits on the way {waits})")
+            # (its standing before //record pause and after resume is a wait of its own: 6 s on a busy PC, 2026-12-21; the 8 s
+            # paused would come on top of that)
             run.check("paused and gone on from there: one //drive line and no //pause, the 8 s paused not a stop on the way",
-                      len(drives) == 1 and not any(c.startswith("//pause") for c in cmds) and all(w < 6 for w in waits),
-                      " | ".join(c[:80] for c in cmds))
+                      len(drives) == 1 and not any(c.startswith("//pause") for c in cmds) and all(w < 8 for w in waits),
+                      f"waits {waits}; " + " | ".join(c[:80] for c in cmds))
 
         drive_faults(run, y, gz)
 

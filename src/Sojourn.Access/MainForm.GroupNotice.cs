@@ -110,9 +110,10 @@ public sealed partial class MainForm
             {
                 if (attached == null) Reader?.Answer("Sending.", keep: false);
                 var r = attached != null ? await ConfirmedFromAsync(form, "TesselGroups", "notice", args) : await _ops.DoAsync("TesselGroups", "notice", args);
-                if (r == null || form.IsDisposed) return;
+                if (r == null) return;
+                // (said with the window closed meanwhile, too: Escape while it sends doesn't stop it)
                 if (PersonOps.Error(r) is { } e) { Reader?.Answer($"Not sent: {e}", keep: false); return; }
-                form.Close();
+                if (!form.IsDisposed) form.Close();
                 // (the grid drops a notice it can't take without a word: its archive says whether it went)
                 Answer(r["archived"]?.GetValue<bool>() == false
                     ? $"Sent the notice to {g.Name}, but its archive doesn't show it yet, so it may not have gone through; the group's Notices lists what's there."

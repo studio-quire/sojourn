@@ -277,12 +277,15 @@ public sealed partial class MainForm
     /// where it went, so she isn't left thinking it's still there (the blind tester's edited HUD).</summary>
     void WatchGoing(PersonOps.Thing t, string where)
     {
+        var region = Host?.Session.Region;
         _ = Task.Run(async () =>
         {
             for (int i = 0; i < 120; i++)
             {
                 await Task.Delay(1000);
-                if (Host?.Session.Region?.PrimById(t.Id) != null) continue;
+                // (she left its region, or was logged out: whether it went can't be seen from here)
+                if (region == null || !ReferenceEquals(Host?.Session.Region, region)) return;
+                if (region.PrimById(t.Id) != null) continue;
                 BeginInvoke(() =>
                 {
                     Answer($"{t.Name} went after all: {where}.");

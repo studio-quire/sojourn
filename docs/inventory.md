@@ -150,7 +150,7 @@ folder within a second or so is reasoning from the viewer's behaviour, not yet s
 
 Firestorm's "Protect folder" (`fsfloaterprotectedfolders.cpp`, per-account `FSProtectedFolders`; checked in
 `get_is_category_removable`, `..._renameable`, `isItemMovable`): a protected folder can't be deleted, moved or renamed
-(its contents can), until unprotected. Kept per account in `inventory.json`. `protected`, `protect {folder_id}`,
+(its contents can), nor a folder holding it deleted, until unprotected. Kept per account in `inventory.json`. `protected`, `protect {folder_id}`,
 `unprotect {folder_id}`. And Firestorm's `LockAOFolders` (on by default): the AO's folder and everything in it can't
 be deleted, moved or renamed by the inventory ops; the AO's own ops change it (`ao_lock_folders` turns the lock off).
 `InventoryOps.Locked` answers for system folders too (they were already refused). The confirmation gate asks

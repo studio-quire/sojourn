@@ -1170,8 +1170,13 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
     extra = [build_describe(kit)] if getattr(kit, "app", None) == "access" else []
     if getattr(kit, "app", None) == "access":
         media = screens   # Sojourn Access opens screens in the person's browser, and has only that
+        # no pointer and nothing drawn there: a tool that waits for them to point left a blind person asked to "point at
+        # the board" (tester-friend-3-20261221T044231-26350d), whatever prompt-access.md says
+        pointers = []
+    else:
+        pointers = [point]
     tools = [look, *extra, capture, animations, nearby, inspect, find_items, wear, take_off, say, message, recent_chat, go, sit, stand, touch, hud, media, search, pay, report,
-             give, buy, remove_objects, dialogs, answer_dialog, ask_choice, point, confirm_text, show, reader, assistant_settings, panel_look, bring_panel, draw_distance, settings,
+             give, buy, remove_objects, dialogs, answer_dialog, ask_choice, *pointers, confirm_text, show, reader, assistant_settings, panel_look, bring_panel, draw_distance, settings,
              *build_more(kit), client_api]
     if with_help:
         tools.append(api_help)

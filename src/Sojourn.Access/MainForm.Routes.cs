@@ -39,6 +39,7 @@ public sealed partial class MainForm
     const string RouteFileName = "route-recording.txt";
     string _routeFile = "";
     string? _routeBefore;   // the route from before (its text), not saved yet
+    long _routeSavingSince; // a save on its way to the inventory, since when (0: none)
     readonly object _routeFileLock = new();
     int _routeFileGen;      // bumped by a delete: a write asked for before it doesn't bring the file back
     long _routeFileAsked, _routeFileWritten;
@@ -150,6 +151,10 @@ public sealed partial class MainForm
         var rest = sp < 0 ? "" : w[(sp + 1)..].Trim();
         string K(string keyWords, string command) => key ? keyWords : command;
         var undo = K("Backspace", "//record undo");
+
+        // (a save takes seconds, more in parts, with nothing said till it's done: Shift+R pressed again saved the route a
+        // second time, and what was recorded meanwhile after P went as the save ended)
+        if (_routeSavingSince != 0 && Environment.TickCount64 - _routeSavingSince < 180_000 && verb != "help") { Answer("Still saving the route: a moment."); return; }
 
         // the route from before, not saved yet: saved or dropped before another starts (the two then never mix)
         if (!rec.On && _routeBefore is { } before)
@@ -329,6 +334,7 @@ public sealed partial class MainForm
         var steps = rec.StepsToSave();
         var lines = RouteRecorder.LinesOf(steps);
         var (left, behind) = rec.StopsLeftOut(steps);
+        _routeSavingSince = Environment.TickCount64;
         try
         {
             var said = await SaveRouteCardAsync(string.Join("\n", lines), lines.Count(Commands.IsCommand), rec.StartRegion, name);
@@ -342,12 +348,14 @@ public sealed partial class MainForm
             if (!wasPaused) rec.Resume();
             Answer($"Couldn't save the route: {ex.Message}. Still recording; Shift+R tries again.");
         }
+        finally { _routeSavingSince = 0; }
     }
 
     /// <summary>The route from before saved, said; failing, said, and it's still kept.</summary>
     async Task SaveRouteFromBeforeAsync(string text, string name)
     {
         var (steps, region) = RouteWords(text);
+        _routeSavingSince = Environment.TickCount64;
         try
         {
             var said = await SaveRouteCardAsync(text, steps, region, name);
@@ -356,6 +364,7 @@ public sealed partial class MainForm
             Answer(said);
         }
         catch (Exception ex) { Answer($"Couldn't save the route from before: {ex.Message}. It's still kept; //record save NAME tries again."); }
+        finally { _routeSavingSince = 0; }
     }
 
     /// <summary>A route as a notecard in Routes (a name taken there already gets a number): the words saying it's saved, with

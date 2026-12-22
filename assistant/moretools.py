@@ -42,6 +42,11 @@ def build_more(kit):
     def is_that(words):
         return (words or "").strip().lower() in THAT
 
+    def nothing_pointed(what):
+        # (Sojourn Access has no pointer to ask for: "that" there is what they last selected in its lists)
+        return ("nothing is selected in their lists: ask which one by name" if kit.app == "access"
+                else f"they aren't pointing at {what}: ask them to point at it (point)")
+
     def is_me(words):
         return not (words or "").strip() or words.strip().lower() in ME
 
@@ -62,7 +67,7 @@ def build_more(kit):
         t = kit.target or {}
         if is_that(w):
             if t.get("kind") == "avatar" or not t.get("id") or t.get("kind") == "ground":
-                raise ApiError("they aren't pointing at an object: ask them to point at it (point)")
+                raise ApiError(nothing_pointed("an object"))
             return [t.get("root_id") or t["id"]]
         r = await call("TesselObjects", "nearby", 10, dist=96.0, limit=120, timeout=3)
         found = sorted(((like(o.get("name", ""), w), o) for o in r.get("objects", [])), key=lambda x: -x[0])
@@ -84,7 +89,7 @@ def build_more(kit):
         if is_that(at):
             p = (kit.target or {}).get("position")
             if not p:
-                raise ApiError("they aren't pointing at anything: leave at out for here, or ask them to point (point)")
+                raise ApiError(nothing_pointed("anything") + ", or leave at out for here")
             return [round(float(p[0]), 1), round(float(p[1]), 1)]
         ids = await things(at)
         r = await call("TesselObjects", "get", 10, ids=ids[:1], timeout=1.5)

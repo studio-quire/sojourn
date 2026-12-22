@@ -24,7 +24,8 @@ namespace Sojourn.Access;
 /// too); each has its own tree, search, Show
 /// and marks; Control+M moves what's marked (or selected) into the folder selected in the other pane, the Applications
 /// key's "Copy to the other pane" copies, and cut and paste work across them; Control+W in the second pane closes it.
-/// The trees don't change under the person: their actions refresh the folders they touched (in both panes), F5 everything.
+/// The trees don't change under the person: their actions refresh the folders they touched (in both panes), coming to the
+/// inventory from elsewhere brings what's open up to date first, and F5 asks the grid for everything.
 ///
 /// A search or Show's list walks the whole inventory, thousands of items in a real one (a fishing game's catch): the
 /// walk runs off the window's thread, the newest asked cancelling the one before, so the window and the screen reader
@@ -142,7 +143,7 @@ public sealed partial class MainForm
             if (tree.GetNodeAt(e.Location) is { } at) tree.SelectedNode = at;
             ShowInventoryMenu(p);
         };
-        tree.BeforeExpand += (_, e) => { if (e.Node != null && e.Node.Tag is InventoryFolder f && !Filled(e.Node)) FillFolder(p, e.Node, f.UUID); };
+        tree.BeforeExpand += (_, e) => { if (e.Node != null && e.Node.Tag is InventoryFolder f && !Filled(e.Node)) FillFolder(p, e.Node, f.UUID, null, opening: true); };
         tree.AfterExpand += (_, e) => { if (p.Mode == "" && e.Node?.Tag is InventoryFolder) p.Open.Add(e.Node.Name); };
         tree.AfterCollapse += (_, e) => { if (p.Mode == "" && e.Node?.Tag is InventoryFolder) p.Open.Remove(e.Node.Name); };
         tree.KeyDown += (_, e) => InventoryKey(p, e);
@@ -172,7 +173,14 @@ public sealed partial class MainForm
 
     void InventoryShown()
     {
-        if (_pane1.ShownOnce) return;
+        if (_pane1.ShownOnce)
+        {
+            // what came while she was elsewhere (something taken, bought, given to her), put in before she's in the tree
+            if (Store?.RootFolder is { } top)
+                foreach (var p in Panes)
+                    if (p.ShownOnce && p.Mode == "" && p.Finding == null) FillFolder(p, null, top.UUID);
+            return;
+        }
         // not loaded yet (just arrived on a busy grid): a line saying so is there to land on, never an empty tree
         if (Store?.RootFolder == null) { if (_pane1.Tree.Nodes.Count == 0) ShowInventory(_pane1, said: false); return; }
         _pane1.ShownOnce = true;
@@ -460,7 +468,9 @@ public sealed partial class MainForm
     /// the tree view's own inserting.</summary>
     void FillFolder(InvPane p, TreeNode? node, UUID folder) => FillFolder(p, node, folder, null);
 
-    void FillFolder(InvPane p, TreeNode? node, UUID folder, (HashSet<UUID> Ids, Dictionary<UUID, string> Points)? wornNow)
+    /// <param name="opening">She's opening it now: a folder whose contents hadn't come from the grid yet opens once they
+    /// do, if she's still on it (Windows doesn't open a node with nothing under it).</param>
+    void FillFolder(InvPane p, TreeNode? node, UUID folder, (HashSet<UUID> Ids, Dictionary<UUID, string> Points)? wornNow, bool opening = false)
     {
         if (Store is not { } store) return;
         var tree = p.Tree;
@@ -474,8 +484,10 @@ public sealed partial class MainForm
                 if (IsDisposed) return;
                 BeginInvoke(() =>
                 {
-                    if (!node.IsExpanded || store.GetContents(folder).Count == 0) { if (!Filled(node)) UiaRelease.Clear(node.Nodes); return; }
+                    if (node.TreeView == null || Store != store || !store.Contains(folder)) return;
+                    if (store.GetContents(folder).Count == 0) { if (!Filled(node)) UiaRelease.Clear(node.Nodes); return; }
                     FillFolder(p, node, folder);
+                    if (opening && !node.IsExpanded && tree.SelectedNode == node) node.Expand();
                 });
             });
         var worn = wornNow ?? Worn();
@@ -1149,9 +1161,15 @@ public sealed partial class MainForm
     {
         var shown = OutfitFolders(p, items);
         var done = new List<string>();
+        // several of a kind worn at once (two shirts, two HUDs for one corner): the first takes the place of what's worn, the
+        // rest go on beside it; each replacing, only the last stayed on, all said as worn. An object never worn yet (as
+        // things just unboxed) doesn't say its point: each of those replaces, or a new pair's right shoe would go on over
+        // the old one
+        var kinds = new HashSet<(AssetType, uint)>();
         foreach (var it in items)
         {
-            var r = await _ops.DoAsync("TesselAgent", "attach", new JsonObject { ["item_id"] = it.UUID.ToString(), ["replace"] = replace });
+            bool first = kinds.Add((it.AssetType, it.Flags & 0xFF)) || it.AssetType == AssetType.Object && (it.Flags & 0xFF) == 0;
+            var r = await _ops.DoAsync("TesselAgent", "attach", new JsonObject { ["item_id"] = it.UUID.ToString(), ["replace"] = replace && first });
             if (PersonOps.Error(r) is { } e) Answer($"Didn't wear {it.Name}: {e}");
             else done.Add(it.Name);
         }
@@ -1194,7 +1212,7 @@ public sealed partial class MainForm
         Answer(PersonOps.Error(r) is { } e ? $"Didn't change: {e}" : append ? $"Added {f.Name}." : $"Wearing {f.Name}.");
         LogOutfitLater(20_000);
         await Task.Delay(1500);
-        RefreshInventory(f.ParentUUID, f.UUID);
+        RefreshInventory(f.ParentUUID, f.UUID, _ops.Session.Inventory.FolderFor(FolderType.CurrentOutfit));
     }
 
     async Task TakeOffFolderAsync(InventoryFolder f)
@@ -1206,7 +1224,7 @@ public sealed partial class MainForm
         Answer(PersonOps.Error(r) is { } e ? $"Didn't take them off: {e}" : $"Took off {Join(items.Select(i => i.Name).ToList())}.");
         LogOutfitLater(20_000);
         await Task.Delay(1500);
-        RefreshInventory(f.UUID);
+        RefreshInventory(f.UUID, _ops.Session.Inventory.FolderFor(FolderType.CurrentOutfit));
     }
 
     static string Join(List<string> names) => names.Count switch
@@ -1279,10 +1297,12 @@ public sealed partial class MainForm
         Answer($"Unboxing {box.Name}.");
         if (await RezOnGroundAsync(box, unboxing: true) is not { } id) return;
         JsonArray items = new();
+        string? unread = null;
         for (int i = 0; i < 6 && items.Count == 0; i++)
         {
             await Task.Delay(i == 0 ? 500 : 1000);
             var r = await _ops.DoAsync("TesselBuild", "contents", new JsonObject { ["id"] = id.ToString(), ["running"] = false });
+            unread = PersonOps.Error(r);
             items = r["items"] as JsonArray ?? new();
         }
         int copied = 0, count = items.Count;
@@ -1310,7 +1330,7 @@ public sealed partial class MainForm
             ? await _ops.DoAsync("TesselBuild", "delete", new JsonObject { ["ids"] = new JsonArray(id.ToString()) })
             : await _ops.DoAsync("TesselBuild", "take", new JsonObject { ["ids"] = new JsonArray(id.ToString()), ["folder_id"] = box.ParentUUID.ToString() });
         var left = PersonOps.Error(away) is { } ae ? $" The box is still out, 2 metres ahead ({ae})." : "";
-        Answer(items.Count == 0 ? $"Nothing inside {box.Name}.{left}"
+        Answer(items.Count == 0 ? unread != null ? $"Couldn't unbox {box.Name}: what's inside it didn't come ({unread}). Try again in a moment.{left}" : $"Nothing inside {box.Name}.{left}"
             : failed != null ? $"Couldn't unbox {box.Name}: {failed}.{left}"
             : $"Unboxed {box.Name}: {copied} of {count} {(count == 1 ? "item" : "items")} into the folder {folderName}, {(into != null ? $"in {into.Name}" : "at the top of your inventory")}.{left}");
         await Task.Delay(1000);
@@ -1444,7 +1464,9 @@ public sealed partial class MainForm
         if (_invClip.Count == 0) { Reader?.Answer("Nothing cut or copied.", keep: false); return; }
         if (FolderAt(p) is not { } folder) return;
         var ids = _invClip.ToList();
-        if (await MoveOrCopyAsync(ids, folder, copy: !_invClipCut) && _invClipCut) _invClip.Clear();
+        bool cut = _invClipCut;
+        // (what she cut or copied while this was still going stays hers to paste)
+        if (await MoveOrCopyAsync(ids, folder, copy: !cut) && cut && _invClipCut && _invClip.SequenceEqual(ids)) _invClip.Clear();
     }
 
     /// <summary>A landmark's About, as the official viewer's landmark panel: the place it points to (its parcel's name,
@@ -1536,7 +1558,12 @@ public sealed partial class MainForm
                 {
                     ["ids"] = new JsonArray(ids.Select(i => (JsonNode)i.ToString()).ToArray()), ["folder_id"] = folder.UUID.ToString(),
                 }) is not { } r) return false;
-            if (PersonOps.Error(r) is { } e) { Answer($"Not moved: {e}"); return false; }
+            if (PersonOps.Error(r) is { } e)
+            {
+                Answer($"Not moved: {e}");
+                if (!AllStill(ids, from)) RefreshInventory(from.Append(folder.UUID).ToArray());
+                return false;
+            }
             Answer($"Moved {(ids.Count == 1 ? Store?.TryGetValue<InventoryBase>(ids[0], out var one) == true ? one.Name : "it" : $"{ids.Count} items")} into {folder.Name}.");
             ok = true;
         }
@@ -1556,6 +1583,11 @@ public sealed partial class MainForm
         RefreshInventory(from.Append(folder.UUID).ToArray());
         return ok;
     }
+
+    /// <summary>Whether they're all where they were: a move or delete of several can fail with some of them gone (its
+    /// refusal says how many went), and the lists then show those where they aren't.</summary>
+    bool AllStill(List<UUID> ids, List<UUID> from) =>
+        ids.Zip(from).All(x => Store?.TryGetValue<InventoryBase>(x.First, out var n) == true && n!.ParentUUID == x.Second);
 
     void Rename(InvPane p)
     {
@@ -1662,11 +1694,17 @@ public sealed partial class MainForm
             if (PersonOps.Error(r) == null) _earcons?.Deleted();
         }
         else if ((r = await ConfirmedAsync("TesselInventory", "delete", args)) == null) return;
-        if (PersonOps.Error(r) is { } e) { Answer($"Not deleted: {e}"); return; }
+        var trash = _ops.Session.Inventory.FolderFor(FolderType.Trash);
+        if (PersonOps.Error(r) is { } e)
+        {
+            Answer($"Not deleted: {e}");
+            if (!AllStill(chosen.Select(c => c.UUID).ToList(), from)) RefreshInventory(from.Append(trash).ToArray());
+            return;
+        }
         var took = worn != null ? " Taken off first." : "";
         Answer(forGood ? $"Deleted {Named(chosen)} for good." : $"Deleted {Named(chosen)} (in the Trash).{took}");
         Unmark(p);
         await Task.Delay(500);
-        RefreshInventory(from.Append(_ops.Session.Inventory.FolderFor(FolderType.Trash)).ToArray());
+        RefreshInventory(from.Append(trash).ToArray());
     }
 }

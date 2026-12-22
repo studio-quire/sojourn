@@ -144,6 +144,7 @@ public sealed partial class MusicStream : IDisposable
         readonly Thread _thread;
         readonly CancellationTokenSource _cts = new();
         Stream? _net;
+        bool _came;   // sound has come on this try
 
         public Connection(MusicStream m, string url)
         {
@@ -158,11 +159,11 @@ public sealed partial class MusicStream : IDisposable
             int backoff = 2;
             while (!_cts.IsCancellationRequested)
             {
-                bool played = false;
+                _came = false;
                 try
                 {
                     _m.SetState("connecting");
-                    played = Play(_url, 0);
+                    Play(_url, 0);
                     if (_cts.IsCancellationRequested) break;
                     _m.SetState("reconnecting");
                 }
@@ -172,7 +173,7 @@ public sealed partial class MusicStream : IDisposable
                     _m._log($"music: {_url}: {e.Message}");
                 }
                 catch { break; }
-                if (played) backoff = 2;
+                if (_came) backoff = 2;   // (a stream that played and then broke off throws, as most do)
                 for (int i = 0; i < backoff * 10 && !_cts.IsCancellationRequested; i++) Thread.Sleep(100);
                 backoff = Math.Min(30, backoff * 2);
             }
@@ -355,7 +356,7 @@ public sealed partial class MusicStream : IDisposable
                 ch = 2;
             }
             fixed (float* p = pcm) AudioNative.sv_music_push(p, pcm.Length / ch, rate, ch);
-            if (!any) { any = true; }
+            any = _came = true;
             int q = AudioNative.sv_music_queued_ms();
             if (q >= 0 && _m.State != "playing") _m.SetState("playing");
             // servers send a burst on connecting; past 8 s ahead, wait for the ring to drain

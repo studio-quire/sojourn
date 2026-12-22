@@ -311,9 +311,9 @@ public sealed partial class OffscreenRenderer : IDisposable
                 }
                 Step();
             }
-            catch (Exception e) when (!_stop)
+            catch (Exception e)
             {
-                Lost(e);
+                if (!_stop) Lost(e);   // (closing: whatever failed is of no more use, and the loop ends)
             }
         }
     }
@@ -797,7 +797,14 @@ public sealed partial class OffscreenRenderer : IDisposable
     {
         _stop = true;
         _wake.Set();
-        if (_thread.IsAlive) _thread.Join(10_000);
+        // a frame can take longer than this to end (the first one, on a busy or slow PC): its renderer is left to it, the
+        // process being about to go. Taken away under it, the driver was called on a device already gone, and the app died
+        // before it could log out or open the login window again (Log out half a minute after logging in, 2026-12-21)
+        if (_thread.IsAlive && !_thread.Join(4_000))
+        {
+            _log("the view out of sight: still in a frame at the end, left to it");
+            return;
+        }
         FailJobs();
         try { _r?.Dispose(); } catch (Exception e) { _log($"the view out of sight: closing: {e.Message}"); }
         _r = null;

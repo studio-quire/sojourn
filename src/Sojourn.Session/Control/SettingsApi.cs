@@ -84,7 +84,9 @@ public sealed class SettingsApi : LeapApi
             });
         });
         // tests only (SOJOURN_TEST_MENU=1): the menu's every section, group and page as it stands, drawn to PNGs
+        // and a row pressed: never outside tests, as a press here is the person's own (confirm_touches, incognito, quit)
         if (Environment.GetEnvironmentVariable("SOJOURN_TEST_MENU") == "1")
+        {
             Op("menuShots", "{dir} -> {files}: (tests) the settings menu drawn, every section, group and page, as the headset's at its size", a =>
             {
                 if (MenuShots is not { } shots) throw new LeapError("this app has no menu");
@@ -101,6 +103,7 @@ public sealed class SettingsApi : LeapApi
                 _changed();
                 return new JsonObject { ["value"] = value };
             });
+        }
     }
 
     /// <summary>(Tests) the app's menu: run on the main thread, it gathers every section's rows and returns what draws

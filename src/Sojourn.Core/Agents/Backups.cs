@@ -597,7 +597,7 @@ public sealed class Backups
             // never temporary: a restored build that deletes itself within a minute would be no restore
             BuildOps.SendFlags(c, sim, p.LocalID, (fl & PrimFlags.Physics) != 0, false, (fl & PrimFlags.Phantom) != 0, (fl & PrimFlags.CastShadows) != 0);
         }
-        if (pd["name"].AsString() is { Length: > 0 } name) o.SetName(sim, p.LocalID, name);
+        if (pd["name"].AsString() is { Length: > 0 } name) _s.SetObjectName(sim, p, name);
         if (pd["description"].AsString() is { Length: > 0 } desc) o.SetDescription(sim, p.LocalID, desc);
         if (pd["sale_info"] is OSDMap sale && SaleFrom(sale["sale_type"].AsString()) is var st && st != SaleType.Not)
             _s.Log.LogDebug("restore: {Name} was for sale ({Type}); left not for sale", pd["name"].AsString(), st);

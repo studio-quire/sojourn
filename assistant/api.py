@@ -33,8 +33,10 @@ class Api:
 
     def cmd(self, pump, op, wait=15, **args):
         """One op; raises ApiError on {error}. `wait`: how long the API gives it (gated ops wait for the person on
-        top of that). An op's own `timeout` argument goes in args."""
-        r = self._req("/cmd", {"pump": pump, "data": {"op": op, **args}, "timeout": wait}, timeout=wait + 140)
+        top of that: two minutes, longer while they read the confirmation's list or answer one before it; giving up here
+        takes the question away). An op's own `timeout` argument goes in args."""
+        person = 600 if wait >= 15 else 140   # (the quick reads, never gated, notice a client that hangs sooner)
+        r = self._req("/cmd", {"pump": pump, "data": {"op": op, **args}, "timeout": wait}, timeout=wait + person)
         if isinstance(r, dict) and r.get("error"):
             raise ApiError(str(r["error"]))
         return r

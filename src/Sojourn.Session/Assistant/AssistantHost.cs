@@ -245,7 +245,11 @@ public sealed class AssistantHost
     // private, what the pointer is on goes as a blind handle (Agents/PrivateMode.cs)
     void Send(JsonObject data) => _s.Events.Log("sojourn", _s.Private.BlindEvent(data));
 
-    JsonNode? TargetJson() => Pointer.TargetJson();
+    JsonNode? TargetJson() => Pointer.TargetJson() ?? Picked?.Invoke();
+
+    /// <summary>For an app with no pointer (Sojourn Access): what the person last picked in its lists, shaped as a pointer's
+    /// target with <c>picked: true</c> and <c>ago_s</c>, or null. Asked on the window's thread as a request goes.</summary>
+    public Func<JsonObject?>? Picked { get; set; }
 
     // --- asked to point (the assistant's point tool): the person points and pulls the trigger, or clicks -------------
 

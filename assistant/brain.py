@@ -189,7 +189,7 @@ class Session:
         self.context = 0          # tokens in its context as of its last model call (what it sent, and what it wrote)
         self.handoff_asked = False  # told (after a tool call) to hand off: it does so in the turn it's on
         self.handing_off = False  # its handoff turn is running: nothing interrupts it
-        self.handoff_task = None  # the handoff after a request: the next request waits for it
+        self.handoff_task = None  # the handoff (or the fresh start) after a request: the next request waits for it (Brain.up)
         self.up_effort = None     # the effort its connection was made with (effort can change since: the setting)
 
     def cache_env(self):
@@ -319,6 +319,7 @@ class Session:
             except Exception:
                 pass
             self.client = None
+        self.memory_seen = None   # whatever comes up next hasn't had the memory index
 
     async def ask(self, message, on_handover=None):
         """Run one request to its end. Returns the reply (text after the last tool call), the tools used, and
@@ -427,6 +428,7 @@ class Brain:
         self.ready = asyncio.Event()
         self.ready.set()
         self.waiting = False
+        self.held = False     # the request in progress waits for a session's handoff or fresh start (up)
         self.started = False
 
     def first(self):
@@ -665,7 +667,7 @@ class Brain:
         self.persona_pending = False
         self.prompts(self.catalog)
         for s in self.sessions.values():
-            if s.client:
+            if s.client or s.lock.locked():   # one just connecting has the old instructions (close waits for it)
                 await s.close()
                 s.lost_upto = self.seq   # its conversation is gone: what came before goes in with the next request
         await asyncio.gather(*(self._bring_up(self.sessions[n]) for n in self.wanted()))
@@ -720,6 +722,21 @@ class Brain:
             await s.ensure()
         except Exception as e:
             self.log(f"{s.name} session didn't come up: {e!r}")
+
+    async def up(self, s):
+        """s ready for its next request, before the request's text is made: that text goes by what s's conversation has
+        (the exchanges, the memory index, a handoff note), so a handoff or fresh start under way ends first, and a
+        session that has to connect again does it here rather than inside ask."""
+        if (t := s.handoff_task) and not t.done():
+            self.held = True
+            try:
+                await asyncio.wait({t})
+            finally:
+                self.held = False
+        await s.settle()
+        await s.ensure()
+        if self.stopping:   # stopped while the session came up: it had nothing to interrupt yet
+            raise asyncio.CancelledError
 
     async def keep_warm(self):
         """Drop a session's context after IDLE_RESET: reconnect the ones in use at once, so the next request doesn't
@@ -831,7 +848,8 @@ class Brain:
         if jobs and (js := self.jobs.summary()):
             shown += f"; jobs: {js}"
         looking = target if target and target.get("looking") else None
-        if looking:
+        picked = target if target and target.get("picked") else None   # (Sojourn Access: selected in its lists)
+        if looking or picked:
             target = None
         if not target:
             pointing = "nothing"
@@ -840,6 +858,13 @@ class Brain:
                 pointing += (f" (in the middle of their view: {looking['kind']} \"{looking.get('name')}\" id={looking.get('id')}"
                              + (f" worn by avatar {looking['worn_by']}" if looking.get("worn_by") else "")
                              + f", {looking.get('distance')} m away)")
+            if picked:
+                ago = picked.get("ago_s") or 0
+                pointing = (f"nothing (no pointer here); selected in their lists {'now' if ago < 5 else f'{ago} s ago'}: "
+                            f"{'person' if picked.get('kind') == 'avatar' else 'object'} \"{picked.get('name')}\" id={picked.get('id')}"
+                            + (f" (part of linkset {picked['root_id']})" if picked.get("root_id") else "")
+                            + (f" worn by avatar {picked['worn_by']}" if picked.get("worn_by") else "")
+                            + (f", {picked['distance']} m away at {picked.get('position')}" if picked.get("distance") is not None else ""))
         elif target.get("kind") == "ground":
             p = target["position"]
             pointing = f"the ground at {p[0]:.0f},{p[1]:.0f},{p[2]:.0f} ({target.get('distance')} m away)"
@@ -915,13 +940,15 @@ class Brain:
             tc = time.time()
             ctx = await (self.private_context(target) if blind else self.context(target))
             rec["context_s"] = round(time.time() - tc, 2)
+            await self.up(first)
             handover = []
             reply, used, info = await first.ask(job(first, ctx), on_handover=handover.append if first.escalate else None)
-            refused = ("refused", "credits", "allowance")   # the provider said no: asking again won't help
+            refused = ("refused", "credits", "allowance", "no_private")   # the provider said no: asking again won't help
             if info["error"] and not reply and not used and not handover and not self.stopping and self.provider.state not in refused:
                 # it ended in an error before doing anything (an API error, say): once more, as the person would
                 self.log(f"{first.name} ended with {info['error']} before acting; asking again")
                 rec["retried"] = info["error"]
+                await self.up(first)
                 reply, used, info = await first.ask(job(first, ctx), on_handover=handover.append if first.escalate else None)
             rec["first_token_s"] = round(tc + rec["context_s"] + info["first_s"] - t0, 2) if info["first_s"] and t0 else None
             rec["turns"] = info["turns"]
@@ -930,6 +957,7 @@ class Brain:
                 rec["handover_s"] = round(time.time() - t0, 2) if t0 else None
                 api.panel(status=f"planning: {handover[0]}", model=last.label)
                 tp = time.time()
+                await self.up(last)
                 reply, used2, info2 = await last.ask(job(last, ctx))
                 rec["planner_first_token_s"] = round(tp + info2["first_s"] - t0, 2) if info2["first_s"] and t0 else None
                 used += used2
@@ -943,7 +971,8 @@ class Brain:
                     self.log(f"{last.name} ended with {info['error']}")
                     reply = "That stopped partway, before I could finish." if used else "That didn't go through. Try again?"
             if self.provider.state in refused and not self.stopping:
-                # a key refused, credits or the month's allowance run out during it: said plainly (Claude Code's own
+                # a key refused, credits or the month's allowance run out during it, or no provider for the model that
+                # keeps to no data collection: said plainly (Claude Code's own
                 # text for it is the API's error, JSON and all)
                 reply = self.provider.how()
         except asyncio.CancelledError:
@@ -969,7 +998,7 @@ class Brain:
             if s.client and s.context >= handoff_at() and not s.handing_off and not private:
                 s.handoff_task = asyncio.create_task(self.handoff(s))   # the next request to it waits for this
             elif s.client and "haiku" in s.model and s.context >= HAIKU_FRESH_AT and not s.handing_off:
-                asyncio.create_task(self.fresh(s))
+                s.handoff_task = asyncio.create_task(self.fresh(s))
         self.refresh_efforts()   # an effort changed during the request
         self.seq += 1
         exchange = {"seq": self.seq, "t": time.time(), "request": request, "reply": reply or "Done.", "by": last.name}
@@ -1144,6 +1173,10 @@ class Brain:
         self.queued = []   # typed while it worked: stopped with it (and never carried into or out of an incognito spell)
         if self.task and not self.task.done() and self.waiting:   # not begun (sessions switching): nothing to interrupt
             self.task.cancel()
+            return
+        if self.task and not self.task.done() and self.held:   # nothing of it has reached the session yet
+            self.task.cancel()
+            await asyncio.wait({self.task})
             return
         if self.task and not self.task.done():
             self.stopping = True

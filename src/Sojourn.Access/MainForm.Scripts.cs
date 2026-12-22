@@ -85,10 +85,11 @@ public sealed partial class MainForm
             if (card != null) return await card.SavedAsync(done);
             var diags = (done["diagnostics"] as JsonArray)?.OfType<JsonObject>().Select(d => d.Int("row", 0) is > 0 and var row
                 ? $"Line {row}, column {d.Int("column", 0)}: {d.Str("message")}" : d.Str("message") ?? "").Where(x => x.Length > 0).ToList() ?? new();
+            if (diags.Count == 0 && done["compiled"]?.GetValue<bool>() == false) return ("Saved, but it didn't compile, and nothing said why.", null, null);
             return ScriptSaved(ScriptErrorLines(diags));
         }, text => Reader?.Answer(text, keep: false), readOnly: !canModify, caretAtEnd: false);
         if (script)
-            editor.UseScriptSwitches(mono: vm != "lsl2", monoShown: vm != "luau", running: got["running"]?.GetValue<bool>() ?? c.Running == true,
+            editor.UseScriptSwitches(mono: vm != "lsl2", monoShown: vm != "luau", running: got["running"]?.GetValue<bool>() ?? c.Running ?? true,   // (the region slow to say: as the list had it; not known at all, a save mustn't stop it)
                 setRunning: want => SetRunningAsync(prim, c, want), reset: () => ResetScriptAsync(prim, c));
         card?.Opened(editor);
         if (Joined(canModify ? null : NoModifyWords(c.Name, card), card?.Said) is { } heldSaid) editor.Shown += (_, _) => Reader?.Answer(heldSaid, keep: false);

@@ -343,7 +343,7 @@ the client sees as `ErrorDeviceLost`. A device loss anywhere in the frame loop e
 - The console says so; the client logs out (6 s at most), stops the assistant, voice, world sound, media helpers and the
   agent API, and starts the same program again with the same arguments, working directory, console and environment,
   `--start` replaced by where the person was (`uri:Region&x&y&z`; kept out of the log while incognito), then exits with
-  code 75. The new run reads `restarted.json` in the base dir and, once in world, says on the assistant's panel that it
+  code 75. Incognito on at the loss is on again as the new run starts (`ResumeIncognito`). The new run reads `restarted.json` in the base dir and, once in world, says on the assistant's panel that it
   restarted after the graphics card was reset. Three losses within ten minutes (`SOJOURN_RESTARTS`) and it stops
   restarting and says so.
 - The loss can't always reach the frame loop: a render-thread failure is thrown on the main thread only at its next

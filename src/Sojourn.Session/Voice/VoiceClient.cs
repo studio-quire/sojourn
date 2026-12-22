@@ -529,6 +529,7 @@ public sealed class VoiceClient : IDisposable
         if (_calling || CallWith != null) EndCall(why == "off" ? "voice chat was turned off" : why);
         _current = Retire(_current);
         _next = Retire(_next);
+        if (_peers.Count > 0) PublishPeers();   // nobody's in voice with you now (whoever was speaking last stayed so)
         SetStatus(why);
     }
 

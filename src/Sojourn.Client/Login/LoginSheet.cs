@@ -239,14 +239,14 @@ public sealed partial class LoginSheet
                 if (!_remember && _selected >= 0 && _accounts[_selected].Remembered)
                 {
                     // switched off: the kept password goes now, not at the next login
-                    _store?.ForgetPassword(_accounts[_selected].Id);
+                    Saved(() => _store?.ForgetPassword(_accounts[_selected].Id));
                     _accounts[_selected] = _accounts[_selected] with { Secret = null };
                     _focus = _pass;
                 }
                 break;
             case Ids.Forget when _selected >= 0:
                 if (!_forgetArmed) { _forgetArmed = true; break; }
-                _store?.Forget(_accounts[_selected].Id);
+                Saved(() => _store?.Forget(_accounts[_selected].Id));
                 _log($"login: forgot an account");
                 LoadAccounts();
                 break;
@@ -312,6 +312,13 @@ public sealed partial class LoginSheet
         _log($"login: logging in on {Grids.Label(account.Grid, account.GridName)}{(_remember ? ", password remembered after it works" : "")}");
     }
 
+    /// <summary>A change to the saved accounts; a file that can't be read or written costs only that change.</summary>
+    void Saved(Action change)
+    {
+        try { change(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log($"login: the saved accounts weren't changed ({e.Message})"); }
+    }
+
     /// <summary>After the first arrival: the account kept for next time (its password only if asked), and kept for a
     /// restart after a lost GPU.</summary>
     void Arrived()
@@ -323,9 +330,9 @@ public sealed partial class LoginSheet
             _ = Task.Run(async () =>
             {
                 var name = await Grids.AskNameAsync(Grids.UriOf(account.Grid));
-                _store.Logged(account with { GridName = name }, c.Hash, c.Remember);
+                Saved(() => _store.Logged(account with { GridName = name }, c.Hash, c.Remember));
             });
-        else _store.Logged(account, c.Hash, c.Remember);
+        else Saved(() => _store.Logged(account, c.Hash, c.Remember));
         DeviceLoss.BeforeRelaunch = () =>
         {
             _store.HandOver(account, Chosen?.Hash ?? c.Hash);

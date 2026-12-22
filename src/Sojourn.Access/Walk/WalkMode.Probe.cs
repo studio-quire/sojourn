@@ -178,7 +178,9 @@ public sealed partial class WalkMode
                 if (_set.WalkSpeed) ByItself(s < 0.3f ? "Stopped." : $"{SpeedWords(s)}.");
             }
         }
-        else if (!b.Sitting && _track.Count > 0) { _track.Clear(); _lastSpeedTold = _settling = _topSinceTold = 0; }
+        // (not in a seated crossing's moment before the region has sent her seat: forgotten there, the same speed was said again
+        // after each border, and a vehicle that stopped just over one wasn't said to have)
+        else if (!b.Sitting && _track.Count > 0 && !SeatInDoubt(b)) { _track.Clear(); _lastSpeedTold = _settling = _topSinceTold = 0; }
     }
 
     /// <summary>Seated: a warning only for what the vehicle is closing on, at about its own speed, met for 0.4 s or more,
@@ -298,13 +300,20 @@ public sealed partial class WalkMode
         return null;
     }
 
-    readonly HashSet<uint> _askedNames = new();
+    readonly Dictionary<(ulong Region, uint Local), long> _askedNames = new();
+    const long AskNamesAgain = 30_000;
 
-    /// <summary>Names aren't sent with objects: asked once for what the rays meet (the part and its object), so the
-    /// next warning can use them.</summary>
+    /// <summary>Names aren't sent with objects: asked for what the rays meet (the part and its object), so the next
+    /// warning can use them; again 30 s on where they still haven't come. (Asked once a session by local id alone, a door
+    /// whose region was slow to answer, or sent again as she came back to it, or with a local id something in another
+    /// region had had, stayed "Wall".)</summary>
     void RequestNames(Sojourn.Core.World.RegionWorld w, Primitive part, Primitive root)
     {
-        if (!_askedNames.Add(part.LocalID)) return;
+        if (part.Properties != null && root.Properties != null) return;   // (known, and it has no name of its own)
+        long now = Environment.TickCount64;
+        if (_askedNames.TryGetValue((w.Handle, part.LocalID), out var at) && now - at < AskNamesAgain) return;
+        if (_askedNames.Count > 4000) _askedNames.Clear();
+        _askedNames[(w.Handle, part.LocalID)] = now;
         Log($"names asked for {part.LocalID} (root {root.LocalID})");
         var both = part.LocalID == root.LocalID ? new[] { root } : new[] { part, root };
         _ = S.Objects.FetchAsync(w, both, TimeSpan.FromSeconds(3), CancellationToken.None);

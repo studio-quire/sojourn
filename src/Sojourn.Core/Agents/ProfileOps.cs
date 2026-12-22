@@ -110,6 +110,8 @@ public sealed class ProfileOps
         c.Self.UpdateProfile(p);
         if (a.Str("want_to") is not null || a.Str("skills") is not null || a.Str("languages") is not null)
         {
+            // (the interests come in a reply of their own, which can be late: sent without them, a change to one clears the rest)
+            if (had is null) (_, had, _) = await ReadAsync(c, c.Self.AgentID, ct);
             // what wasn't given stays, and the check boxes other viewers keep with these words
             var was = had ?? new Avatar.Interests();
             was.WantToText = a.Str("want_to") ?? was.WantToText ?? "";

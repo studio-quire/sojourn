@@ -347,7 +347,7 @@ public sealed class BuildOps
                 });
             else throw new LeapError("flexi: give {softness?, gravity?, drag?, wind?, tension?, force?} or false");
         }
-        if (a.Str("name") is { } name) c.Objects.SetName(sim, p.LocalID, name);
+        if (a.Str("name") is { } name) _s.SetObjectName(sim, p, name);
         if (a.Str("desc") is { } desc) c.Objects.SetDescription(sim, p.LocalID, desc);
         if (a.Str("material") is { } mat)
         {

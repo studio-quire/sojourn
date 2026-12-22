@@ -461,11 +461,15 @@ public static class LandRows
             case "auto_return":
             {
                 if (on == false) return Set(new JsonObject { ["auto_return_minutes"] = 0 });
-                return int.TryParse(Regex.Match(v, @"\d+").Value, out var mins) && mins >= 0
-                    ? Set(new JsonObject { ["auto_return_minutes"] = mins }) : No("Auto return: a number of minutes, or 0 for off.");
+                // (1,440 is a number of minutes, 1,5 hours an hour and a half: read as far as the comma, each was a minute or two)
+                var time = Regex.Match(Regex.Replace(v, @"(?<=\d),(?=\d{3}(?!\d))", "").Replace(',', '.'),
+                    @"(?<n>\d+(?:\.\d+)?)\s*(?:(?<h>(?:hours?|hrs?|h)\b)|(?<d>days?\b))?", RegexOptions.IgnoreCase);
+                double each = time.Groups["d"].Success ? 1440 : time.Groups["h"].Success ? 60 : 1;
+                return double.TryParse(time.Groups["n"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n * each <= 1_000_000
+                    ? Set(new JsonObject { ["auto_return_minutes"] = (int)Math.Ceiling(n * each) }) : No("Auto return: a number of minutes, or 0 for off.");
             }
             case "pass_price":
-                return int.TryParse(Regex.Match(v, @"\d+").Value, out var price) ? Set(new JsonObject { ["pass_price"] = price }) : No("Pass price: a number of L$.");
+                return BuildRows.Price(v) is { } price ? Set(new JsonObject { ["pass_price"] = price }) : No("Pass price: a number of L$.");
             case "pass_hours":
                 return BuildRows.Numbers(v, false) is { Count: 1 } hrs && hrs[0] > 0 ? Set(new JsonObject { ["pass_hours"] = hrs[0] }) : No("Pass hours: a number of hours.");
         }
@@ -481,9 +485,8 @@ public static class LandRows
         if (lower is "no" or "not" or "off" or "none" or "stop") return (true, 0, null, false, null);
         bool objects = Regex.IsMatch(lower, @"\bwith (the )?objects\b");
         var to = Regex.Match(w, @"\bto\s+(?<who>.+?)(?:\s+with (the )?objects)?$", RegexOptions.IgnoreCase);
-        var price = Regex.Match(lower, @"(?:l\$\s*)?(\d+)");
-        if (!price.Success) return (false, 0, null, false, "For sale: a price in L$ (for sale 500, or for sale 0 to NAME), or no.");
-        return (false, int.Parse(price.Groups[1].Value, CultureInfo.InvariantCulture), to.Success ? to.Groups["who"].Value.Trim() : null, objects, null);
+        if (BuildRows.Price(lower) is not { } price) return (false, 0, null, false, "For sale: a price in L$ (for sale 500, or for sale 0 to NAME), or no.");
+        return (false, price, to.Success ? to.Groups["who"].Value.Trim() : null, objects, null);
     }
 
     static int? Choose(string[] names, string v)

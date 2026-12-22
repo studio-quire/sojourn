@@ -193,9 +193,9 @@ public sealed partial class MainForm
             try
             {
                 var r = await ConfirmedFromAsync(form, "TesselGroups", "create", args);
-                if (r == null || form.IsDisposed) return;
+                if (r == null) return;
                 if (PersonOps.Error(r) is { } e) { Reader?.Answer($"Not created: {e}", keep: false); return; }
-                form.Close();
+                if (!form.IsDisposed) form.Close();
                 Answer($"Created the group {words}; you're its owner, and it's in My groups.");
                 await Task.Delay(1500);
                 RefreshFriendsAndGroups(said: false);

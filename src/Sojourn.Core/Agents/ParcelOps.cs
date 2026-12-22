@@ -67,18 +67,36 @@ public sealed partial class ParcelOps
         void Handler(object? _, ParcelPropertiesEventArgs e)
         {
             if (e.Simulator != sim || e.Parcel is not { } p) return;
-            if (local is { } id ? p.LocalID == id : p.AABBMin.X <= pos.X && p.AABBMin.Y <= pos.Y && p.AABBMax.X >= pos.X && p.AABBMax.Y >= pos.Y)
+            if (local is { } id ? p.LocalID == id : Covers(sim, p, pos))
                 tcs.TrySetResult(p);
         }
         c.Parcels.ParcelProperties += Handler;
         try
         {
             if (local is { } id && Point(a) is null && PointIn(sim, id) is null) c.Parcels.RequestParcelProperties(sim, id, 0);
-            else c.Parcels.RequestParcelProperties(sim, pos.Y + 1, pos.X + 1, pos.Y - 1, pos.X - 1, 0, false);
+            else
+            {
+                // inside the 4 m cell the point is in, all one parcel's: asked for a metre either side of a point near a line,
+                // the region can answer with the neighbour's alone, which isn't it (Covers), and nothing came
+                float x = MathF.Floor(pos.X / 4) * 4 + 2, y = MathF.Floor(pos.Y / 4) * 4 + 2;
+                c.Parcels.RequestParcelProperties(sim, y + 1, x + 1, y - 1, x - 1, 0, false);
+            }
             return (sim, await tcs.Task.WaitAsync(TimeSpan.FromSeconds(8), ct));
         }
         catch (TimeoutException) { throw new LeapError("the region didn't describe that parcel"); }
         finally { c.Parcels.ParcelProperties -= Handler; }
+    }
+
+    /// <summary>Whether the point is on the parcel: by its cells, since beside an L-shaped parcel its bounds take in its
+    /// neighbour's land too, and a request near an edge is answered with every parcel it touches (by its bounds where no
+    /// cells came).</summary>
+    static bool Covers(Simulator sim, Parcel p, Vector3 pos)
+    {
+        if (pos.X < p.AABBMin.X || pos.Y < p.AABBMin.Y || pos.X > p.AABBMax.X || pos.Y > p.AABBMax.Y) return false;
+        if (p.Bitmap is not { Length: > 0 } bits) return true;
+        int per = (int)(sim.SizeX / 4);
+        int i = Math.Clamp((int)(pos.Y / 4), 0, per - 1) * per + Math.Clamp((int)(pos.X / 4), 0, per - 1);
+        return i / 8 >= bits.Length || (bits[i / 8] & (1 << (i % 8))) != 0;
     }
 
     /// <summary>The middle of a cell of the parcel, from what the region last said of it (its bitmap: a bit per 4 m
@@ -315,30 +333,29 @@ public sealed partial class ParcelOps
     {
         var c = C;
         // LibreMetaverse raises its reply event only with Settings.Parcel.AlwaysRequestAcl (which asks every parcel's
-        // lists unbidden): so the packet itself
-        var tcs = new TaskCompletionSource<List<ParcelAccessEntry>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // lists unbidden): so the packet itself. A list longer than a packet holds (PerPacket) comes in several, and
+        // ChangeListAsync sends back the whole list it read, so all of them are waited for: the first alone taken for the
+        // list would take everyone past it off the parcel's bans
+        var got = new System.Collections.Concurrent.ConcurrentDictionary<UUID, ParcelAccessEntry>();
+        using var came = new SemaphoreSlim(0);
         void On(object? _, PacketReceivedEventArgs e)
         {
             if (e.Simulator != sim || e.Packet is not ParcelAccessListReplyPacket r || r.Data.LocalID != p.LocalID || (r.Data.Flags & (uint)which) == 0) return;
-            tcs.TrySetResult(r.List.Select(t => new ParcelAccessEntry
-            {
-                AgentID = t.ID, Time = Utils.UnixTimeToDateTime((uint)t.Time), Flags = (AccessList)t.Flags,
-            }).ToList());
+            foreach (var t in r.List)
+                if (t.ID != UUID.Zero)   // (an empty list comes as one blank entry)
+                    got[t.ID] = new ParcelAccessEntry { AgentID = t.ID, Time = Utils.UnixTimeToDateTime((uint)t.Time), Flags = (AccessList)t.Flags };
+            try { came.Release(); } catch (ObjectDisposedException) { }
         }
         c.Network.RegisterCallback(PacketType.ParcelAccessListReply, On);
-        List<ParcelAccessEntry> got;
         try
         {
             c.Parcels.RequestParcelAccessList(sim, p.LocalID, which, 0);
-            got = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(8), ct);
-        }
-        catch (TimeoutException)
-        {
-            throw new LeapError($"the parcel's {(which == AccessList.Ban ? "banned" : "allowed")} list didn't come (only its owner, or a group member with the powers, may see it)");
+            if (!await came.WaitAsync(TimeSpan.FromSeconds(8), ct))
+                throw new LeapError($"the parcel's {(which == AccessList.Ban ? "banned" : "allowed")} list didn't come (only its owner, or a group member with the powers, may see it)");
+            while (await came.WaitAsync(TimeSpan.FromMilliseconds(600), ct)) { }
         }
         finally { c.Network.UnregisterCallback(PacketType.ParcelAccessListReply, On); }
-        // an empty list comes as one blank entry
-        return got.Where(e => e.AgentID != UUID.Zero).ToList();
+        return got.Values.ToList();
     }
 
     static long? Expires(ParcelAccessEntry e)

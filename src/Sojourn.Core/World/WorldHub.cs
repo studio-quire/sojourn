@@ -190,29 +190,39 @@ public sealed class WorldHub
 
     /// <summary>A texture (J2K) by asset id, fetched through any agent on the grid.</summary>
     public async Task<AssetTexture?> TextureAsync(string gridKey, UUID id, CancellationToken ct = default) =>
-        await Shared(gridKey, id, -1, async c => (object?)await c.Assets.RequestImageAsync(id, ImageType.Normal, ct)) as AssetTexture;
+        await Shared(gridKey, id, -1, async (c, t) => (object?)await c.Assets.RequestImageAsync(id, ImageType.Normal, t), ct) as AssetTexture;
 
     /// <summary>A mesh asset by id.</summary>
     public async Task<AssetMesh?> MeshAsync(string gridKey, UUID id, CancellationToken ct = default) =>
-        await Shared(gridKey, id, -2, async c => (object?)await c.Assets.RequestMeshAsync(id, ct)) as AssetMesh;
+        await Shared(gridKey, id, -2, async (c, t) => (object?)await c.Assets.RequestMeshAsync(id, t), ct) as AssetMesh;
 
     /// <summary>Any other asset (sounds, animations, notecards readable without an item, ...).</summary>
     public async Task<Asset?> AssetAsync(string gridKey, UUID id, AssetType type, CancellationToken ct = default) =>
-        await Shared(gridKey, id, (int)type, async c => (object?)await c.Assets.RequestAssetAsync(id, type, true, ct)) as Asset;
+        await Shared(gridKey, id, (int)type, async (c, t) => (object?)await c.Assets.RequestAssetAsync(id, type, true, t), ct) as Asset;
 
-    async Task<object?> Shared(string gridKey, UUID id, int kind, Func<GridClient, Task<object?>> fetch)
+    static readonly TimeSpan SharedAtMost = TimeSpan.FromMinutes(2);
+
+    /// <summary>The download is no one caller's: one that gives up (its token) stops waiting, and the others still get it.
+    /// (On the first caller's token, an outfit's bake put off for the next took the next one's textures with it.)</summary>
+    async Task<object?> Shared(string gridKey, UUID id, int kind, Func<GridClient, CancellationToken, Task<object?>> fetch, CancellationToken ct)
     {
         var key = (gridKey, id, kind);
-        var task = _inflight.GetOrAdd(key, _ => Task.Run(async () =>
-        {
-            try
+        var mine = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var task = _inflight.GetOrAdd(key, mine.Task);
+        if (ReferenceEquals(task, mine.Task))
+            _ = Task.Run(async () =>
             {
-                var c = ClientFor(gridKey);
-                return c is null ? null : await fetch(c);
-            }
-            finally { _inflight.TryRemove(key, out Task<object?>? _); }
-        }));
-        return await task;
+                using var cts = new CancellationTokenSource(SharedAtMost);
+                object? got = null;
+                Exception? failed = null;
+                try { if (ClientFor(gridKey) is { } c) got = await fetch(c, cts.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+                catch (Exception e) { failed = e; }
+                _inflight.TryRemove(key, out _);   // (before it's answered: whoever asks next starts afresh)
+                if (failed is null) mine.TrySetResult(got);
+                else { mine.TrySetException(failed); _ = mine.Task.Exception; }
+            });
+        return await task.WaitAsync(ct).ConfigureAwait(false);
     }
 
     RegionWorld? WorldOf(string gridKey, Simulator? sim) =>

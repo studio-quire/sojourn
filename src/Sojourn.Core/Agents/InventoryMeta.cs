@@ -180,6 +180,8 @@ public sealed class InventoryMeta
     {
         var (status, body) = await GetAsync($"category/{folder}/children?depth=50", ct);
         if (body != null) { Absorb(body); return; }
+        // (nothing read at all: said, not taken for an inventory with no favourites)
+        if (status != 403 && depth == 0) throw new LeapError($"Second Life's inventory service didn't give them just now (HTTP {status})");
         if (status != 403 || depth > 8) { _s.Log.LogDebug("favourites: {Folder} answered {Status}", folder, status); return; }
         // too big for one answer: this folder alone, then each subfolder
         var (_, one) = await GetAsync($"category/{folder}/children?depth=0", ct);

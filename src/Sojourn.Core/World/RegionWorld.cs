@@ -8,6 +8,8 @@ public sealed class PropsMeta
     public DateTime FetchedAt;
     public DateTime RequestedAt;
     public bool Full;
+    /// <summary>The name we last gave it, until its properties come after that (AgentSession.SetObjectName).</summary>
+    public string? Named;
     /// <summary>Creation time (unix seconds) from the raw ObjectProperties (LibreMetaverse truncates the microseconds).</summary>
     public long Created;
 }

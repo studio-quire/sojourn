@@ -87,6 +87,19 @@ public sealed partial class InventoryOps
         return null;
     }
 
+    /// <summary>Why a node can't be deleted (null: it can): as <see cref="Locked"/>, or for what a folder holds, which would
+    /// go with it: a folder the person protected, or the AO's while it's locked.</summary>
+    string? LockedFromDelete(InventoryBase n)
+    {
+        if (Locked(n) is { } why) return why;
+        if (n is not InventoryFolder f) return null;
+        foreach (var id in ProtectedFolders())
+            if (IsUnder(id, f.UUID)) return $"{f.Name} holds {_s.Inventory.Node(id)?.Name ?? "a folder"}, which is protected (SojournInventory unprotect lets it be changed)";
+        if (_s.Ao.Protects(_s.Ao.Folder) && IsUnder(_s.Ao.Folder, f.UUID))
+            return $"{f.Name} holds the AO's folder, locked as Firestorm locks it (the ao_lock_folders setting unlocks it)";
+        return null;
+    }
+
     /// <summary>For the confirmation gate: why TesselInventory's delete, move or rename would refuse these (so the
     /// person isn't asked first), or null.</summary>
     public string? Refusal(string op, JsonObject a)
@@ -98,8 +111,9 @@ public sealed partial class InventoryOps
             "update" when a.Has("name") => (a.Uuid("id") ?? a.Uuid("item_id") ?? a.Uuid("folder_id")) is { } u ? new List<UUID> { u } : new(),
             _ => new List<UUID>(),
         };
+        bool gone = op == "delete" || op == "move" && a.Uuid("folder_id") == _s.Inventory.FolderFor(FolderType.Trash);
         foreach (var id in ids)
-            if (_s.Inventory.Node(id) is { } n && Locked(n) is { } why)
+            if (_s.Inventory.Node(id) is { } n && (gone ? LockedFromDelete(n) : Locked(n)) is { } why)
                 return $"{why}; nothing was " + (op == "delete" ? "deleted" : op == "move" ? "moved" : "renamed");
         if (op == "delete" && WornRefusal(Worn(ids)) is { } worn) return $"{worn}; nothing was deleted";
         return null;
@@ -248,13 +262,14 @@ public sealed partial class InventoryOps
         if (ids.Count == 0) throw new LeapError("need id or ids");
         // every refusal before anything moves, then all sent at once and waited for together (MoveAllAsync)
         var nodes = new List<InventoryBase>();
+        bool binning = dest == _s.Inventory.FolderFor(FolderType.Trash);
         foreach (var id in ids)
         {
             RequireMine(id, "move");
             switch (NodeOf(id))
             {
                 case InventoryFolder f:
-                    if (Locked(f) is { } why) throw new LeapError($"{why}; it stays where it is, and nothing was moved");
+                    if ((binning ? LockedFromDelete(f) : Locked(f)) is { } why) throw new LeapError($"{why}; it stays where it is, and nothing was moved");
                     if (id == dest || IsUnder(dest, id)) throw new LeapError($"can't move {f.Name} into itself; nothing was moved");
                     nodes.Add(f);
                     break;
@@ -356,7 +371,7 @@ public sealed partial class InventoryOps
         foreach (var id in ids)
         {
             RequireMine(id, "delete");
-            if (Locked(NodeOf(id)) is { } why) throw new LeapError($"{why}; it can't be deleted");
+            if (LockedFromDelete(NodeOf(id)) is { } why) throw new LeapError($"{why}; it can't be deleted");
         }
         // worn things as the official viewer has them: body parts refused, other worn items taken off first
         var worn = Worn(ids);
@@ -437,7 +452,7 @@ public sealed partial class InventoryOps
         if (node is InventoryFolder f)
         {
             var into = dest ?? _s.Inventory.FolderFor(FolderType.Root);
-            var (folderId, count) = await CopyFolderAsync(f, into, a.Str("name") ?? f.Name, 0, ct);
+            var (folderId, count) = await CopyFolderAsync(f, into, a.Str("name") ?? f.Name, 0, UUID.Zero, ct);
             return new JsonObject { ["folder_id"] = folderId.ToString(), ["items"] = count };
         }
         var item = (InventoryItem)node;
@@ -460,16 +475,21 @@ public sealed partial class InventoryOps
         return made as InventoryItem ?? throw new LeapError($"the copy of {item.Name} didn't arrive");
     }
 
-    async Task<(UUID, int)> CopyFolderAsync(InventoryFolder src, UUID into, string name, int depth, CancellationToken ct)
+    /// <param name="top">The copy being made, left out where it's met on the way: a folder copied into itself, or into one
+    /// inside it, would copy its own copy again, folder in folder (the viewer's copy_inventory_category skips its root
+    /// copy the same way).</param>
+    async Task<(UUID, int)> CopyFolderAsync(InventoryFolder src, UUID into, string name, int depth, UUID top, CancellationToken ct)
     {
         if (depth > 16) throw new LeapError("folders nested too deep");
         var c = C;
         await _s.Inventory.EnsureLoadedAsync(src.UUID, ct);
         var made = c.Inventory.CreateFolder(into, name);
+        if (depth == 0) top = made;
         var count = 0;
         foreach (var n in c.Inventory.Store!.GetContents(src.UUID).ToList())
         {
-            if (n is InventoryFolder sub) count += (await CopyFolderAsync(sub, made, sub.Name, depth + 1, ct)).Item2;
+            if (n.UUID == top) continue;
+            if (n is InventoryFolder sub) count += (await CopyFolderAsync(sub, made, sub.Name, depth + 1, top, ct)).Item2;
             else if (n is InventoryItem it && (InLibrary(it.UUID) || (it.Permissions.OwnerMask & PermissionMask.Copy) != 0))
             {
                 if (it.AssetType is AssetType.Link or AssetType.LinkFolder) continue;

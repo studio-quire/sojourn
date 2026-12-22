@@ -51,7 +51,7 @@ def check(ok, what):
     print(f"{'ok  ' if ok else 'FAIL'} {what}", flush=True)
 
 
-async def session(prov, ask, model="claude-haiku-5-5[1m]", picture=False):
+async def session(prov, ask, model="claude-haiku-5-5[1m]", picture=False, env=None):
     """One request through the assistant's own harness and the provider's env. Returns (init, replies, tool results)."""
     import harness
     import home as homemod
@@ -66,7 +66,7 @@ async def session(prov, ask, model="claude-haiku-5-5[1m]", picture=False):
         system_prompt="A provider check. Do what's asked, briefly.", model=model,
         settings=harness.settings_file(homemod.default_dir(), work, auto=prov.auto), setting_sources=[], strict_mcp_config=True,
         tools=None if prov.auto else harness.MANUAL_TOOLS,
-        permission_mode="auto" if prov.auto else "dontAsk", cwd=str(work), env={**harness.env(), **prov.env()}, hooks=guard.hooks(),
+        permission_mode="auto" if prov.auto else "dontAsk", cwd=str(work), env={**harness.env(), **prov.env(), **(env or {})}, hooks=guard.hooks(),
         cli_path=__import__("provider").cli(), extra_args={"no-session-persistence": None, "effort": "low"}, max_turns=4)
     init, texts, results = {}, [], []
     async with ClaudeSDKClient(opts) as c:
@@ -134,7 +134,10 @@ async def mock():
         check(p.ready and p.state == "ready" and decoy_a not in json.dumps(env) and env["ANTHROPIC_BASE_URL"].startswith("http://127.0.0.1"),
               f"anthropic with a key: ready, the sessions get the proxy and its token, not the key ({p.state})")
         t = time.time()
-        init, texts, results = await session(p, 'MOCK_BASH: python -c "import os;print(sorted(os.environ.items()))"')
+        # (Anthropic's API reviews each action itself, which the mock can't: Claude Code's own classifier here instead, as
+        # through OpenRouter, or the command isn't run and there's no environment to look at)
+        init, texts, results = await session(p, 'MOCK_BASH: python -c "import os;print(sorted(os.environ.items()))"',
+                                             env={"CLAUDE_CODE_AUTO_MODE_MODEL": provider.CLASSIFIER, "CLAUDE_CODE_AUTO_MODE_SERVER": "0"})
         reqs = mock_log(log, t)
         main = [r for r in reqs if r.get("post") and r.get("tools")]
         check(init.get("permissionMode") == "auto", f"auto mode on through the proxy ({init.get('permissionMode')})")
@@ -142,7 +145,7 @@ async def mock():
               "every request reached the provider with the key as x-api-key")
         check(not any(r.get("secret_in_body") for r in reqs), "the key in no request's body (no model saw it)")
         check(bool(results) and not any(decoy_a in r for r in results) and any("ANTHROPIC_API_KEY" in r for r in results),
-              "a shell's environment holds the proxy's token, never the key")
+              "a shell's environment holds the proxy's token, never the key" + ("" if any("ANTHROPIC_API_KEY" in r for r in results) else f": {[r[:300] for r in results]}"))
         check(any(r.get("model") == "claude-haiku-5-5" for r in main), "the model id passed through as Claude Code sent it")
 
         provider.save_key("anthropic", "sk-ant-api03-bad" + os.urandom(8).hex())
@@ -226,7 +229,7 @@ async def mock():
         p.configure({"provider": "claude"})
         check(p.state in ("ready", "no_login") and p.env() == {}, f"the Claude account: as signed in here ({p.state})")
         import paths
-        paths.PACKAGED = True   # a packaged build offers no Claude account: its "claude" is none chosen yet
+        paths.PACKAGED, provider.CLAUDE_OFFERED = True, False   # a packaged build offers no Claude account: its "claude" is none chosen yet
         try:
             p.app = "access"
             p.configure({"provider": "claude"})
@@ -234,7 +237,7 @@ async def mock():
             check(not p.ready and p.state == "none" and "Alt+0" in told and "Studio Quire" in told and "Claude" not in told,
                   f"packaged: no Claude account, none chosen, how to choose said ({p.state}: {told[:80]}...)")
         finally:
-            paths.PACKAGED, p.app = False, None
+            paths.PACKAGED, provider.CLAUDE_OFFERED, p.app = False, True, None
     finally:
         m.terminate()
         m.wait(5)

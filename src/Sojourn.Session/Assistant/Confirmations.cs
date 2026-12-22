@@ -112,6 +112,11 @@ public sealed partial class Confirmations
     {
         switch (pump, op)
         {
+            case ("TesselBuild", "delete" or "take" or "returnObjects"):
+                // these act on whole linked objects (BuildOps.Roots): a part's id is its object's, so the object is what's
+                // named and owned in the confirmation, not the part ("Delete "Handle"" took the whole door)
+                Rooted(a);
+                break;
             case ("LLNotifications", "respond" or "cancel"):
                 // a short prefix could match a different notification by the time the op runs
                 if (_s.Notify.Resolve(a.Str("uuid")) is { } nid) a["uuid"] = nid.ToString();
@@ -138,6 +143,16 @@ public sealed partial class Confirmations
                         if (_s.Region?.PrimById(id)?.Properties?.Name is { Length: > 0 } pn) _wasNamed.TryAdd(id, pn);
                 break;
         }
+    }
+
+    void Rooted(JsonObject a)
+    {
+        if (_s.Region is not { } w) return;
+        var ids = Ids(a);
+        var roots = ids.Select(id => w.PrimById(id) is { } p ? _s.Objects.RootOf(w, p).ID : id).Distinct().ToList();
+        if (roots.SequenceEqual(ids)) return;
+        a.Remove("id");
+        a["ids"] = new JsonArray(roots.Select(r => (JsonNode)r.ToString()).ToArray());
     }
 
     string? Unaffordable(JsonObject a)
@@ -269,7 +284,8 @@ public sealed partial class Confirmations
     async Task<string?> AskAsync(Kind kind, string pump, string op, JsonObject a,
         Func<string, string, JsonObject, Task<(string Title, string Detail)>>? describe = null, string? note = null)
     {
-        await _one.WaitAsync();
+        var gone = Sojourn.Core.Leap.LeapDispatcher.CallerGone;
+        await _one.WaitAsync(gone);
         try
         {
             var lists = new List<ConfirmList>();
@@ -277,7 +293,10 @@ public sealed partial class Confirmations
             var (title, detail) = describe != null ? await describe(pump, op, a) : await DescribeAsync(kind, pump, op, a);
             if (note is { Length: > 0 }) detail = Join(detail, note);
             var pending = new PendingConfirm { Title = title, Detail = detail, For = a, Lists = lists };
+            gone.ThrowIfCancellationRequested();
             _panel.Update(s => s.Confirm = pending);
+            // whoever asked gave up waiting (the person reading its list a while): confirmed now, nothing would be done
+            using var withdraw = gone.Register(() => pending.Answer.TrySetResult(false));
             bool yes;
             // two minutes from when it came up, or from the person last opening or closing its list (reading it)
             while (true)

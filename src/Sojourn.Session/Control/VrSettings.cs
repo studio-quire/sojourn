@@ -362,10 +362,24 @@ public sealed class VrSettings
     {
         try
         {
-            if (File.Exists(path)) return JsonSerializer.Deserialize<VrSettings>(File.ReadAllText(path), Json) ?? new();
+            if (File.Exists(path)) return Read(File.ReadAllText(path), log);
         }
         catch (Exception e) { log?.Invoke($"settings: {path} unreadable ({e.Message}); using defaults"); }
         return new();
+    }
+
+    /// <summary>The file's settings; one with a value this build can't read (a newer build's, one edited by hand) keeps
+    /// its default and the rest are kept: they'd all be saved over as defaults otherwise.</summary>
+    static VrSettings Read(string text, Action<string>? log)
+    {
+        try { return JsonSerializer.Deserialize<VrSettings>(text, Json) ?? new(); }
+        catch (JsonException) when (System.Text.Json.Nodes.JsonNode.Parse(text) is System.Text.Json.Nodes.JsonObject o)
+        {
+            foreach (var key in o.Select(kv => kv.Key).ToList())
+                try { JsonSerializer.Deserialize<VrSettings>(new System.Text.Json.Nodes.JsonObject { [key] = o[key]?.DeepClone() }, Json); }
+                catch (JsonException) { log?.Invoke($"settings: {key} is something this build doesn't know; its default instead"); o.Remove(key); }
+            return JsonSerializer.Deserialize<VrSettings>(o, Json) ?? new();
+        }
     }
 
     static readonly object SaveLock = new();   // the menu saves on the main thread, the agent API and console off it

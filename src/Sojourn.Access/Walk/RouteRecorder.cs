@@ -98,7 +98,7 @@ public sealed class RouteRecorder
     float _walked;
     Vector3? _doorFrom;
     bool _doorBusy;
-    (ulong Region, Vector3 Pos, long At)? _pausedAt;   // where and when the pause began (none: a wait stands for it, or no pause)
+    (ulong Region, string RegionName, Vector3 Pos, long At)? _pausedAt;   // where and when the pause began (none: a wait stands for it, or no pause)
     DriveSamples? _drive;   // seated: the seat's moves since she sat or went on, a drive if she drove it
     bool _droveThisSit;     // a drive kept since she sat (so standing up writes no ride's wait)
     bool? _keepAs;          // her word for the seat she's on: kept as a drive (true) or a ride (false); null, by who drives it
@@ -171,7 +171,7 @@ public sealed class RouteRecorder
                     moving = new Vector2(b.Vel.X, b.Vel.Y).Length() > 1f;
                 }
             }
-            _pausedAt = (b.Region, b.Pos, Environment.TickCount64);
+            _pausedAt = (b.Region, b.RegionName, b.Pos, Environment.TickCount64);
         }
         Paused = true;
         return (drive, moving);
@@ -187,6 +187,7 @@ public sealed class RouteRecorder
     public (int Wait, string Said) Resume()
     {
         if (!On || !Paused) return (0, "");
+        if (Here() is { } up) StoodWhilePaused(up);
         Paused = false;
         var paused = _pausedAt;
         var held = _heldDrive;
@@ -243,11 +244,28 @@ public sealed class RouteRecorder
         return (0, said);
     }
 
+    /// <summary>Paused seated and standing now: she stood up while it was paused, which no tick saw. The route stands up
+    /// where she paused, before anything is kept for where she is now. (Left to the next tick, the way on from the seat came
+    /// before standing up from it, and standing up over 5 m from the seat read as a ride: a played route sat down, walked on
+    /// and then stood waiting as long as she'd been away.)</summary>
+    void StoodWhilePaused(WalkMode.Body b)
+    {
+        if (!Paused || !_seated || b.Sitting || _steps.Count == 0 || _walk.SeatInDoubt(b)) return;
+        // (no pause of hers to go by, a save called off or a wait asked for since: where the drive was last, else the last
+        // thing kept)
+        long now = Environment.TickCount64;
+        var last = _steps[^1];
+        var (region, name, pos, at) = _pausedAt
+            ?? (_drive is { Raw.Count: > 0 } d ? (d.Last.Region, d.Last.RegionName, d.Last.Pos, now) : (last.Region, last.RegionName, last.Pos, now));
+        StoodUp(b with { Region = region, RegionName = name, Pos = pos }, at);
+    }
+
     /// <summary>A wait in the route where she is (`//pause` lines), the place kept as a point first: the seconds it
     /// waits (whole, an hour at most), or 0 when it can't be. Asked for while paused, it stands for the pause's own wait.</summary>
     public int Wait(double secs)
     {
         if (!On || Here() is not { } b) return 0;
+        StoodWhilePaused(b);
         int s = (int)Math.Clamp(Math.Round(secs), 1, MaxWait);
         if (!b.Sitting) KeepHere(b, "where the route waits");
         AddStep(new Step(Kind.Wait, b.Region, b.RegionName, b.Pos, Secs: s));
@@ -280,6 +298,7 @@ public sealed class RouteRecorder
     public void Note(string text)
     {
         if (!On || Here() is not { } b) return;
+        StoodWhilePaused(b);
         if (!b.Sitting) KeepHere(b, "a note");
         var t = text.Replace("\r", " ").Replace("\n", " ").Trim().TrimStart('/').Trim();
         if (t.Length > 0) AddStep(new Step(Kind.Note, b.Region, b.RegionName, b.Pos, t));
@@ -289,6 +308,7 @@ public sealed class RouteRecorder
     public bool PointHere()
     {
         if (!On || Here() is not { } b || b.Sitting) return false;
+        StoodWhilePaused(b);
         int before = _steps.Count;
         KeepHere(b, "a point you kept");
         return _steps.Count > before;

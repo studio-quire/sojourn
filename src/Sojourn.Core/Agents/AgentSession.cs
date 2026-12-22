@@ -86,10 +86,25 @@ public sealed partial class AgentSession : IAsyncDisposable
         StateDir = host.StateDirFor(config);
         Directory.CreateDirectory(StateDir);
         Log = logs.CreateLogger($"agent.{config.Name}");
-        Events = new EventLog(Path.Combine(StateDir, "events.jsonl")) { Spell = () => Private.Spell, Sees = () => Private.Sees, PrivateKinds = PrivateMode.OwnKinds };
+        Events = new EventLog(Path.Combine(StateDir, "events.jsonl")) { Spell = () => Private.Spell, Sees = () => Private.Sees, PrivateKinds = PrivateMode.OwnKinds, Keeps = KeepsEvent };
         Api = new Leap.LeapDispatcher(this);
         State = new AgentState(this);
         Scripts = new Scripts.ScriptEditor(this);
+    }
+
+    /// <summary>Whether an event goes to events.jsonl (AgentConfig.KeepsWords): nearby chat and objects' IMs with nearby
+    /// chat, IMs and group chat with IMs; the rest (notices quote people, the person's requests theirs) while either is
+    /// kept, and with neither only logins and teleports.</summary>
+    bool KeepsEvent(string kind, JsonNode? data)
+    {
+        if (Config.KeepsWords is not { } keeps) return true;
+        return (kind, (data as JsonObject)?.Str("event")) switch
+        {
+            ("LLChat", _) or ("TesselEvents", "object_im") => keeps("nearby"),
+            ("TesselEvents", "im") => keeps("ims"),
+            ("bridge" or "LLTeleport", _) => true,
+            _ => keeps("nearby") || keeps("ims"),
+        };
     }
 
     /// <summary>Whether the session means to be in world: logging in or back in by itself after a drop. False once the
@@ -146,7 +161,7 @@ public sealed partial class AgentSession : IAsyncDisposable
             try
             {
                 var outcome = await OneLoginAsync(failures > 0);
-                if (outcome == LoginOutcome.Fatal) { _wantOnline = false; failures = 0; continue; }
+                if (outcome == LoginOutcome.Fatal) { failures = 0; continue; }   // (GaveUp: online only if asked again since)
                 if (outcome == LoginOutcome.WasOnline) failures = 0; else failures++;
             }
             catch (Exception ex)
@@ -167,6 +182,15 @@ public sealed partial class AgentSession : IAsyncDisposable
     }
 
     enum LoginOutcome { WasOnline, Failed, Fatal }
+
+    /// <summary>A login that failed for good, before it's told: a login asked for from then on is another one. Given up on
+    /// only once the client had been taken down, seconds later on a slow PC, a corrected password entered meanwhile was
+    /// never tried, the login window saying "Logging in" for good.</summary>
+    void GaveUp(string key, string message)
+    {
+        _wantOnline = false;
+        LoginFailure = (key, message);
+    }
 
     static SemaphoreSlim? _loginGate;
     static SemaphoreSlim LoginGate(HostConfig h) =>
@@ -202,7 +226,7 @@ public sealed partial class AgentSession : IAsyncDisposable
                     var t = await MfaTokenAsync();
                     if (t is null)
                     {
-                        LoginFailure = ("mfa_challenge", "no token given");
+                        GaveUp("mfa_challenge", "no token given");
                         SetStatus(AgentStatus.Failed, "MFA needed: no secret configured and no token given");
                         return LoginOutcome.Fatal;
                     }
@@ -210,7 +234,7 @@ public sealed partial class AgentSession : IAsyncDisposable
                 }
                 else if (!await TermsAsync(key, message))
                 {
-                    LoginFailure = (key, "declined");
+                    GaveUp(key, "declined");
                     SetStatus(AgentStatus.Failed, key == "tos" ? "Terms of Service not accepted" : "critical message not accepted");
                     return LoginOutcome.Fatal;
                 }
@@ -227,15 +251,17 @@ public sealed partial class AgentSession : IAsyncDisposable
                 var key = client.Network.LoginErrorKey;
                 var msg = client.Network.LoginMessage;
                 Log.LogWarning("login failed: {Key} {Msg}", key, msg);
-                LoginFailure = (key ?? "", msg ?? "");
+                // Wrong credentials or account trouble won't fix themselves, but grids also answer "key" while a region
+                // restarts ("Error connecting to the desired location"); so only give up on an account that has never
+                // logged in here. "presence" (already logged in) clears within a minute.
+                bool fatal = LoginCount == 0 && key is "key" or "update" or "tos" or "critical";
+                if (fatal) GaveUp(key ?? "", msg ?? "");
+                else LoginFailure = (key ?? "", msg ?? "");
                 SetStatus(AgentStatus.Failed, $"login failed: {msg} ({key})");
                 Events.Log("bridge", new JsonObject { ["msg"] = "login failed", ["reason"] = key, ["message"] = msg });
                 await DisposeClientAsync(client);
                 _client = null;
-                // Wrong credentials or account trouble won't fix themselves, but grids also answer "key" while a region
-                // restarts ("Error connecting to the desired location"); so only give up on an account that has never
-                // logged in here. "presence" (already logged in) clears within a minute.
-                return LoginCount == 0 && key is "key" or "update" or "tos" or "critical" ? LoginOutcome.Fatal : LoginOutcome.Failed;
+                return fatal ? LoginOutcome.Fatal : LoginOutcome.Failed;
             }
 
             // A login service can answer while its regions are still starting: insist on a real region handshake.
@@ -274,8 +300,11 @@ public sealed partial class AgentSession : IAsyncDisposable
 
             var stop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var reg = _life.Token.Register(() => stop.TrySetResult());
-            var watchdog = WatchdogAsync(client);
-            var which = await Task.WhenAny(disconnected.Task, stop.Task, WaitForLogoutRequestAsync(), watchdog);
+            // (both end with this login: left waiting, each held its GridClient, inventory and all, for the rest of the run)
+            using var over = CancellationTokenSource.CreateLinkedTokenSource(_life.Token);
+            var watchdog = WatchdogAsync(client, over.Token);
+            var which = await Task.WhenAny(disconnected.Task, stop.Task, WaitForLogoutRequestAsync(over.Token), watchdog);
+            over.Cancel();
             if (which == disconnected.Task && _wantOnline)
             {
                 var e = disconnected.Task.Result;
@@ -318,12 +347,12 @@ public sealed partial class AgentSession : IAsyncDisposable
 
     /// <summary>Completes if the session stays out of a region for 30 s (a dead circuit LibreMetaverse didn't notice),
     /// or a failed crossing left it in a region that never took the agent back.</summary>
-    async Task WatchdogAsync(GridClient c)
+    async Task WatchdogAsync(GridClient c, CancellationToken over)
     {
         var badSince = (DateTime?)null;
-        while (!_life.IsCancellationRequested && _client == c)
+        while (!over.IsCancellationRequested && _client == c)
         {
-            try { await Task.Delay(2000, _life.Token); } catch (OperationCanceledException) { return; }
+            try { await Task.Delay(2000, over); } catch (OperationCanceledException) { return; }
             RegionTeardown.Sweep(c);
             // the grid moved the agent on and the new region never took it in: the old one has let go of it, so
             // waiting for the old circuit to drop (and 30 s more) only keeps the person between regions longer
@@ -360,14 +389,14 @@ public sealed partial class AgentSession : IAsyncDisposable
             }
         }
         // the loop ending without trouble (logout) must not look like a watchdog trip
-        await Task.Delay(Timeout.Infinite, _life.Token).ContinueWith(_ => { });
+        await Task.Delay(Timeout.Infinite, over).ContinueWith(_ => { });
     }
 
-    async Task WaitForLogoutRequestAsync()
+    async Task WaitForLogoutRequestAsync(CancellationToken over)
     {
-        while (_wantOnline && !_life.IsCancellationRequested)
+        while (_wantOnline && !over.IsCancellationRequested)
         {
-            try { await Task.Delay(500, _life.Token); } catch (OperationCanceledException) { return; }
+            try { await Task.Delay(500, over); } catch (OperationCanceledException) { return; }
         }
     }
 

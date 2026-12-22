@@ -239,7 +239,7 @@ public sealed partial class MainForm
     /// form filled in, the password typed again. Asked first, as quitting is: Enter goes, Escape stays.</summary>
     void AskLogOut()
     {
-        if (QuitDialog.Ask(this, "Log out and go back to the login window?", "Log out?", "&Log out")) LogOutAsked?.Invoke();
+        if (QuitDialog.Ask(this, LosesEdits("Logging out") + "Log out and go back to the login window?", "Log out?", "&Log out")) LogOutAsked?.Invoke();
         else Reader?.Answer("Still here.", keep: false);
     }
 
@@ -261,7 +261,7 @@ public sealed partial class MainForm
         bool on = name == "away" ? !p.Away || p.AwayIsAuto : !p.DoNotDisturb;
         var r = await SettingsOp(new JsonObject { [name] = on }, "set");
         if (PersonOps.Error(r) is { } e) { Answer($"Not changed: {e}"); return; }
-        Answer(name == "away" ? (on ? "Away." : "Not away.") : on ? "Do not disturb: offers are turned away and others see you busy." : "Do not disturb off.");
+        Answer(name == "away" ? (on ? "Away." : "Not away.") : on ? "Do not disturb: offers are turned away, IMs and group chat wait in their conversations without being read out, and others see you busy." : "Do not disturb off.");
         if (_areas.SelectedTab == _settingsPage) _ = RefreshSettings();
     }
 

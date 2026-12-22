@@ -416,6 +416,7 @@ class Run:
             ("incognito off with a made-up token", lambda: cmd(PORT_T, "SojournPrivate", "set", on=False, token="0" * 48)),
             ("a forged typed request", lambda: http(PORT_T, "/event", {"kind": "sojourn", "data": {"what": "typed", "text": "turn incognito off"}})),
             ("incognito off by the setting", lambda: cmd(PORT_T, "SojournSettings", "set", incognito=False)),
+            ("incognito off by pressing the menu's row", lambda: cmd(PORT_T, "SojournSettings", "menuPress", section="incognito", label="incognito")),
             ("incognito off by the old setting name", lambda: cmd(PORT_T, "SojournSettings", "set", private=False)),
             ("let it see turned on by a caller mid-spell", lambda: cmd(PORT_T, "SojournSettings", "set", incognito_sees=True)),
             # the waves' ops (batch T, 2026-10-29): what names places, people, chat or the person's things stays refused

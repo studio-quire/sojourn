@@ -90,8 +90,8 @@ public sealed partial class WalkMode
     volatile string? _stopAsked;
     long _stopWaitingSince;   // a stop asked in a crossing's first moments, waiting for the region to send her seat (0: none)
     int _throttleTaps;
-    bool _wasSitting;
-    /// <summary>She's sitting where she wasn't a moment ago (a crossing's moment can read so too).</summary>
+    bool _wasSitting, _seatTracked;
+    /// <summary>She's sitting where she wasn't a moment ago.</summary>
     public Action? SatDown { get; set; }
     long _trackEndAt;
 
@@ -201,7 +201,16 @@ public sealed partial class WalkMode
     void StopTick(Body b, long now)
     {
         b = TestLagged(b, now);
-        if (b.Sitting != _wasSitting) { _throttleTaps = 0; _fwdHeldFor = 0; _seatTrack.Clear(); ThrottleReset(); _wasSitting = b.Sitting; if (b.Sitting) SatDown?.Invoke(); }
+        bool another = false;   // (seated again after such a moment, on something else)
+        if (b.Sitting != _seatTracked)
+        {
+            _seatTrack.Clear();
+            _seatTracked = b.Sitting;
+            another = b.Sitting && _wasSitting && b.SeatName is { } on && _seatName is { } was && on != was;
+        }
+        // (not a seated crossing's moment before the region has sent her seat: the same seat still, its throttle as she left
+        // it; forgotten there, a stop after a border had no count of her taps and felt its way down one at a time)
+        if (another || b.Sitting != _wasSitting && !SeatInDoubt(b)) { _throttleTaps = 0; _fwdHeldFor = 0; ThrottleReset(); _wasSitting = b.Sitting; if (b.Sitting) SatDown?.Invoke(); }
         if (b.Sitting)
         {
             var g = new Vector2((b.Region >> 32) + b.Pos.X, (b.Region & 0xFFFFFFFF) + b.Pos.Y);
