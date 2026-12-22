@@ -225,12 +225,8 @@ public sealed class HudApi : LeapApi
             return o;
         }
         var surface = Huds.Surface(h);
-        S.SendGrab(h.Region, h.LocalId, surface);
-        long pressed = Environment.TickCount64;
-        if (press != null) await press.HoldAsync(pressed, 10_000).ConfigureAwait(false);
-        else if (hold > 0) await Task.Delay(TimeSpan.FromSeconds(hold), CancellationToken.None).ConfigureAwait(false);
-        if (press != null || hold > 0) o["held"] = Math.Round((Environment.TickCount64 - pressed) / 1000.0, 1);
-        S.SendDeGrab(h.Region, h.LocalId, surface);
+        double held = await S.ClickAsync(Huds.Point(h), press, hold).ConfigureAwait(false);
+        if (press != null || hold > 0) o["held"] = Math.Round(held, 1);
         if (surface.Face >= 0)
         {
             o["face"] = surface.Face;
@@ -346,13 +342,9 @@ public sealed class HudApi : LeapApi
         var list = new JsonArray();
         if (read != null)
         {
-            // where among the buttons, not on the HUD (a panel's title or a meter can fill its top third): spread across
-            // them, a row or a column of them saying only the way they run
-            float x0 = read.Buttons.Min(b => b.X), x1 = read.Buttons.Max(b => b.X), y0 = read.Buttons.Min(b => b.Y), y1 = read.Buttons.Max(b => b.Y);
-            static float Across(float v, float lo, float hi) => hi - lo > 0.05f ? (v - lo) / (hi - lo) : 0.5f;
-            int i = 0;
-            foreach (var b in read.Buttons)
-                list.Add(new JsonObject { ["n"] = ++i, ["name"] = b.Name, ["where"] = Huds.Where(Across(b.X, x0, x1), Across(b.Y, y0, y1)) });
+            var where = HudButtons.Places(read.Buttons);
+            for (int i = 0; i < read.Buttons.Count; i++)
+                list.Add(new JsonObject { ["n"] = i + 1, ["name"] = read.Buttons[i].Name, ["where"] = where[i] });
             o["read_by"] = read.By;
             o["read_at"] = read.At.ToString("yyyy-MM-dd HH:mm");
         }
@@ -387,8 +379,7 @@ public sealed class HudApi : LeapApi
         var landed = await _screen.WithHudsAsync((now, p) => wanted.Select(x => ButtonPick(hud.Id, x.B)(now, p) != null).ToArray(), Array.Empty<bool>(), ct);
         var kept = wanted.Where((x, i) => i < landed.Length && landed[i]).Select(x => x.B).ToList();
         var dropped = wanted.Where((x, i) => i >= landed.Length || !landed[i]).Select(x => x.Name).ToList();
-        // reading order: rows top to bottom (a row: within half a button's height), left to right in each
-        kept = Rows(kept);
+        kept = HudButtons.InReadingOrder(kept, b => b);
         var key = HudButtons.LookKey(S, root);
         if (kept.Count > 0) _buttons.Save(new HudButtons.Entry(key, NameOf(w, hud.Id), a.Str("by") ?? "the assistant", DateTime.Now, kept));
         return new JsonObject
@@ -396,18 +387,6 @@ public sealed class HudApi : LeapApi
             ["saved"] = kept.Count, ["buttons"] = new JsonArray(kept.Select(b => (JsonNode)b.Name).ToArray()),
             ["dropped"] = new JsonArray(dropped.Select(d => (JsonNode)d).ToArray()), ["look"] = key,
         };
-    }
-
-    static List<HudButtons.Button> Rows(List<HudButtons.Button> list)
-    {
-        var rows = new List<List<HudButtons.Button>>();
-        foreach (var b in list.OrderBy(b => b.Y))
-        {
-            var row = rows.LastOrDefault();
-            if (row != null && MathF.Abs(b.Y - row.Average(x => x.Y)) < Math.Max(0.02f, row.Average(x => x.H) / 2)) row.Add(b);
-            else rows.Add(new() { b });
-        }
-        return rows.SelectMany(r => r.OrderBy(b => b.X)).ToList();
     }
 
     async Task<JsonNode?> ForgetAsync(JsonObject a, CancellationToken ct)

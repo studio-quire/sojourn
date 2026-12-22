@@ -136,6 +136,9 @@ public sealed record FrameRequest
     public required int Width { get; init; }
     public required int Height { get; init; }
     public float DrawDistance { get; init; } = 128f;
+    /// <summary>The near plane in metres (0: the view's own). Further out, it cuts away whatever stands between the camera
+    /// and the subject: a board's picture with a crowd, a rope or a wall in front of it. No sun shadows then.</summary>
+    public float Near { get; init; }
     public IReadOnlyList<EyeSpec> Eyes { get; init; } = Mono;
     public IReadOnlyCollection<UUID>? HideAvatars { get; init; }
     /// <summary>No avatar drawn at all, nor what they wear (a view nobody sees: their bakes, worn meshes and poses aren't
@@ -880,6 +883,7 @@ public sealed partial class FrameRenderer : IDisposable
             v.Near = ViewSetup.HeadsetNear;
             v.LodFov = Sojourn.Render.Geometry.VolumeLod.DefaultFov;
         }
+        if (req.Near > 0) v.Near = req.Near;
         v.Proj = ViewSetup.ReverseZInfinite(v.VFov, _centerAspect, v.Near);
         v.WaterHeight = region.Source.Simulator.WaterHeight;
 
@@ -1031,7 +1035,7 @@ public sealed partial class FrameRenderer : IDisposable
         v.Sky.shadows_on = 0;
         v.Sky.shadow_far = default;
         bool lightUp = v.Sky.sun_up_factor == 1 ? v.Sky.sunlight_color.LengthSquared() > 0 : v.Sky.moonlight_color.LengthSquared() > 0;
-        if (Quality.Shadows && lightUp)
+        if (Quality.Shadows && lightUp && req.Near <= 0)   // (what's cut away casts none either)
         {
             var ext = _extents;
             ext.Clear();

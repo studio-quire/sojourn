@@ -1150,6 +1150,8 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
         # the person and told her it "didn't come through"
         if pump == "SojournDescribe":
             return error("not through client_api: use describe, which shows you the pictures or writes the description")
+        if pump == "SojournButtons":
+            return error("not through client_api: use the buttons tool")
         kit.did(f"{op} ({pump})")
         try:
             return text(await kit.call(pump, op, GATED_TIMEOUT, **(args.get("args") or {})))
@@ -1167,7 +1169,9 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
     from moretools import build_more
     from describe import build_describe
     # describing (SojournDescribe) is Sojourn Access's for now: the VR client has no aimed pictures and keeps look
-    extra = [build_describe(kit)] if getattr(kit, "app", None) == "access" else []
+    # (nor pictures of a thing's own side to read its buttons off)
+    from buttons import build_buttons
+    extra = [build_describe(kit), build_buttons(kit)] if getattr(kit, "app", None) == "access" else []
     if getattr(kit, "app", None) == "access":
         media = screens   # Sojourn Access opens screens in the person's browser, and has only that
         # no pointer and nothing drawn there: a tool that waits for them to point left a blind person asked to "point at

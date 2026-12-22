@@ -273,7 +273,7 @@ public sealed partial class Confirmations
 
     bool AddsScript(JsonObject a) => ItemIds(a).Any(id => Resolved(id) is not { } it || it.AssetType == AssetType.LSLText);
 
-    bool OwnedByMe(UUID? id)
+    internal bool OwnedByMe(UUID? id)
     {
         if (id is not { } oid || _s.Region?.PrimById(oid) is not { } p || _s.Client is not { } c) return false;
         // (the owner when known: OpenSim sets the flag on a friend's they let you edit too)
@@ -319,7 +319,7 @@ public sealed partial class Confirmations
 
     // --- what the person is asked -----------------------------------------------------------------------------------
 
-    const string TouchRisk = "Not yours: if you've ever let it take L$ (a vendor, a rental box, a tip jar), touching it or answering its menu can.";
+    internal const string TouchRisk = "Not yours: if you've ever let it take L$ (a vendor, a rental box, a tip jar), touching it or answering its menu can.";
 
     const string ScriptRisk = "A script acts as you in-world: it can give away or delete what's in that object, the object itself, and anything linked to it later.";
 

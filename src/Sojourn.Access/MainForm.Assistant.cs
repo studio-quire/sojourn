@@ -55,7 +55,7 @@ public sealed partial class MainForm
         var (tag, at) = focused?.FocusedItem?.Tag is { } now ? (now, Environment.TickCount64) : _picked ?? (null, 0);
         long ago = Environment.TickCount64 - at;
         if (tag == null || ago > 600_000 || Host?.Session.Region is not { } w || _ops.Me() is not { } me) return null;
-        // (a HUD's faces and read buttons: the HUD they're on)
+        // (a HUD's faces, and read buttons: what they're on)
         (UUID Id, UUID Root, string Name, bool Person)? t = tag switch
         {
             PersonOps.Person p => (p.Id, p.Id, p.Name, true),
@@ -63,8 +63,8 @@ public sealed partial class MainForm
             Linkset.Part p => (p.Id, p.Root, PartName(p), false),
             FaceItem f => (f.Part.Id, f.Part.Root, PartName(f.Part), false),
             HudFaceItem f => (f.Part.Id, f.Part.Root, PartName(f.Part), false),
-            HudButtonItem b => (b.Hud, b.Hud, b.HudName, false),
-            ReadButtonsItem r => (r.Hud, r.Hud, r.HudName, false),
+            ReadButton b => (b.Thing, b.Thing, b.ThingName, false),
+            ReadButtonsItem r => (r.Thing, r.Thing, r.ThingName, false),
             _ => null,
         };
         if (t is not { } x) return null;

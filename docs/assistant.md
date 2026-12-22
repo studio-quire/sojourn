@@ -454,6 +454,7 @@ TTS speech (Kokoro, several voices) through Sojourn's own capture chain or a hea
 back whole: `docs/assistant-cost.md`), capture (pictures and videos saved for the person), animations (what's
 animating them; stop it), nearby, inspect (with `costs`: land impact and Script Info), find_items, wear, take_off, say, message, recent_chat,
 go, sit, stand, touch, hud (the person's HUDs: pictures, presses by point, part or name, buttons read off a HUD's picture saved by name, the board; `docs/hud.md`),
+buttons (Sojourn Access's: those of a board, a vendor or a panel in the world, read off its picture and pressed by name; `docs/access-app.md` > Buttons of things in the world),
 media (pages and video on faces, the parcel's and offered pages: read, press, type, navigate, play, a picture, up
 close, a face's settings, configure and remove_media; `docs/media.md`), search (> Search), pay, report (> Reporting
 abuse), give, buy, remove_objects, dialogs, answer_dialog, ask_choice, confirm_text (> How it fits together), show

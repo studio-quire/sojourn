@@ -46,7 +46,7 @@ public sealed partial class MainForm
         _partMenu = new ContextMenuStrip { Name = "partMenu", AccessibleName = "Actions" };
         void PartItem(string text, Action<Linkset.Part> act) =>
             _partMenu.Items.Add(new ToolStripMenuItem(text, null, (_, _) => { if (_parts.FocusedItem?.Tag is Linkset.Part p) act(p); }));
-        // (on a HUD's read button or its reading line, Touch is Enter's: press it, read them)
+        // (on a read button or the reading line, Touch is Enter's: press it, read them)
         _partMenu.Items.Add(new ToolStripMenuItem("&Touch", null, (_, _) => PartEnter()));
         // for a press that can't be held (a braille display's Enter, dictation): two seconds
         _partMenu.Items.Add(new ToolStripMenuItem("Touch and h&old", null, (_, _) => PartEnter(holdFor: 2)));
@@ -147,7 +147,7 @@ public sealed partial class MainForm
 
     void PartKey(KeyEventArgs e)
     {
-        if (e.KeyCode == Keys.Enter && !e.Alt && _parts.FocusedItem?.Tag is Linkset.Part or HudButtonItem or ReadButtonsItem) { e.Handled = e.SuppressKeyPress = true; if (TouchKeyDown()) PartEnter(keyHeld: true); }
+        if (e.KeyCode == Keys.Enter && !e.Alt && _parts.FocusedItem?.Tag is Linkset.Part or ReadButton or ReadButtonsItem) { e.Handled = e.SuppressKeyPress = true; if (TouchKeyDown()) PartEnter(keyHeld: true); }
         else if (e.KeyCode == Keys.F5 && _objects.FocusedItem?.Tag is PersonOps.Thing t) { e.Handled = true; _ = RefreshPartsAsync(t, said: true); }
         else if (e.KeyData == (Keys.Alt | Keys.Enter) && _parts.FocusedItem?.Tag is Linkset.Part d) { e.Handled = e.SuppressKeyPress = true; _ = ThingDetailsAsync(d.Id, PartName(d)); }
         else if (e.KeyData == (Keys.Control | Keys.P) && _parts.FocusedItem?.Tag is Linkset.Part pt) { e.Handled = e.SuppressKeyPress = true; PointPart(pt); }
@@ -161,7 +161,7 @@ public sealed partial class MainForm
         switch (_parts.FocusedItem?.Tag)
         {
             case Linkset.Part p: _ = TouchFromListAsync(p, null, keyHeld, holdFor); break;
-            case HudButtonItem b: _ = PressButtonAsync(b, keyHeld, holdFor); break;
+            case ReadButton b: _ = PressButtonAsync(b, keyHeld, holdFor); break;
             case ReadButtonsItem r: ReadButtons(r); break;
         }
     }
@@ -223,8 +223,9 @@ public sealed partial class MainForm
         if (version != _partsVersion || IsDisposed) return;
         if (parts == null) { Fill(_parts, new(), $"{t.Name} isn't here any more."); return; }
         var items = parts.Select(p => (p.Words + PointedPartMark(p.Id), p.Id.ToString(), (object)p)).ToList();
-        // a HUD's buttons read off its picture, and the line that reads them
-        if (t.Hud && OnHud(t.Id)) items.AddRange(await HudButtonItemsAsync(t.Id, t.Name));
+        // the buttons read off the picture of a HUD, or of a thing here that takes touches, and the line that reads them
+        if (t.Hud && OnHud(t.Id)) items.AddRange(await ReadButtonItemsAsync(t.Id, t.Name, hud: true));
+        else if (!worn && parts.Any(p => p.Touch)) items.AddRange(await ReadButtonItemsAsync(t.Id, t.Name, hud: false));
         if (version != _partsVersion || IsDisposed) return;
         Fill(_parts, items, "No parts.");
         if (said) Reader?.Answer(parts.Count == 1 ? "1 part." : $"{parts.Count} parts.", keep: false);
@@ -376,6 +377,7 @@ public sealed partial class MainForm
         string? where = null;
         if (found is null && faceWords == null)
         {
+            if (await TouchReadWordsAsync(w)) return;
             var (pressed, idle) = await TouchHudWordsAsync(w);
             if (pressed) return;
             // further off, as a click reaches whatever's in view: a hunt's snowflakes were gone before the blind tester could

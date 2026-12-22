@@ -30,6 +30,11 @@ public sealed record ShotSpec(string Label, Vector3 Position, Vector3 Forward, f
     /// <summary>A picture on the move (a ride being recorded): taken once the place's settling ends, without waiting for
     /// anyone's or anything's look (by then it's somewhere else).</summary>
     public bool Quick { get; init; }
+    /// <summary>Cuts away everything nearer than this many metres (0: nothing): what stands in front of the subject.</summary>
+    public float Near { get; init; }
+    /// <summary>Draws nothing further than this many metres (0: the person's draw distance): a picture of one thing alone
+    /// is quicker to load and draw without the place behind it.</summary>
+    public float Reach { get; init; }
 }
 
 /// <summary>Something a shot's grid of rays met: a person (what they wear counts as them), an object by its linkset's
@@ -157,7 +162,8 @@ public sealed partial class OffscreenRenderer
         {
             RegionHandle = sim.Handle, Position = spec.Position, Forward = Vector3.Normalize(spec.Forward), Up = spec.Up,
             Width = Math.Clamp(spec.Width, 64, LookMax), Height = Math.Clamp(spec.Height, 64, LookMax),
-            VerticalFov = spec.VerticalFov, DrawDistance = _s.Camera.FarClip, HideAvatars = hide.Count > 0 ? hide : null,
+            VerticalFov = spec.VerticalFov, Near = spec.Near,
+            DrawDistance = spec.Reach > 0 ? MathF.Min(spec.Reach, _s.Camera.FarClip) : _s.Camera.FarClip, HideAvatars = hide.Count > 0 ? hide : null,
             // the viewer's own midday (LLSettingsSky's default), put on at once and taken off by the next frame without it
             LocalSky = relight ? Sojourn.Render.Environment.DefaultSettingsAssets.DefaultSkyMiddayRPId : null,
             CameraLight = relight ? (FlashIntensity, FlashReach * Vector3.Distance(spec.Position, spec.Target ?? spec.Position + spec.Forward * 3)) : null,

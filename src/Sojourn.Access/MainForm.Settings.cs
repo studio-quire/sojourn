@@ -60,6 +60,7 @@ public sealed partial class MainForm
             ("music", "Parcel's music"),
             ("speakers", "Sound output: speakers or headphones (Control+Shift+O)"),
             ("earcon_im", "IM sound"),
+            ("access_im_sound_here", "IM sound in the conversation you're in too"),
             ("earcon_mention", "Mention sound (your name or a keyword)"),
             ("earcon_menu", "Menu sound (a script menu or question)"),
             ("earcon_offer", "Offer sound"),

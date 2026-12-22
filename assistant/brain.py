@@ -38,6 +38,7 @@ from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, ClaudeSDKCli
 from claude_agent_sdk.types import StreamEvent
 
 import build as buildmod
+import buttons as buttonsmod
 import describe as describemod
 import describer
 import harness
@@ -47,7 +48,7 @@ import jobs as jobmod
 import privatetools
 import provider as providermod
 import tools as toolmod
-from api import PICTURE_WAIT, ApiError
+from api import ApiError
 
 HERE = Path(__file__).resolve().parent
 IDLE_RESET = 15 * 60
@@ -102,7 +103,8 @@ def label(model):
 # covers (show, media, ...), left out of its list; and single ops a tool covers (tools.py, moretools.py), so the list
 # holds only what client_api is for and each thing has one way to it
 HIDDEN_PUMPS = {"SojournAssistant", "LLViewerWindow", "SojournShow", "SojournMedia", "SojournCapture", "SojournReport", "SojournSearch",
-                "SojournEnvironment", "SojournVoice", "SojournReader", "SojournRelease", "SojournDescribe"}
+                "SojournEnvironment", "SojournVoice", "SojournReader", "SojournRelease", "SojournDescribe",
+                "SojournButtons"}
 HIDDEN_OPS = {(pump, op) for pump, ops in {
     "SojournLand": "parcel region covenant access allow unallow ban unban freeze buyPass buy set topScripts topColliders "
                    "returnObjects regionDebug terraform holdings",
@@ -1047,10 +1049,9 @@ class Brain:
         then goes to the session as before, which says what's wrong."""
         if not describer.available() or (self.private and not self.private.get("sees")):
             return False
-        api = self.api
         subject, of, detail = key.group(1).strip(), key.group(2), key.group(3)
-        if of == "buttons":
-            return await self.read_buttons_key(request, subject, timing)
+        if of in ("buttons", "thingbuttons"):
+            return await self.read_buttons_key(request, subject, of == "buttons", timing)
         quality = await describemod.quality(self.kit)
         model = describer.MODELS.get(quality, describer.MODELS["economy"])[0]
         self.begin(heard=request, status="describing", working=True, hearing=False, choices=[], prompt=None,
@@ -1094,46 +1095,24 @@ class Brain:
         except OSError:
             pass
 
-    async def read_buttons_key(self, request, hud, timing):
-        """Sojourn Access's reading line in a HUD's parts list ([describe key: subject=HUD, of=buttons]): the HUD's
-        picture (SojournHud look) read in one lean call (describer.read_buttons), what a click would act on saved by name
-        and place for that look of the HUD (SojournHud save_buttons), and said. False where it can't run so (the call
-        failing): the session then does it with its hud tool, as its prompt says."""
-        api, kit = self.api, self.kit
-        quality = await describemod.quality(kit)
+    async def read_buttons_key(self, request, subject, hud, timing):
+        """Sojourn Access's reading line in the parts list of a HUD (of=buttons) or of a thing in the world
+        (of=thingbuttons): its picture read in one lean call, what a click would act on kept by name and place, and said
+        (buttons.py). False where it can't run so (the call failing): the session then does it with its hud or buttons
+        tool, as its prompt says."""
+        quality = await describemod.quality(self.kit)
         model = describer.MODELS.get(quality, describer.MODELS["economy"])[0]
         self.begin(heard=request, status="reading its buttons", working=True, hearing=False, choices=[],
                    prompt=None, model=label(model))
         t0 = timing.get("speech_end") or timing.get("typed")
         try:
-            look = await kit.call("SojournHud", "look", PICTURE_WAIT, hud=hud)
+            got = await buttonsmod.read(self.kit, subject, hud, label(model), quality)
         except ApiError as e:
-            self.lean_reply(request, f"I couldn't see that HUD: {e}.", t0, timing, "hud")
+            self.lean_reply(request, f"I couldn't read {'that HUD' if hud else 'its buttons'}: {e}.", t0, timing, "hud" if hud else "buttons")
             return True
-        name = next((h.get("name") for h in look.get("huds") or [] if h.get("id") == hud), None) or "it"
-        got = await describer.read_buttons(look, quality, log=self.log)
         if got is None:
             return False
-        what = (got.get("what") or "").strip().rstrip(".")
-        what = what[:1].upper() + what[1:]
-        buttons = [{"name": str(b["name"]).strip(), "rect": b["box"]} for b in got["buttons"]]
-        if buttons:
-            try:
-                saved = await kit.call("SojournHud", "save_buttons", 15, hud=hud, picture=look["picture"], buttons=buttons,
-                                       by=label(model))
-                names, dropped = saved.get("buttons") or [], saved.get("dropped") or []
-                reply = (f"{what}. " if what else "") + (
-                    f"{len(names)} button{'' if len(names) == 1 else 's'} on {name}: {', '.join(names)}."
-                    + (f" {len(dropped)} more I saw weren't on it: {', '.join(dropped)}." if dropped else "")
-                    + " They're listed after its parts." if names else f"None of the buttons I saw landed on {name}.")
-            except ApiError as e:
-                reply = f"I read its buttons but couldn't keep them: {e}."
-        else:
-            reply = f"I couldn't make out any buttons on {name}" + (f": {what}." if what else ".")
-        readouts = [str(r.get("text")).strip() for r in got.get("readouts") or [] if isinstance(r, dict) and r.get("text")]
-        if readouts:
-            reply += " It shows: " + "; ".join(readouts[:6]) + "."
-        self.lean_reply(request, reply, t0, timing, "hud")
+        self.lean_reply(request, buttonsmod.reply(got), t0, timing, "hud" if hud else "buttons")
         return True
 
     async def submit(self, request, target, timing):

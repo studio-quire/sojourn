@@ -95,6 +95,19 @@ public sealed partial class AgentSession
         }, sim);
     }
 
+    /// <summary>A click on a surface: pressed, held (as long as <paramref name="press"/>'s key is down, at most 10 s, or
+    /// <paramref name="hold"/> seconds) and let go. The seconds it was held.</summary>
+    public async Task<double> ClickAsync(TouchPoint at, TouchPress? press, double hold)
+    {
+        SendGrab(at.Region, at.LocalId, at.Surface);
+        long pressed = Environment.TickCount64;
+        if (press != null) await press.HoldAsync(pressed, 10_000).ConfigureAwait(false);
+        else if (hold > 0) await Task.Delay(TimeSpan.FromSeconds(hold), CancellationToken.None).ConfigureAwait(false);
+        double held = (Environment.TickCount64 - pressed) / 1000.0;
+        SendDeGrab(at.Region, at.LocalId, at.Surface);
+        return held;
+    }
+
     // a touch held for as long as the person holds a key (Sojourn Access's Enter on a part, as a mouse button held on it):
     // requestTouch and SojournHud.press with until_key_up hold their press as long as the key was down
     volatile TouchPress _touchPress = TouchPress.Over();

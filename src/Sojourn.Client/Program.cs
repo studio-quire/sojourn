@@ -341,7 +341,7 @@ var environment = Sojourn.Client.Control.EnvironmentWiring.Start(session, render
     () => vrSettings.Save(vrSettingsPath, m => log.LogWarning("{Msg}", m)), log);
 hudView.Board = () => headset != null ? hudBoard : null;
 session.Api.Register(new Sojourn.Session.Hud.HudApi(session, hudView,
-    new Sojourn.Session.Hud.HudButtons(Path.Combine(opt.BaseDir, "hud-buttons.json"), m => log.LogInformation("{Msg}", m))));
+    new Sojourn.Session.Hud.HudButtons(Path.Combine(opt.BaseDir, "hud-buttons.json"), () => session.Private.Spell, m => log.LogInformation("{Msg}", m))));
 assistant.Pointer.HudUnder = () => headset == null ? hudView.DesktopUnder : null;
 // web pages and video on faces, parcel media and offered pages (Media/): docs/media.md
 var media = Sojourn.Client.Media.MediaWiring.Start(session, opt, renderer, assistant, vrSettings, worldAudio != null || voiceWiring?.Voice.Available == true, log);

@@ -308,9 +308,13 @@ public sealed partial class RegionScene
         return true;
     }
 
-    /// <summary>Möller-Trumbore, both sides; u and v weigh the second and third corners.</summary>
+    /// <summary>Möller-Trumbore, both sides; u and v weigh the second and third corners. A hair beyond the edges counts:
+    /// a ray along the line two triangles share otherwise misses both by a rounding, and a touch on the middle of a flat
+    /// box, where its front's two meet, went through that front one time in thirty (up to 6e-7 out; a contest board's
+    /// Vote was heard by the board behind it, 2026-12-21).</summary>
     internal static bool Triangle(Vector3 o, Vector3 d, Vector3 a, Vector3 b, Vector3 c, out float t, out float u, out float v)
     {
+        const float hair = 1e-5f;
         t = 0; v = 0;
         var e1 = b - a;
         var e2 = c - a;
@@ -321,10 +325,10 @@ public sealed partial class RegionScene
         float inv = 1 / det;
         var s = o - a;
         u = Vector3.Dot(s, p) * inv;
-        if (u < 0 || u > 1) return false;
+        if (u < -hair || u > 1 + hair) return false;
         var q = Vector3.Cross(s, e1);
         v = Vector3.Dot(d, q) * inv;
-        if (v < 0 || u + v > 1) return false;
+        if (v < -hair || u + v > 1 + hair) return false;
         t = Vector3.Dot(e2, q) * inv;
         return t > 1e-5f;
     }

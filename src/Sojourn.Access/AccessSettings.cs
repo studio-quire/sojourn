@@ -118,6 +118,10 @@ public sealed class AccessSettings
         Save();
     }
 
+    /// <summary>IMs sound in the conversation she's in too, where the words alone are read out otherwise (the blind tester
+    /// gave another person a sound, tried it from their conversation and took it for broken).</summary>
+    public bool ImSoundHere { get; set; }
+
     /// <summary>Frames a second the view out of sight draws between pictures (Session's OffscreenRenderer); 0: only when
     /// a picture, a touch or a collision ray needs one.</summary>
     public double ViewRate { get; set; } = 2;
@@ -602,6 +606,9 @@ public sealed class AccessSettings
             + "stops, it's said once (\"Dancing, from Kestrel's Dance HUD.\"), not at each new dance of a playlist; their own AO, "
             + "and what they wear or sit on that isn't named for dancing, aren't said (Control+Shift+N or //animations says what plays on them)",
             "on, off", () => AnimatedBy, SettingsApi.Switch("access_animated_by", on => { SetAnimatedBy(on); changed(); })));
+        api.Add("access_im_sound_here", new SettingsApi.Setting("access", "Sojourn Access: an IM's sound (the usual one, or the person's "
+            + "own from access_im_sounds) plays in the conversation the person is in too, not only for the others", "on, off", () => ImSoundHere,
+            SettingsApi.Switch("access_im_sound_here", on => { ImSoundHere = on; Save(); changed(); })));
         api.Add("access_walk_history", new SettingsApi.Setting("access", "Sojourn Access: what walk mode says (its keys' answers, a vehicle's "
             + "speed and crossings) written in the nearby chat history too, to read back; its warnings as you go (walking or driving) and turns aren't", "on, off", () => WalkHistory,
             SettingsApi.Switch("access_walk_history", on => { WalkHistory = on; Save(); changed(); })));

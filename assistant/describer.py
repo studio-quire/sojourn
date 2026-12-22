@@ -263,22 +263,26 @@ async def lean(look, intro, detail, before=None, words=None, quality="economy", 
 
 
 
-# Reading a HUD's buttons (docs/access-app.md > HUDs out of sight): most HUDs are one picture with buttons painted on
-# it, which its script tells apart by where it's touched, so they have no parts to name; this names what a click would
-# act on and where, and the client keeps them for that look of the HUD (SojournHud save_buttons).
+# Reading buttons (docs/access-app.md > Parts and faces): most HUDs are one picture with buttons painted on it, which its
+# script tells apart by where it's touched, and most boards, vendors and panels in the world are that or unnamed parts, so
+# there's nothing to name them by; this names what a click would act on and where, and the client keeps them (buttons.py).
+_BUTTONS_NAMES = (
+    "For each give a short name a person would say: its label "
+    "word for word when it has one, in ordinary capitals (BRAKE as \"Brake\"), else what it shows (\"left arrow\", \"red bell icon\"), told "
+    "apart by where it is when two would share a name (\"plus, top row\"). On a map, a spot to click (a dot, a pin, a "
+    "marker) with a place's name written right beside it is named by that place (\"Past Park\"), not by its colour, and "
+    "that label isn't also a readout; a spot with no label of its own goes by its colour and where it is, never by a "
+    "label further off. Give its box on the picture in pixels, "
+    "[x, y, width, height] from the picture's top left, tight around it. "
+)
+
 BUTTONS_SYSTEM = (
     "You read a Second Life HUD for a person who can't see it, so they can press its controls by name with their "
     "keyboard. You're given a picture of one HUD as it shows on their screen (drawn bigger, over a dark grey where "
     "it's see-through), its size in pixels, and what the viewer knows of it (its name, its parts' names and where "
     "named parts are on the picture).\n"
     "List every control a click would act on: buttons, tabs, arrows, icons, toggles, a slider's ends, and any labelled "
-    "region a script would tell apart by where it's touched. For each give a short name a person would say: its label "
-    "word for word when it has one, in ordinary capitals (BRAKE as \"Brake\"), else what it shows (\"left arrow\", \"red bell icon\"), told "
-    "apart by where it is when two would share a name (\"plus, top row\"). On a map, a spot to click (a dot, a pin, a "
-    "marker) with a place's name written right beside it is named by that place (\"Past Park\"), not by its colour, and "
-    "that label isn't also a readout; a spot with no label of its own goes by its colour and where it is, never by a "
-    "label further off. Give its box on the picture in pixels, "
-    "[x, y, width, height] from the picture's top left, tight around it. Text that only shows something (a title, a "
+    "region a script would tell apart by where it's touched. " + _BUTTONS_NAMES + "Text that only shows something (a title, a "
     "speed, a score) isn't a control: give it under readouts with what it says. Check each box against the picture "
     "before answering: its middle must be on the control.\n"
     "Answer with JSON only, no other words: {\"what\": \"what the HUD is for, in a few words, without naming its "
@@ -286,6 +290,26 @@ BUTTONS_SYSTEM = (
     "[{\"name\": \"...\", \"box\": [x, y, w, h]}], \"readouts\": [{\"text\": \"...\", \"box\": [x, y, w, h]}]}. If you "
     "can't make out any controls (it's blank, still loading, or only a display), give an empty buttons list and say so "
     "in what."
+)
+
+THING_BUTTONS_SYSTEM = (
+    "You read a thing in Second Life (a contest board, a vendor, a rental box, a teleport, dance or game panel) for a "
+    "person who can't see it, so they can press its buttons by name with their keyboard. You're given a picture of it "
+    "face-on with what stood in front of it left out, its size in pixels, and what the viewer knows of it: its name, "
+    "description and floating text, and its parts, each with its number (n), its place on the picture (rect), and "
+    "sometimes a name, description or floating text of its own. A part with touch: false takes no clicks; one marked "
+    "unseen doesn't show, but is laid over something that does, to take the click.\n"
+    "List every control a click would act on: buttons, tabs, arrows, icons, choices in a list, and any labelled region "
+    "a script would tell apart by where it's touched. " + _BUTTONS_NAMES + "When it's one of the numbered parts, give that part's "
+    "n too. Text that only shows something (a title, instructions, a name, a score, a price, a countdown) isn't a "
+    "control: give it under readouts with what it says, the ones that tell the person most first; a list of names and "
+    "scores is one readout, each score with its name, even where the names are controls too. A picture or decoration nothing marks as something to press is neither. Check each box "
+    "against the picture before answering: its middle must be on the control.\n"
+    "Answer with JSON only, no other words: {\"what\": \"what the thing is, in under ten words, with nothing about "
+    "its buttons\", \"buttons\": "
+    "[{\"name\": \"...\", \"box\": [x, y, w, h], \"part\": n}], \"readouts\": [{\"text\": \"...\", \"box\": [x, y, w, h]}]}. If "
+    "there's nothing on it to press (it's a chair, a picture, only a display), or it's blank or still loading, give an "
+    "empty buttons list and say what it is in what."
 )
 
 
@@ -300,15 +324,16 @@ def _json_in(text):
         return None
 
 
-async def read_buttons(look, quality="economy", log=print):
-    """A HUD's controls from its picture in one call: {"what", "buttons": [{"name", "box"}], "readouts"}, or None when
-    no call can be made here or it gave nothing usable. look is SojournHud look's answer for one HUD."""
+async def read_buttons(look, quality="economy", log=print, hud=True):
+    """A HUD's or a thing's controls from its picture in one call: {"what", "buttons": [{"name", "box", "part"?}],
+    "readouts"}, or None when no call can be made here or it gave nothing usable. look is SojournHud's or SojournButtons'
+    look's answer for one."""
     if not available():
         return None
     import anthropic
     prov = providermod.current
     model, effort = MODELS.get(quality, MODELS["economy"])
-    facts = {k: v for k, v in look.items() if k in ("huds", "parts", "buttons")}
+    facts = {k: v for k, v in look.items() if k in ("huds", "object", "parts", "buttons", "look")}
     content = [
         {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": look["png"]}},
         {"type": "text", "text": f"The picture is {look.get('width')} by {look.get('height')} pixels. What the viewer "
@@ -318,11 +343,11 @@ async def read_buttons(look, quality="economy", log=print):
     client = anthropic.AsyncAnthropic(base_url=prov.proxy.url, api_key=prov.proxy.token, max_retries=2, timeout=120)
     t0 = time.time()
     try:
-        r = await client.messages.create(model=model, max_tokens=8000, system=BUTTONS_SYSTEM,
+        r = await client.messages.create(model=model, max_tokens=8000, system=BUTTONS_SYSTEM if hud else THING_BUTTONS_SYSTEM,
                                          messages=[{"role": "user", "content": content}], output_config={"effort": effort})
     except (anthropic.APIStatusError, anthropic.APIConnectionError) as e:
         if not QUIET:
-            log(f"describer: reading a HUD's buttons failed ({type(e).__name__})")
+            log(f"describer: reading buttons failed ({type(e).__name__})")
         return None
     finally:
         await client.close()
@@ -331,7 +356,7 @@ async def read_buttons(look, quality="economy", log=print):
     LAST.clear()
     LAST.update({"model": r.model, "usage": usage, "s": round(time.time() - t0, 2), "stop": r.stop_reason})
     if not QUIET:
-        log(f"describer: a HUD's buttons, {r.model} {effort}, {usage.get('input_tokens')} in, "
+        log(f"describer: buttons of a {'HUD' if hud else 'thing'}, {r.model} {effort}, {usage.get('input_tokens')} in, "
             f"{usage.get('output_tokens')} out, {LAST['s']}s")
     got = _json_in(text)
     if not isinstance(got, dict) or not isinstance(got.get("buttons"), list):

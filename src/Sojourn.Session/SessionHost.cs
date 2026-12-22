@@ -371,8 +371,14 @@ public sealed class SessionHost : IAsyncDisposable
         // the person's HUDs (Hud/, OffscreenRenderer.Hud.cs): touched by part, face or a button read off their picture
         Session.FindTouchSurface = Sojourn.Session.Hud.HudTouch.Touches(Session, view, view.FindTouchAsync);
         Session.FindFaceSurface = Sojourn.Session.Hud.HudTouch.Faces(Session, view, view.FindFaceAsync);
-        HudButtons = new Sojourn.Session.Hud.HudButtons(Path.Combine(Options.BaseDir, "hud-buttons.json"), m => rlog.LogInformation("{Msg}", m));
+        HudButtons = new Sojourn.Session.Hud.HudButtons(Path.Combine(Options.BaseDir, "hud-buttons.json"), () => Session.Private.Spell, m => rlog.LogInformation("{Msg}", m));
         Session.Api.Register(new Sojourn.Session.Hud.HudApi(Session, view, HudButtons));
+        // what can be pressed on a thing in the world (Buttons/): the same for a board, a vendor, a panel
+        ThingButtons = new Sojourn.Session.Buttons.ThingButtons(Path.Combine(Options.BaseDir, "thing-buttons.json"), () => Session.Private.Spell,
+            m => rlog.LogInformation("{Msg}", m));
+        var pressing = new Sojourn.Session.Buttons.ButtonsApi(Session, view, ThingButtons);
+        Session.Api.Register(pressing);
+        Assistant.Confirmations.Cases.Add(pressing.Confirmation(Assistant.Confirmations));
         Session.Api.Register(new ViewApi(Session, view));
         view.Start();
         return view;
@@ -380,6 +386,9 @@ public sealed class SessionHost : IAsyncDisposable
 
     /// <summary>Buttons read off the person's HUDs' pictures, kept per look (Hud/HudButtons.cs), with the renderer out of sight.</summary>
     public Sojourn.Session.Hud.HudButtons? HudButtons { get; private set; }
+
+    /// <summary>Buttons read off pictures of things in the world (Buttons/ThingButtons.cs), with the renderer out of sight.</summary>
+    public Sojourn.Session.Buttons.ThingButtons? ThingButtons { get; private set; }
 
     /// <summary>What describing needs (Offscreen/DescribeApi.cs, SojournDescribe): pictures aimed at a subject from the
     /// renderer out of sight, when there is one; textures, profile pictures and the facts without.</summary>

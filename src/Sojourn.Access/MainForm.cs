@@ -217,7 +217,8 @@ public sealed partial class MainForm : Form
         StartRides();
         // sound as a map (M4): a sound per kind of thing arriving, standing in for the viewer's new-IM, alert and call sounds
         _earcons = new Sojourn.Access.Sound.Earcons(_set, _walk, e => _set.IsMuted(SourceOf(e)) || InFriendsBurst(e)
-            || (e.Kind is FeedKind.Im or FeedKind.Group && e.Session != null && e.Session == _focusedSource));
+            || (e.Kind is FeedKind.Im or FeedKind.Group && e.Session != null && e.Session == _focusedSource
+                && !(_set.ImSoundHere && (e.Kind is FeedKind.Im || e.Conference))));
         host.Feed.Joined += e => BeginInvoke(() => _earcons.Arrived(e));
         StartImSounds(host);   // (someone's sound from her inventory: MainForm.ImSounds.cs)
         if (host.Audio is { } audio) { audio.ConversationSound = false; audio.CallSound = false; }

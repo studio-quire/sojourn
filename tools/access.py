@@ -1843,6 +1843,7 @@ def step_list(run, nonce, tester_id, procs):
         ("every part", lambda: parts(run)),
         ("your HUDs", lambda: huds(run, nonce)),
         ("a HUD that's one picture of buttons", lambda: hud_picture(run, nonce)),
+        ("a board's buttons read off its picture", lambda: things_with_buttons(run, nonce)),
         ("gestures", lambda: gestures(run, nonce)),
         ("placing by words", lambda: placing(run, nonce)),
         ("building with her own hands", lambda: building(run, nonce)),
@@ -12660,6 +12661,21 @@ def hud_picture(run, nonce):
             given = [{"name": b, "rect": [rect[0] + rect[2] * u0, rect[1] + rect[3] * v0, rect[2] * (u1 - u0), rect[3] * (v1 - v0)]}
                      for b, (u0, v0, u1, v1) in PANEL_BUTTONS.items()]
             given.append({"name": "Off the edge", "rect": [rect[0] + rect[2] + 40, rect[1], 20, 20]})
+            # first in a spell of incognito that lets it see: there for the spell, never written, gone after it
+            api("SojournSettings", "set", incognito_sees="on")
+            back_to_chat()
+            key("ctrl+shift+i")
+            if run.check("(incognito on, let it see)", wait(lambda: (lambda st: st.get("on") and st.get("sees"))(api("SojournPrivate", "status")), 5), ""):
+                secret = f"Spell Brake {nonce}"
+                api("SojournHud", "save_buttons", hud=hud_id, picture=look["picture"], buttons=[{**given[0], "name": secret}], by="the test")
+                there = [b["name"] for b in api("SojournHud", "buttons", hud=hud_id)["buttons"]]
+                key("ctrl+shift+i")
+                off = wait(lambda: not api("SojournPrivate", "status").get("on"), 5)
+                after = [b["name"] for b in api("SojournHud", "buttons", hud=hud_id)["buttons"]]
+                kept = [f.name for f in (OUT / "app").glob("**/*-buttons.json") if secret in f.read_text(encoding="utf-8", errors="replace")]
+                run.check("a HUD's buttons read in incognito: there meanwhile, gone after it, written nowhere", there == [secret] and off and after == [] and not kept,
+                          f"in it {there}, after {after}, in files {kept}")
+            api("SojournSettings", "set", incognito_sees="off")
             saved = api("SojournHud", "save_buttons", hud=hud_id, picture=look["picture"], buttons=given, by="the test")
             run.check("save_buttons keeps the four, in reading order, and drops one off the panel",
                       saved.get("buttons") == ["Brake", "Horn", "Forward", "Reverse"] and saved.get("dropped") == ["Off the edge"], json.dumps(saved))
@@ -12730,6 +12746,8 @@ def hud_read_by_assistant(run, name, hud_id):
     key("tab")
     wait_focus(lambda d: d["id"] == "parts" or d["type"] == "ListItem", 3)
     key("f5")
+    # (the list from before the reading was forgotten stays till F5's is in)
+    wait(lambda: any(p.startswith("Read its buttons from its picture") for p in list_items("id=parts")), 10)
     if not run.check("(the reading line)", select_in("id=parts", "Read its buttons from its picture"), selected_text("id=parts")):
         return
     m = mark()
@@ -12765,6 +12783,287 @@ def hud_read_by_assistant(run, name, hud_id):
     run.expect("Control+D on its button: describing the HUD", ["Describing your", name], m, 10)
     said = run.expect("the description reads its controls (Brake among them)", ["brake", "reverse"], m, 120)
     print(f"     (described in {time.time() - t0:.1f} s)")
+
+
+# Things in the world with nothing named on them (docs/access-app.md > Parts and faces): a contest board of 25 unnamed parts,
+# its labels cells of one picture (256 x 64, 4 across and 16 down), as (y, z, width, height) on its front in metres from
+# its middle, y to the right as it's looked at; and a teleport panel painted on one face, its places as PANEL_BUTTONS' are.
+BOARD_CELLS = {"BEST IN RED": (0, 0), "NEXT ROUND 8 PM": (1, 0), "Join": (0, 1), "Leave": (1, 1), "Rules": (2, 1), "Prizes": (3, 1), "Vote": (0, 2),
+               **{f"{i}. {n}": (0, 3 + i) for i, n in enumerate(("Marigold Finch", "Tobias Reed", "Juniper Vale", "Odette Lark", "Silas Wren", "Pell Ashby"), 1)},
+               **{f"{s} votes": (1, 4 + i) for i, s in enumerate((12, 9, 7, 7, 4, 1, 31))}}
+BOARD_PARTS = [("BEST IN RED", (0, 0.92, 1.6, 0.26)), ("NEXT ROUND 8 PM", (0, 0.66, 1.3, 0.17)),
+               *((f"{i}. {n}", (-0.42, 0.62 - 0.21 * i, 1.5, 0.17)) for i, n in enumerate(("Marigold Finch", "Tobias Reed", "Juniper Vale", "Odette Lark", "Silas Wren", "Pell Ashby"), 1)),
+               *((f"{s} votes", (0.85, 0.62 - 0.21 * i, 0.7, 0.17)) for i, s in enumerate((12, 9, 7, 7, 4, 1), 1)),
+               ("Join", (-1.05, -0.92, 0.42, 0.16)), ("Leave", (-0.52, -0.92, 0.42, 0.16)), ("Vote", (0, -0.92, 0.42, 0.16)),
+               ("Rules", (0.52, -0.92, 0.42, 0.16)), ("Prizes", (1.05, -0.92, 0.42, 0.16)),
+               (None, (0, 0.78, 2.9, 0.02)), (None, (0, -0.76, 2.9, 0.02)), (None, (-1.47, 0, 0.03, 2.2)), (None, (1.47, 0, 0.03, 2.2)), (None, (0, 1.09, 2.9, 0.02))]
+BOARD_BUTTONS = ("Join", "Leave", "Vote", "Rules", "Prizes")
+PLACES = {"Beach": (0.04, 0.2, 0.48, 0.36), "Ballroom": (0.52, 0.2, 0.96, 0.36), "Skating Rink": (0.04, 0.4, 0.48, 0.56),
+          "Art Gallery": (0.52, 0.4, 0.96, 0.56), "Shops": (0.04, 0.6, 0.48, 0.76), "Sandbox": (0.52, 0.6, 0.96, 0.76), "Take me home": (0.3, 0.82, 0.7, 0.95)}
+BOARD_SCRIPT = ('default { touch_start(integer n) { vector st = llDetectedTouchST(0); llSay(0, "Access Board touched, " + (string)llGetLinkKey(llDetectedLinkNumber(0)) '
+                '+ ", face " + (string)llDetectedTouchFace(0) + ", st " + (string)st.x + " " + (string)st.y); } }')
+
+
+def board_font(size, bold=True):
+    from PIL import ImageFont
+    try:
+        return ImageFont.truetype("arialbd.ttf" if bold else "arial.ttf", size)
+    except OSError:
+        return ImageFont.load_default()
+
+
+def board_pictures(sheet, panel):
+    """The contest board's sheet of labels and the teleport panel's one picture."""
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (1024, 1024), (32, 14, 18))
+    d = ImageDraw.Draw(im)
+    for text, (c, r) in BOARD_CELLS.items():
+        box = (c * 256, r * 64, c * 256 + 255, r * 64 + 63)
+        button = text in BOARD_BUTTONS
+        d.rectangle(box, fill=(150, 20, 34) if button else (32, 14, 18), outline=(230, 200, 150) if button else None, width=4)
+        d.text((c * 256 + (128 if button or r == 0 or c == 1 else 14), r * 64 + 32), text.upper() if button else text, fill=(245, 230, 200),
+               font=board_font(34 if button else 26), anchor="mm" if button or r == 0 or c == 1 else "lm")
+    im.save(sheet)
+    w, h = 1024, 768
+    im = Image.new("RGB", (w, h), (214, 226, 230))
+    d = ImageDraw.Draw(im)
+    d.text((w / 2, h * 0.09), "Harbour Point: where to?", fill=(20, 50, 70), font=board_font(54), anchor="mm")
+    for name, (u0, v0, u1, v1) in PLACES.items():
+        d.rounded_rectangle((u0 * w, v0 * h, u1 * w, v1 * h), 14, fill=(250, 252, 252), outline=(20, 50, 70), width=3)
+        d.text((u0 * w + 24, (v0 + v1) / 2 * h), name, fill=(20, 50, 70), font=board_font(34, bold=False), anchor="lm")
+    im.save(panel)
+
+
+def board_touches(n, secs=10):
+    """The boards' touch reports the visitor heard after its line n: [(part's id, face, s, t)]."""
+    def look():
+        lines = v(f"heard 50 since {n}")
+        got = [re.search(r"Access Board touched, ([0-9a-f-]{36}), face (-?\d+), st ([\d.\-]+) ([\d.\-]+)", json.loads(l)["msg"])
+               for l in ([] if lines == "none" else lines.splitlines())]
+        return [(g[1], int(g[2]), float(g[3]), float(g[4])) for g in got if g] or None
+    return wait(look, secs, 0.5) or []
+
+
+def things_with_buttons(run, nonce):
+    """Buttons read off the picture of a thing in the world: a contest board of 25 unnamed parts with a wall and the visitor
+    standing in front of it, and a teleport panel painted on the one face of it that's turned away from her. SojournButtons
+    look draws each at its writing with nothing in the way; buttons saved for it are listed after its parts and Enter
+    presses each on its own part, or its own spot of the face, by the scripts' words; a score changing leaves them as
+    they are, and a button's own picture changing says it may have changed; //touch finds one by name; a press by a program on
+    the visitor's box asks first, naming the button. With ACCESS_RELAY the assistant reads both off their pictures, every
+    button it names pressed where it's painted, and joins the contest when asked in words."""
+    if VIEWLESS:
+        return
+    sheet, painted = OUT / "board-sheet.png", OUT / "board-panel.png"
+    board_pictures(sheet, painted)
+    tex = {}
+    for what, path in (("board", sheet), ("panel", painted)):
+        up = gated(run, f"the {what}'s picture uploaded", "TesselAgent", "upload", 120, path=str(path), name=f"Access {what} picture {nonce}")
+        if not up:
+            return
+        tex[what] = up.get("asset_id") or up.get("item_id")
+    script = api("TesselInventory", "createScript", 60, name=f"Access Board script {nonce}", text=BOARD_SCRIPT)
+    x, y, z, _ = tester_where()
+    made, board_name, panel_name = [], f"Best in Red {nonce}", f"Harbour Panel {nonce}"
+
+    def make(**args):
+        made.append(api("TesselBuild", "create", 20, shape="box", **args)["id"])
+        return made[-1]
+
+    def cell(text):
+        c, r = BOARD_CELLS[text]
+        return {"repeats": [0.25, 0.0625], "tex_offset": [(c + 0.5) / 4 - 0.5, 0.5 - (r + 0.5) / 16]}
+
+    blank = "5748decc-f629-461c-9a36-a35a221fe21f"
+    try:
+        # its front toward her: x is depth, and her left as she faces it (east) is +y
+        bx, bz = x + 4, z + 1.4
+        board = make(pos=[bx, y, bz], scale=[0.1, 3, 2.26], name=board_name, texture=blank, color=[0.2, 0.05, 0.07])
+        ids = {}
+        for text, (across, up_, wide, high) in BOARD_PARTS:
+            look = {"texture": tex["board"], **cell(text)} if text else {"texture": blank, "color": [0.9, 0.75, 0.5]}
+            part = make(pos=[bx - 0.06, y - across, bz + up_], scale=[0.03, wide, high], **look)
+            if text:
+                ids[text] = part
+        api("TesselBuild", "link", 40, ids=[board, *made[1:]])
+        wall = make(pos=[bx - 0.7, y, bz], scale=[0.1, 3.4, 2.6], name=f"Access Screen {nonce}", texture=blank, color=[0.1, 0.9, 0.1])
+        # the panel beyond her other side, its picture on the face away from her alone
+        panel = make(pos=[x - 4, y, bz], scale=[0.06, 2, 1.5], name=panel_name, texture=blank)
+        api("TesselBuild", "modify", 20, id=panel, face=4, texture=tex["panel"])
+        for what, id_ in (("board", board), ("panel", panel)):
+            if not gated(run, f"the {what}'s script put in", "TesselBuild", "addToContents", id=id_, item_id=script["item_id"]):
+                return
+        visitor_tp(bx - 1.4, y, z, region=REGION)
+        time.sleep(2)
+
+        def picture(what, id_):
+            import base64
+            import io
+            from PIL import Image
+            t0 = time.time()
+            look = api("SojournButtons", "look", 90, id=id_)
+            (OUT / f"{what}-look.png").write_bytes(base64.b64decode(look["png"]))
+            im = Image.open(io.BytesIO(base64.b64decode(look["png"]))).convert("RGB")
+            green = sum(1 for p in im.resize((160, 120)).getdata() if p[1] > 1.6 * max(p[0], p[2]) and p[1] > 60)
+            print(f"     ({what}: {look['width']}x{look['height']} in {time.time() - t0:.1f} s, {len(look['parts'])} parts: local/access-test/{what}-look.png)")
+            return look, green
+
+        look, green = picture("board", board)
+        shown = {p["n"]: p for p in look["parts"]}
+        run.check("the board's picture: the wall and the visitor in front of it aren't in it, its 25 parts placed on it",
+                  green == 0 and len(shown) == 25, f"{green} green, {len(shown)} parts")
+        # which numbered part is which: where each is on the picture, against where it was made (the board fills it across)
+        w, h = look["width"], look["height"]
+        per = w / 1.05 / 3
+
+        def at(text):
+            across, up_, wide, high = dict(BOARD_PARTS)[text]
+            return [w / 2 + (across - wide / 2) * per, h / 2 - (up_ + high / 2) * per, wide * per, high * per]
+
+        off = max(min(max(abs(a - b) for a, b in zip(p["rect"], at(t))) for p in shown.values()) for t in BOARD_CELLS if t in dict(BOARD_PARTS))
+        run.check("each part's place on the picture is where it is on the board (within 12 pixels)", off < 12, f"worst {off:.1f} px of {w}")
+        saved = api("SojournButtons", "save_buttons", 30, id=board, picture=look["picture"], by="the test",
+                    buttons=[{"name": b, "rect": at(b)} for b in BOARD_BUTTONS] + [{"name": "Nowhere", "rect": [w - 2, 1, 1, 1]}])
+        run.check("save_buttons keeps the five in order, and drops one off the board", saved["buttons"] == list(BOARD_BUTTONS) and saved["dropped"] == ["Nowhere"], json.dumps(saved))
+
+        def to_parts(name, want):
+            back_to_chat()
+            key("alt+7")
+            wait_focus(lambda d: d["id"] == "objects" or d["type"] == "ListItem", 4)
+            if not select_in("id=objects", name):
+                run.check(f"({name} selected)", False, selected_text("id=objects"))
+                return []
+            key("tab")
+            wait_focus(lambda d: d["id"] == "parts" or d["type"] == "ListItem", 3)
+            key("f5")
+            return wait(lambda: (lambda ps: ps if any(want in p for p in ps) else None)(list_items("id=parts")), 15) or list_items("id=parts")
+
+        def press(button, words=None):
+            """Down to a button and Enter: the touches its script says."""
+            if not select_in("id=parts", f"{button}, button"):
+                run.check(f"({button} selected)", False, selected_text("id=parts"))
+                return []
+            n, m = visitor_n(), mark()
+            key("enter")
+            run.expect(f"Enter on {button} presses it", words or [f"Pressed {button}."], m, 10)
+            return board_touches(n)
+
+        def on_part(button, got):
+            return bool(got) and got[0][0] == ids[button] and abs(got[0][2] - 0.5) < 0.1 and abs(got[0][3] - 0.5) < 0.2
+
+        parts = to_parts(board_name, "button 1 of 5")
+        run.check("its parts, then its buttons by name, then the line to read them again",
+                  "Join, button 1 of 5, at the left" in parts and "Prizes, button 5 of 5, at the right" in parts and parts[-1].startswith("Read its buttons again"),
+                  " | ".join(parts[-7:]))
+        for b in ("Join", "Prizes"):
+            got = press(b)
+            run.check(f"({b}'s own part heard it, in its middle)", on_part(b, got), f"{got}; {b} is {ids[b]}")
+        if select_in("id=parts", "Vote, button"):
+            n, m = visitor_n(), mark()
+            u("keydown focus | 13")
+            time.sleep(1.5)
+            u("keyup focus | 13")
+            run.expect("Enter held on Vote holds the press, saying how long", ["Pressed Vote, held 1."], m, 12)
+            got = board_touches(n)
+            run.check("(Vote's own part heard it)", on_part("Vote", got), f"{got}; Vote is {ids['Vote']}")
+
+        # a vote comes in, then Join's own picture becomes another
+        api("TesselBuild", "modify", 20, id=ids["12 votes"], **cell("31 votes"))
+        time.sleep(1.5)
+        parts = to_parts(board_name, "button 1 of 5")
+        run.check("a score changed: the buttons are as they were", sum(", button " in p for p in parts) == 5 and not any("may have changed" in p for p in parts), " | ".join(parts[-7:]))
+        api("TesselBuild", "modify", 20, id=ids["Join"], **cell("Vote"))
+        time.sleep(1.5)
+        parts = to_parts(board_name, "may have changed")
+        run.check("Join's own picture changed: Join alone may have changed", [p for p in parts if "may have changed" in p]
+                  == ["Join, button 1 of 5, at the left, may have changed since it was read"], " | ".join(parts[-7:]))
+        press("Join", ["Pressed Join. It may have changed since its buttons were read."])
+        api("TesselBuild", "modify", 20, id=ids["Join"], **cell("Join"))
+        back_to_chat()
+        n, m = visitor_n(), mark()
+        say_in_app("//touch leave")
+        run.expect("//touch leave presses the button read on the board", [f"Pressed Leave on {board_name}."], m, 15)
+        run.check("(Leave's own part heard it)", on_part("Leave", board_touches(n)), "")
+
+        # the panel painted on the face turned from her
+        look, _ = picture("panel", panel)
+        w, h = look["width"], look["height"]
+        across, down = w / 1.05, w / 1.05 * 0.75
+
+        def spot(place):
+            u0, v0, u1, v1 = PLACES[place]
+            return [w / 2 + (u0 - 0.5) * across, h / 2 + (v0 - 0.5) * down, (u1 - u0) * across, (v1 - v0) * down]
+
+        def on_place(place, got):
+            u0, v0, u1, v1 = PLACES[place]
+            return bool(got) and got[0][1] == 4 and u0 <= got[0][2] <= u1 and 1 - v1 <= got[0][3] <= 1 - v0
+
+        api("SojournButtons", "save_buttons", 30, id=panel, picture=look["picture"], by="the test", buttons=[{"name": p, "rect": spot(p)} for p in PLACES])
+        parts = to_parts(panel_name, "button 1 of 7")
+        for place in ("Ballroom", "Take me home"):
+            got = press(place)
+            run.check(f"({place}: the painted face, where it's painted)", on_place(place, got), f"{got}; {PLACES[place]}")
+
+        # someone else's: a program's press (the assistant's) asks her first, by the button's name
+        theirs = re.search(r" id ([0-9a-f-]{36})", v(f"facebox Access Vendor {nonce} {x:.1f} {y + 3:.1f} {z:.1f}", timeout=60))
+        if run.check("(the visitor's box is out)", theirs, ""):
+            wait(lambda: any(o["id"] == theirs[1] for o in api("TesselObjects", "nearby", dist=20).get("objects", [])), 10)
+            look = api("SojournButtons", "look", 90, id=theirs[1])
+            api("SojournButtons", "save_buttons", 30, id=theirs[1], picture=look["picture"], by="the test",
+                buttons=[{"name": "Buy now", "rect": [look["width"] * 0.6, look["height"] * 0.2, look["width"] * 0.2, look["height"] * 0.1]}])
+            n, m = visitor_n(), mark()
+            gated(run, "a press on the visitor's box", "SojournButtons", "press", id=theirs[1], button="buy")
+            run.check("it was asked first, by the button's name", any(f"Press Buy now on Access Vendor {nonce}" in (e.get("text") or "") for e in said_since(m)),
+                      " | ".join(e.get("text") or "" for e in said_since(m))[:400])
+            run.heard_by_visitor("(and its script heard it, off its middle)", lambda d: "Access Vendor" in d["msg"] and "touched face" in d["msg"], n, 10, "touched face")
+
+        if RELAY:
+            read_by_assistant(run, board, board_name, panel, panel_name, to_parts, press, on_part, on_place)
+    finally:
+        back_to_chat()
+        try:
+            v(f"derez Access Vendor {nonce}", timeout=20)
+        except ToolError:
+            pass
+        if made:
+            gated(run, "the boards deleted", "TesselBuild", "delete", ids=[i for i in (made[0], *made[len(BOARD_PARTS) + 1:]) if i])
+
+
+def read_by_assistant(run, board, board_name, panel, panel_name, to_parts, press, on_part, on_place):
+    """ACCESS_RELAY: both boards read from her parts list by a real model, every button pressed; and "join" asked in words."""
+    for id_, name, wanted, right in ((board, board_name, BOARD_BUTTONS, on_part), (panel, panel_name, tuple(PLACES), on_place)):
+        parts = to_parts(name, "Read its buttons")
+        if not run.check(f"({name}: the reading line)", select_in("id=parts", "Read its buttons"), selected_text("id=parts")):
+            return
+        m, t0 = mark(), time.time()
+        key("enter")
+        run.expect("Enter on it: reading its buttons", [f"Reading the buttons on {name}."], m, 10)
+        said = run.expect("the assistant says what it read", ["buttons on", name, "listed after its parts"], m, 150)
+        print(f"     (read in {time.time() - t0:.1f} s: {said['text'] if said else '-'})", flush=True)
+        r = api("SojournButtons", "buttons", 15, id=id_)
+        names = [b["name"] for b in r["buttons"]]
+        # (it may take the entrants' rows for choices too, as they are on some boards)
+        run.check("every button by its label", {b.lower() for b in wanted} <= {n.lower() for n in names} and r["read_by"] != "the test",
+                  f"{names} by {r.get('read_by')}")
+        run.check("the focus on the first of them", wait(lambda: selected_text("id=parts").startswith(f"{names[0]}, button 1 of"), 8) if names else False, selected_text("id=parts"))
+        for b in wanted:
+            mine = next((n for n in names if n.lower() == b.lower()), None)
+            if mine:
+                got = press(mine)
+                run.check(f"(the assistant's {mine} lands on it)", right(b, got), str(got))
+    # in words, with the board the one she last selected
+    to_parts(board_name, "button 1 of")
+    n, m = visitor_n(), mark()
+    key("alt+9")
+    wait_focus(lambda d: d["id"] == "assistantInput", 5)
+    u("set id=assistantInput |")
+    type_text("Join the contest for me on that board.", "id=assistantInput")
+    key("enter", target="id=assistantInput")
+    got = board_touches(n, 120)
+    run.check("asked to join the contest, the assistant presses Join", on_part("Join", got), str(got))
+    wait(lambda: any(len(e.get("text") or "") > 20 and "Asked" not in e["text"] for e in said_since(m)), 60)
+    time.sleep(3)
+    print("     (it said: " + " | ".join(e.get("text") or "" for e in said_since(m))[-500:] + ")", flush=True)
 
 
 def placing(run, nonce):
@@ -14463,6 +14762,27 @@ def own_im_sound(run, tester_id):
     key("s")
     wait_focus(lambda d: d["id"] == "soundList" or d["type"] == "ListItem", 5)
     run.check("the list opens on the one in use", "harp, in use" in selection("id=soundList"), selection("id=soundList"))
+    # chosen from there, it says where it plays; in that conversation it's quiet, until the setting has it play there too
+    # (the blind tester tried another person's from their conversation and took it for broken)
+    m = mark()
+    key("enter")
+    run.expect("chosen from the conversation, it says it doesn't play in it, and what changes that",
+               [f"IMs from {VNAME}: harp.", "anywhere but in this conversation", "IM sound in the conversation you're in too"], m, 5)
+    wait_focus(lambda d: d["id"] == "convInput", 3)
+    for on in (False, True):
+        setting("access_im_sound_here", on)
+        words = f"in it with the setting {'on' if on else 'off'}"
+        t0, m = time.time(), mark()
+        v(f"im {tester_id} {words}")
+        run.expect(f"(read out {words})", [words], m, 10)
+        c = cue_after(t0, ("ImHarp",), 2)
+        run.check(f"an IM in the conversation you're in, the setting {'on: the harp plays' if on else 'off: no sound'}", bool(c) == on,
+                  json.dumps(cues_since(t0)))
+    setting("access_im_sound_here", False)
+    key("apps")
+    menu_open(f"IM sound for {VNAME}...")
+    key("s")
+    wait_focus(lambda d: d["id"] == "soundList" or d["type"] == "ListItem", 5)
     t0 = time.time()
     key("home")
     c = cue_after(t0, ("EarIm",), 3)

@@ -209,6 +209,9 @@ public sealed partial class MainForm
             line += $" It's {Seconds(shaped.Seconds)} long, so its first {InventorySounds.MaxSeconds:0.#} seconds play.";
         if (sound != null && _set.EarconLevel(group ? "group" : "im") <= 0)
             line += group ? " Group chat sounds are off: Alt+0, Sounds, Group chat sound, turns them on." : " IM sounds are off: Alt+0, Sounds, IM sound, turns them on.";
+        // chosen from their conversation, where it's most likely tried next and stays quiet
+        else if (sound != null && !group && !_set.ImSoundHere && _areas.SelectedTab == _conversationsPage && _conversations.SelectedTab?.Tag is Conversation { Group: false } cv && cv.Other == id)
+            line += " It plays while you're anywhere but in this conversation; Alt+0, Sounds, IM sound in the conversation you're in too, has it play here as well.";
         Answer(line);
     }
 

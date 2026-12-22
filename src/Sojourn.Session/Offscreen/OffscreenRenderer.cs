@@ -272,6 +272,26 @@ public sealed partial class OffscreenRenderer : IDisposable
             return true;
         }, TimeSpan.FromSeconds(3), ct);
 
+    /// <summary>Where a touch on a known spot of a prim lands: the spot and its outward normal in the prim's own frame,
+    /// 0.5 a side whatever its size (Buttons/ThingButtons.cs), met by a ray straight at it from just outside, counting only
+    /// that prim. Null when it isn't on that face any more, or not drawn in time.</summary>
+    public Task<TouchPoint?> FindSpotAsync(UUID prim, Vector3 spot, Vector3 normal, int face, CancellationToken ct) =>
+        Queue<TouchPoint>((r, done) =>
+        {
+            if (_s.Client is not { Network.CurrentSim: { } sim } || _s.Region is not { } w || w.PrimById(prim) is not { } p) { done(null); return true; }
+            var middle = r.DrawnPosition(sim.Handle, p.LocalID) ?? V(w.RegionPosition(p));
+            if (!r.HasTriangles(sim.Handle, p.LocalID) && !Due(_current!)) { _current!.Glance = (sim.Handle, middle); return false; }
+            var q = w.RegionRotation(p);
+            var rot = new System.Numerics.Quaternion(q.X, q.Y, q.Z, q.W);
+            var at = middle + Vector3.Transform(spot * V(p.Scale), rot);
+            var n = Vector3.Normalize(Vector3.Transform(normal, rot));
+            // (closest first: a hollow or a bent shape can cover the spot from further out)
+            foreach (var off in new[] { 0.02f, 0.1f, 0.5f })
+                if (r.PickPrims(sim.Handle, at + n * off, -n, off * 2, o => o.ID == prim) is { Surface.Face: var f } hit && f == face) { done(Point(hit)); return true; }
+            done(null);
+            return true;
+        }, TimeSpan.FromSeconds(3), ct);
+
     /// <summary>The local collision model (FrameRenderer.CollideRay, as the VR client's walk uses it): the nearest solid
     /// surface along a ray in the agent's region frame, met from outside; prims by their physics shapes where the region
     /// has said them (asked ahead around the avatar), phantom and flexible ones passable, the own avatar left out.</summary>

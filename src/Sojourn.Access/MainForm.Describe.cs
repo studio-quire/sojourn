@@ -37,13 +37,15 @@ public sealed partial class MainForm
         if (_parts.Focused && _parts.FocusedItem?.Tag is Linkset.Part part) return Of(part);
         if (_faces.Focused && _faces.FocusedItem?.Tag is FaceItem face) return Of(face.Part);
         if (_faces.Focused && _faces.FocusedItem?.Tag is HudFaceItem hudFace) return Of(hudFace.Part);
-        // a HUD's read button or its reading line: the HUD, as it shows
-        if (_parts.Focused && _parts.FocusedItem?.Tag is HudButtonItem button) return HudSubject(button.Hud, button.HudName);
-        if (_parts.Focused && _parts.FocusedItem?.Tag is ReadButtonsItem reading) return HudSubject(reading.Hud, reading.HudName);
+        // a read button or the reading line: the HUD as it shows, or the thing
+        if (_parts.Focused && _parts.FocusedItem?.Tag is ReadButton button) return ButtonsSubject(button.Thing, button.ThingName, button.Hud);
+        if (_parts.Focused && _parts.FocusedItem?.Tag is ReadButtonsItem reading) return ButtonsSubject(reading.Thing, reading.ThingName, reading.Hud);
         if (_pane.Tree.Focused && _pane.Tree.SelectedNode is InvNode { Item: InventoryItem item }) return ItemSubject(item);
         return Here;
     }
 
+    static Subject ButtonsSubject(UUID id, string name, bool hud) => hud ? HudSubject(id, name)
+        : new(id.ToString(), "view", name, $"Describe {name}, the object I picked in my Objects list");
     static Subject HudSubject(UUID hud, string name) => new(hud.ToString(), "view", $"your {name}", $"Describe my HUD {name}, as it shows on my screen");
 
     static Subject Of(PersonOps.Person p) => new(p.Id.ToString(), "view", p.Name, $"Describe {p.Name}, the person I picked in my People list");
