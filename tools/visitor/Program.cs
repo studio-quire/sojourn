@@ -387,6 +387,12 @@ static class Program
                     client.Self.SimRotation.GetEulerAngles(out _, out _, out var yaw);
                     return $"{client.Network.CurrentSim?.Name} {client.Self.SimPosition} heading {Math.Round(yaw * 180 / Math.PI)}";
                 }
+            case "faces":   // which way someone standing here faces as this avatar sees them (a compass bearing)
+                {
+                    if (client.Network.CurrentSim?.ObjectsAvatars.Values.FirstOrDefault(a => a?.Name == rest) is not { } who) return "not here";
+                    who.Rotation.GetEulerAngles(out _, out _, out var yaw);
+                    return Math.Round((450 - yaw * 180 / Math.PI) % 360).ToString();
+                }
             case "quit": quit.Cancel(); return "bye";
             case "group": return await Group(rest);
             case "rez": return await Rez(rest);

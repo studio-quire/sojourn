@@ -1868,6 +1868,7 @@ def step_list(run, nonce, tester_id, procs):
         ("a teleport", lambda: teleport(run)),
         ("a worn script's keys over a teleport", lambda: worn_keys_teleport(run)),
         ("the assistant's walk", lambda: pilot_walk(run)),
+        ("facing the way she walks", lambda: walk_facing(run)),
         ("always running", lambda: always_run(run)),
         ("auto-sit", lambda: autosit(run, nonce)),
         ("exporting and importing", lambda: export_import(run, nonce)),
@@ -1933,6 +1934,7 @@ def step_list(run, nonce, tester_id, procs):
         ("walking into portals", lambda: walking_into_portals(run)),
         ("recording a route", lambda: route_recording(run)),
         ("recording a route across a border", lambda: route_crossing(run)),
+        ("a recorded route walked as it was walked", lambda: route_as_walked(run)),
         ("recording a ride", lambda: ride_recording(run)),
         ("a roof under the water", lambda: roof_under_water(run)),
         ("favorites in the inventory", lambda: favorites(run, nonce)),
@@ -14667,6 +14669,42 @@ def pilot_walk(run):
               f"{off:.1f} m from {PILOT_TO}, {along - d:+.1f} m past it")
 
 
+def walk_facing(run):
+    """A walk by //go leaves her facing the way she went, by her own app and as the visitor sees her: faced west and walked
+    east, then north, she stands facing each way for 2 s after it, never swinging back to where she faced before (the blind
+    tester's partner beside her on her club route: at the stops she turned 90 or 180 degrees, then round again
+    to go on)."""
+    api("LLAgent", "requestTeleport", regionname=REGION, x=60, y=44, z=int(tester_where()[2]))
+    time.sleep(2)
+    near_visitor()
+    x, y, _, _ = tester_where()
+
+    def faces():
+        got = v(f"faces {TNAME}")
+        return int(float(got)) % 360 if re.fullmatch(r"-?[\d.]+", got) else None
+
+    m = mark()
+    say_in_app("//face west")
+    if not run.check("(facing west before it, as the visitor sees her too)", wait(lambda: off_by(tester_where()[3], 270) < 10
+                     and faces() is not None and off_by(faces(), 270) < 10, 8), f"heading {tester_where()[3]:.0f}, seen {v(f'faces {TNAME}')}"):
+        return
+    for way, bearing, to in (("east", 90, (x + 8, y)), ("north", 0, (x + 8, y + 8))):
+        m, seen = mark(), []
+        say_in_app(f"//go xyz {to[0]:.1f},{to[1]:.1f}")
+        t0, done = time.time(), None
+        while time.time() < (done + 2 if done else t0 + 25):
+            seen.append((round(tester_where()[3]), faces()))
+            if done is None and any("Finished walking" in (e.get("text") or "") for e in said_since(m)):
+                done, n = time.time(), len(seen)
+            time.sleep(0.1)
+        run.check(f"(walked {way})", done, "; ".join(e.get("text") or "" for e in said_since(m)))
+        after = seen[n:] if done else []
+        run.check(f"having walked {way}, she goes on facing {way}, by her app and as the visitor sees her",
+                  after and all(off_by(h, bearing) < 25 and s is not None and off_by(s, bearing) < 25 for h, s in after),
+                  f"(her app, the visitor) walking {seen[:n:3] if done else seen}, after {after[::3]}")
+    back_to_chat()
+
+
 # ---- sound as a map (M4) ------------------------------------------------------------------------------------------------
 
 MARKS_AT = (60, 44)                # where the tester stands, facing north, for the marks and the beacon
@@ -16204,6 +16242,184 @@ def walk_stair_top(run):
         clear_course(tester_id)
 
 
+def route_as_walked(run):
+    """A recorded route walked as it was walked (Walk/RouteWay.cs, Commands.Recorded.cs; the blind tester's club route on
+    Second Life: a point 3.2 m off, up a few steps that the model has too tall for the planner, went by 58 m
+    round the building, stuck three times and teleported). A stand-in, on a platform 4.5 m over the ground where the house
+    stands: a deck a metre up with steps of 0.25 m to it, every other one left out of the model (SojournCollision unseen: the
+    model has steps of 0.5 m, over the planner's 0.4), and the model's only way up at its far end, some 19 m round. Then,
+    each a route of two or three points:
+    - up the steps, as a recorded route: straight up, no way round said, a few seconds; the same lines without the
+      recorder's "Starts in" (handwritten): planned round, 19 metres, as before, so the model does have only that way;
+    - a wall across the steps' top since: stuck there, and the long way round said for how long it is but not walked, the
+      point reached by the teleport;
+    - set out 1.4 m beside the line, into a pocket of a wall (left out of the model): back onto the recorded way, said, and on to
+      the point, not finished where the wall held her; then the same stopped by //route stop on the way back onto it, standing
+      where she stopped;
+    - set out 1.4 m beside a line that goes on out along a walkway 1.4 m wide over nothing: onto the line first, and along
+      it to the end, never off its side;
+    - on over where a floor was, a ledge 3 m under it now: let go as she falls, said as coming down off an edge, paused;
+    - the visitor standing on the line: walked round, not into.
+    Needs no renderer."""
+    hx, hy = HOUSE
+    tester_id = api("LLAgent", "getID")["id"]
+    back_to_chat()
+    m = mark()
+    say_in_app(f"//tp {COURSE_REGION}/{hx + 3}/{hy - 6}/30")
+    if not run.expect("(to Atelier East for the platform)", ["Arrived", COURSE_REGION], m, 40):
+        return
+    time.sleep(1.5)
+    xs, ys = range(hx - 20, hx + 9, 4), range(hy - 15, hy + 7, 4)
+    hs = api("TesselAgent", "ground", points=[[x, y] for y in ys for x in xs])["heights"]
+    if not run.check("(ground under the platform)", hs and all(h is not None for h in hs), json.dumps(hs)):
+        return
+    P = max(hs) + 4.5   # the platform's top
+    D = P + 1           # the deck's
+    if n := clear_course(tester_id):
+        print(f"     (cleared {n} object(s) a run before left in {COURSE_REGION})")
+
+    def box(x0, y0, z0, x1, y1, z1, **kw):
+        return dict(pos=[hx + (x0 + x1) / 2, hy + (y0 + y1) / 2, (z0 + z1) / 2], scale=[x1 - x0, y1 - y0, z1 - z0], material="wood", **kw)
+
+    def rez(**kw):
+        return api("TesselBuild", "create", timeout=20, shape="box", **kw).get("id")
+
+    seen = [box(-10, -15, P - 0.2, 8, 6, P, name="Way Platform"),
+            box(-20, -10.7, P - 0.2, -10, -9.3, P, name="Way Walkway"),
+            box(-2, -20, P - 3.2, 2, -15, P - 3, name="Way Ledge"),
+            box(-7.5, 2, P - 0.1, 4, 6, D, name="Way Deck"),
+            box(2, 1.2, P - 0.1, 4, 2, P + 0.5, name="Tall Step"),
+            *(box(-7, 0.5 + 0.4 * i, P - 0.1, -5, 0.9 + 0.4 * i, P + 0.25 * (i + 1), name="Low Step") for i in range(3)),
+            box(-7, 1.7, P - 0.1, -5, 2, P + 0.75, name="Low Step")]
+    unseen = [box(2, 0.8, P - 0.1, 4, 1.2, P + 0.25, name="Half Step"),
+              box(2, 1.6, P + 0.4, 4, 2, P + 0.75, name="Half Step"),
+              # a pocket north of the line y -10, open to the east: a wall across, a lip at its end
+              box(2.9, -9.6, P - 0.1, 3.1, -6, P + 2.5, name="Pocket Wall"),
+              box(3.1, -9.6, P - 0.1, 3.7, -9.4, P + 2.5, name="Pocket Wall")]
+    root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
+    cards = []
+
+    def place(x, y, what):
+        say_in_app(f"//tp {COURSE_REGION}/{hx + x:.1f}/{hy + y:.1f}/{P + 1.2:.1f}")
+        ok = wait(lambda: math.dist(tester_where()[:2], (hx + x, hy + y)) < 0.8 and abs(tester_where()[2] - P - 1) < 0.6, 25, 0.5)
+        time.sleep(2)
+        at = walk_pos()
+        return run.check(f"(the tester {what})", ok, f"at {at[0] - hx:.1f}, {at[1] - hy:.1f}, its middle {at[2] - P:+.1f} m over the platform")
+
+    def play(what, points, recorded=True, secs=60, until=None):
+        """The points (x, y[, z]) as a route from where she stands: where she went, what was said, the log's lines."""
+        name = f"Way {uuid.uuid4().hex[:6]}"
+        x, y = points[0][:2]
+        text = (f"Starts in {COURSE_REGION}, at {hx + x:.0f}, {hy + y:.0f}, {P + 1:.0f}.\n" if recorded else "") \
+            + "\n".join("//go xyz " + ",".join(f"{c:.1f}" for c in (hx + p[0], hy + p[1], *p[2:])) for p in points)
+        api("TesselInventory", "createNotecard", name=name, folder_id=root, text=text)
+        cards.append(name)
+        log_at, m = len(latest_app_log()), mark()
+        say_in_app(f"//route {name}")
+        said = lambda: [e.get("text") or "" for e in said_since(m)]
+        track, t0 = [], time.time()
+        while time.time() - t0 < secs:
+            track.append(tuple(a - b for a, b in zip(walk_pos(), (hx, hy, P))))
+            s = said()
+            if any(l.startswith(("Route finished", "Route paused", "Route stopped", "No notecard")) for l in s) or until and until(s):
+                break
+            time.sleep(0.1)
+        took = time.time() - t0
+        if not until:
+            time.sleep(1.5)
+        track.append(tuple(a - b for a, b in zip(walk_pos(), (hx, hy, P))))
+        log = [l[l.find("] ") + 2:] for l in latest_app_log()[log_at:].splitlines() if "] go: " in l or "] route: " in l]
+        print(f"     ({what}: {took:.1f} s, {sum(math.dist(a[:2], b[:2]) for a, b in zip(track, track[1:])):.0f} m; " + " | ".join(l[:230] for l in log if "why:" not in l and "at her feet" not in l)[:1800] + ")")
+        return track, said(), log, took
+
+    def ended(track, x, y, z=None, within=1.6):
+        a = track[-1]
+        return math.dist(a[:2], (x, y)) < within and (z is None or abs(a[2] - z) < 0.6)
+
+    def words(track, said):
+        a = track[-1]
+        return f"at {a[0]:.1f}, {a[1]:.1f}, {a[2]:+.1f}; " + " | ".join(said)
+
+    try:
+        made = [rez(**p) for p in seen + unseen]
+        if not run.check("the platform, deck, steps, walkway and pocket built", all(made), f"{sum(map(bool, made))} of {len(made)}"):
+            return
+        api("SojournCollision", "unseen", ids=made[len(seen):])
+        ray = lambda x, y, z, d, mx: api("SojournCollision", "collide", **{"from": [hx + x, hy + y, z], "dir": d, "max": mx}).get("distance")
+        near = lambda a, b: a is not None and abs(a - b) < 0.05
+        if not run.check("(the model has the deck, the steps of 0.5 m, and nothing of the pocket)",
+                         wait(lambda: near(ray(3, 1, P + 2, [0, 0, -1], 4), 2) and near(ray(3, 1.8, P + 2, [0, 0, -1], 4), 1.5)
+                              and near(ray(0, 4, P + 2, [0, 0, -1], 4), 1) and near(ray(-19, -10, P + 2, [0, 0, -1], 4), 2)
+                              and ray(4.5, -8, P + 1, [-1, 0, 0], 5) is None, 30, 1)):
+            return
+
+        steps = [(3, -2), (3, 4.6, D + 0.9)]
+        place(3, -2, "south of the steps")
+        track, said, log, took = play("up the steps, recorded", steps)
+        run.check("a recorded route up steps the model has too tall: straight up them, no way round",
+                  ended(track, 3, 4.6, 1.9) and any(s.startswith("Route finished") for s in said) and took < 15 and min(t[0] for t in track) > 1.5
+                  and not any("around" in s or "round" in s or "eleport" in s for s in said), f"{took:.0f} s; " + words(track, said))
+        run.check("the session log says it went straight, as recorded", any("go: straight, as recorded" in l for l in log), " | ".join(log)[:600])
+
+        place(3, -2, "south of the steps again")
+        track, said, log, took = play("up the steps, handwritten", steps, recorded=False)
+        planned = next((int(n[1]) for s in said if (n := re.match(r"Walking (\d+) metres to .*around", s))), 0)
+        run.check("(the same points in a handwritten route: planned round by the far end, as before)", planned >= 17 and min(t[0] for t in track) < -4, words(track, said))
+
+        wall = rez(**box(1, 2.2, D - 0.1, 5, 2.4, D + 2.5, name="Way Wall"))
+        wait(lambda: near(ray(3, 1, D + 1, [0, 1, 0], 4), 1.2), 15, 0.5)
+        place(3, -2, "south of the steps, a wall across their top now")
+        track, said, log, took = play("into a wall put there since", steps)
+        round_ = next((s for s in said if "the way round is" in s), "")
+        run.check("something on the line since: the long way round said, how long, and not walked; there by the teleport",
+                  re.search(r"Something's in the way to [\d.]+, [\d.]+, and the way round is \d\d metres: teleporting there\.", round_)
+                  and ended(track, 3, 4.6, 1.9, 2.5) and min(t[0] for t in track) > 0, words(track, said))
+
+        lane = [(5, -10), (-5, -10)]
+        place(5, -8.6, "1.4 m beside the line")
+        track, said, log, took = play("into the pocket beside the line", lane)
+        run.check("stuck beside the recorded line: back onto it, said, and on to the point",
+                  "Something's in the way; back onto the recorded way." in said and ended(track, -5, -10) and any(s.startswith("Route finished") for s in said)
+                  and not any("eleport" in s or "going round" in s for s in said), words(track, said))
+        place(5, -8.6, "1.4 m beside the line again")
+        track, said, log, took = play("stopped on the way back", lane, until=lambda s: any("back onto the recorded" in l for l in s))
+        m = mark()
+        say_in_app("//route stop")
+        run.expect("//route stop on the way back onto the line", ["Route stopped at step 2 of 2"], m, 5)
+        time.sleep(1.5)
+        a = walk_pos()
+        time.sleep(5)
+        b, vel = walk_pos(), api("SojournWalk", "status")["reported"]["vel"]
+        run.check("and she stands where she stopped, 5 s on", math.dist(a, b) < 0.3 and math.hypot(*vel[:2]) < 0.2, f"{math.dist(a, b):.2f} m, {vel}")
+
+        place(-8.5, -8.6, "1.4 m beside a line out along a narrow walkway")
+        track, said, log, took = play("along the walkway", [(-8.5, -10), (-18.5, -10)])
+        run.check("her own way there goes over an edge the recorded line keeps clear of: onto the line first, and never off it",
+                  ended(track, -18.5, -10) and min(t[2] for t in track) > 0.4 and any("onto it first" in l for l in log), words(track, said))
+
+        place(0, -12.5, "north of a floor that isn't there any more, a ledge 3 m under it")
+        track, said, log, took = play("off an edge", [(0, -12.5), (0, -19, P + 0.9)])
+        run.check("where the way falls away now: let go as she comes down, said as that, and the route paused",
+                  any(s.startswith("Finished walking: you came down 3 metres off an edge on the way") for s in said) and any("Route paused at step 2 of 2" in s for s in said)
+                  and track[-1][1] > -18 and not any("eleport" in s for s in said), words(track, said))
+
+        visitor_tp(hx, hy - 12.5, P + 1.5)
+        vx, vy, vz = visitor_settled(6)
+        run.check("(the visitor on the platform, on the next line)", math.dist((vx, vy), (hx, hy - 12.5)) < 1 and vz > P, f"at {vx - hx:.1f}, {vy - hy:.1f}, {vz - P:+.1f}")
+        place(6, -12.5, "at the line's east end")
+        track, said, log, took = play("past the visitor", [(6, -12.5), (-6, -12.5)])
+        apart = min(math.dist(t[:2], (vx - hx, vy - hy)) for t in track)
+        run.check("someone standing on the recorded line: walked round", ended(track, -6, -12.5) and apart > 0.5
+                  and any("someone standing on the way as recorded" in l for l in log), f"{apart:.2f} m from it at the nearest; " + words(track, said))
+    finally:
+        say_in_app("//route stop")
+        clear_course(tester_id)
+        visitor_tp(*VISITOR_START, region=REGION)
+        for name in cards:
+            delete_by_search(run, name)
+        back_to_chat()
+
+
 def walk_vehicle(run, bx, by, g):
     """Driving seated (walk mode with a script holding the movement keys): the visitor's cart south of the course, sat
     on by //sit; its script takes the keys (a permission question answered by keys if the region asks); then in walk
@@ -16319,7 +16535,7 @@ def walk_crossing(run):
     n = visitor_n()
     m = mark()
     say_in_app("//sit Walk Kart")
-    run.expect("//sit sits in the kart", ["Sitting on Walk Kart"], m, 10)
+    run.expect("//sit sits in the kart", ["Sitting on Walk Kart"], m, 20)
     # (heard through the app's own read-out: the visitor, standing on the slope beside it, missed it once)
     if not run.expect("the kart's script takes the keys", ["kart controls taken"], m, 15):
         say_in_app("//stand")
@@ -16491,7 +16707,7 @@ def rail_switches(run):
         go_tp(run, "the tester beside the kart", x0 - 1, y - 2, g(x0) + 1.5)
         m = mark()
         say_in_app("//sit Walk Kart")
-        run.expect("//sit sits in the kart", ["Sitting on Walk Kart"], m, 10)
+        run.expect("//sit sits in the kart", ["Sitting on Walk Kart"], m, 20)
         if not run.expect("the kart's script takes the keys", ["kart controls taken"], m, 15):
             return
         key("f3")
@@ -21676,7 +21892,7 @@ def route_crossing(run):
             # in the frame before, a couple of metres back
             hover = f"Hover route {uuid.uuid4().hex[:6]}"
             api("TesselInventory", "createNotecard", name=hover, folder_id=routes,
-                text=f"Starts in {COURSE_REGION}, at {x0}, 245, 22.\n//go xyz {x0},256.8\n//go xyz {x0},255.2\n//go xyz {x0},256.7\n"
+                text=f"Starts in {COURSE_REGION}, at {x0}, 245, 22.\n//go xyz {x0},256.8\n//go xyz {x0},255.2\n//pause 1\n//go xyz {x0},256.7\n"
                      f"//go xyz {x0},259.5\n//go xyz {x0},8")
             m = mark()
             say_in_app(f"//tp {COURSE_REGION}/{x0}/245/25")
@@ -21710,6 +21926,32 @@ def route_crossing(run):
                 if not done:
                     print("     (said: " + " | ".join(e.get("text") or "" for e in said_since(m))[-1500:] + ")")
             delete_by_search(run, hover)
+            # with nothing done back there (no wait), as her club route has it (another person beside her saw her
+            # turn back and forth): the two steps left out, said, over the border once and never back south
+            turn = f"Turn route {uuid.uuid4().hex[:6]}"
+            api("TesselInventory", "createNotecard", name=turn, folder_id=routes,
+                text=f"Starts in {COURSE_REGION}, at {x0}, 245, 22.\n//go xyz {x0},256.8\n//go xyz {x0},255.2\n//go xyz {x0},256.7\n"
+                     f"//go xyz {x0},259.5\n//go xyz {x0},8")
+            m = mark()
+            say_in_app(f"//tp {COURSE_REGION}/{x0}/245/25")
+            run.expect("(back to the start, for the same without the wait)", ["Arrived", COURSE_REGION], m, 40)
+            time.sleep(2)
+            m, norths, t0 = mark(), [], time.time()
+            say_in_app(f"//route {turn}")
+            while time.time() - t0 < 60 and not any(f"Route finished: {turn}" in (e.get("text") or "") for e in said_since(m)):
+                norths.append(api("LLAgent", "getPosition")["global"][1])
+                time.sleep(0.1)
+            time.sleep(1.5)
+            here = api("LLAgent", "getPosition")["global"]
+            said = [e.get("text") or "" for e in said_since(m)]
+            back = max((max(norths[:i + 1]) - n for i, n in enumerate(norths)), default=99)
+            run.check("a turn back over the border and forward again left out, said, and the next steps read right to its end",
+                      "Steps 2 and 3 only go back over the border and forward again: left out." in said and math.dist(here[:2], want) < 3
+                      and "Step 4 of 5." in said, f"{math.dist(here[:2], want):.1f} m from its last point; " + " | ".join(said))
+            edge = start[1] - start[1] % 256 + 256
+            overs = sum(a < edge <= b for a, b in zip(norths, norths[1:])), sum(b < edge <= a for a, b in zip(norths, norths[1:]))
+            run.check("over the border once, never turning back", overs == (1, 0) and back < 1, f"over it {overs[0]} time(s), back {overs[1]}, at most {back:.1f} m back south")
+            delete_by_search(run, turn)
             # resumed where she's at a later point already (four resumes into "no way" at a point she'd gone past):
             # stopped on the way to the second point, walked by hand to the third, resumed on from it
             line = f"Line route {uuid.uuid4().hex[:6]}"

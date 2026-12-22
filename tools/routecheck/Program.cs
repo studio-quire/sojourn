@@ -1,5 +1,6 @@
 // tools/routecheck: a route played backwards (src/Sojourn.Access/Walk/RouteReverse.cs), and one too long for a notecard cut
-// into parts (Walk/RouteParts.cs, sections 18-19), over routes the recorder writes
+// into parts (Walk/RouteParts.cs, sections 18-19), and what a recorded route says of the way between its points
+// (Walk/RouteWay.cs, section 20), over routes the recorder writes
 // (RouteRecorder.LinesOf) and a few written by hand. Exit code: the number of failed checks. With a path: that route
 // printed backwards. Written by Claude Opus 5.5, 2026-12-16.
 using System.Globalization;
@@ -620,6 +621,47 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
     var places = parts.SelectMany(p => PlacesOf(p, A)).ToList();
     var want = PlacesOf(fwd, A);
     Check("19. read part by part, the same places", places.Count == want.Count && places.Zip(want).All(x => Near((x.First.X, x.First.Y), (x.Second.X, x.Second.Y))), $"{places.Count} against {want.Count}");
+}
+
+// --- 20. what a recorded route says of the way between its points (Walk/RouteWay.cs) ------------------------------------------
+{
+    // her club route's steps 75 to 80 as 1527 wrote them, a border's edge turned back over, a region apart
+    var border = new List<string>
+    {
+        "Starts in Atelier, at 244, 227, 51.", "//go xyz 247.9,215,48.9", "//go xyz 256.8,198.2,45.3", "//go xyz 255.2,200.2",
+        "//go xyz 256.7,197.8", "//go xyz 259.5,195.5", "//go xyz 9.6,182.3,41.4",
+    };
+    var way = RouteWay.Of(border);
+    Check("20. a recorded route has a way, a handwritten one or one with only a heading none",
+          way != null && RouteWay.Of(border.Skip(1).ToList()) == null && RouteWay.Of(["Lobby to bar", .. border.Skip(1)]) == null);
+    int? BackTo(IEnumerable<string> lines, int i) => RouteWay.Of(lines.ToList())!.TurnsBack(i);
+    Check("20. back over the border and forward again: the two steps left out, from the first of them only",
+          way!.TurnsBack(3) == 4 && new[] { 1, 2, 4, 5, 6 }.All(i => way.TurnsBack(i) == null), string.Join(",", Enumerable.Range(1, 6).Select(i => $"{way.TurnsBack(i)}")));
+    List<string> With(string line) => [.. border.Take(4), line, .. border.Skip(4)];
+    foreach (var there in new[] { "//pause 10", "//touch Gate", "the view from the edge", "//sit Bench" })
+        Check($"20. not with something done back there ({there})", BackTo(With(there), 3) == null);
+    Check("20. not up or down a level back there", BackTo(border.Select(l => l == "//go xyz 255.2,200.2" ? "//go xyz 255.2,200.2,47" : l), 3) == null);
+    Check("20. not further back than a few metres", BackTo(border.Select(l => l == "//go xyz 255.2,200.2" ? "//go xyz 253.2,201.9" : l), 3) == null);
+    Check("20. nor back and forth within a region", BackTo(border.Select(l => l.Replace("256.8,", "246.8,").Replace("255.2,", "245.2,").Replace("256.7,", "246.7,")), 3) == null);
+    // as today's recorder writes the same walk, each point in its own region
+    var today = RouteRecorder.LinesOf([Go(A, 247.9f, 215, 48.9f), Go(A, 255.5f, 198.2f, 45.3f), Go(AE, 0.8f, 198.2f, 45.3f), Go(A, 255.2f, 200.2f, 45.3f),
+                                       Go(AE, 0.7f, 197.8f, 45.3f), Go(AE, 3.5f, 195.5f, 45.3f)]);
+    Check("20. and as today's recorder writes it", BackTo(today, 4) == 5, Show(today));
+    Check("20. a wait where it comes back to stays, the steps before it left out", BackTo([.. today.Take(6), "//pause 10", .. today.Skip(6)], 4) == 5);
+    // where each step was walked from: the point before across a border, not a seat, a drive's end or a lone teleport
+    Check("20. from the point before, over the border's change of metres", way.From(6) is { X: var bx, Y: var by, Z: null } && Near((bx, by), (-6.1, 13.2)), $"{way.From(6)}");
+    Check("20. with its height where its line gives one", way.From(3) is { Z: 45.3f } && way.From(2) is { Z: 48.9f }, $"{way.From(3)} {way.From(2)}");
+    var seat = new List<string> { "Starts in Atelier, at 10, 10, 22.", "//go xyz 10,10", "//sit Bench", "//stand", "//go xyz 20,10", "//go tp xyz 40,40,22", "//go xyz 50,40", "//tp Atelier Landing", "//go xyz 60,40" };
+    var sw = RouteWay.Of(seat)!;
+    Check("20. not from a seat stood up from, nor a landmark's landing; from a teleport's place, yes",
+          sw.From(4) == null && sw.From(8) == null && sw.From(5) == null && sw.From(6) is { X: -10, Y: 0 }, $"{sw.From(4)} {sw.From(8)} {sw.From(6)}");
+    // walked on through a point: from 1.5 m where it goes on ahead, near it at a corner
+    var bends = RouteWay.Of(["Starts in Atelier, at 10, 10, 22.", "//go xyz 10,10", "//go xyz 20,10", "//go xyz 30,11", "//go xyz 40,18", "//go xyz 33,28", "//go xyz 40,18"])!;
+    Check("20. walked on from 1.5 m ahead, nearer at a bend, 0.6 m at a corner or turned back",
+          bends.FlowWithin(2) == 1.5f && bends.FlowWithin(3) is > 0.9f and < 1.2f && bends.FlowWithin(4) == 0.6f && bends.FlowWithin(5) == 0.6f,
+          string.Join(" ", Enumerable.Range(1, 6).Select(bends.FlowWithin)));
+    var turned = (await Back(border)).Lines!;
+    Check("20. a route turned round has its way too, and its turn back left out", RouteWay.Of(turned) is { } tw && Enumerable.Range(0, turned.Count).Count(i => tw.TurnsBack(i) != null) >= 1, Show(turned));
 }
 
 Console.WriteLine(failed == 0 ? "all passed" : $"{failed} failed");

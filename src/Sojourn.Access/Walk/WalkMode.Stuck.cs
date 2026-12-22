@@ -268,6 +268,31 @@ public sealed partial class WalkMode
         return null;
     }
 
+    /// <summary>How far the model's floor (or the ground, whichever is higher) lies at its deepest under the straight line
+    /// between two heights of her feet, and where: under a point each metre or so, looked down from a metre over the line,
+    /// as a recorded route's stretch strays half a metre from it (Commands.SetOutAsync). Against the line's own slope, so a
+    /// walk down a hill isn't a drop. A point the model knows nothing under (the ground not come yet, just over a border)
+    /// is passed over; null when it couldn't be asked.</summary>
+    public async Task<(float Deep, Vector3 At)?> DeepestOnWayAsync(Vector3 from, Vector3 to)
+    {
+        float dist = new Vector2(to.X - from.X, to.Y - from.Y).Length();
+        int n = Math.Clamp((int)MathF.Ceiling(dist / LiftedStep), 1, DeepestPoints);
+        var line = Enumerable.Range(1, n).Select(i => Vector3.Lerp(from, to, (float)i / n)).ToList();
+        const float over = 1f, reach = 30f;
+        if (await _rays.CollideManyAsync(line.Select(p => (p + new Vector3(0, 0, over), -Vector3.UnitZ, reach)).ToList()) is not { } got) return null;
+        (float Deep, Vector3 At) most = (0, from);
+        for (int i = 0; i < n; i++)
+        {
+            float? floor = got.Hits[i] is { Avatar: false } h ? line[i].Z + over - h.Distance : null;
+            if (GroundAt(line[i].X, line[i].Y) is { } g && (floor is not { } f || g > f)) floor = g;
+            if (floor is { } below && line[i].Z - below > most.Deep) most = (line[i].Z - below, line[i]);
+        }
+        return most;
+    }
+
+    /// <summary>DeepestOnWayAsync's points, at most (a recorded stretch can be a hundred metres).</summary>
+    const int DeepestPoints = 100;
+
     /// <summary>LiftedAsync: how far over the model's floor is on something it hasn't got (the planner's own: a floor under
     /// her feet any further down isn't hers); how far down a fall may be; how far ahead the model must have nothing; how
     /// far out her body's edge is; a down ray each LiftedStep on the way there, at most LiftedPoints; how far under what's

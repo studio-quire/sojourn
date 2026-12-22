@@ -779,7 +779,9 @@ most 72 degrees off the body, under any animation that moves the head at priorit
   the scripts' waits allow for; that line in a console again means each run is paying it. To get the simulator again:
   `https://www.facebook.com/horizon_devcenter_download?app_id=28549923061320041&sdk_version=207` redirects to the MSI
   (the app id is in the Unity package `com.meta.xr.simulator` on npm.developer.oculus.com), then
-  `msiexec /a <msi> /qn TARGETDIR=<dir>` extracts it without installing.
+  `msiexec /a <msi> /qn TARGETDIR=<dir>` extracts it without installing. The companion app stays up after the client that
+  started it, and its `synth_env_server.exe` grows: 32 GB committed after an hour (2026-12-21), which had the whole PC
+  paging. Close both once a test is done with them (no script does).
 - **Main-grid-like lag**: the local grid answers at once; `SOJOURN_SELF_LAG_MS=150 SOJOURN_SELF_UPDATE_MS=90
   SOJOURN_SELF_NOISE_MM=10` make the own avatar's position arrive like the main grid's (a round trip late, in steps, a
   little off each time). The steps are made where the avatar is by then (OpenSim's last update carried on by its
