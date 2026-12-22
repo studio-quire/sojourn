@@ -295,10 +295,8 @@ def start_client(base, vr, minutes, env_extra=None):
             "--bridge-port", str(PORT), "--base-dir", str(base), "--start", f"uri:Atelier&{STAND[0]:.0f}&{STAND[1]:.0f}&24",
             "--minutes", str(minutes), "--sky", "noon"]
     if vr:
-        sims = sorted((ROOT / "local" / "xrsim").glob("*/meta_openxr_simulator.json"))
-        if not sims:
-            sys.exit("no Meta XR Simulator in local/xrsim (docs/vr.md)")
-        env["XR_RUNTIME_JSON"] = str(sims[-1])
+        import xrsim   # (its programs closed once no client uses them)
+        env["XR_RUNTIME_JSON"] = xrsim.runtime()
         args = ["--vr", "--xr-wait", "90", "--shadow-cap", "1536", *args]
     else:
         args = ["--window", "960x540", "--fps", "30", *args]

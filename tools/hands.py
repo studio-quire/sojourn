@@ -27,7 +27,6 @@ DOTNET = Path(os.environ["LOCALAPPDATA"]) / "dotnet-sdk" / "dotnet.exe"
 DLL = Path(os.environ.get("SOJOURN_DLL", ROOT / "src" / "Sojourn.Client" / "bin" / "Release" / "net10.0" / "SojournVR.dll"))
 BASE = ROOT / "local" / "hands"
 PORT = 9783
-XR_SIM = ROOT / "local" / "xrsim"
 
 # offsets from the head in the room (OpenXR: x right, y up, z back). The panel is put 0.6 m off, low and a little
 # right, within an SL arm's reach (it rests 1.1 m off, beyond it); the right hand goes along the eye's ray through it: in front, its
@@ -118,8 +117,8 @@ SETUP = {"feed": _feed_lines, "reader": _open_reader}
 def client(minutes, env_extra, extra_args=()):
     env = dict(os.environ)
     env.update(env_extra)
-    manifests = sorted(XR_SIM.glob("*/meta_openxr_simulator.json"))
-    env["XR_RUNTIME_JSON"] = str(manifests[-1])
+    import xrsim   # (its programs closed once no client uses them)
+    env["XR_RUNTIME_JSON"] = xrsim.runtime()
     args = [str(DOTNET), str(DLL), "--first", "Sojourn", "--last", "Hands", "--password", "sojourn-local",
             "--base-dir", str(BASE), "--bridge-port", str(PORT), "--no-voice", "--no-media",
             "--start", "uri:Atelier&128&128&25", "--minutes", f"{minutes:.2f}",

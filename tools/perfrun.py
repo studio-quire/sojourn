@@ -133,8 +133,8 @@ def main():
         cmd += ["--stereo", "--quest-eyes", "--eye", "1958x2138", "--fov", "98", "--shadow-cap", "1536", "--no-vsync", "--window", "1600x900"]
     if "--vr-sim" in args:
         # Meta's XR Simulator with the rig's scripted routine (stick walks, turns, flying), logging the rig per frame
-        sims = sorted((ROOT / "local" / "xrsim").glob("*/meta_openxr_simulator.json"))
-        env.update(XR_RUNTIME_JSON=str(sims[-1]), SOJOURN_VR_SCRIPT=os.environ.get("SOJOURN_VR_SCRIPT", "1"), SOJOURN_VR_LOG=str(PERF / f"{label}-vr.csv"))
+        import xrsim   # (its programs closed once no client uses them)
+        env.update(XR_RUNTIME_JSON=xrsim.runtime(), SOJOURN_VR_SCRIPT=os.environ.get("SOJOURN_VR_SCRIPT", "1"), SOJOURN_VR_LOG=str(PERF / f"{label}-vr.csv"))
         cmd += ["--vr", "--xr-wait", "90", "--shadow-cap", "1536"]
     cmd += extra
     # OpenSim refuses a login while the last run's presence lingers ("login failed: key"): wait and try again

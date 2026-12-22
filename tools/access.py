@@ -97,6 +97,10 @@ sys.path.insert(0, str(ROOT / "tools"))
 # ---- what to adjust -------------------------------------------------------------------------------------------------
 
 from buildenv import DOTNET   # noqa: E402  (the .NET SDK wherever it's installed)
+import grid as _grid   # noqa: E402  (SOJOURN_GRID=grid-2: a run on a second grid, beside one on the usual, below)
+GRID_URI = _grid.URL + "/"
+GRID_PORT = int(_grid.URL.rsplit(":", 1)[1])
+OTHER_GRID = "" if _grid.GRID.name == "grid" else _grid.GRID.name
 APP_PROJECT = ROOT / "src" / "Sojourn.Access" / "Sojourn.Access.csproj"
 # SOJOURN_BUILD_ROOT=dir: build and run from a tree of its own (src/Directory.Build.props), for a second session's runs
 APP_BIN = ((Path(os.environ["SOJOURN_BUILD_ROOT"]) / "bin" / "Sojourn.Access") if os.environ.get("SOJOURN_BUILD_ROOT")
@@ -104,18 +108,19 @@ APP_BIN = ((Path(os.environ["SOJOURN_BUILD_ROOT"]) / "bin" / "Sojourn.Access") i
 APP_EXE = APP_BIN / "SojournAccess.exe"
 APP_DLL = APP_BIN / "SojournAccess.dll"
 APP_AS_EXE = False                 # the apphost can't find .NET here; dotnet + the dll it is
-QUIREUIA = LOCAL / "bin" / "QuireUia" / "QuireUia.exe"
 VISITOR_DLL = ((Path(os.environ["SOJOURN_BUILD_ROOT"]) / "bin" / "Visitor") if os.environ.get("SOJOURN_BUILD_ROOT")
                else LOCAL / "bin" / "Visitor") / "Visitor.dll"
+QUIREUIA = ((Path(os.environ["SOJOURN_BUILD_ROOT"]) / "bin" / "QuireUia") if os.environ.get("SOJOURN_BUILD_ROOT")
+            else LOCAL / "bin" / "QuireUia") / "QuireUia.exe"
 OUT = LOCAL / (("access-test-" + os.environ["ACCESS_ACCOUNTS"].strip().lower() if os.environ.get("ACCESS_ACCOUNTS")
                           else "access-test")   # ACCESS_ACCOUNTS (below): its own folder too
                          # and a build root's own (agents' worktrees): a run waiting its turn would otherwise empty the last one's
-                         + ("-" + Path(os.environ["SOJOURN_BUILD_ROOT"]).name.lower() if os.environ.get("SOJOURN_BUILD_ROOT") else ""))
+                         + ("-" + Path(os.environ["SOJOURN_BUILD_ROOT"]).name.lower() if os.environ.get("SOJOURN_BUILD_ROOT") else "")
+                         + (f"-{OTHER_GRID}" if OTHER_GRID else ""))
 VISITOR_HOME = LOCAL / "access-visitor"   # the `visitor` command's (a person's session), apart from the test's
 EVENTS = OUT / "events.jsonl"
 HEARD = OUT / "heard.wav"           # what the app played (walk mode's cues among it)
 
-GRID_URI = "http://127.0.0.1:9700/"
 PASSWORD = "sojourn-local"
 TESTER = ("Access", "Tester")      # the app's account
 VISITOR = ("Access", "Visitor")    # the bot's
@@ -160,6 +165,10 @@ if os.environ.get("ACCESS_ACCOUNTS"):
     _first = os.environ["ACCESS_ACCOUNTS"].strip()
     TESTER, VISITOR = (_first, "Tester"), (_first, "Visitor")
     Q_PORT, V_PORT, API_PORT = Q_PORT + 30, V_PORT + 30, API_PORT + 30
+# a run on another grid (docs/access-testing.md > Two runs at once): ports as far on as the grid's own, and a hidden
+# desktop to itself (two apps on one would take the activation from each other)
+Q_PORT, V_PORT, API_PORT = (p + GRID_PORT - 9700 for p in (Q_PORT, V_PORT, API_PORT))
+DESKTOP = "sojourn-access" + (f"-{OTHER_GRID}" if OTHER_GRID else "")
 TNAME, VNAME = " ".join(TESTER), " ".join(VISITOR)
 # two more bots, the tester's friends (made once, kept on the grid), online before the app logs in: the grid tells of
 # every friend online at login, which the app says as one line (MainForm.FriendsOnline.cs); out of the way in Atelier
@@ -216,27 +225,106 @@ def dotnet_build(project, configuration="Release", *extra):
     return p.returncode
 
 
+# What a build was made from, kept beside it (built-from.json): the bytes of every file it reads, taken as it began. So a
+# build is made again exactly when one of them differs from the sources there now, whatever their times say: an edit
+# saved while the build ran, a file gone, a shader or a language file (none of which made one until 2026-12-21, when it
+# went by .cs files newer than the program), and not when a file was only touched, or checked out again as it was.
+
+def inputs(product, *folders, files=()):
+    """{path: [size, time, SHA-256]} of what a build of product reads: everything in these folders but bin and obj, and
+    these files. A file with the size and time it had when product was built is taken for the same without reading it."""
+    import hashlib
+    found = [ROOT / f for f in files]
+    for d in folders:
+        for at, dirs, names in os.walk(ROOT / d):
+            dirs[:] = [n for n in dirs if n not in ("bin", "obj")]
+            found += [Path(at) / n for n in names]
+    was, out = built_from(product).get("inputs", {}), {"sdk": [0, 0, str(DOTNET)]}
+    for f in found:
+        path = f.relative_to(ROOT).as_posix() if f.is_relative_to(ROOT) else str(f)
+        try:
+            at = f.stat()
+            seen = was.get(path, [])
+            out[path] = [at.st_size, at.st_mtime_ns, seen[2] if seen[:2] == [at.st_size, at.st_mtime_ns] else
+                         hashlib.sha256(f.read_bytes()).hexdigest()]
+        except FileNotFoundError:
+            pass
+    return out
+
+
+def app_inputs():
+    return inputs(APP_DLL, "src/Sojourn.Access", "src/Sojourn.Session", "src/Sojourn.Core", "src/Sojourn.Render",
+                  files=("src/Directory.Build.props", "art/icon/access.ico", VOICE_DLL))
+
+
+def built_from(product):
+    try:
+        return json.loads((product.parent / "built-from.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def as_made(product):
+    """The build's own programs as they stand, by size and time (Sojourn.Core.dll changes without SojournAccess.dll)."""
+    return {f.name: [f.stat().st_size, f.stat().st_mtime_ns] for f in sorted({product, *product.parent.glob("Sojourn*.dll")}) if f.exists()}
+
+
+def stale(product, now):
+    """Whether product (the program built) isn't what a build of these inputs would make: missing, made from others, or
+    made since by something else."""
+    was = built_from(product)
+    return (not product.exists() or was.get("products") != as_made(product)
+            or {f: x[2] for f, x in was["inputs"].items()} != {f: x[2] for f, x in now.items()})
+
+
+def built(product, now, project, *extra):
+    """The project built and what it was made from written beside it, or, when that's what is there, nothing done."""
+    was, kept = built_from(product), product.parent / "built-from.json"
+    if not stale(product, now):
+        kept.write_text(json.dumps({**was, "inputs": now}), encoding="utf-8")   # (the times now: not read again)
+        print(f"{project.stem} -> {product} (as built {was['when']}: nothing it's made from has changed)")
+        return 0
+    # MSBuild goes by times: a file changed with an old time on it (copied, unpacked) it would take for built already
+    for f, x in now.items():
+        if was and x[2] != was["inputs"].get(f, x)[2] and (ROOT / f).is_relative_to(ROOT) and f != "sdk":
+            os.utime(ROOT / f)
+    kept.unlink(missing_ok=True)
+    rc = dotnet_build(project, "Release", *extra)
+    if rc == 0 and product.exists():
+        kept.write_text(json.dumps({"when": time.strftime("%Y-%m-%d %H:%M"), "products": as_made(product), "inputs": now}),
+                        encoding="utf-8")
+    return rc
+
+
 def build():
-    return dotnet_build(APP_PROJECT)
+    return built(APP_DLL, app_inputs(), APP_PROJECT)
 
 
 def tools():
-    rc = dotnet_build(ROOT / "tools" / "quireuia" / "QuireUia.csproj")
-    # with SOJOURN_BUILD_ROOT, the visitor into that tree too (another run's visitor holds the usual one open), built
-    # even when QuireUia isn't (another run holds it open too; it rarely changes)
-    return build_visitor() or rc
+    return build_quireuia() or build_visitor()
+
+
+def build_quireuia():
+    return built(QUIREUIA, inputs(QUIREUIA, "tools/quireuia"), ROOT / "tools" / "quireuia" / "QuireUia.csproj",
+                 f"-p:OutputPath={QUIREUIA.parent}{os.sep}")
+
+
+def quireuia_stale():
+    return stale(QUIREUIA, inputs(QUIREUIA, "tools/quireuia"))
 
 
 def build_visitor():
-    out = [f"-p:OutputPath={VISITOR_DLL.parent}{os.sep}"] if os.environ.get("SOJOURN_BUILD_ROOT") else []
-    return dotnet_build(ROOT / "tools" / "visitor" / "Visitor.csproj", "Release", *out)
+    return built(VISITOR_DLL, visitor_inputs(), ROOT / "tools" / "visitor" / "Visitor.csproj", f"-p:OutputPath={VISITOR_DLL.parent}{os.sep}")
+
+
+def visitor_inputs():
+    return inputs(VISITOR_DLL, "tools/visitor")
 
 
 def visitor_stale():
-    """Missing, or older than its source (a stale visitor once rezzed a sized gate in the region's corner, and one built
-    before `switch ... long` ignored it, failing the rail switches step's check of the far rails, 2026-11-02)."""
-    made = VISITOR_DLL.stat().st_mtime if VISITOR_DLL.exists() else 0
-    return any(f.stat().st_mtime > made for f in (ROOT / "tools" / "visitor").glob("*.cs*"))
+    """(A stale visitor once rezzed a sized gate in the region's corner, and one built before `switch ... long` ignored
+    it, failing the rail switches step's check of the far rails, 2026-11-02.)"""
+    return stale(VISITOR_DLL, visitor_inputs())
 
 
 # ---- the package for a tester -------------------------------------------------------------------------------------------
@@ -372,7 +460,7 @@ def package_build():
                           "-p:PublishSingleFile=true", f"-p:Version={version}", f"-p:SourceRevisionId={commit}",
                           *(["-p:PublishReadyToRun=true"] if os.environ.get("ACCESS_R2R") == "1" else []),
                           "-p:DebugType=embedded", "-p:SatelliteResourceLanguages=en", "-o", str(stage),
-                          "-m:2", "-nr:false", "-p:UseSharedCompilation=false", "-v:m", "-clp:NoSummary"],
+                          "-m:2", "-nr:false", "-v:m", "-clp:NoSummary"],
                          env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          encoding="utf-8", errors="replace", creationflags=CREATE_NO_WINDOW | BELOW_NORMAL)
     out = p.communicate()[0]
@@ -412,12 +500,7 @@ def package_build():
         print("not in the package: " + ", ".join(absent))
         return 1
 
-    import zipfile
-    zip_path.unlink(missing_ok=True)
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for f in sorted(stage.rglob("*")):
-            if f.is_file():
-                z.write(f, f"{name}/{f.relative_to(stage).as_posix()}")
+    zip_stage(stage, zip_path, name, _bundle_zips.get(stage))
     unpacked = sum(f.stat().st_size for f in stage.rglob("*") if f.is_file())
     print(f"{shown(zip_path)}: {zip_path.stat().st_size / 1e6:.0f} MB ({unpacked / 1e6:.0f} MB unpacked, "
           f"{sum(1 for f in stage.rglob('*') if f.is_file())} files); the folder: {shown(stage)}")
@@ -426,6 +509,102 @@ def package_build():
     print(f"its source for the release notes: studio-quire/sojourn {public[:7]}" if public else
           f"no public snapshot of {commit} yet (local/publish/map.txt): python tools/publish.py makes one before a release")
     return 0
+
+
+def zip_stage(stage, zip_path, top, python=None):
+    """The stage folder zipped under one folder named top. python: the python folder's zip made with it (python_bundle),
+    whose members go in as they are, compressed when it was made: more than half of a package's bytes, the same in
+    every one."""
+    import copy
+    import zipfile
+    zip_path.unlink(missing_ok=True)
+    base = zipfile.ZipFile(python) if python else None
+    made = {i.filename: i for i in base.infolist()} if base else {}
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for f in sorted(stage.rglob("*")):
+            if not f.is_file():
+                continue
+            rel = f.relative_to(stage).as_posix()
+            was = made.pop(rel, None)
+            if was is None:
+                z.write(f, f"{top}/{rel}")
+                continue
+            if was.file_size != f.stat().st_size:
+                raise RuntimeError(f"{f} isn't the file {python} holds")
+            base.fp.seek(was.header_offset + 26)
+            base.fp.seek(sum(struct.unpack("<HH", base.fp.read(4))), 1)   # (its name and extra field, before its bytes)
+            info = copy.copy(was)
+            info.filename = info.orig_filename = f"{top}/{rel}"
+            info.header_offset, info.extra, info.flag_bits = z.start_dir, b"", was.flag_bits & ~0x08
+            z.fp.seek(z.start_dir)
+            z.fp.write(info.FileHeader(False))
+            left = was.compress_size
+            while left:
+                b = base.fp.read(min(left, 1 << 20))
+                z.fp.write(b)
+                left -= len(b)
+            z.start_dir, z._didModify = z.fp.tell(), True
+            z.filelist.append(info)
+            z.NameToInfo[info.filename] = info
+    if base:
+        base.close()
+    if made:
+        raise RuntimeError(f"in {python} and not in the stage: {', '.join(list(made)[:5])}")
+
+
+BUNDLES = DIST / "python-bundles"   # python_bundle's: KEY/python and KEY.zip, the newest few
+
+
+def python_bundle(files):
+    """The package's python folder, compiled ahead, made once for the same bytes: files is {path in it: its file},
+    beside python.org's embeddable CPython. Kept as local/dist/python-bundles/KEY, KEY a digest of every file's bytes
+    and what's done with them, so another version of a package, or a file touched in the venv, makes another."""
+    import hashlib
+    import zipfile
+    pth = "{0}.zip\n.\nLib\\site-packages\nimport site\n"
+    compiling = ["-E", "-s", "-m", "compileall", "-q", "-j", "2", "--invalidation-mode", "unchecked-hash"]
+    h = hashlib.sha256(json.dumps([PY_EMBED_SHA256, pth, compiling]).encode())
+    for rel, f in sorted(files.items()):
+        with open(f, "rb") as b:
+            h.update(f"{rel}\0{hashlib.file_digest(b, 'sha256').hexdigest()}\n".encode())
+    key = h.hexdigest()[:32]
+    made = BUNDLES / key
+    if made.exists() and made.with_name(key + ".zip").exists():
+        os.utime(made.with_name(key + ".zip"))   # (the newest used are the ones kept)
+        return made / "python"
+    print(f"the assistant's Python: made afresh ({key[:8]})")
+    part = BUNDLES / (key + ".part")
+    for old in (part, made):
+        shutil.rmtree(old, ignore_errors=True)
+    py = part / "python"
+    with zipfile.ZipFile(PY_EMBED_ZIP) as z:
+        z.extractall(py)
+    p = next(py.glob("python3*._pth"))
+    p.write_text(pth.format(p.stem), encoding="ascii")
+    for rel, f in files.items():
+        dest = py / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, dest)
+    # compiled ahead with the embedded Python itself, below normal and on two workers
+    r = subprocess.run([str(py / "python.exe"), *compiling, str(py / "Lib" / "site-packages")],
+                       capture_output=True, text=True, creationflags=CREATE_NO_WINDOW | BELOW_NORMAL)
+    if r.returncode:
+        print("compiling the assistant's Python failed:\n" + (r.stdout + r.stderr)[-1500:])
+        return None
+    zipped = part.with_name(key + ".zip.part")
+    with zipfile.ZipFile(zipped, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for f in sorted(py.rglob("*")):
+            if f.is_file():
+                z.write(f, f.relative_to(part).as_posix())
+    part.rename(made)
+    zipped.replace(made.with_name(key + ".zip"))
+    for old in sorted(BUNDLES.glob("*.zip"), key=lambda z: z.stat().st_mtime)[:-3]:
+        shutil.rmtree(old.with_suffix(""), ignore_errors=True)
+        old.unlink(missing_ok=True)
+    return made / "python"
+
+
+_bundle_zips = {}   # a stage folder: the zip of the bundle its python folder is
 
 
 def bundle_assistant(stage, dists=None, imports=(), source=ROOT):
@@ -438,7 +617,6 @@ def bundle_assistant(stage, dists=None, imports=(), source=ROOT):
     source: the tree whose assistant/ is bundled (Sojourn's package: a commit's export)."""
     dists_wanted = dists or BUNDLED_DISTS
     import hashlib
-    import zipfile
     if not VENV_PY.exists():
         print("missing the assistant's venv (python tools/assistant.py setup)")
         return 1
@@ -451,14 +629,6 @@ def bundle_assistant(stage, dists=None, imports=(), source=ROOT):
     if hashlib.sha256(PY_EMBED_ZIP.read_bytes()).hexdigest() != PY_EMBED_SHA256:
         print(f"{PY_EMBED_ZIP.name} isn't the file python.org published (its SHA-256 differs); delete it to fetch it again")
         return 1
-    py = stage / "python"
-    with zipfile.ZipFile(PY_EMBED_ZIP) as z:
-        z.extractall(py)
-    pth = next(py.glob("python3*._pth"))
-    pth.write_text(f"{pth.stem}.zip\n.\nLib\\site-packages\nimport site\n", encoding="ascii")
-    site = py / "Lib" / "site-packages"
-    site.mkdir(parents=True)
-
     # what the venv has installed for the SDK: each distribution's files by its RECORD (scripts outside it left out)
     walk = r"""
 import importlib.metadata as md, json, re, sys
@@ -498,13 +668,16 @@ print(json.dumps(out))
         print("reading the venv's packages failed:\n" + r.stderr[-1500:])
         return 1
     dists = json.loads(r.stdout)
-    for name, d in dists.items():
-        root = Path(d["root"])
-        for f in d["files"]:
-            dest = site / f
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(root / f, dest)
-    claude_exe = site / "claude_agent_sdk" / "_bundled" / "claude.exe"
+    site = "Lib/site-packages"
+    files = {f"{site}/{Path(f).as_posix()}": Path(d["root"]) / f for d in dists.values() for f in d["files"]}
+    bundle = python_bundle(files)
+    if not bundle:
+        return 1
+    # (hard links: nothing in a stage is written to, and the bundle stays when the stage goes)
+    py = stage / "python"
+    shutil.copytree(bundle, py, copy_function=os.link)
+    _bundle_zips[stage] = bundle.parent.with_name(bundle.parent.name + ".zip")
+    claude_exe = py / site / "claude_agent_sdk" / "_bundled" / "claude.exe"
     if not claude_exe.exists():
         print("the SDK's Claude Code (claude_agent_sdk/_bundled/claude.exe) isn't in the venv")
         return 1
@@ -518,7 +691,7 @@ print(json.dumps(out))
 
     # compiled ahead with the embedded Python itself, below normal and on two workers
     r = subprocess.run([str(py / "python.exe"), "-E", "-s", "-m", "compileall", "-q", "-j", "2",
-                        "--invalidation-mode", "unchecked-hash", str(site), str(own)],
+                        "--invalidation-mode", "unchecked-hash", str(own)],
                        capture_output=True, text=True, creationflags=CREATE_NO_WINDOW | BELOW_NORMAL)
     if r.returncode:
         print("compiling the assistant's Python failed:\n" + (r.stdout + r.stderr)[-1500:])
@@ -1017,7 +1190,12 @@ def heard_out(most=2.0):
 
 def launch_hidden(args, env=None, cwd=None):
     """Start a program on the hidden desktop through QuireUia's launcher; its PID."""
-    cmd = [str(QUIREUIA), "launch"] + (["--cwd", str(cwd)] if cwd else []) + ["--"] + [str(a) for a in args]
+    return launch_hidden_on(DESKTOP, args, env, cwd)
+
+
+def launch_hidden_on(desktop, args, env=None, cwd=None):
+    """launch_hidden on a desktop of its own."""
+    cmd = [str(QUIREUIA), "launch", "--desktop", desktop] + (["--cwd", str(cwd)] if cwd else []) + ["--"] + [str(a) for a in args]
     r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=90, creationflags=CREATE_NO_WINDOW)
     if r.returncode != 0 or not r.stdout.strip().split()[0].isdigit():
         raise ToolError(f"launch {Path(str(args[0])).name}: {r.stdout.strip()} {r.stderr.strip()}")
@@ -1025,9 +1203,8 @@ def launch_hidden(args, env=None, cwd=None):
 
 
 def alive(pid):
-    r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"], capture_output=True, text=True,
-                       creationflags=CREATE_NO_WINDOW)
-    return f'"{pid}"' in r.stdout
+    import psutil
+    return psutil.pid_exists(pid)
 
 
 def kill(pid):
@@ -1038,33 +1215,40 @@ def ours():
     """Our processes still running, by command line: (pid, what) for an app with our base dir, a QuireUia server
     logging into our folder, a visitor on our port. Others' runs of the same binaries (another session's app with its
     own base dir and ports) aren't ours and are left alone."""
-    ps = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.Name -ne 'powershell.exe' } | "
-          "ForEach-Object { \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" }")
-    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
-                       creationflags=CREATE_NO_WINDOW)
-    out, base = str(OUT).lower(), str(OUT / "app").lower()
+    # (its folder as an argument of its own: another build root's or grid's starts with the same letters)
+    base = f" {OUT / 'app'} ".lower()
     found = []
-    for line in r.stdout.splitlines():
-        parts = line.split("\t")
-        if len(parts) != 3 or not parts[0].isdigit():
-            continue
-        cmd = parts[2].lower()
+    for pid, cmd in our_programs():
         if "sojournaccess" in cmd and base in cmd:
-            found.append((int(parts[0]), "app"))
+            found.append((pid, "app"))
         # (by its log file: the folder alone is a prefix of ACCESS_ACCOUNTS runs' own, access-test-walk)
         elif str(QUIREUIA).lower() in cmd and " serve" in cmd and str(EVENTS).lower() in cmd:
-            found.append((int(parts[0]), "QuireUia"))
-        elif str(VISITOR_DLL).lower() in cmd and f"--port {V_PORT}" in cmd:
-            found.append((int(parts[0]), "visitor"))
+            found.append((pid, "QuireUia"))
+        elif str(VISITOR_DLL).lower() in cmd and f"--port {V_PORT} " in cmd:
+            found.append((pid, "visitor"))
         elif str(VISITOR_DLL).lower() in cmd and any(f"--port {p} " in cmd for p in PAL_PORTS):
-            found.append((int(parts[0]), "pal"))
+            found.append((pid, "pal"))
     return found
 
 
-def online(first, last):
-    """Whether the grid has this account logged in (a second login would throw the first out)."""
+def our_programs():
+    """(pid, command line) of this PC's processes that run ours: small letters, no quotes, a space after each argument."""
+    import psutil
+    out = []
+    for p in psutil.process_iter(["pid", "name"]):
+        if (p.info["name"] or "").lower() in ("dotnet.exe", "quireuia.exe", "sojournaccess.exe"):
+            try:
+                out.append((p.info["pid"], " ".join(p.cmdline()).lower() + " "))
+            except psutil.Error:   # (ended meanwhile, or another user's)
+                pass
+    return out
+
+
+def online(first, last, users=None):
+    """Whether the grid has this account logged in (a second login would throw the first out); users: what the console's
+    `show users` just said, for several accounts by one look."""
     import grid
-    return any(re.match(rf"\s*{first}\s+{last}\s", l) for l in grid.console("show users"))
+    return any(re.match(rf"\s*{first}\s+{last}\s", l) for l in users or grid.console("show users"))
 
 
 def stop():
@@ -1074,6 +1258,13 @@ def stop():
         print(f"killed {what} {pid}")
     if not left:
         print("nothing of ours running")
+    # an app or a bot killed never logs out, and the grid keeps its avatar for a minute or two, when no run can start
+    import grid
+    if left and grid.ready():
+        for first, last in (TESTER, VISITOR) + PALS:
+            if online(first, last):
+                grid.console(f'kick user {first} {last} "its run was stopped"')
+                print(f"logged {first} {last} out of the grid")
     return 0
 
 
@@ -1120,14 +1311,7 @@ def tester_id_lookup():
 
 
 def needs_build():
-    if not APP_DLL.exists():
-        return True
-    built = APP_DLL.stat().st_mtime
-    for d in ("Sojourn.Access", "Sojourn.Session", "Sojourn.Core", "Sojourn.Render"):
-        for f in (ROOT / "src" / d).rglob("*"):
-            if f.suffix in (".cs", ".csproj") and "obj" not in f.parts and "bin" not in f.parts and f.stat().st_mtime > built:
-                return True
-    return False
+    return stale(APP_DLL, app_inputs())
 
 
 def run_for_person():
@@ -1233,11 +1417,14 @@ def near_visitor(within=8, apart=3):
     ux, uy = (ux / n, uy / n) if n > 0.5 else (-1.0, 0.0)
     x, y = vx + ux * apart, vy + uy * apart
     say_in_app(f"//tp {vregion}/{x:.0f}/{y:.0f}/{vz:.0f}")
-    wait(lambda: api("SojournLand", "region").get("name") == vregion and math.dist(tester_where()[:2], (x, y)) < 1.5, 25, 1)
+    wait(lambda: api("SojournLand", "region").get("name") == vregion and math.dist(tester_where()[:2], (x, y)) < 1.5, 25, 0.3)
     # People nearby beside chat fills every 3 s while the focus isn't in it: one fill before a step Tabs in, which reads
     # the item it lands on (one day's run Tabbed in a moment after the teleport, onto "Nobody nearby."; the people
-    # now come in under her there, but unread until she moves)
-    time.sleep(4)
+    # now come in under her there, but unread until she moves). The visitor in it at 2 to 5 metres is one (she
+    # was over 8 away before, or on its spot), and 4 s have always had one
+    def filled():
+        return any((m := re.match(re.escape(VNAME) + r"\b.*?, ([\d.]+) metres", c["name"])) and 2 <= float(m[1]) <= 5 for c in find("type=ListItem"))
+    wait(filled, 4, 0.3)
 
 
 def visitor_settled(secs=10):
@@ -1317,15 +1504,7 @@ def pal_start(i):
 
 def pal_pids():
     """(pid, port) of the pals' processes of this run, by command line."""
-    ps = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.Name -ne 'powershell.exe' } | "
-          "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }")
-    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
-    found = []
-    for line in r.stdout.splitlines():
-        pid, _, cmd = line.partition("\t")
-        if pid.isdigit() and str(VISITOR_DLL).lower() in cmd.lower():
-            found += [(int(pid), p) for p in PAL_PORTS if f"--port {p} " in cmd]
-    return found
+    return [(pid, p) for pid, cmd in our_programs() if str(VISITOR_DLL).lower() in cmd for p in PAL_PORTS if f"--port {p} " in cmd]
 
 
 def pal_up(i):
@@ -1384,15 +1563,17 @@ class Stop(Exception):
 
 
 _grid_lock = None
+LOCK = LOCAL / f"access-test{'-' + OTHER_GRID if OTHER_GRID else ''}.lock"
 
 
 def grid_lock():
-    """One scripted run on the grid at a time, whatever its accounts (they share Atelier's spots and fixtures): a byte
-    locked in LOCAL/access-test.lock, freed by Windows when the process ends however it ends. With ACCESS_WAIT=1 a run
-    waits its turn (agents testing from worktrees); otherwise None at once."""
+    """One scripted run on a grid at a time, whatever its accounts (they share Atelier's spots and fixtures): a byte
+    locked in LOCAL/access-test.lock (another grid's run in its own, access-test-GRID.lock), freed by Windows when the
+    process ends however it ends. With ACCESS_WAIT=1 a run waits its turn (agents testing from worktrees); otherwise
+    None at once."""
     import msvcrt
     LOCAL.mkdir(exist_ok=True)
-    f = open(LOCAL / "access-test.lock", "a+b")
+    f = open(LOCK, "a+b")
     said = False
     while True:
         try:
@@ -1499,20 +1680,29 @@ class Brief:
         self.file.close()
 
 
+def build_stale():
+    """What the test runs, built where it isn't what the sources would make: a test of stale programs reads as a test of
+    the sources (the visitor's fixtures are part of what's tested, and QuireUia is what does the looking). Whether all of
+    it is there now."""
+    for what, isnt, make in (("Sojourn Access", needs_build, build), ("the Access Visitor", visitor_stale, build_visitor),
+                             ("QuireUia", quireuia_stale, build_quireuia)):
+        if isnt():
+            print(f"building {what}", flush=True)
+            if make():
+                return False
+    return True
+
+
 def test():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     import grid
+    if lanes := os.environ.get("ACCESS_LANES", "").strip():
+        return test_lanes(["grid", "grid-2"] if lanes == "2" else [g.strip() for g in lanes.split(",")])
     run = Run()
 
     # ---- before anything starts
-    if not APP_AS_EXE and needs_build():   # a test of stale binaries reads as a test of the sources
-        print("building Sojourn Access", flush=True)
-        if build():
-            return 1
-    if visitor_stale():   # the same for the visitor: its fixtures are part of what's tested
-        print("building the Access Visitor", flush=True)
-        if build_visitor():
-            return 1
+    if not build_stale():
+        return 1
     app_file = APP_EXE if APP_AS_EXE else APP_DLL
     missing = [p for p in (QUIREUIA, VISITOR_DLL, app_file) if not p.exists()]
     if missing:
@@ -1521,7 +1711,8 @@ def test():
     global _grid_lock
     _grid_lock = grid_lock()
     if not _grid_lock:
-        print("another scripted run is on the grid (local/access-test.lock): ACCESS_WAIT=1 waits for it")
+        print(f"another scripted run is on the grid (local/{LOCK.name}): ACCESS_WAIT=1 waits for it"
+              + ("" if OTHER_GRID else ", SOJOURN_GRID=grid-2 runs on the second one (docs/access-testing.md > Two runs at once)"))
         return 1
     if not grid.ready():
         print("the local grid is down (python tools/grid.py start)")
@@ -1531,10 +1722,11 @@ def test():
     if busy or running:
         print(f"something is already running (ports in use: {busy}; ours: {running}): python tools/access.py stop")
         return 1
+    users = grid.console("show users")
     for first, last in (TESTER, VISITOR) + PALS:
         r = grid.account(first, last, PASSWORD)
         print(f"account {first} {last}: {'exists' if r == 'exists' else 'made'}")
-        if online(first, last):
+        if online(first, last, users):
             print(f"{first} {last} is logged in already (another run, or a person's session): logging in again would "
                   "throw it out; wait for it to end")
             return 1
@@ -1567,6 +1759,81 @@ def test():
             brief.close()
 
 
+def test_lanes(grids):
+    """The steps asked for shared out between grids and run at once, a whole run of its own on each (its own app, visitor,
+    ports, hidden desktop, folder and log), by how long each step took when it last ran: each lane takes its steps in run
+    order. What comes out is one run's: each step's lines together, one total, one list of the steps that had failures."""
+    if RELAY or os.environ.get("ACCESS_VOICE") == "1":
+        print("ACCESS_LANES can't go with ACCESS_RELAY or ACCESS_VOICE: both lanes' apps would share the token or the voice server")
+        return 1
+    names, times = [n for n, _ in step_list(None, None, None, None) if step_wanted(n)], step_times()
+    if not names:
+        print("no step has those words (python tools/access.py steps)")
+        return 1
+    if not build_stale():
+        return 1
+    share = [[] for _ in grids]
+    long = lambda n: times.get(n, {}).get("s", 60)
+    for n in sorted(names, key=long, reverse=True):
+        min(share, key=lambda s: sum(map(long, s))).append(n)
+    env = {k: val for k, val in os.environ.items() if k not in ("ACCESS_LANES", "ACCESS_STEPS", "ACCESS_FROM")}
+    began, talk, ends = time.time(), threading.Lock(), {}
+
+    def lane(g, mine):
+        tool = lambda *a: subprocess.run([sys.executable, str(ROOT / "tools" / "grid.py"), *a], env={**env, "SOJOURN_GRID": g},
+                                         capture_output=True, text=True, creationflags=CREATE_NO_WINDOW).stdout.strip()
+        if not (LOCAL / g).exists() and g != "grid":
+            with talk:
+                print(f"{g}: made from the usual one (once, about a minute)", flush=True)
+            subprocess.run([sys.executable, str(ROOT / "tools" / "grid.py"), "copy", g], env={**env, "SOJOURN_GRID": "grid"},
+                           capture_output=True, creationflags=CREATE_NO_WINDOW)
+        up = tool("start")
+        end = ends[g] = {"ok": 0, "of": 0, "failed": [], "rest": [], "rc": 1}
+        if not up.endswith("up"):
+            end["rest"].append(f"{g} didn't start: {up}")
+            return
+        p = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "test"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", creationflags=CREATE_NO_WINDOW,
+                             env={**env, "SOJOURN_GRID": g, "ACCESS_ONLY": json.dumps([n for n in names if n in mine])})
+        held = []
+        for line in p.stdout:
+            line = line.rstrip("\n")
+            if m := re.match(r"(\d+) of (\d+) passed", line):
+                end["ok"], end["of"] = int(m[1]), int(m[2])
+            elif line.startswith("failed in the steps: "):
+                end["failed"].append(line.split(": ", 1)[1])
+            elif end["of"]:
+                end["rest"].append(line)
+            else:
+                held.append(line)
+                if re.match(r"ok   |     \(\d+ of its |NOTE", line):   # (a step's end: its lines together)
+                    with talk:
+                        print("\n".join(held), flush=True)
+                    held = []
+        end["rc"] = p.wait()
+        if not end["of"]:
+            with talk:
+                print("\n".join([f"NOTE {g} ran none of its {len(mine)} steps:", *held]), flush=True)
+
+    print("; ".join(f"{g}: {len(s)} steps, {sum(map(long, s)) / 60:.0f} min when last run" for g, s in zip(grids, share)), flush=True)
+    threads = [threading.Thread(target=lane, args=(g, s)) for g, s in zip(grids, share) if s]
+    for t in threads:
+        t.start()
+        time.sleep(1)
+    for t in threads:
+        t.join()
+    print(f"\n{sum(e['ok'] for e in ends.values())} of {sum(e['of'] for e in ends.values())} passed")
+    if any(e["failed"] for e in ends.values()):
+        print("failed in the steps: " + "; ".join(f for e in ends.values() for f in e["failed"]))
+    for g, e in ends.items():
+        for line in e["rest"]:
+            print(f"{g}: {line}")
+        if not e["of"]:
+            print(f"NOT RUN, {g}'s steps: " + "; ".join(share[grids.index(g)]))
+    print(f"{time.time() - began:.0f} s in all")
+    return 0 if ends and all(e["rc"] == 0 for e in ends.values()) else 1
+
+
 def session(run, procs):
     check = run.check
     nonce = uuid.uuid4().hex[:6]
@@ -1582,36 +1849,8 @@ def session(run, procs):
                  "; ".join(e.get("text") or "" for e in events() if e.get("src") == "server")):
         raise Stop
 
-    # a run stopped before its cleanup leaves the visitor's things out, and a fixture box left in Atelier obeys its words
-    # on channel 7 as the new one does: two menus for one fdance, the dance step's re-sent menu beside a stranger's (it
-    # failed so, 2026-11-01). The visitor isn't on the grid elsewhere (checked before), so whatever it owns is a leftover
-    vid = visitor_id(wait=None)
-    for region in (REGION, COURSE_REGION):
-        if vid and (n := clear_owned(region, vid, wait=None)):
-            print(f"     ({n} of the visitor's things an earlier run left in {region} cleared)")
-    sweep_tester()
-
-    vlog = open(OUT / "visitor" / "visitor.log", "w", encoding="utf-8")
-    procs["visitor"] = subprocess.Popen(
-        [str(DOTNET), str(VISITOR_DLL), "--port", str(V_PORT), "--first", VISITOR[0], "--last", VISITOR[1],
-         "--password", PASSWORD, "--start", "%s/%d/%d/%d" % (REGION, *VISITOR_START), "--login", GRID_URI],
-        cwd=OUT / "visitor", stdin=subprocess.DEVNULL, stdout=vlog, stderr=subprocess.STDOUT,
-        creationflags=CREATE_NO_WINDOW | BELOW_NORMAL | NEW_GROUP)
-    where = wait(lambda: v("pos", timeout=5), 60, 1)
-    if not check("the visitor logged in", where, where or "no answer in 60 s (local/access-test/visitor/visitor.log)"):
-        raise Stop
-    # the tester's two other friends, online before it logs in (friends online at login); they log in while the fixture
-    # is set out. Not before the visitor is in: the grid's first logins after it starts fail when two arrive together
-    # (its login service's "The given key ... was not present in the dictionary", every one of the five times in three
-    # weeks of its log that the first two came within 50 ms), and started with the visitor both friends' did
-    for i in range(len(PALS)):
-        pal_start(i)
-    vx, vy, vz = visitor_settled()
-    fixture = v(f"fixture {FIXTURE_XY[0]} {FIXTURE_XY[1]} {vz + 0.3:.1f}", timeout=60)
-    check("the fixture box is out and its script running", fixture.startswith("fixture"), fixture)
-    pals = [wait(lambda i=i: pal_up(i), 60, 1) for i in range(len(PALS))]
-    check("(the two friends logged in)", all(pals), "; ".join(str(p) for p in pals))
-
+    # the app, as far as its login form, while the grid is swept and the visitor and the friends log in: its start is
+    # some 4 s, and nothing of it reaches the grid before Enter, below
     # posted keys are judged as the hand's, every other rule of the person's own press applying (the focus and the
     # selected notice moved by our own code or anything else, other threads' sends, held keys; ACCESS_TEST_INPUT=1 lets
     # them all through instead); and no NVDA: on a hidden desktop its controller client claims NVDA runs
@@ -1680,12 +1919,42 @@ def session(run, procs):
     u(f"watch {app}")
     u(f"mark app started, pid {app}")
 
+    # a run stopped before its cleanup leaves the visitor's things out, and a fixture box left in Atelier obeys its words
+    # on channel 7 as the new one does: two menus for one fdance, the dance step's re-sent menu beside a stranger's (it
+    # failed so, 2026-11-01). The visitor isn't on the grid elsewhere (checked before), so whatever it owns is a leftover
+    vid = visitor_id(wait=None)
+    for region in (REGION, COURSE_REGION):
+        if vid and (n := clear_owned(region, vid, wait=None)):
+            print(f"     ({n} of the visitor's things an earlier run left in {region} cleared)")
+    sweep_tester()
+
+    vlog = open(OUT / "visitor" / "visitor.log", "w", encoding="utf-8")
+    procs["visitor"] = subprocess.Popen(
+        [str(DOTNET), str(VISITOR_DLL), "--port", str(V_PORT), "--first", VISITOR[0], "--last", VISITOR[1],
+         "--password", PASSWORD, "--start", "%s/%d/%d/%d" % (REGION, *VISITOR_START), "--login", GRID_URI],
+        cwd=OUT / "visitor", stdin=subprocess.DEVNULL, stdout=vlog, stderr=subprocess.STDOUT,
+        creationflags=CREATE_NO_WINDOW | BELOW_NORMAL | NEW_GROUP)
+    where = wait(lambda: v("pos", timeout=5), 60, 0.2)
+    if not check("the visitor logged in", where, where or "no answer in 60 s (local/access-test/visitor/visitor.log)"):
+        raise Stop
+    # the tester's two other friends, online before it logs in (friends online at login); they log in while the fixture
+    # is set out. Not before the visitor is in: the grid's first logins after it starts fail when two arrive together
+    # (its login service's "The given key ... was not present in the dictionary", every one of the five times in three
+    # weeks of its log that the first two came within 50 ms), and started with the visitor both friends' did
+    for i in range(len(PALS)):
+        pal_start(i)
+    vx, vy, vz = visitor_settled()
+    fixture = v(f"fixture {FIXTURE_XY[0]} {FIXTURE_XY[1]} {vz + 0.3:.1f}", timeout=60)
+    check("the fixture box is out and its script running", fixture.startswith("fixture"), fixture)
+    pals = [wait(lambda i=i: pal_up(i), 60, 0.2) for i in range(len(PALS))]
+    check("(the two friends logged in)", all(pals), "; ".join(str(p) for p in pals))
+
     # ---- the login form, filled in from the command line, and Enter. Not --autologin: that logs in the moment the form
     # shows, and the session's start then holds the window's thread for seconds, so a UI Automation client (QuireUia,
     # a screen reader) may not have met the process at all when the main window opens and "Logged in" is said in the
     # same moment; 2026-11-08's full run heard nothing of it, though the app said it. A person's reader has read the
     # form first, as QuireUia has here.
-    form = wait(lambda: next((l for l in u(f"windows {app}").splitlines() if '"Sojourn Access: log in"' in l), None), 60, 1)
+    form = wait(lambda: next((l for l in u(f"windows {app}").splitlines() if '"Sojourn Access: log in"' in l), None), 60, 0.2)
     if not check("(the login form)", form, form or u(f"windows {app}")):
         raise Stop
     try:
@@ -1697,11 +1966,11 @@ def session(run, procs):
     key("enter")
 
     # ---- logged in, the window, the focus
-    st = wait(lambda: (lambda s: s if s.get("connected") else None)(status()), LOGIN_SECS, 1)
+    st = wait(lambda: (lambda s: s if s.get("connected") else None)(status()), LOGIN_SECS, 0.2)
     if not check("logged in", st, json.dumps(st)[:120] if st else f"not connected after {LOGIN_SECS} s"):
         raise Stop
     # (the main window, not the login form still showing as the session comes online)
-    title = wait(lambda: next((l for l in u(f"windows {app}").splitlines() if '"Sojourn Access' in l and "log in" not in l), None), 60, 1)
+    title = wait(lambda: next((l for l in u(f"windows {app}").splitlines() if '"Sojourn Access' in l and "log in" not in l), None), 60, 0.2)
     if not check("the main window, titled Sojourn Access", title, title or u(f"windows {app}")):
         raise Stop
     tester_id = api("LLAgent", "getID")["id"]
@@ -1764,7 +2033,7 @@ def session(run, procs):
 
 
 def partial_run():
-    return bool(os.environ.get("ACCESS_STEPS", "").strip() or os.environ.get("ACCESS_FROM", "").strip())
+    return bool(os.environ.get("ACCESS_ONLY") or os.environ.get("ACCESS_STEPS", "").strip() or os.environ.get("ACCESS_FROM", "").strip())
 
 
 def step_wanted(name):
@@ -1772,6 +2041,8 @@ def step_wanted(name):
     that (=links, where "links" alone takes three steps). ACCESS_FROM=NAME: from that step on, in run order (named
     exactly, else the first whose name has those words), with ACCESS_STEPS or without: a run stopped part way (Claude
     Code reaps background jobs when memory runs short) picked up where it was. Unset: every step."""
+    if os.environ.get("ACCESS_ONLY"):   # (a lane's share, by whole names: test_lanes)
+        return name in json.loads(os.environ["ACCESS_ONLY"])
     frm = os.environ.get("ACCESS_FROM", "").strip()
     if frm:
         order = [n for n, _ in step_list(None, None, None, None)]
@@ -1838,6 +2109,7 @@ def step_list(run, nonce, tester_id, procs):
         ("marking several things inside an object, copied and removed at once", lambda: contents_marking(run, nonce)),
         ("inventory", lambda: inventory(run, nonce)),
         ("things worn together, and in place of each other", lambda: worn_together(run, nonce)),
+        ("an outfit of links, changed out of and back into", lambda: outfit_of_links(run, nonce)),
         ("notecards with things in them", lambda: notecards_embedded(run, nonce, tester_id)),
         ("a no-modify notecard", lambda: notecard_no_modify(run, nonce, tester_id)),
         ("every part", lambda: parts(run)),
@@ -4423,6 +4695,9 @@ def open_newest_notice(run, words):
     run.check("Ctrl+N goes to the notices list", d, label(d) if d else focus_label())
     sel = wait(lambda: (lambda s: s if all(w in s for w in words) else None)(selection("id=notices")), 4)
     run.check("with the newest selected", sel, sel or f"selected: {selection('id=notices')!r}")
+    # (she hears it before she answers it: a key within 0.7 s of the list changing by itself is refused, "That changed
+    # just as you pressed", InputJudge.Settle)
+    time.sleep(0.5)
     return bool(d and sel)
 
 
@@ -5018,7 +5293,7 @@ def favorite_starts(run, nonce, procs):
         return
     # (the region the tester is in when the step starts: Atelier, or Atelier East after the walk-mode steps)
     region = api("TesselInventory", "landmark", item_id=lm).get("region") or REGION
-    state = OUT / "app" / "state" / "127.0.0.1_9700" / f"{TESTER[0]}.{TESTER[1]}".lower() / "favorite-starts.json"
+    state = OUT / "app" / "state" / f"127.0.0.1_{GRID_PORT}" / f"{TESTER[0]}.{TESTER[1]}".lower() / "favorite-starts.json"
     saved = wait(lambda: (lambda t: t if name in t else None)(state.read_text(encoding="utf-8") if state.exists() else ""), 30, 1)
     run.check("the account's start places are kept, with where the landmark points", saved and f'"Region": "{region}"' in saved,
               (saved or "no file")[:200])
@@ -5132,7 +5407,7 @@ def route_from_before(run, procs):
     part 2 starting in Atelier Northeast where part 1 ended (the map naming it) after "Comes after NAME part 1."; then
     //route NAME from its start plays part 1, goes on with part 2 and ends at its last point, and //route back NAME plays
     part 2 backwards, goes on with part 1 backwards and ends at its start."""
-    state = OUT / "app" / "state" / "127.0.0.1_9700" / f"{TESTER[0]}.{TESTER[1]}".lower() / "route-recording.txt"
+    state = OUT / "app" / "state" / f"127.0.0.1_{GRID_PORT}" / f"{TESTER[0]}.{TESTER[1]}".lower() / "route-recording.txt"
     note = f"before closing {uuid.uuid4().hex[:6]}"
     m = mark()
     say_in_app("//record")
@@ -7699,6 +7974,92 @@ def worn_together(run, nonce):
                 api("TesselAgent", "attach", 20, item_id=i, replace=False)
         inv_search_off()
         gated(run, "the folder deleted", "TesselInventory", "delete", 30, ids=[folder], purge=True)
+        back_to_chat()
+
+
+OFF_SCRIPT = """default
+{
+    touch_start(integer n) { llRequestPermissions(llGetOwner(), PERMISSION_ATTACH); }
+    run_time_permissions(integer p) { if (p & PERMISSION_ATTACH) llDetachFromAvatar(); }
+}
+"""
+
+
+def outfit_of_links(run, nonce):
+    """Two outfits saved as links, a box in each, changed into in turn from the inventory's menu: each time the outfit's box
+    is on her and the other's off, and Current Outfit has one link to each thing. And one whose link outlived it (off her,
+    still in the outfit) goes on again as its outfit is chosen. Another tester was bald in an outfit with his hair in it
+    (2026-12-22): a folder of links came with the things they point to, so each thing went on twice over; a change took out one
+    link of two, and the thing left in the outfit, off him, was passed over as worn from then on."""
+    root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
+    cof = api("LLInventory", "getBasicFolderID", ft_name="current")["id"]
+    x, y, z, _ = tester_where()
+
+    def links():
+        """Current Outfit's links, by what they point to."""
+        got = api("LLInventory", "getDirectDescendants", folder_id=cof).get("items", {})
+        return [k.get("name") for k in got.values()]
+
+    def doubled():
+        return sorted({n for n in links() if links().count(n) > 1})
+
+    before = f"Access Before {nonce}"
+    saved = api("TesselAgent", "saveOutfit", 60, name=before)
+    made, boxes, folders = [saved["folder_id"]], {}, {}
+    try:
+        stuff = api("TesselInventory", "createFolder", name=f"Access Boxes {nonce}", parent_id=root)["folder_id"]
+        made.append(stuff)
+        for i, c in enumerate("AB"):
+            n = f"Access Hair {c} {nonce}"
+            box = api("TesselBuild", "create", 20, shape="box", pos=[x + 1.5, y + 0.6 * i, z], scale=[0.1, 0.1, 0.1], name=n)["id"]
+            if c == "A":   # (touched, it takes itself off her, as a script can)
+                script = api("TesselInventory", "createScript", 60, name=f"{n} script", text=OFF_SCRIPT)
+                if not gated(run, "the first box's script put in", "TesselBuild", "addToContents", id=box, item_id=script["item_id"]):
+                    return
+            api("TesselBuild", "take", 30, ids=[box], folder_id=stuff)
+            boxes[c] = wait(lambda: inv_items(stuff).get(n), 10)
+            folders[c] = api("TesselInventory", "createFolder", name=f"Access Outfit {c} {nonce}", parent_id=root)["folder_id"]
+            made.append(folders[c])
+            api("TesselInventory", "link", 20, item_id=boxes[c], folder_id=folders[c])
+        if not run.check("(two outfits of links, a box in each)", all(boxes.values()), str(boxes)):
+            return
+
+        def change(c):
+            key("alt+4")
+            wait_focus(lambda d: d["id"] == "inventory", 4)
+            inv_search_off()
+            key("f5")
+            time.sleep(1.5)
+            if not run.check(f"(outfit {c} selected)", select_top(f"Access Outfit {c} {nonce}"), selected_text("id=inventory")):
+                return
+            key("apps")
+            if not run.check("(Replace outfit on its menu)", menu_open("Replace outfit"), "; ".join(menu_names())):
+                return
+            m = mark()
+            menu_pick("Replace outfit")
+            run.expect(f"changing into outfit {c}, said", [f"Wearing Access Outfit {c} {nonce}"], m, 40)
+
+        for c, other in ("AB", "BA", "AB"):
+            change(c)
+            run.check(f"its box is on her, the other's off", wait(lambda: attached(boxes[c]) and not attached(boxes[other]), 15),
+                      f"{c} on: {attached(boxes[c])}, {other} on: {attached(boxes[other])}")
+            run.check("and the outfit has one link to each thing", wait(lambda: not doubled() and f"Access Hair {c} {nonce}" in links()
+                      and f"Access Hair {other} {nonce}" not in links(), 10), f"twice: {doubled()}; {', '.join(links())}")
+
+        # off her with its link left in the outfit, as his were
+        on = next((a.get("object_id") or a.get("obj_id") or a.get("id") for a in api("LLAgent", "getAttachedObjectsList").get("result", [])
+                   if a.get("item_id") == boxes["A"]), None)
+        api("LLAgent", "requestTouch", obj_uuid=on)
+        if not run.check("(off her by its own script, its link still in the outfit)", wait(lambda: not attached(boxes["A"]), 15)
+                         and f"Access Hair A {nonce}" in links(), ", ".join(links())):
+            return
+        change("A")
+        run.check("chosen again, its box goes on", wait(lambda: attached(boxes["A"]), 15), "still off")
+        run.check("and is in the outfit once", wait(lambda: not doubled(), 10), f"twice: {doubled()}")
+    finally:
+        api("LLAppearance", "wearOutfit", 60, folder_id=saved["folder_id"])
+        wait(lambda: not any(b and attached(b) for b in boxes.values()), 15)
+        gated(run, "the outfits deleted", "TesselInventory", "delete", 30, ids=made, purge=True)
         back_to_chat()
 
 
@@ -19869,7 +20230,7 @@ def record_drive_paused(run, name):
     if not run.check("(driven on and come to a stop again)", leg(), "still moving after 15 s"):
         return None
     # (kept on disk as the steps changed, the drive under way with them: worked out off the window's thread)
-    state = OUT / "app" / "state" / "127.0.0.1_9700" / f"{TESTER[0]}.{TESTER[1]}".lower() / "route-recording.txt"
+    state = OUT / "app" / "state" / f"127.0.0.1_{GRID_PORT}" / f"{TESTER[0]}.{TESTER[1]}".lower() / "route-recording.txt"
     kept = state.read_text(encoding="utf-8") if state.exists() else ""
     run.check("the route kept on disk while it records, the drive under way in it", "//drive " in kept, kept[:160] or "no file")
     m = mark()
@@ -22294,7 +22655,7 @@ def shutdown(run, server_pid, app_pid, visitor):
                 pass
             if cmd == "cleanup":
                 time.sleep(2)
-    if app_pid and wait(lambda: not alive(app_pid), 10, 0.5) is None:
+    if app_pid and wait(lambda: not alive(app_pid), 10, 0.1) is None:
         kill(app_pid)
         print("NOTE the app didn't close in 10 s after WM_CLOSE: killed", flush=True)
     if visitor:
@@ -22307,9 +22668,9 @@ def shutdown(run, server_pid, app_pid, visitor):
             u("quit", timeout=5)
         except Exception:
             pass
-        if wait(lambda: not alive(server_pid), 5, 0.5) is None:
+        if wait(lambda: not alive(server_pid), 5, 0.1) is None:
             kill(server_pid)
-    wait(lambda: not ours(), 10, 1)
+    wait(lambda: not ours(), 10, 0.2)
     strays = ours()
     run.check("nothing left running", not strays, "; ".join(f"{w} {p}" for p, w in strays) or "app, visitor and QuireUia all gone")
 
@@ -22366,12 +22727,13 @@ def ps_json(script):
 
 
 def sockets_of(pid):
-    """The process's TCP connections and listeners and its UDP endpoints: (kind, local, port, remote, state, remote port)."""
-    rows = ps_json(f"@(Get-NetTCPConnection -OwningProcess {pid} -ErrorAction SilentlyContinue | ForEach-Object {{ "
-                   "[pscustomobject]@{k='tcp'; l=$_.LocalAddress; p=$_.LocalPort; r=$_.RemoteAddress; s=[string]$_.State; rp=$_.RemotePort} }) + "
-                   f"@(Get-NetUDPEndpoint -OwningProcess {pid} -ErrorAction SilentlyContinue | ForEach-Object {{ "
-                   "[pscustomobject]@{k='udp'; l=$_.LocalAddress; p=$_.LocalPort; r=''; s=''; rp=0} }) | ConvertTo-Json -Compress")
-    return [(x["k"], x["l"], x["p"], x["r"], x["s"], x.get("rp") or 0) for x in rows]
+    """The process's TCP connections and listeners and its UDP endpoints: (kind, local, port, remote, state, remote port).
+    (An outgoing socket's own port before it connects, a "Bound" row in Windows' list, isn't in this one.)"""
+    import psutil
+    states = {psutil.CONN_LISTEN: "Listen", psutil.CONN_ESTABLISHED: "Established"}
+    return [("udp" if c.type == socket.SOCK_DGRAM else "tcp", c.laddr.ip if c.laddr else "", c.laddr.port if c.laddr else 0,
+             c.raddr.ip if c.raddr else "", "" if c.type == socket.SOCK_DGRAM else states.get(c.status, c.status),
+             c.raddr.port if c.raddr else 0) for c in psutil.Process(pid).net_connections("inet")]
 
 
 def loopback(addr):
@@ -22416,19 +22778,34 @@ def top_level(folders):
     return seen
 
 
-def tree_hashes(root):
-    import hashlib
-    out = {}
-    for f in sorted(root.rglob("*")):
-        rel = f.relative_to(root).as_posix()
+def tree_sums(root):
+    """Every folder and file under root with its size and CRC-32, as a zip has them. Four at a time: most of it is the
+    virus scanner's look at each file as it's opened."""
+    import zlib
+    from concurrent.futures import ThreadPoolExecutor
+
+    def look(f):
         if f.is_dir():
-            out[rel + "/"] = "dir"
-        else:
-            h = hashlib.sha256()
-            with open(f, "rb") as fh:
-                for chunk in iter(lambda: fh.read(1 << 20), b""):
-                    h.update(chunk)
-            out[rel] = h.hexdigest()
+            return f.relative_to(root).as_posix() + "/", "dir"
+        n = crc = 0
+        with open(f, "rb") as fh:
+            while b := fh.read(1 << 20):
+                n, crc = n + len(b), zlib.crc32(b, crc)
+        return f.relative_to(root).as_posix(), (n, crc)
+    with ThreadPoolExecutor(4) as pool:
+        return dict(pool.map(look, sorted(root.rglob("*"))))
+
+
+def zip_sums(z, top, gone=()):
+    """tree_sums of the zip's folder top as it was unpacked (unpacking checks each file against its CRC), without what
+    the check then took away."""
+    out = {}
+    for i in z.infolist():
+        rel = i.filename.removeprefix(top + "/")
+        if i.is_dir() or rel == i.filename or any(rel == g or rel.startswith(g + "/") for g in gone):
+            continue
+        out[rel] = (i.file_size, i.CRC)
+        out.update({d.as_posix() + "/": "dir" for d in Path(rel).parents if d.name})
     return out
 
 
@@ -22437,9 +22814,10 @@ def files_under(root):
 
 
 def others_running():
-    """The VR client or dev mode running (the user may be in the headset): their command lines."""
+    """The VR client or dev mode running (the user may be in the headset): their command lines. (Of the programs that run
+    them alone: a grep with one's path in its words held up a check, 2026-12-21.)"""
     ps = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'dev\\.py|Sojourn\\.Client' -and "
-          "$_.Name -ne 'powershell.exe' } | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }")
+          "$_.Name -match '^(python|dotnet|Sojourn)' } | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }")
     r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
     return [l for l in r.stdout.splitlines() if l.strip()]
 
@@ -22452,7 +22830,7 @@ def package_check():
     import tempfile
     import zipfile
     import grid
-    global Q_PORT, EVENTS, APP_PID
+    global Q_PORT, API_PORT, EVENTS, APP_PID
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if sys.argv[-1] == "--relay" or "--relay" in sys.argv[2:-1] and sys.argv[sys.argv.index("--relay") + 1].startswith("--"):
         print("--relay takes the token's name (the tests' is access-check): without one the check would run without the relay")
@@ -22487,7 +22865,7 @@ def package_check():
     if not grid.ready():
         print("the local grid is down (python tools/grid.py start)")
         return 1
-    Q_PORT = CHECK_Q_PORT
+    Q_PORT, API_PORT = CHECK_Q_PORT, CHECK_API_PORT
     if not port_free(Q_PORT):
         print(f"port {Q_PORT} is in use (another check?)")
         return 1
@@ -22541,7 +22919,8 @@ def package_check():
             # a Claude account saved, as every earlier build's settings have it (the old default): not offered packaged
             data.mkdir(parents=True, exist_ok=True)
             (data / "vr-settings.json").write_text(json.dumps({"assistantProvider": "claude"}), encoding="utf-8")
-        before = tree_hashes(folder)
+        with zipfile.ZipFile(zip_path) as z:
+            before = zip_sums(z, folder.name if folder != pkg else "", [*(["sojourn_voice.dll"] if bare else []), *(["lavapipe"] if no_software else [])])
         profile = known_folders()
         profile_before = top_level(profile)
         started = time.time()
@@ -22602,10 +22981,7 @@ def package_check():
         def network(when):
             socks = sockets_of(app)
             listen = [s for s in socks if s[0] == "tcp" and s[4] == "Listen"]
-            # "Bound" rows are Windows' record of an outgoing socket's port (bound to any address before ConnectEx, as
-            # every program's are): nothing can connect to them; the connections themselves are rows of their own
-            bound = [s for s in socks if s[0] == "tcp" and s[4] == "Bound"]
-            used = [s for s in socks if s not in bound]
+            used = socks
             # (with --relay the app itself talks to Studio Quire's relay over HTTPS, its provider check from the login on
             # and Send a log: an outgoing connection, nothing that can be reached from outside)
             out = [s for s in used if relay and s[0] == "tcp" and s[4] == "Established" and s[5] == 443]
@@ -22616,11 +22992,10 @@ def package_check():
                       "; ".join(f"{s[1]}:{s[2]}" for s in listen) or "nothing listening")
             else:
                 check(f"nothing listening on TCP ({when})", not listen,
-                      f"{len(socks) - len(bound) - sum(1 for s in socks if s[0] == 'udp')} TCP connections, none listening" if not listen else
+                      f"{sum(1 for s in socks if s[0] == 'tcp')} TCP connections, none listening" if not listen else
                       "; ".join(f"{s[1]}:{s[2]}" for s in listen))
             check(f"TCP and UDP on loopback only ({when})", used and not wide,
-                  ", ".join(sorted({f"{s[0]} {s[1]}" + (f"->{s[3]}" if s[3] else f":{s[2]}") for s in used}))[:300]
-                  + f" ({len(bound)} outgoing sockets' Bound rows aside)" if not wide
+                  ", ".join(sorted({f"{s[0]} {s[1]}" + (f"->{s[3]}" if s[3] else f":{s[2]}") for s in used}))[:300] if not wide
                   else "; ".join(f"{s[0]} {s[1]}:{s[2]}->{s[3]} {s[4]}" for s in wide))
         network("logged in")
         if not assistant:
@@ -22663,6 +23038,9 @@ def package_check():
             back_to_chat()
 
         # ---- F1, //about, Control+D without the assistant, chat
+        # (once the app's own word on chat logs, 12 s after a first login, has been said: the window is still at its
+        # start's work until about then, and what a key brings up or says would come among it)
+        run.expect("where chat logs are kept is said, once, after a first login", ["kept in logs on this PC"], 0, 20)
         key("f1")
         d = wait_focus(lambda d: d["id"] == "keysText", 5)
         check("F1 opens the keys in a window", d and "Alt+1: nearby chat." in value_of("id=keysText").splitlines(), label(d) if d else focus_label())
@@ -22677,15 +23055,15 @@ def package_check():
             check("//about names the data folder", str(data) in text, text[-160:])
         # the window held: its stack read with the package's own mscordaccore.dll (a single file has none inside),
         # and ClrMD's copy of it taken out of %TEMP% again (the last checks see that folder)
-        say_in_app("//holdwindow 3")
         def stack_line():
-            text = "".join(f.read_text(encoding="utf-8", errors="replace") for f in (data / "logs").glob("*.log"))
-            return [l for l in text.splitlines() if "window: held" in l]
-        held = wait(lambda: [l for l in stack_line() if "its thread in" in l or "couldn't" in l or "no mscordaccore" in l], 15, 0.5)
-        check("the window held 3 s: its stack read with the package's own DAC, naming the command",
-              held and "Commands" in held[-1] and "Sleep" in held[-1], (held[-1] if held else "nothing logged")[-400:])
-        wait(lambda: any("its thread was held" in l for l in "".join(f.read_text(encoding="utf-8", errors="replace")
-                                                                  for f in (data / "logs").glob("*.log")).splitlines()), 10, 0.5)
+            return [l for l in log_text().splitlines() if "window: held" in l]
+        say_in_app("//holdwindow 3")
+        # (the stack that names the command, wherever in the log: on a busy PC the start's own holds are there too, or
+        # come after it)
+        held = wait(lambda: [l for l in stack_line() if "its thread in" in l and "Commands" in l and "Sleep" in l], 15, 0.5)
+        check("the window held 3 s: its stack read with the package's own DAC, naming the command", held,
+              (held or stack_line() or ["nothing logged"])[-1][-400:])
+        wait(lambda: any(float(x) >= 2.5 for x in re.findall(r"its thread was held (\d+\.\d) s", log_text())), 10, 0.3)
         if not relay:
             m = mark()
             key("ctrl+d")
@@ -22746,11 +23124,18 @@ def package_check():
         else:
             up = wait(lambda: re.search(r"the view out of sight is up on ([^:]+)", log_text()), 60, 1)
             check("the renderer out of sight starts", up, up[0] if up else "no such line in the session's log")
-            g0 = gpu_of(app)
-            wait(lambda: False, 5)
-            g1 = gpu_of(app)
-            check("and draws (the GPU working for it)", g1[0] > g0[0] and g1[1] > 50e6,
-                  f"{(g1[0] - g0[0]) / 1e4:.0f} ms of GPU engine time in 5 s, {g1[1] / 1e6:.0f} MB of video memory")
+            # (two small frames a second between pictures. The frames it has finished, by its own count, where the build
+            # has the agent API to ask, and the GPU's time for it: Windows' count alone stood still for 15 s on a PC with
+            # nothing to spare, 2026-12-21)
+            frames = lambda: api("SojournView", "status")["frames"] if assistant else 0
+            f0, g0, t0g = wait(frames, 10) or 0, gpu_of(app), time.time()
+            def drew():
+                g, f = gpu_of(app), frames()
+                return (f, g) if (f > f0 or not assistant and g[0] > g0[0]) and g[0] > 0 and g[1] > 50e6 else None
+            now = wait(drew, 30, 0.5)
+            check("and draws (the GPU working for it)", now,
+                  f"{now[0] - f0} frames, {(now[1][0] - g0[0]) / 1e4:.0f} ms of GPU engine time in {time.time() - t0g:.0f} s, {now[1][1] / 1e6:.0f} MB "
+                  f"of video memory" if now else f"no more frames in 30 s ({f0} before), {g0[1] / 1e6:.0f} MB of video memory")
             failed = re.findall(r".*(?:couldn't start|the GPU was lost|stopped:).*", log_text())
             check("no renderer failures in the log", not failed, "; ".join(failed)[:200] or "none")
             dlls = SHIPPED_DLLS
@@ -22760,7 +23145,7 @@ def package_check():
         import psutil
         p = psutil.Process(app)
         c0, g0, t0i = sum(p.cpu_times()[:2]), gpu_of(app), time.time()
-        wait(lambda: False, 20)
+        wait(lambda: False, 10)
         c1, g1, dt = sum(p.cpu_times()[:2]), gpu_of(app), time.time() - t0i
         print(f"     idle for {dt:.0f} s: CPU {100 * (c1 - c0) / dt:.0f}% of one core, GPU {(g1[0] - g0[0]) / 1e4 / dt:.0f} ms a second, "
               f"{p.memory_info().rss / 1e6:.0f} MB in memory, {g1[1] / 1e6:.0f} MB of video memory")
@@ -22803,7 +23188,7 @@ def package_check():
         check("logged out of the grid on close", logged_out, "gone from the grid's users" if logged_out else "still in the grid's users")
 
     if "before" in locals():
-        after = tree_hashes(folder)
+        after = tree_sums(folder)
         changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
         check("the package's folder unchanged", not changed, f"{len(before)} entries, the same bytes" if not changed
               else "; ".join(changed[:10]))
@@ -22970,15 +23355,6 @@ def send_log_steps(run, relaymod):
         for l in got:
             relaymod.admin_call("DELETE", f"/relay/admin/logs/{l['id']}", secret)
     back_to_chat()
-
-
-def launch_hidden_on(desktop, args, env=None, cwd=None):
-    """launch_hidden on a desktop of its own."""
-    cmd = [str(QUIREUIA), "launch", "--desktop", desktop] + (["--cwd", str(cwd)] if cwd else []) + ["--"] + [str(a) for a in args]
-    r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=90, creationflags=CREATE_NO_WINDOW)
-    if r.returncode != 0 or not r.stdout.strip().split()[0].isdigit():
-        raise ToolError(f"launch {Path(str(args[0])).name}: {r.stdout.strip()} {r.stderr.strip()}")
-    return int(r.stdout.strip().split()[0])
 
 
 if __name__ == "__main__":

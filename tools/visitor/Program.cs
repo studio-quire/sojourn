@@ -205,6 +205,8 @@ static class Program
             var b = Encoding.UTF8.GetBytes(reply + "\n");
             await s.WriteAsync(b);
         }
+        // (the default is a wait of 5 s for a LogoutReply, which OpenSim closes the circuit without sending)
+        client.Settings.Timing.LogoutTimeout = 1000;
         await client.Network.LogoutAsync(CancellationToken.None);
         return 0;
     }

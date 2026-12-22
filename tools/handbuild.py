@@ -35,7 +35,6 @@ from buildenv import DOTNET  # noqa: E402
 BASE = ROOT / "local" / "handbuild"
 PORT, ECHO_PORT = 9783, 9764
 API = f"http://127.0.0.1:{PORT}"
-XR_SIM = ROOT / "local" / "xrsim"
 PROBE = ROOT / "src" / "Sojourn.SessionProbe" / "bin" / "Release" / "net10.0" / "Sojourn.SessionProbe.dll"
 X, Y, ZF = 60.0, 60.0, 150.0   # the platform's middle (its top 0.25 m above)
 TOP = ZF + 0.25
@@ -188,10 +187,8 @@ def main():
         sys.exit(f"build the session probe first ({PROBE.name}: python tools/probe.py builds it)")
     print(grid.account("Sojourn", "Shaper"))
     grid.account("Sojourn", "Echo", "sojourn-local")
-    manifests = sorted(XR_SIM.glob("*/meta_openxr_simulator.json"))
-    if not manifests:
-        sys.exit(f"no Meta XR Simulator under {XR_SIM}")
-    env = dict(os.environ, XR_RUNTIME_JSON=str(manifests[-1]), SOJOURN_VR_SCRIPT="motion", SOJOURN_MOTION=routine())
+    import xrsim   # (its programs closed once no client uses them)
+    env = dict(os.environ, XR_RUNTIME_JSON=xrsim.runtime(), SOJOURN_VR_SCRIPT="motion", SOJOURN_MOTION=routine())
     BASE.mkdir(parents=True, exist_ok=True)
     (BASE / "client").mkdir(exist_ok=True)
     args = [str(DOTNET), str(dll), "--first", "Sojourn", "--last", "Shaper", "--password", "sojourn-local",

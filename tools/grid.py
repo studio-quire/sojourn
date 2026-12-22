@@ -5,6 +5,9 @@
   python tools/grid.py console "show users"
   python tools/grid.py console-password        a new random password for the REST console (grid stopped)
   python tools/grid.py account First Last [password]
+  python tools/grid.py copy                    this grid copied to SOJOURN_GRID=NAME-2 and its own ports (9760 up, or
+                                               `copy NAME PORT`), for a second scripted run beside one on this grid
+                                               (docs/access-testing.md > Two runs at once); up or down, as it stands
   python tools/grid.py scene light|dense       swap the region database (restarts the grid)
   python tools/grid.py voice up|down|status    the local voice server (legion-voice-mixer in Docker Desktop) and
                                                OpenSim's WebRTC voice config pointing at it (docs/voice.md)
@@ -69,10 +72,10 @@ def post(path, **form):
         return r.read().decode("utf-8", errors="replace")
 
 
-def set_console_password():
+def set_console_password(bin_=None):
     """A new random console password in this grid's OpenSim.ini (the grid must be stopped: OpenSim reads it at start)."""
     import secrets
-    ini = BIN / "OpenSim.ini"
+    ini = (bin_ or BIN) / "OpenSim.ini"
     raw = ini.read_bytes()
     new, n = re.subn(rb'(?m)^(\s*ConsolePass\s*=\s*)"?[^"\r\n]*"?', lambda m: m[1] + b'"' + secrets.token_urlsafe(24).encode() + b'"', raw, count=1)
     if not n:
@@ -98,7 +101,10 @@ def console(command, wait=None, answers=()):
     prompt, or that never prompts again (quit)."""
     sid = ET.fromstring(post("/StartSession/", USER=CONSOLE_USER, PASS=CONSOLE_PASS)).findtext("SessionID")
     try:
-        post(f"/ReadResponses/{sid}/", ID=sid)   # (what the console said before us)
+        try:
+            post(f"/ReadResponses/{sid}/", ID=sid)   # (what the console said before us)
+        except TimeoutError:   # (held and never answered, as below: there was nothing)
+            pass
         lines = []
         for c in (command, *answers):
             post("/SessionCommand/", ID=sid, COMMAND=c)
@@ -411,6 +417,49 @@ def stop():
             pass
 
 
+COPY_PORT = 9760   # the second grid's first port (its regions the next three up, its private port nine up)
+
+
+def copy(name=None, port=COPY_PORT):
+    """This grid again in local/NAME, on ports of its own, so two scripted runs can go at once, each with a grid to
+    itself. The databases are copied by SQLite's own backup, whole even while this grid is up; the logs stay behind.
+    One already there and down is made afresh (its console password a new one)."""
+    import shutil
+    import sqlite3
+    dest = LOCAL / (name or f"{GRID.name}-2")
+    if dest == GRID:
+        return "a copy needs another name"
+    old = _port()
+    if not old <= port - 10 and not port + 10 <= old:
+        return f"ports {port} up overlap this grid's ({old} up)"
+    pid = dest / "grid.pid"
+    if pid.exists():
+        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid.read_text().strip()}", "/NH"], capture_output=True, text=True,
+                           creationflags=0x08000000)
+        if "dotnet" in r.stdout:
+            return f"{dest.name} is up (SOJOURN_GRID={dest.name} python tools/grid.py stop)"
+    if dest.exists():
+        if not (dest / "bin" / "OpenSim.dll").exists():
+            return f"{dest} is there and isn't a grid"
+        shutil.rmtree(dest)
+    # (assetcache: 6,000 small files the grid fills again from Asset.db)
+    shutil.copytree(BIN, dest / "bin", ignore=lambda d, names: [n for n in names if n.endswith((".db", ".db-journal", ".db-wal", ".db-shm"))
+                    or n in ("OpenSim.log", "OpenSimStats.log") or (n == "assetcache" and Path(d) == BIN)])
+    for db in BIN.glob("*.db"):
+        a, b = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=30), sqlite3.connect(dest / "bin" / db.name)
+        a.backup(b)
+        a.close()
+        b.close()
+    for ini in [dest / "bin" / "OpenSim.ini", *(dest / "bin" / "Regions").glob("*.ini"), *(dest / "bin" / "config").glob("*.ini")]:
+        raw = ini.read_bytes()
+        # (the grid's own ten ports alone; a comment's and Janus's stay)
+        new = re.sub(rb"(?<!\d)%d(\d)(?!\d)" % (old // 10), lambda m: str(port // 10).encode() + m[1], raw)
+        if new != raw:
+            ini.write_bytes(new)
+    said = set_console_password(dest / "bin")
+    return f"{dest.name}: a copy of {GRID.name} on ports {port} up, {said}; SOJOURN_GRID={dest.name} uses it"
+
+
 def stop_and_wait():
     """Asks it to quit and waits; one that hasn't gone within a minute is ended (its keeper notes the end, as for any): a
     simulator locked up (2026-12-13, no CPU, the console taking sessions but never answering) heard no quit, so stop
@@ -623,6 +672,8 @@ if __name__ == "__main__":
         print("\n".join(console(sys.argv[2], wait=float(sys.argv[3]) if len(sys.argv) > 3 else None)))
     elif cmd == "account":
         print(account(*sys.argv[2:]))
+    elif cmd == "copy":
+        print(copy(*sys.argv[2:3], **({"port": int(sys.argv[3])} if len(sys.argv) > 3 else {})))
     elif cmd == "scene":
         print(scene(sys.argv[2]))
     elif cmd == "voice":

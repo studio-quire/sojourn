@@ -41,7 +41,8 @@ public sealed class Look
     public int BakedHere { get; private set; }      // bakes composited by this resident since the host started
     public int ReusedHere { get; private set; }     // bakes taken from the cache
     public IReadOnlyList<WornItem> Worn { get; private set; } = Array.Empty<WornItem>();
-    /// <summary>Outfit links whose item is gone (deleted elsewhere); outfit changes clear them.</summary>
+    /// <summary>Outfit links that say nothing: whose item is gone (deleted elsewhere), or that another link to the same thing
+    /// says already. Outfit changes clear them.</summary>
     public IReadOnlyList<UUID> BrokenLinks { get; private set; } = Array.Empty<UUID>();
 
     public Look(AgentSession s) => _s = s;
@@ -194,7 +195,13 @@ public sealed class Look
         foreach (var link in contents.OfType<InventoryItem>().OrderBy(i => i.CreationDate))
         {
             var target = link.AssetType == AssetType.Link ? link.AssetUUID : link.UUID;
-            if (!seen.Add(target)) continue;
+            if (!seen.Add(target))
+            {
+                // a second link to the same thing (outfits were once worn twice over): cleared with the broken ones, or taking
+                // the thing off leaves it in the outfit, off her and passed over as worn
+                if (link.AssetType == AssetType.Link) broken.Add(link.UUID);
+                continue;
+            }
             InventoryItem? item = link;
             if (link.AssetType == AssetType.Link)
             {

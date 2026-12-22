@@ -55,6 +55,32 @@ type (Edit, Button, List, Document, Tab, TabItem, ...), class, n (0-based index 
                             longest wait since start, how many waited over 100 ms, their total, and pings that failed
   quit                      stop the server";
 
+    /// <summary>After a chord is posted: until the window's thread has taken it, so its modifiers are held for as long
+    /// as it needs them and no longer. A posted message is handled after those posted before it, so one follows the
+    /// chord that leaves a mark a sent message can ask for: the window's "active" UI state bit (UISF_ACTIVE, which
+    /// nothing draws by here) turned over. Asked every few ms; a window that keeps no such bit gets the 400 ms every
+    /// chord had until 2026-12-21, and a thread too busy to answer up to 3 s, where 400 ms let go under it.</summary>
+    static void WaitTaken(IntPtr h)
+    {
+        const uint update = 0x0128, query = 0x0129, active = 4;   // WM_UPDATEUISTATE, WM_QUERYUISTATE, UISF_ACTIVE
+        var sw = Stopwatch.StartNew();
+        var free = Stopwatch.StartNew();   // (since the thread last kept us waiting)
+        bool answers = Native.SendMessageTimeout(h, query, IntPtr.Zero, IntPtr.Zero, 0, 3000, out var was) != IntPtr.Zero;
+        bool on = answers && (was.ToInt64() & active) != 0;
+        if (answers) Native.PostMessage(h, update, (IntPtr)((active << 16) | (on ? 2u : 1u)), IntPtr.Zero);   // (UIS_CLEAR, UIS_SET)
+        while (answers && sw.ElapsedMilliseconds < 3000)
+        {
+            Thread.Sleep(5);
+            if (!Native.IsWindow(h)) break;   // (the chord closed it)
+            long asked = sw.ElapsedMilliseconds;
+            answers = Native.SendMessageTimeout(h, query, IntPtr.Zero, IntPtr.Zero, 0, 3000, out var now) != IntPtr.Zero;
+            if (answers && ((now.ToInt64() & active) != 0) != on) break;
+            if (sw.ElapsedMilliseconds - asked > 50) free.Restart();
+            if (free.ElapsedMilliseconds > 400) break;
+        }
+        Thread.Sleep(30);   // (what it put off to its next turn of the loop)
+    }
+
     static StreamWriter log;
     static readonly object logLock = new object();
     static readonly object uiaLock = new object();
@@ -265,7 +291,8 @@ type (Edit, Button, List, Document, Tab, TabItem, ...), class, n (0-based index 
                         if (alt) lp |= 1u << 29;
                         Native.PostMessage(h, alt ? 0x0104u : 0x0100u, (IntPtr)vk, (IntPtr)(long)lp);
                         Native.PostMessage(h, alt ? 0x0105u : 0x0101u, (IntPtr)vk, (IntPtr)(long)(lp | (3u << 30)));
-                        Thread.Sleep(mods.Count > 0 ? 400 : 30);
+                        if (mods.Count > 0 && !lentKeys) WaitTaken(h);
+                        else Thread.Sleep(mods.Count > 0 ? 400 : 30);
                         if (saved != null)
                         {
                             Native.SetKeyboardState(saved);
@@ -311,7 +338,15 @@ type (Edit, Button, List, Document, Tab, TabItem, ...), class, n (0-based index 
                     // as often as after a key, and what UI Automation's focus left in the key state (KeyState) would
                     // otherwise be held through them (WinForms takes a character with Alt down for a menu's letter)
                     if (!lentKeys) KeyState.Hold(h, new List<string>());
-                    foreach (var ch in tail ?? "") { Native.PostMessage(h, 0x0102, (IntPtr)ch, (IntPtr)1); Thread.Sleep(5); }
+                    // (a Sleep of any length is some 15 ms, so one a character made a line of forty take 0.6 s and a
+                    // long one a minute: the first 16 go at that, a fast typist's word, as some of the app's guards count
+                    // from when a box was reached, and one in 16 after them)
+                    int n = 0;
+                    foreach (var ch in tail ?? "")
+                    {
+                        Native.PostMessage(h, 0x0102, (IntPtr)ch, (IntPtr)1);
+                        if (++n <= 16 || n % 16 == 0) Thread.Sleep(5);
+                    }
                     return "ok";
                 }
             case "sel":
@@ -917,6 +952,7 @@ static class KeyState
 
 static class Native
 {
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
     public delegate bool EnumWindowsProc(IntPtr h, IntPtr l);
     public delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);

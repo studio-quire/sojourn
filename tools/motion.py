@@ -35,7 +35,6 @@ DLL = Path(os.environ.get("SOJOURN_DLL", ROOT / "src" / "Sojourn.Client" / "bin"
 BASE = ROOT / "local" / "motion"
 PORT = 9781
 API = f"http://127.0.0.1:{PORT}"
-XR_SIM = ROOT / "local" / "xrsim"
 
 # the course: on the flattest ground course() finds (local/motion/course.json); each piece's name says what it tests
 COURSE = BASE / "course.json"
@@ -109,8 +108,8 @@ def client(minutes, start, env_extra, vr=True, lag=True):
             "--base-dir", str(BASE), "--bridge-port", str(PORT), "--no-assistant", "--no-voice", "--no-media",
             "--start", f"uri:Atelier&{int(round(start[0]))}&{int(round(start[1]))}&{int(round(start[2]))}", "--minutes", f"{minutes:.2f}"]
     if vr:
-        manifests = sorted(XR_SIM.glob("*/meta_openxr_simulator.json"))
-        env["XR_RUNTIME_JSON"] = str(manifests[-1])
+        import xrsim   # (its programs closed once no client uses them)
+        env["XR_RUNTIME_JSON"] = xrsim.runtime()
         args += ["--vr", "--xr-wait", "90", "--shadow-cap", "1024", "--xr-scale", "0.6"]
     args += os.environ.get("MOTION_ARGS", "").split()   # e.g. --shot-every 2 (shots in local/motion/shots)
     BASE.mkdir(parents=True, exist_ok=True)

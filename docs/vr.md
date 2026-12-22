@@ -772,16 +772,17 @@ most 72 degrees off the body, under any animation that moves the head at priorit
 
 - **Meta XR Simulator** (an OpenXR runtime with a simulated Quest 3, in a window), unpacked in `local/xrsim/v207.1`
   (873 MB, not installed; it doesn't touch the registry). `tools/client.py vr-sim` points `XR_RUNTIME_JSON` at it for
-  that process only. It keeps settings and a log of each run in `%APPDATA%\MetaXR\MetaXrSimulator`. It starts its
+  that process only. The programs the simulator starts beside the client stay when it ends, and its
+  `synth_env_server.exe` grows (32 GB committed after an hour, 2026-12-21, which had the whole PC paging), so `tools/xrsim.py`, which every tool gets the simulator from, leaves a watch that ends them 10 s after
+  the last client using it is gone, however its run ended; `python tools/xrsim.py close` does it at once, unless one is
+  in use. A client started by hand needs `xrsim.runtime()` for its `XR_RUNTIME_JSON` too. It keeps settings and a log of each run in `%APPDATA%\MetaXR\MetaXrSimulator`. It starts its
   companion app (`MetaXRSimulator.exe`) itself and the session is focused about 6 s after the client starts (every run
   of 2026-10-28 to 11-02, by those logs). Until 2026-10-27 the companion never connected and every run sat 31 s first
   (`Cannot connect to a companion app` in the client's console, then on without it), which is what `--xr-wait 90` and
   the scripts' waits allow for; that line in a console again means each run is paying it. To get the simulator again:
   `https://www.facebook.com/horizon_devcenter_download?app_id=28549923061320041&sdk_version=207` redirects to the MSI
   (the app id is in the Unity package `com.meta.xr.simulator` on npm.developer.oculus.com), then
-  `msiexec /a <msi> /qn TARGETDIR=<dir>` extracts it without installing. The companion app stays up after the client that
-  started it, and its `synth_env_server.exe` grows: 32 GB committed after an hour (2026-12-21), which had the whole PC
-  paging. Close both once a test is done with them (no script does).
+  `msiexec /a <msi> /qn TARGETDIR=<dir>` extracts it without installing.
 - **Main-grid-like lag**: the local grid answers at once; `SOJOURN_SELF_LAG_MS=150 SOJOURN_SELF_UPDATE_MS=90
   SOJOURN_SELF_NOISE_MM=10` make the own avatar's position arrive like the main grid's (a round trip late, in steps, a
   little off each time). The steps are made where the avatar is by then (OpenSim's last update carried on by its

@@ -24,7 +24,6 @@ PROJECT = ROOT / "src" / "Sojourn.Client" / "Sojourn.Client.csproj"
 DLL = ROOT / "src" / "Sojourn.Client" / "bin" / "Release" / "net10.0" / "SojournVR.dll"
 XR_LAYERS = ROOT / "local" / "openxr-sdk" / "x64" / "bin" / "api_layers"
 VK_LAYER = ROOT / "local" / "vulkan-validation" / "layer"
-XR_SIM = ROOT / "local" / "xrsim"
 BELOW_NORMAL = 0x00004000
 
 
@@ -60,12 +59,8 @@ def vr_args(args):
 
 
 def simulator_env():
-    manifests = sorted(XR_SIM.glob("*/meta_openxr_simulator.json"))
-    if not manifests:
-        sys.exit(f"no Meta XR Simulator under {XR_SIM} (docs/vr.md says how to unpack one)")
-    env = dict(os.environ)
-    env["XR_RUNTIME_JSON"] = str(manifests[-1])
-    return env
+    import xrsim
+    return dict(os.environ, XR_RUNTIME_JSON=xrsim.runtime())
 
 
 if __name__ == "__main__":

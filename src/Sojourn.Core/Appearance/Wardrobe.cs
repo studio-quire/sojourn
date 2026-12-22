@@ -235,9 +235,20 @@ public sealed class Wardrobe
         var unlink = new List<UUID>();
         var link = new List<InventoryItem>();
         var wearablesChanged = false;
-        foreach (var item in items)
+        foreach (var item in items.DistinctBy(i => i.UUID))
         {
-            if (worn.Any(w => w.ItemId == item.UUID)) continue;
+            if (worn.Any(w => w.ItemId == item.UUID))
+            {
+                // in the outfit isn't always on her: an object whose link outlived it goes on again (another tester, bald in an
+                // outfit with his hair in it). Only where she's seen, or everything would look off her
+                if (item.AssetType == AssetType.Object && SeenHere(c) && !Attached(c, item.UUID))
+                {
+                    Rlv(r => r.CanAttach(item.UUID, (int)(item.Flags & 0xFF), add: !replace));
+                    _s.Log.LogInformation("outfit: {Name} was in the outfit but not on: attached again", item.Name);
+                    c.Appearance.Attach(item, AttachmentPoint.Default, replace);
+                }
+                continue;
+            }
             // RLV's locks (docs/rlv.md): an object goes where it last was (its flags' low byte), replacing what's there
             if (item.AssetType == AssetType.Object) Rlv(r => r.CanAttach(item.UUID, (int)(item.Flags & 0xFF), add: !replace));
             else if (item.AssetType is AssetType.Bodypart or AssetType.Clothing)
@@ -320,9 +331,12 @@ public sealed class Wardrobe
             c.Appearance.Detach(id);
             if (w is not null) unlink.Add(w.LinkId);
         }
-        if (unlink.Count > 0) await _s.Look.UnlinkAsync(c, unlink, ct);
+        if (unlink.Count > 0) await _s.Look.UnlinkAsync(c, unlink.Concat(Look.BrokenLinks), ct);
         if (wearablesChanged) Look.Schedule(c, TimeSpan.FromMilliseconds(800), reupload: false, "taking off");
     }
+
+    /// <summary>The region shows me my own avatar, so what isn't on it there is off.</summary>
+    bool SeenHere(GridClient c) => _s.Region?.AvatarById(c.Self.AgentID) is not null;
 
     /// <summary>An attachment of that item on me, as the region shows it (worn from elsewhere, it may have no outfit link).</summary>
     bool Attached(GridClient c, UUID itemId)
@@ -371,7 +385,7 @@ public sealed class Wardrobe
                 if (off is not { Count: > 0 }) return;
                 var links = (await Look.ReadWornAsync(c, CancellationToken.None)).Where(x => off.Contains(x.ItemId)).Select(x => x.LinkId).ToList();
                 if (links.Count == 0) return;
-                await _s.Look.UnlinkAsync(c, links, CancellationToken.None);
+                await _s.Look.UnlinkAsync(c, links.Concat(Look.BrokenLinks), CancellationToken.None);
                 _s.Log.LogInformation("outfit: {Name} took the place of {Count}, out of the outfit now", item.Name, links.Count);
             }
             catch (Exception e) { _s.Log.LogWarning(e, "outfit: what {Name} took the place of", item.Name); }
@@ -407,22 +421,24 @@ public sealed class Wardrobe
         c.Appearance.Detach(itemId);
         var worn = await Look.ReadWornAsync(c, ct);
         var links = worn.Where(x => x.ItemId == itemId).Select(x => x.LinkId).ToList();
-        if (links.Count > 0) await _s.Look.UnlinkAsync(c, links, ct);
+        if (links.Count > 0) await _s.Look.UnlinkAsync(c, links.Concat(Look.BrokenLinks), ct);
     }
 
     // ---------- outfits ----------
 
     async Task<List<InventoryItem>> FolderItemsAsync(GridClient c, UUID folder, CancellationToken ct)
     {
-        var contents = await c.Inventory.FolderContentsAsync(folder, c.Self.AgentID, false, true, InventorySortOrder.ByName, ct)
-                       ?? new List<InventoryBase>();
+        // (an answer for a folder of links has the things they point to beside them, as ReadWornAsync's: only what's in the
+        // folder, and each thing once, or an outfit saved as links went on twice over, 2026-12-22)
+        var contents = (await c.Inventory.FolderContentsAsync(folder, c.Self.AgentID, false, true, InventorySortOrder.ByName, ct)
+                        ?? new List<InventoryBase>()).Where(i => i.ParentUUID == folder);
         var items = new List<InventoryItem>();
         foreach (var it in contents.OfType<InventoryItem>())
         {
             var target = it.AssetType is AssetType.Link ? await _s.Inventory.ItemAsync(it.AssetUUID, ct) : it;
             if (target is not null && target.AssetType is AssetType.Bodypart or AssetType.Clothing or AssetType.Object) items.Add(target);
         }
-        return items;
+        return items.DistinctBy(i => i.UUID).ToList();
     }
 
     /// <summary>LLAppearance wearOutfit: the folder's items become the outfit (append adds them instead).</summary>
@@ -441,7 +457,9 @@ public sealed class Wardrobe
             // what RLV keeps on stays on, as the viewer's replace-outfit leaves locked things worn
             if (_s.RlvActive) off = off.Where(w => w.AssetType == AssetType.Bodypart || _s.Rlv.CanTakeOff(w.ItemId) == null).ToList();
             foreach (var w in off.Where(w => w.AssetType == AssetType.Object)) c.Appearance.Detach(w.ItemId);
-            if (off.Count > 0) await _s.Look.UnlinkAsync(c, off.Select(w => w.LinkId), ct);
+            // (with every spare link: one left to a thing taken off would keep it in the outfit)
+            var links = off.Select(w => w.LinkId).Concat(Look.BrokenLinks).ToList();
+            if (links.Count > 0) await _s.Look.UnlinkAsync(c, links, ct);
         }
         await WearAsync(c, items, replace: false, ct);
         Look.Schedule(c, TimeSpan.FromMilliseconds(800), reupload: false, "outfit");
