@@ -198,14 +198,15 @@ public sealed partial class Confirmations
         _ => ConfirmTouches() && OtherTouches?.Invoke(pump, op, a) != null ? Kind.Touch : null,
     };
 
-    /// <summary>Answers that grant something: joining a group with a fee, a script's permission request (debit above
-    /// all). Classified by the button the response would actually press (Notifications.Choose).</summary>
+    /// <summary>Answers that grant something, or can't be taken back: joining a group with a fee, leaving one, a script's
+    /// permission request (debit above all). The person's own answer to the notice never comes here (Notifications.RespondAsync). Classified by the button the response would actually press (Notifications.Choose).</summary>
     Kind? NotificationKind(JsonObject a)
     {
         if (_s.Notify.Resolve(a.Str("uuid")) is not { } id || _s.Notify.Get(id) is not { } n) return null;
         return (n.Str("name"), _s.Notify.Choose(id, a["response"])) switch
         {
             ("JoinGroupCanAfford", "OK_okcancelbuttons") => Kind.Spend,
+            ("GroupLeaveConfirmMember", "OK_okcancelbuttons") => Kind.Delete,
             ("ScriptQuestion" or "ScriptQuestionCaution" or "ScriptQuestionExperience", "Yes") => Kind.Permissions,
             // an object's web page (llLoadURL) opens only by the person's own press: loading it tells its server where they are
             ("LoadWebPage", "Gotopage") => Kind.Open,
@@ -486,6 +487,8 @@ public sealed partial class Confirmations
                 var subs = n?["substitutions"] as JsonObject;
                 if (name == "JoinGroupCanAfford")
                     return (Lang.T("Join the group and pay its fee"), Join(n?.Str("message") ?? "", Balance()));
+                if (name == "GroupLeaveConfirmMember")
+                    return (Lang.F("Leave the group {0}", subs?.Str("GROUP") ?? ""), Lang.T("Joining it again may take an invitation, or its fee."));
                 string obj = subs?.Str("OBJECTNAME") ?? Lang.T("an object"), owner = subs?.Str("NAME") ?? Lang.T("someone");
                 if (name == "ScriptQuestionExperience")
                     return ((n?["payload"] as JsonObject)?.Str("experience_name") is { Length: > 0 } en ? Lang.F("Join the experience \"{0}\"", en) : Lang.T("Join an experience"),

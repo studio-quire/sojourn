@@ -830,7 +830,7 @@ def build(kit: Toolkit, with_escalate: bool, with_help: bool = True, only=None):
             return False
 
     @tool("answer_dialog", "Answer a pending dialog by id with a button's label (or text for a text box). Granting "
-          "a script permissions or joining a group with a fee waits for the person's confirmation.",
+          "a script permissions, joining a group with a fee or leaving a group waits for the person's confirmation.",
           S(["id"], id=str, button=str, text=str))
     async def answer_dialog(args):
         kit.did(f"answering: {args.get('button') or args.get('text')}")

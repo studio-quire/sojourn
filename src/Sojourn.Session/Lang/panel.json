@@ -5455,6 +5455,38 @@
     "de": "Der Gruppe beitreten und die Gebühr zahlen",
     "zh-Hans": "加入群组并支付入会费"
   },
+  "Leave the group {0}": {
+    "_": "confirmation title (bold first line on the assistant's panel, the safety gate the person presses confirm on; sentence case, imperative; up to 4 lines); {0} an SL group's name",
+    "zh": "離開群組 {0}",
+    "it": "Lascia il gruppo {0}",
+    "es": "Dejar el grupo {0}",
+    "pt": "Sair do grupo {0}",
+    "ja": "グループ {0} を退会する",
+    "tr": "{0} grubundan ayrıl",
+    "fr": "Quitter le groupe {0}",
+    "da": "Forlad gruppen {0}",
+    "ru": "Покинуть группу {0}",
+    "pl": "Opuść grupę {0}",
+    "az": "{0} qrupundan ayrılmaq",
+    "de": "Die Gruppe {0} verlassen",
+    "zh-Hans": "离开群组 {0}"
+  },
+  "Joining it again may take an invitation, or its fee.": {
+    "_": "confirmation detail under \"Leave the group {0}\": what leaving can cost",
+    "zh": "再次加入時，可能需要邀請或支付入會費。",
+    "it": "Per rientrare potrebbe servire un invito o pagare la sua tassa.",
+    "es": "Para volver a entrar puede hacer falta una invitación o pagar su cuota.",
+    "pt": "Para entrar de novo, pode ser preciso um convite ou pagar a taxa.",
+    "ja": "再び参加するには、招待や入会費が必要になる場合があります。",
+    "tr": "Yeniden katılmak için davet ya da ücreti gerekebilir.",
+    "fr": "Pour le rejoindre à nouveau, il faudra peut-être une invitation ou payer son inscription.",
+    "da": "Det kan kræve en invitation eller gebyret at blive medlem igen.",
+    "ru": "Чтобы вступить снова, может понадобиться приглашение или взнос.",
+    "pl": "Ponowne dołączenie może wymagać zaproszenia lub wpisowego.",
+    "az": "Yenidən qoşulmaq üçün dəvət və ya haqq tələb oluna bilər.",
+    "de": "Um wieder beizutreten, braucht es vielleicht eine Einladung oder die Gebühr.",
+    "zh-Hans": "再次加入时，可能需要邀请或支付入会费。"
+  },
   "Join the experience \"{0}\"": {
     "_": "confirmation title (bold first line on the assistant's panel, the safety gate the person presses confirm on; sentence case, imperative; up to 4 lines); SL experience (a script's lasting permissions); {0} its name",
     "zh": "加入體驗「{0}」",

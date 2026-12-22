@@ -1,7 +1,7 @@
 """A tap on everything Claude Code sends to the model: a loopback HTTP proxy in front of the Anthropic API that keeps
 each request's body (the system prompt, the messages, tool results, the auto mode classifier's transcripts) and
 passes it on unchanged, streaming the answer back. For private mode's leak test (tools/private_leak.py): set
-ANTHROPIC_BASE_URL=http://127.0.0.1:PORT in the environment the claude processes start from. For the cost lab
+SOJOURN_TEST_MODEL_TAP=http://127.0.0.1:PORT in the client's environment (assistant/provider.py). For the cost lab
 (tools/costlab.py) it sits behind the sidecar's provider proxy instead (SOJOURN_PROVIDER_UPSTREAM=http://127.0.0.1:PORT),
 SOJOURN_TAP_UPSTREAM naming the host it passes to (relay.studioquire.org there).
 

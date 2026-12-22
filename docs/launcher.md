@@ -285,7 +285,8 @@ releases (the user, 2026-10-29; `docs/access-app.md` > Packaging, whose bundler 
   default, 2026-11-01; Velopack's uninstall asks nothing, so there's no choice in the moment). Velopack's own log,
   `%LOCALAPPDATA%\velopack\velopack_SojournViewer.log` (installing, updates, uninstalling), stays.
 - **Releasing**: `python tools/package.py` writes a release's files into `local/dist/sojourn/releases` (Setup, the full
-  package, a delta from the previous build when its full package is there, the signed feed, `assets.win.json`); only
+  package, a delta from the previous build when its full package is there (start from `published/`'s last full package and
+  that release's feed alone, so the delta is from what people have), the signed feed, `assets.win.json`); only
   the newest full package is kept there. Publishing is a GitHub release on studio-quire/sojourn with those files,
   tagged v0.1.0.N: not done until the release goes out. `--tag NAME` builds a
   try into `local/dist/sojourn/tries/NAME`, apart from the release line.
@@ -313,4 +314,8 @@ releases (the user, 2026-10-29; `docs/access-app.md` > Packaging, whose bundler 
   launcher back as N+1; the quiet uninstall (program, shortcut and entry gone, caches and logs gone, accounts and
   settings kept); this PC's own `%LOCALAPPDATA%\Sojourn` untouched. Not covered: Setup's own window (the check runs it
   `--silent`), SmartScreen, the headset, and GitHub as the feed (a folder stands in; the GitHub path is the same code
-  over the releases API).
+  over the releases API). On a PC with Sojourn installed (this one, since 2026-11-02) it won't run, since it would replace
+  the install's entry: `check --unpacked` runs the package's files from a scratch folder instead (the launcher, a login,
+  the client, the natives, the assistant) and puts the delta onto the last published full package
+  (`local/dist/sojourn/published`, kept by hand at each release), leaving installing, updating and uninstalling to a PC
+  without it.

@@ -321,7 +321,7 @@ public sealed class SessionHost : IAsyncDisposable
         StartSidecar(inHeadset: false, args);
         Voice?.Settle(null, Assistant);
         StartAudio(inHeadset: false);
-        var feed = new SocialFeed(Session);
+        var feed = new SocialFeed(Session) { RelaysAsPeople = true };
         StartPrivate(feed);
         StartPeople(feed.Recall, null);
         StartLand(null);

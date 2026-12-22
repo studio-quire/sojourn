@@ -39,7 +39,7 @@ public sealed record FeedEntry(long Seq, FeedKind Kind, string? Session, string?
     /// <summary>Someone's words passed on by an object in their name: the object's id, empty for everything else. A
     /// parcel's chat relay IMs each line to everyone on the parcel under the speaker's name (a blind tester's friend
     /// heard them as IMs); a gag or a small avatar's speaker talks the same way. When the name is one
-    /// person's in the region now, From and Name are theirs and it's their line nearby; otherwise it stays the object's
+    /// person's in the region now (and RelaysAsPeople is on), From and Name are theirs and it's their line nearby; otherwise it stays the object's
     /// line, its words still taken for a person's (LogWords).</summary>
     public UUID RelayedBy { get; init; }
 
@@ -59,6 +59,10 @@ public sealed class SocialFeed
 {
     readonly AgentSession _s;
     readonly object _lock = new();
+    /// <summary>A relay's line in the name of one person here is theirs (Sojourn Access: heard, it's their words). Off,
+    /// it's drawn as the object's it is: to someone looking, it would be the person's own line, and anyone can name a
+    /// thing after a neighbour.</summary>
+    public bool RelaysAsPeople { get; init; }
     readonly List<FeedEntry> _entries = new();
     readonly Dictionary<UUID, double> _typingNearby = new(), _typingIm = new(), _said = new();
     readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -426,13 +430,13 @@ public sealed class SocialFeed
 
     // ---- what objects say, and chat relays ---------------------------------------------------------------------------
 
-    /// <summary>A line an object said or IM'd: a relay's line in someone's name is theirs, said nearby (unless it's one
+    /// <summary>A line an object said or IM'd: a relay's line in someone's name is theirs, with RelaysAsPeople, said nearby (unless it's one
     /// heard from them already, or they're blocked, which is left out); anything else is the object's, as the viewer
     /// shows it.</summary>
     void ObjectLine(UUID obj, string name, string msg, FeedStyle style, bool mention, bool objectIm)
     {
         var through = Relayed(obj, name);
-        if (through is { } who && who != UUID.Zero)
+        if (RelaysAsPeople && through is { } who && who != UUID.Zero)
         {
             if (_s.Mutes.IsMuted(who) || HeardAlready(who, msg.Trim())) return;
             Add(FeedKind.Nearby, null, null, who, NameOf(who, name), msg.TrimStart(), style == FeedStyle.Emote ? FeedStyle.Emote : FeedStyle.Say, false,

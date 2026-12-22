@@ -124,6 +124,8 @@ public sealed class PersonOps
         w = Regex.Replace(w, $@"[:;,] [^:;,()]*{Api}[^:;,()]*", "");
         // ("; give group_id", ": give local_pos or local_rot, its offset from the attachment point")
         w = Regex.Replace(w, $@"[;:] give {Arg}( or {Arg})*(, [^;]*)?", "");
+        // (F5 is Access's: the VR client's person has no such key)
+        w = Regex.Replace(w, @"^(Second Life couldn't be asked whether .* moved)(?=$| \(the )", "$1; F5 shows where things are now");
         // the avatar's side to the person's: only the phrases the ops use, never a bare I, me or my, which would turn
         // the names in the error too ("Read me" isn't a landmark, "I Love SL" isn't worn)
         w = Regex.Replace(w, @"\bI'm (not|in)\b", "you're $1");

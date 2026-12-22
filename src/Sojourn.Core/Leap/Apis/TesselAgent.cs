@@ -30,7 +30,7 @@ public sealed class TesselAgent : SessionApi
         Op("requestTeleport", "{to, message?}", a => { C.Self.SendTeleportLureRequest(To(a), a.Str("message") ?? ""); return new JsonObject(); });
         Op("joinGroup", "{group_id} -> {fee, can_afford}: a JoinGroupCanAfford (fee) or JoinGroupNoCost notification asks to confirm; JoinGroupCannotAfford if the fee is more than I have",
             JoinGroupAsync);
-        Op("leaveGroup", "{group_id}: a GroupLeaveConfirmMember notification asks to confirm", LeaveGroup);
+        Op("leaveGroup", "{group_id}: a GroupLeaveConfirmMember notification asks to confirm; answering it OK waits for the person's own press", LeaveGroup);
         Op("activateGroup", "{group_id}: one of my groups (the zero id: none)", a =>
         {
             var gid = a.Uuid("group_id") ?? UUID.Zero;

@@ -628,7 +628,10 @@ class Provider:
     def env(self):
         """What a Claude Code session needs for this provider (never the key: the proxy's token)."""
         if self.kind == "claude" or not self.proxy:
-            return {}   # the subscription (main.py takes ANTHROPIC_* out of the sidecar's environment at start)
+            # the subscription (main.py takes ANTHROPIC_* out of the sidecar's environment at start); in tests from the repo,
+            # through a tap on this PC that keeps what's sent (tools/private_leak.py)
+            tap = os.environ.get("SOJOURN_TEST_MODEL_TAP") or ""
+            return {"ANTHROPIC_BASE_URL": tap} if re.fullmatch(r"http://127\.0\.0\.1:\d+", tap) and not paths.PACKAGED else {}
         # (an API key outranks a signed-in subscription in Claude Code, so nothing else needs clearing)
         e = {"ANTHROPIC_BASE_URL": self.proxy.url, "ANTHROPIC_API_KEY": self.proxy.token}
         # none of Claude Code's own traffic (usage telemetry, error reports, update checks), in builds from source too:

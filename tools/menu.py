@@ -139,6 +139,8 @@ def main(dll, size, lang=None):
         check("logged in", up)
         if not up:
             return
+        # (on a busy PC the login can be through before the client has made its settings' API)
+        check("its settings answer", wait(settings, 30))
         api("SojournSettings", "set", screen_reader="off")   # (a screen reader on the PC would turn reader mode on)
         if size:
             api("SojournSettings", "set", ui_size=size)

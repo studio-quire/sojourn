@@ -62,17 +62,13 @@ class Side:
         path, img = self.shot()
         if img is None:
             return path, None
-        mask = np.abs(img - np.array((0x23, 0x7c, 0x76))).max(axis=2) < 14
+        # (the middle of the confirm key's blue; the panel's glass round it is bluish too)
+        mask = np.abs(img - np.array((67, 133, 179))).max(axis=2) < 18
         mask[:, :self.width // 2] = False
+        mask[img.shape[0] // 3:] = False
         ys, xs = np.nonzero(mask)
-        if len(xs) <= 50:
+        if len(xs) < 1000:
             return path, None
-        cy = np.median(ys)
-        band = np.abs(ys - cy) < 12
-        xs, ys = xs[band], ys[band]
-        cx = np.median(xs)
-        near = np.abs(xs - cx) < 120
-        xs, ys = xs[near], ys[near]
         return path, (xs.mean(), ys.mean(), np.percentile(xs, 98) - np.percentile(xs, 2))
 
     def call(self, op, **args):
@@ -91,8 +87,6 @@ class Side:
         if not yes:
             x -= w + 20
         for _ in range(3):
-            self.key(27)
-            time.sleep(0.4)
             self.mouse(x, y)
             time.sleep(0.9)
             self.mouse(x, y, click=True)

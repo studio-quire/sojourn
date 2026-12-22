@@ -22662,9 +22662,16 @@ def relay_steps(run, name):
     try:
         reg[name]["cap"] = 0.000001
         relaymod.push_tokens(reg)
-        relaymod.wait_until(lambda: (relaymod.usage(token) or {}).get("left_usd", 1) == 0, 60)
+        # (a changed secret is a new version of the Worker, which reaches Cloudflare's servers one after another: one answer
+        # with the new cap, and the next request was let through by the old, 2026-12-21; so it has to hold, and a request
+        # let through is asked once more)
+        relaymod.wait_until(lambda: all((relaymod.usage(token) or {}).get("left_usd", 1) == 0 and time.sleep(0.5) is None for _ in range(8)), 90)
         back_to_chat()
         said = ask("Say hello.", 90)
+        if said and "allowance" not in said:
+            print(f"     (let through by a server with the old cap yet: {said[:80]})")
+            time.sleep(20)
+            said = ask("Say hello.", 90)
         check("over the cap, the assistant says so in a plain sentence", said and "allowance" in said and not errors.search(said),
               said[:240] if said else "no reply in 90 s")
     finally:

@@ -81,8 +81,9 @@ saying what things are.
     back). `FeedPainter.Use`, `SocialView.Point`/`PressDown`/`PressUp`.
   - What objects say (greeters, DJ boards' "now playing", object IMs) leaves after 18-40 s, sooner than people's words,
     so a busy place doesn't keep the feed up without end. An object's IM is one of its nearby lines, as the viewer shows
-    it, not an IM; a chat relay's line in the name of someone in the region is theirs, nearby (Sojourn Access's
-    `docs/access-app.md` > Read-out has the rule; `SocialFeed.ObjectLine`). A feed picture that fails to draw takes the sheet down rather
+    it, not an IM; a chat relay's line in the name of someone in the region is the object's here, dim as any object's
+    (anyone can name a thing after a neighbour), and theirs only in Sojourn Access (`SocialFeed.RelaysAsPeople`;
+    `docs/access-app.md` > Read-out has the rule). A feed picture that fails to draw takes the sheet down rather
     than leaving the old one up.
   - The pointer counts as on the sheet (nothing runs out, nothing new joins, so keys stay put under it) only while it
     arrived or moved there in the last 12 s: otherwise a hand at rest whose ray lies across the feed keeps everything on

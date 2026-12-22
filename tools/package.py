@@ -15,14 +15,16 @@ updated by Velopack (docs/launcher.md > The package). Sojourn Access has its own
         --dirty (with --tag): a try from the working tree itself, its commit marked -dirty when src/ or assistant/
         differ. Then the voice and hearing smoke test and the folder's size; the export and the build tree
         (local/dist/sojourn/build) are removed after. About 10 minutes.
-  python tools/package.py check [--tag NAME] [--keep]
+  python tools/package.py check [--tag NAME] [--keep] [--unpacked]
         the newest release installed and used as a person would, on a hidden desktop (no window reaches the screen, no
         focus taken), the data folder and everything else in a scratch folder: Setup, the Start menu shortcut and the
         Add/Remove Programs entry; the launcher (its version, a login on the local grid, the client in world on the
         desktop, its natives and the assistant's Python from the install); an update offered only from a signed feed
         and installed only at the press; uninstalling (the program, shortcut and entry gone, the caches and logs gone,
         the person's settings and accounts kept). The grid must be up (tools/grid.py start); the GPU is used for a
-        minute. About 10 minutes.
+        minute. About 10 minutes. --unpacked: the package's own files run from a scratch folder, nothing installed, updated
+        or uninstalled, for a PC that has Sojourn installed (the full check would replace its entry and shortcut); and the
+        delta put onto the last release's full package, as an update does, which must give this one's.
   python tools/package.py key
         make the update-signing key, once: kept DPAPI-encrypted in local/secrets/studio/update-signing.key (back it up:
         without it no installed copy takes another update); prints the public half for src/Sojourn.Launcher/Updates.cs
@@ -554,7 +556,8 @@ def launcher_in(inst, not_pid=None, secs=40):
 
 
 def start_launcher(inst, args, env):
-    hidden([inst / "Sojourn.exe", *args], env=env)   # the stub Velopack puts above current\, named as the main exe
+    stub = inst / "Sojourn.exe"   # the stub Velopack puts above current\, named as the main exe (none unpacked)
+    hidden([stub if stub.exists() else inst / "current" / "Sojourn.exe", *args], env=env)
     return launcher_in(inst)
 
 
@@ -627,12 +630,49 @@ def next_release(release_dir, work, version_n):
     return feed, f"0.1.0.{nv}"
 
 
+def check_install(setup, inst, data, work, base_env, n):
+    t0 = time.time()
+    pid = hidden([setup, "--silent", "--installto", inst, "--log", work / "setup.log"], env=base_env)
+    done = wait(lambda: not access.alive(pid), 300, 1)
+    log = (work / "setup.log").read_text(encoding="utf-8", errors="replace") if (work / "setup.log").exists() else ""
+    check(done and "Installation completed successfully" in log, "Setup installs it", f"{time.time() - t0:.0f} s" if done else log[-300:])
+    exe = inst / "current" / "Sojourn.exe"
+    check(exe.exists() and (inst / "current" / "SojournVR.exe").exists() and (inst / "Update.exe").exists(),
+          "the launcher, the client and Velopack's Update.exe in the install folder")
+    entry = reg(UNINSTALL_KEY) or {}
+    check(entry.get("DisplayName") == TITLE and entry.get("DisplayVersion") == f"0.1.{n}" and entry.get("Publisher") == AUTHORS,
+          "Add/Remove Programs lists it", ", ".join(f"{k}={entry.get(k)}" for k in ("DisplayName", "DisplayVersion", "Publisher")))
+    shortcut = START_MENU / f"{TITLE}.lnk"
+    check(shortcut.exists(), "a Start menu shortcut", str(shortcut))
+    check(not (Path.home() / "Desktop" / f"{TITLE}.lnk").exists(), "no desktop shortcut")
+    check(not data.exists() or not any(data.iterdir()), "installing wrote nothing into the data folder")
+
+
+def check_delta(release_dir, full, n, work):
+    """The delta from the release before, put onto its full package as an installed copy's update does: this release's files."""
+    delta = release_dir / f"{PACK_ID}-0.1.{n}-delta.nupkg"
+    before = max((p for p in (DIST / "published").glob(f"{PACK_ID}-*-full.nupkg")), key=lambda p: p.stat().st_mtime, default=None)
+    if not delta.exists() or before is None:
+        print("     (no delta to check)")
+        return
+    out = work / "from-delta.nupkg"
+    exe, env = vpk()
+    rc, log = run([exe, "delta", "patch", "--base", before, "--patch", delta, "--output", out], env=env)
+
+    def files(p):
+        with zipfile.ZipFile(p) as z:
+            return {i.filename: i.CRC for i in z.infolist() if i.filename.startswith("lib/app/")}
+    same = rc == 0 and out.exists() and files(out) == files(full)
+    check(same, f"the delta on {before.name} gives this release's files", "" if same else log[-300:])
+    out.unlink(missing_ok=True)
+
+
 def check_package():
     import grid
     global fails
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[2:]
-    keep = "--keep" in args
+    keep, unpacked = "--keep" in args, "--unpacked" in args
     tag = args[args.index("--tag") + 1] if "--tag" in args[:-1] else None
     release_dir = DIST / "tries" / tag if tag else RELEASES
     setup = release_dir / f"{PACK_ID}-win-Setup.exe"
@@ -643,8 +683,10 @@ def check_package():
     n = int(re.search(rf"{PACK_ID}-0\.1\.(\d+)-full", fulls[-1].name)[1])
     version = f"0.1.0.{n}"
     print(f"checking Sojourn {version} ({setup.name}, {setup.stat().st_size / 1e6:.0f} MB)")
-    if reg(UNINSTALL_KEY) is not None:
-        print(f"Sojourn is installed on this PC ({UNINSTALL_KEY}): the check would replace its entry; not starting")
+    entry_before = reg(UNINSTALL_KEY)
+    if entry_before is not None and not unpacked:
+        print(f"Sojourn is installed on this PC ({UNINSTALL_KEY}): the check would replace its entry; not starting (--unpacked "
+              "runs the package without installing it)")
         return 1
     others = clients_running()
     if others:
@@ -675,22 +717,16 @@ def check_package():
         if not check(bool(wait(lambda: u("help", timeout=5), 20)), "QuireUia's server answers on the hidden desktop"):
             raise access.Stop
 
-        # ---- installing
-        t0 = time.time()
-        pid = hidden([setup, "--silent", "--installto", inst, "--log", work / "setup.log"], env=base_env)
-        done = wait(lambda: not access.alive(pid), 300, 1)
-        log = (work / "setup.log").read_text(encoding="utf-8", errors="replace") if (work / "setup.log").exists() else ""
-        check(done and "Installation completed successfully" in log, "Setup installs it", f"{time.time() - t0:.0f} s" if done else log[-300:])
-        exe = inst / "current" / "Sojourn.exe"
-        check(exe.exists() and (inst / "current" / "SojournVR.exe").exists() and (inst / "Update.exe").exists(),
-              "the launcher, the client and Velopack's Update.exe in the install folder")
-        entry = reg(UNINSTALL_KEY) or {}
-        check(entry.get("DisplayName") == TITLE and entry.get("DisplayVersion") == f"0.1.{n}" and entry.get("Publisher") == AUTHORS,
-              "Add/Remove Programs lists it", ", ".join(f"{k}={entry.get(k)}" for k in ("DisplayName", "DisplayVersion", "Publisher")))
-        shortcut = START_MENU / f"{TITLE}.lnk"
-        check(shortcut.exists(), "a Start menu shortcut", str(shortcut))
-        check(not (Path.home() / "Desktop" / f"{TITLE}.lnk").exists(), "no desktop shortcut")
-        check(not data.exists() or not any(data.iterdir()), "installing wrote nothing into the data folder")
+        if unpacked:
+            t0 = time.time()
+            with zipfile.ZipFile(fulls[-1]) as z:
+                z.extractall(work / "raw", [m for m in z.namelist() if m.startswith("lib/app/")])
+            inst.mkdir()
+            shutil.move(str(work / "raw" / "lib" / "app"), inst / "current")
+            check((inst / "current" / "Sojourn.exe").exists(), "the full package unpacked", f"{time.time() - t0:.0f} s")
+            check_delta(release_dir, fulls[-1], n, work)
+        else:
+            check_install(setup, inst, data, work, base_env, n)
         # dev mode from an installed copy (DEV-MODE.md): dev.py beside Sojourn.exe, run by the Python Sojourn ships
         r = subprocess.run([str(inst / "current" / "python" / "python.exe"), "-B", "-E", "-s", "dev.py", "list"], cwd=inst / "current",
                            env=base_env, capture_output=True, text=True, timeout=60, creationflags=CREATE_NO_WINDOW)
@@ -739,6 +775,8 @@ def check_package():
         crashes = re.findall(r".*(?:Unhandled exception|assistant: Traceback).*", session_log())
         check(not crashes, "no unhandled exceptions in the logs", "; ".join(crashes)[:300] or "none")
         close_launcher(inst, launcher)
+        if unpacked:
+            raise access.Stop
 
         # ---- an update: refused unsigned, offered signed, installed only at the press
         feed, next_version = next_release(release_dir, work, n)
@@ -803,11 +841,11 @@ def check_package():
     finally:
         if inst.exists():
             kill_under(inst)
-            if reg(UNINSTALL_KEY) is not None and (inst / "Update.exe").exists():
+            if not unpacked and reg(UNINSTALL_KEY) is not None and (inst / "Update.exe").exists():
                 subprocess.run([str(inst / "Update.exe"), "--uninstall", "--silent"], capture_output=True, creationflags=CREATE_NO_WINDOW)
-        if reg(UNINSTALL_KEY) is not None:
+        if not unpacked and reg(UNINSTALL_KEY) is not None:
             subprocess.run(["reg", "delete", UNINSTALL_KEY, "/f"], capture_output=True, creationflags=CREATE_NO_WINDOW)
-        if (START_MENU / f"{TITLE}.lnk").exists():
+        if not unpacked and (START_MENU / f"{TITLE}.lnk").exists():
             (START_MENU / f"{TITLE}.lnk").unlink()
         if server:
             try:
@@ -816,6 +854,8 @@ def check_package():
                 pass
             if access.alive(server):
                 access.kill(server)
+    if unpacked:
+        check(reg(UNINSTALL_KEY) == entry_before, "this PC's own install left as it was")
     check(access.files_under(real_data) == real_before, "this PC's own %LOCALAPPDATA%\\Sojourn untouched")
     strays = {k: [f for f in access.files_under(d) if f.split("/")[0] not in ("NVIDIA", "D3DSCache", "AMD", "Intel")]
               for k, d in env_dirs.items()}

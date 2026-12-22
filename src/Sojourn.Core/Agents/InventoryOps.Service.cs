@@ -103,7 +103,7 @@ public sealed partial class InventoryOps
         foreach (var n in still) Follow(c, n, shownAt[n.UUID]);
         if (still.Count > 0)
             throw new LeapError($"Second Life still had {Names(still)} where {(still.Count == 1 ? "it was" : "they were")} {MoveShownWithin.TotalSeconds:0} seconds later{others}");
-        throw new LeapError($"Second Life couldn't be asked whether {Names(pending)} moved; F5 shows where things are now{others}");
+        throw new LeapError($"Second Life couldn't be asked whether {Names(pending)} moved{others}");
     }
 
     static string Names(List<InventoryBase> ns) =>

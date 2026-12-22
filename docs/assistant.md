@@ -865,7 +865,7 @@ asks it too). `Confirmations.Classify` gates:
 - spending: pay, buy, group create; uploads where they cost L$ (not on loopback); joining a group with a fee. A pay
   above the known balance is refused by the gate, not passed.
 - deleting: TesselBuild delete/returnObjects/removeFromContents, `take` into Trash or of something not the person's, inventory delete/emptyTrash/emptyLostAndFound and
-  `move` into Trash, parcelReturn, deletePick, deleteRole, and `temp` (temporary on rez: the region deletes it for
+  `move` into Trash, parcelReturn, deletePick, deleteRole, leaving a group (the answer to its question: the person's own answer to it isn't asked again), and `temp` (temporary on rez: the region deletes it for
   good) on modify or modifyEach, or on rez of a no-copy item.
 - giving: give, addToContents into someone else's object, a group notice with an attachment.
 - permissions: perm/sale keys on create/modify/modifyEach/duplicate/rez, inventory perms, parcelSet, parcelEject, group roles and

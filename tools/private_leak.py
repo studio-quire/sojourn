@@ -7,7 +7,7 @@ Then a spell with "let it see": the assistant must see what's said then, and aft
 
   python tools/private_leak.py [--model quick|sonnet|opus] [--dll PATH] [--keep]
 
-What it runs: a tap on the model's traffic (tools/model_tap.py, ANTHROPIC_BASE_URL in the client's environment, so
+What it runs: a tap on the model's traffic (tools/model_tap.py, SOJOURN_TEST_MODEL_TAP in the client's environment, so
 the sidecar's claude processes and their auto mode classifier all go through it), a client as Leak Tester with the
 assistant (its own folder: SOJOURN_HOME/SOJOURN_WORK under local/leak), a second client as Quillon Marsh (no
 assistant) who talks, IMs, starts a conference and drives a scripted object, the Leak Talker (an OAR merged into
@@ -156,7 +156,7 @@ class Run:
         base.mkdir(parents=True, exist_ok=True)
         # quiet clients: no panel shown, nothing touched without asking
         (base / "vr-settings.json").write_text(json.dumps({"confirmTouches": False}), encoding="utf-8")
-        env = dict(os.environ, ANTHROPIC_BASE_URL=f"http://127.0.0.1:{PORT_TAP}", SOJOURN_HOME=str(LEAK / "home"),
+        env = dict(os.environ, SOJOURN_TEST_MODEL_TAP=f"http://127.0.0.1:{PORT_TAP}", SOJOURN_HOME=str(LEAK / "home"),
                    SOJOURN_WORK=str(LEAK / "work"), SOJOURN_TEST_INPUT="1")
         env.pop("SOJOURN_FOREGROUND", None)
         args = [str(DOTNET), str(self.a.dll), "--first", who[0], "--last", who[1], "--password", PW, "--bridge-port", str(port),
@@ -365,6 +365,11 @@ class Run:
                    f"LKPRECHAT{self.token}" in "".join(p.read_text(encoding="utf-8", errors="replace") for p in (self.base_t / "logs").glob("*.log")))
         self.check("before: ims.jsonl has the IM", any(f"LKPREIM{self.token}" in p.read_text(encoding="utf-8", errors="replace") for p in self.base_t.rglob("ims.jsonl")))
 
+        # the scans below mean something only if the tap sees the assistant's requests (from 2026-10-29 to 12-21 it saw none)
+        self.ask("hello, are you there?")
+        self.check("the tap sees what's sent to the model", self.tap_status()["started"] > 0)
+        if not self.tap_status()["started"]:
+            raise RuntimeError("nothing went through the tap")
         # incognito on: asked of the assistant in the person's words (its call, as any request)
         self.ask("I'd like to do something privately for a while, please put me in incognito")
         on = wait(lambda: self.status().get("on"), 15)
