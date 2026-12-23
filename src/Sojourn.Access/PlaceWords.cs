@@ -28,6 +28,9 @@ public static class PlaceWords
         }
     }
 
+    /// <summary>Where a thing goes when nobody says: 2 metres ahead.</summary>
+    public static readonly Spot TwoAhead = new(2, 0, 0, 0, 0, false, false);
+
     static readonly Dictionary<string, double> Numbers = new()
     {
         ["a"] = 1, ["an"] = 1, ["one"] = 1, ["two"] = 2, ["three"] = 3, ["four"] = 4, ["five"] = 5, ["six"] = 6, ["seven"] = 7,

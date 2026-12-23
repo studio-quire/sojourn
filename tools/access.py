@@ -2189,6 +2189,7 @@ def step_list(run, nonce, tester_id, procs):
         ("driving with the window held mid-turn", lambda: driving_window_held(run)),
         ("turning a vehicle a step", lambda: vehicle_turn_steps(run)),
         ("recording a drive and driving it again", lambda: drive_recording(run)),
+        ("recording a flight and flying it again", lambda: flight_recording(run)),
         ("recording a ride someone else drives", lambda: ride_with_someone(run)),
         ("recording a drive behind someone who stops", lambda: drive_behind_stops(run)),
         ("road lines in the log while driving", lambda: road_logging(run)),
@@ -13431,10 +13432,36 @@ def read_by_assistant(run, board, board_name, panel, panel_name, to_parts, press
 
 def placing(run, nonce):
     """Placing by words (M2): an object from the inventory rezzed "a metre to my left" (Applications key, S), then moved
-    "by 50 cm up" from Objects (Applications key, M); each where the words say, resting on the ground first."""
+    "by 50 cm up" from Objects (Applications key, M); each where the words say, resting on the ground first. And before
+    them a thin mat with a part hanging 2 m below it, rezzed by the plain Rez (Applications key, R): its lowest part on the
+    ground, not its mat (the blind tester's flying carpet went 2.1 m into the road)."""
     name = f"Access Block {nonce}"
     root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
     x, y, z, _ = tester_where()
+    mat = f"Access Mat {nonce}"
+    parts = [api("TesselBuild", "create", 20, shape="box", pos=[x + 2, y, z + 3 - down], scale=size, name=mat)["id"]
+             for down, size in ((0, [1, 1, 0.1]), (1.05, [0.2, 0.2, 2]))]
+    api("TesselBuild", "link", 20, ids=parts)
+    api("TesselBuild", "take", 30, ids=[parts[0]], folder_id=root)
+    if run.check("(a mat with a part hanging below it, in the inventory)", wait(lambda: inv_items(root).get(mat), 10), ""):
+        try:
+            key("alt+4")
+            wait_focus(lambda d: d["id"] == "inventory", 4)
+            inv_search(mat, mat)
+            m = mark()
+            key("apps")
+            time.sleep(0.6)
+            key("r")
+            run.expect("Applications key, R: the mat rezzed on the ground", [f"Rezzed {mat}", "on the ground"], m, 15)
+            if objs := wait(lambda: api("TesselObjects", "nearby", dist=10, query=mat).get("objects"), 6):
+                floor = api("TesselAgent", "ground", points=[objs[0]["pos"][:2]])["heights"][0]
+                over = lambda: next((o["pos"][2] - floor for o in api("TesselObjects", "nearby", dist=10, query=mat).get("objects") or []), 0)
+                run.check("its hanging part on the ground, the mat 2 m over it", wait(lambda: abs(over() - 2.05) < 0.15, 4), f"the mat {over():.2f} m over the ground")
+        finally:
+            for o in api("TesselObjects", "nearby", dist=20, query=mat).get("objects", []):
+                api("TesselBuild", "take", 30, ids=[o["id"]], folder_id=root)
+            clear_search()
+            back_to_chat()
     blk = api("TesselBuild", "create", 20, shape="box", pos=[x + 2, y, z], scale=[0.3, 0.3, 0.3], name=name)["id"]
     api("TesselBuild", "take", 30, ids=[blk], folder_id=root)
     if not run.check("(a block in the inventory)", wait(lambda: inv_items(root).get(name), 10), ""):
@@ -18855,6 +18882,183 @@ def drive_recording(run):
             delete_by_search(run, n)
 
 
+CARPET = "Flying Carpet"
+
+
+def flight_recording(run):
+    """A drive that was flown, and flown again (Walk/WalkMode.Flight.cs; the blind tester's carpet, whose
+    route said only that its track was 48 metres above her). Seated on a kart that flies (the visitor's kart, lift 1) on
+    Atelier's east strip: //record, Page Up held to 20 m up, Up held over the border into Atelier East, Page Down held
+    to the ground, //stand, //record save: the //drive line says it was flown and has both heights. From a fresh carpet
+    on the ground where it began, //route: up to the track first (said), along it at its height over the border, down
+    at its end, "Route finished". Then drives typed as an older recording wrote them, nothing in them of flying: flown
+    by the floor under their track, an arrow pressed on the way up taking the wheel; a carpet whose Page Up does nothing, said; and
+    one whose track is a platform's 15 m up, refused as on the ground. Needs no renderer."""
+    at = border_kart(run, visitor_x=110, row=-3, kart=CARPET, options="lift 1")
+    if not at:
+        return
+    y = at[0]
+    p0 = api("LLAgent", "getPosition")
+    corner = (p0["global"][0] - p0["region"][0], p0["global"][1] - p0["region"][1])
+    gz = api("TesselAgent", "ground", points=[[222, y]])["heights"][0] or 22.0
+    gpos = lambda: api("LLAgent", "getPosition")["global"]
+    drives = lambda: latest_app_log().rsplit("convoy: driving the route", 1)[-1]
+    name, deck = f"Flight {uuid.uuid4().hex[:6]}", None
+
+    def held(vk, until, secs):
+        u(f"keydown focus | {vk}")
+        try:
+            return wait(lambda: until(gpos()) or None, secs, 0.05)
+        finally:
+            u(f"keyup focus | {vk}")
+
+    def carpet(what, options="lift 1"):
+        """A fresh carpet on the ground at 222, the tester seated on it."""
+        say_in_app("//stand")
+        time.sleep(1.5)
+        try:
+            v(f"derez {CARPET}", timeout=15)
+        except Exception:
+            pass
+        m = mark()
+        say_in_app(f"//tp {REGION}/221/{y - 2}/{gz + 1.5:.0f}")   # (from Atelier East, after a flight)
+        there = wait(lambda: next((e for e in said_since(m) if re.match(r"(Arrived|Teleported)", e.get("text") or "")), None), 40, 0.3)
+        if not run.check(f"(beside where it began, {what})", there, ""):
+            return False
+        time.sleep(1.5)
+        v(f"tp {REGION} 230 {y + 3} {gz + 1.5}", timeout=40)
+        time.sleep(2)
+        made = v(f"kart {CARPET} 222 {y} {gz + 0.4} facing 0 {options}", timeout=60)
+        v(f"tp {COURSE_REGION} 110 {y} 22.5", timeout=40)
+        if not run.check(f"(a fresh carpet, {what})", made.startswith("kart"), made):
+            return False
+        wait(lambda: [o for o in api("TesselObjects", "nearby", dist=10, query=CARPET).get("objects") or [] if o.get("name") == CARPET], 15, 0.5)
+        m = mark()
+        say_in_app(f"//sit {CARPET}")
+        ok = run.expect(f"(on the carpet, {what})", ["kart controls taken"], m, 25)
+        time.sleep(3)
+        return ok
+
+    try:
+        m = mark()
+        say_in_app("//record")
+        run.expect("(recording, seated on the carpet)", ["Recording a route"], m, 5)
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        up = held(33, lambda g: g[2] > gz + 20, 15)
+        time.sleep(1)
+        over = held(38, lambda g: g[0] > corner[0] + 256 + 25, 20)
+        kart_still(20)
+        low = gpos()[2]
+        down = held(34, lambda g: g[2] < low - 15, 15)
+        held(34, lambda g: False, 3)   # (onto the ground)
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
+        end = gpos()
+        if not run.check("(flown up, over the border and down again)", up and over and down, f"up {up}, over {over}, down {down}; at {end}"):
+            return
+        m = mark()
+        say_in_app("//stand")
+        run.expect("(standing)", ["Standing"], m, 5)
+        time.sleep(2)
+        m = mark()
+        say_in_app(f"//record save {name}")
+        run.expect("//record save keeps the flight", [f"Saved {name}"], m, 20)
+        line = next((l.strip() for l in route_card(name).splitlines() if l.strip().startswith("//drive ")), "")
+        pts, h = [], None
+        for x, yy, _, flags in drive_points(line, corner):
+            z = re.search(r"z(\d+)", flags)
+            h = int(z[1]) if z else h
+            pts.append((x, yy, h))
+        print(f"     (the flight's line: {line[:400]})")
+        run.check("its line says it was flown, and climbs from the ground to 20 m up and comes down again",
+                  line.count(",f") == 1 and pts and pts[0][2] < gz + 4 and max(p[2] for p in pts) > gz + 18 and pts[-1][2] < gz + 6, f"heights {[p[2] for p in pts]}")
+        if not pts or not carpet("the flight played"):
+            return
+
+        samples, done = [], threading.Event()
+
+        def sample():
+            while not done.is_set():
+                try:
+                    st = api("SojournWalk", "status")   # (its place too: replay_drive)
+                    if st.get("seated") and (g := st.get("global")):
+                        samples.append((*g, st.get("driving")))
+                except Exception:
+                    pass
+                time.sleep(0.15)
+
+        th = threading.Thread(target=sample, daemon=True)
+        th.start()
+        m = mark()
+        say_in_app(f"//route {name}")
+        try:
+            run.expect("//route, on the ground under it: up to the track first, said", ["Going up to the track first", "metres above you"], m, 30)
+            run.expect("and at its height it goes on", ["At the track's height; going on"], m, 20)
+            finished = run.expect("and flies it to its end", [f"Route finished: {name}"], m, 90)
+        finally:
+            done.set()
+            th.join(2)
+        texts = [e.get("text") or "" for e in said_since(m)]
+        flown = [s for s in samples if s[3] == "driving the route"]
+        top = max(p[2] for p in pts)
+        # (between 5 m on from the start and 20 m short of the border's far side, where the recording was level)
+        level = [s for s in flown if corner[0] + 232 < s[0] < corner[0] + 256 + 10]
+        early = [s for s in flown if s[0] < corner[0] + 226 and s[2] < gz + 12]
+        print(f"     (flown: {len(flown)} places, {len(level)} on the level at {min((s[2] for s in level), default=0):.1f} to {max((s[2] for s in level), default=0):.1f} m, the recording's {top}; "
+              f"ended at {flown[-1][:3] if flown else None}, the recording at {end})")
+        run.check("climbing before it goes along: under 12 m up only by its start", early and all(s[2] > gz + 12 for s in flown if corner[0] + 230 < s[0] < corner[0] + 260), "")
+        run.check("along at the track's height, within 3 m", level and all(abs(s[2] - top) <= 3 for s in level), f"{[round(s[2], 1) for s in level][:40]}")
+        run.check("and down at its end, within 5 m of where the recording ended", flown and math.dist(samples[-1][:2], end[:2]) < 5 and samples[-1][2] < end[2] + 4,
+                  f"{samples[-1] if samples else None} against {end}")
+        bad = [t for t in texts if any(w in t for w in ("Route paused", "come off", "ran wide", "isn't", "Stuck"))]
+        run.check("nothing said of a pause, falling off or running wide", finished and not bad, " | ".join(bad))
+        print("     (" + " | ".join(re.findall(r"convoy: (route: .*)", drives()))[:3000] + ")")
+
+        # an older recording's: nothing in it of flying
+        old = f"//drive 222,{y},0,z{gz + 1:.0f} 223,{y},1,z{gz + 25:.0f} 250,{y},5 252,{y},0"
+        if carpet("an older recording's drive"):
+            m = mark()
+            say_in_app(old)
+            run.expect("an older recording's track well over the ground is flown to as well", ["Going up to the track first"], m, 12)
+            run.check("told by the floor under it", re.search(r"m over the floor, .*: flown", latest_app_log()), "")
+            key("f3")
+            wait_focus(lambda d: d["id"] == "walkPad", 5)
+            key("left")
+            run.check("an arrow on the way up takes the wheel", wait(lambda: "ended driving the route: The wheel's yours" in drives(), 5, 0.2), drives()[-300:])
+            time.sleep(1.5)
+            z1 = gpos()[2]
+            time.sleep(1.5)
+            run.check("and it stops going up", abs(gpos()[2] - z1) < 0.5 and z1 < gz + 24, f"{z1:.1f} then {gpos()[2]:.1f}")
+            key("esc")
+            wait_focus(lambda d: d["id"] == "chatInput", 5)
+        if carpet("one whose Page Up does nothing", "lift 2"):
+            # (typed, its words are the log's; a route playing it says them)
+            say_in_app(old)
+            ended = wait(lambda: re.search(r"ended driving the route: (.*)", drives()), 15, 0.3)
+            run.check("a Page Up that doesn't raise it ends it, with how far up the track is",
+                      ended and all(w in ended[1] for w in (f"Page Up isn't raising {CARPET}", "metres above you", "It may need starting first")), ended[1] if ended else drives()[-300:])
+        deck = api("TesselBuild", "create", 20, shape="box", pos=[237, y, gz + 14], scale=[40, 8, 0.5], name="Flight Deck")["id"]
+        time.sleep(2)
+        if carpet("under a raised track"):
+            m = mark()
+            say_in_app(f"//drive 222,{y},0,z{gz + 15:.0f} 250,{y},5 252,{y},0")
+            run.expect("a track on a platform over her isn't a flight's: refused as before", ["The drive's track is", "metres above you", "On it, //route resume drives it"], m, 6)
+    finally:
+        back_to_chat()
+        say_in_app("//route stop")
+        say_in_app("//record discard")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        try:
+            v(f"derez {CARPET}", timeout=15)
+        except Exception:
+            pass
+        if deck:
+            gated(run, "(the platform deleted)", "TesselBuild", "delete", 30, ids=[deck])
+        delete_by_search(run, name)
+
+
 def drive_faults(run, y, gz):
     """Drives typed as a route writes them, along the strip: one whose track is 15 m up (refused,
     said); one with a jump marked where it's flat, come to slowing with Up let go, where the blind tester's bike rolled to a
@@ -18864,7 +19068,7 @@ def drive_faults(run, y, gz):
         return
     m = mark()
     say_in_app(f"//drive 222,{y},0,z{gz + 15:.0f} 252,{y},0")
-    run.expect("a drive whose track is 15 m up isn't started", ["metres above you"], m, 5)
+    run.expect("a drive whose track is 15 m up isn't started, on a kart that takes no Page Up", ["This drive was flown", "metres above you", "doesn't take Page Up and Page Down"], m, 5)
     m = mark()
     say_in_app(f"//drive 222,{y},0 226,{y},8 232,{y},2.5 234,{y},2.5,a 247,{y},2.5,a 249,{y},2.5 252,{y},0")
     done = wait(lambda: "route: the drive's end reached" in latest_app_log().rsplit("convoy: driving the route", 1)[-1] or None, 40, 0.5)
@@ -20262,9 +20466,12 @@ def replay_drive(run, name, pts, end, y, gz, what, jump=False):
     def sample():
         while not done.is_set():
             try:
+                # (walk mode's place, in one answer with whether she's seated: LLAgent getPosition goes by the seat's id
+                # in the region left until the avatar's next full update after a crossing, or from standing up, and had
+                # her 75 m and 266 m off while the drive went right)
                 st = api("SojournWalk", "status")
-                g = api("LLAgent", "getPosition")["global"]
-                samples.append((g[0], g[1], st.get("seated"), st.get("driving"), st.get("airborne")))
+                if g := st.get("global"):
+                    samples.append((g[0], g[1], st.get("seated"), st.get("driving"), st.get("airborne")))
             except Exception:
                 pass
             time.sleep(0.15)
@@ -20292,7 +20499,7 @@ def replay_drive(run, name, pts, end, y, gz, what, jump=False):
             best = min(best, math.hypot(x - ax - dx * t, yy - ay - dy * t))
         return best
 
-    driven = [s for s in samples if s[3] == "driving the route"]
+    driven = [s for s in samples if s[2] and s[3] == "driving the route"]
     offs = sorted(off(s[0], s[1]) for s in driven)
     seated = [s for s in samples if s[2]]
     last = seated[-1] if seated else None
@@ -20326,9 +20533,9 @@ def drive_back(run, name, pts):
     def sample():
         while not done.is_set():
             try:
-                st = api("SojournWalk", "status")
-                g = api("LLAgent", "getPosition")["global"]
-                samples.append((g[0], g[1], st.get("seated"), st.get("driving")))
+                st = api("SojournWalk", "status")   # (its place too: replay_drive)
+                if (g := st.get("global")) and st.get("seated"):
+                    samples.append((g[0], g[1], True, st.get("driving")))
             except Exception:
                 pass
             time.sleep(0.15)

@@ -3574,7 +3574,8 @@ public sealed partial class Commands
         // (a route's //sit just before: the region seats her and the seat's script asks for her keys a moment after)
         for (int i = 0; i < 40 && !walk.ReadyToDrive && (_ops.Client?.Self.SittingOn is not (null or 0) || Environment.TickCount64 - _sitAskedAt < 10_000); i++)
             await Task.Delay(200);
-        var done = walk.DriveRoute(track, from, out var why);
+        bool flown = await walk.WasFlown(track);
+        var done = walk.DriveRoute(track, from, flown, out var why);
         if (done == null) { _say(why ?? "Couldn't drive it."); return false; }
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(_route?.Token ?? CancellationToken.None, _kill.Token);
         _driving = true;

@@ -317,7 +317,7 @@ public static class RouteReverse
                 {
                     var back = new DriveTrack(p.Track!.Points.Reverse().ToList());
                     o.Add(back.Line(Handle(frame)));
-                    jumps += back.Points.Where((q, i) => q.Air && (i == 0 || !back.Points[i - 1].Air)).Count();
+                    if (!back.Flown) jumps += back.Points.Where((q, i) => q.Air && (i == 0 || !back.Points[i - 1].Air)).Count();
                     var last = back.Points[^1];
                     frame = (frame.I, Region(last.X), Region(last.Y));
                     zWas = to.Z ?? last.Z ?? zWas;

@@ -28,11 +28,17 @@ public sealed partial class MainForm
         if (await SpotAsync(spot, null) is not { } at) { Answer("Not in a region yet."); return; }
         var r = await _ops.DoAsync("TesselBuild", "rez", new JsonObject { ["item_id"] = item.UUID.ToString(), ["pos"] = Xyz(at.X, at.Y, at.Z + 0.5) });
         if (PersonOps.Error(r) is { } e || !UUID.TryParse(r.Str("id"), out var id)) { Answer($"Couldn't rez {item.Name}: {PersonOps.Error(r) ?? "no object came"}"); return; }
-        await Task.Delay(300);
-        var bottom = await BottomAsync(id);
-        await _ops.DoAsync("TesselBuild", "modify", new JsonObject { ["id"] = id.ToString(), ["pos"] = Xyz(at.X, at.Y, at.Z + spot.Up + bottom) });
+        await SetDownAsync(id, at, spot.Up);
         Answer($"Rezzed {item.Name}, {PlaceWords.Say(spot)}{OnWhat(at)}.");
         RefreshInventory(item.ParentUUID);
+    }
+
+    /// <summary>A thing just rezzed set with its lowest part on the surface at a spot, or this far over it.</summary>
+    async Task SetDownAsync(UUID id, SpotPoint at, double up)
+    {
+        await Task.Delay(300);   // (its other parts come after its root)
+        var bottom = await BottomAsync(id);
+        await _ops.DoAsync("TesselBuild", "modify", new JsonObject { ["id"] = id.ToString(), ["pos"] = Xyz(at.X, at.Y, at.Z + up + bottom) });
     }
 
     /// <summary>One of the person's things in the world moved where they say (the objects list's Move...).</summary>

@@ -1,0 +1,172 @@
+using LibreMetaverse;
+using Vector2 = System.Numerics.Vector2;
+using Vector3 = System.Numerics.Vector3;
+
+namespace Sojourn.Access.Walk;
+
+/// <summary>
+/// A route's drive that was flown (docs/access-app.md > Walk mode > Recording a route > A drive > Flown), on a vehicle that
+/// takes Page Up and Page Down: driven along its track as any other (WalkMode.Replay.cs), with those two held for her to
+/// keep it at the track's height. Under it or over it by more than FlyHoldFrom it stands and goes up or down first, by
+/// less it goes on more slowly. What a drive on the ground needs of heights isn't used: jumps, slopes, falling off.
+/// Whether the keys do raise and lower a vehicle is only known by holding one, so one that changes nothing for
+/// FlyNoMoveFor ends it, said. Written by Claude Opus 5.6: the blind tester was flown to a club on a carpet,
+/// recorded it, and on the same carpet on the road where it began heard only that the track was 48 metres above her.
+/// </summary>
+public sealed partial class WalkMode
+{
+    const float FlyHoldFrom = 5f, FlyHoldTo = 2f;       // off the track's height by this: stands till within that
+    // A key is held from this far off its height (whole metres, and an older recording's within 2 m) till letting go would
+    // leave it level, FlyLead on at the speed it's rising or sinking. Until either's been seen to work, from further off:
+    // a vehicle that drives on the ground may change gear by them
+    const float FlyFrom = 1.2f, FlyFromUnseen = 3f, FlyTo = 0.3f, FlyLead = 0.35f;
+    const float FlyAhead = 0.6f;                        // the height wanted is the track's this many seconds on
+    const long FlyNoMoveFor = 4000, FlyRest = 5000;     // held this long with no half metre of it: it isn't working
+    const float FlyTell = 8f;                           // a climb or descent this long is said, once it's under way
+    const float FlyNear = 3f;                           // stopped short by something this near its height: near enough
+    const float FlownLook = 60f, FlownEvery = 3f;       // an older recording: its track looked under this near her, each this far
+    const int FlownLeast = 8, FlownMost = 200;
+
+    /// <summary>What flying a route's track keeps.</summary>
+    sealed class Flight
+    {
+        public readonly long Began = Environment.TickCount64;
+        public bool Hold, Told;                         // standing while it goes up or down; that said
+        public float HoldZ;                             // how high it was as that began
+        public long PushAt;                             // the key held since, or since it last got half a metre on (0: none)
+        public float PushZ;
+        public int PushDir;
+        public long NoUpUntil;                          // something over it, nearly at the track's height: Page Up left alone
+        public float? DownStopped;                      // something under it here along the track: Page Down left alone
+        public bool End;                                // at the track's end
+        public bool Rose;                               // Page Up has raised it on this drive
+        public string State = "";                       // for the log
+    }
+
+    /// <summary>The seat's script keeps Page Up and Page Down.</summary>
+    bool TakesUpDown => (S.ControlsKept & (ScriptControlChange.Up | ScriptControlChange.Down)) == (ScriptControlChange.Up | ScriptControlChange.Down);
+
+    readonly HashSet<(int Points, float Length)> _flownTracks = new();
+
+    /// <summary>Whether a drive was flown: as its recording says, else (one from before it did) by the floor
+    /// under the track near her, as DriveTrack.WasFlown tells it: most of it well over any floor. Once seen, a track
+    /// counts as flown for the session, as a resume can be where it runs low.</summary>
+    public async Task<bool> WasFlown(DriveTrack track)
+    {
+        var key = (track.Points.Count, track.Length);
+        if (track.Flown || _flownTracks.Contains(key)) return true;
+        if (track.Points[0].Z == null || !_rays.Ready || Me() is not { Sitting: true } b) return false;
+        var run = new RouteRun(track);
+        var me = Global(b);
+        Utils.LongToUInts(b.Region, out var gx, out var gy);
+        var rays = new List<(Vector3 From, Vector3 Dir, float Max)>();
+        var floors = new List<float>();   // the ground, or the water over it
+        for (float s = 0; s <= track.Length && rays.Count < FlownMost; s += FlownEvery)
+        {
+            var p = run.At(s);
+            if (Vector2.Distance(p, me) > FlownLook || run.Z(s) is not { } z || RegionAt(p) is not { } w) continue;
+            Utils.LongToUInts(w.Handle, out var wx, out var wy);
+            if (w.TerrainHeight(p.X - wx, p.Y - wy) is not { } ground) continue;
+            rays.Add((new Vector3(p.X - gx, p.Y - gy, z), -Vector3.UnitZ, DriveTrack.FloorWithin));
+            floors.Add(MathF.Max(ground, w.Simulator is { } sim && sim.WaterHeight < z ? sim.WaterHeight : ground));
+        }
+        if (rays.Count < FlownLeast) return false;
+        try
+        {
+            if (await _rays.CollideManyAsync(rays, b.Linkset) is not { } batch || batch.Region != b.Region) return false;
+            var clear = rays.Select((r, i) => r.From.Z - MathF.Max(floors[i], batch.Hits[i] is { Avatar: false } h ? r.From.Z - h.Distance : float.NegativeInfinity)).ToList();
+            // (a seat about 2 m over what it's on)
+            bool Over(int i) => clear[i] > 2 + DriveTrack.FlownOver;
+            int over = Enumerable.Range(0, clear.Count).Count(Over), unseen = 0;
+            // (not where a sculpt or mesh right by it has no shape yet: a raised track's own piece, most likely)
+            if (over * 10 >= clear.Count * 6)
+                over -= unseen = await Task.Run(() => Enumerable.Range(0, clear.Count).Count(i => Over(i) && _rays.Missing(rays[i].From - Vector3.UnitZ, 3f).Count > 0));
+            bool flown = over * 10 >= clear.Count * 6;
+            ConvoyLog($"route: the drive's track near here is {clear.Min():0.0} to {clear.Max():0.0} m over the floor, well over it at {over} of {clear.Count} places{(unseen > 0 ? $" ({unseen} more by something with no shape yet)" : "")}: {(flown ? "flown" : "on the ground")}");
+            if (flown) _flownTracks.Add(key);
+            return flown;
+        }
+        catch (Exception) { return false; }   // (a region left meanwhile)
+    }
+
+    /// <summary>A flown route's height, each decision: Page Up or Page Down held or let go, and the pace asked for, 0 (and
+    /// waiting) while it goes up or down first and at the end till it's level. False when it ended.</summary>
+    bool FlyTick(Convoy c, RouteRun r, Flight f, Body b, long now, float ground, bool atEnd, ref float target, ref bool waiting)
+    {
+        var l = c.Learned;
+        float z = b.Pos.Z;
+        float track = (atEnd ? r.Track.Points[^1].Z : r.Z(r.Along + ground * FlyAhead)) ?? z;
+        float off = track - z;   // over 0: the track is above
+        // (stuck here just before: over whatever it met)
+        float gap = off + (r.BackOffs > 0 && MathF.Abs(r.Along - r.StuckAt) <= RouteStuckAgain ? RouteBackOff * r.BackOffs : 0);
+        if (f.DownStopped is { } at && (gap > -FlyFrom || MathF.Abs(r.Along - at) > 10)) f.DownStopped = null;
+        if (atEnd && !f.End) (f.End, f.DownStopped) = (true, null);   // (its last chance to come down)
+        bool noUp = now < f.NoUpUntil, noDown = f.DownStopped != null;
+
+        // the keys: hers alone while she holds one of the two
+        float left = gap - b.Vel.Z * FlyLead, from = l.Rises || l.Sinks ? FlyFrom : FlyFromUnseen;
+        int lift = _k[(int)K.Up] || _k[(int)K.Down] ? 0
+            : c.Lift > 0 && left > FlyTo || gap > from && left > FlyTo ? 1
+            : c.Lift < 0 && left < -FlyTo || gap < -from && left < -FlyTo ? -1 : 0;
+        if (lift > 0 && noUp || lift < 0 && noDown) lift = 0;
+        c.Lift = lift;
+        if (lift == 0) f.PushAt = 0;
+        else if (f.PushAt == 0 || f.PushDir != lift || now - c.CrossedAt < 2000) (f.PushAt, f.PushZ, f.PushDir) = (now, z, lift);
+        else if ((z - f.PushZ) * lift >= 0.5f)
+        {
+            f.Rose |= lift > 0;
+            if (!(lift > 0 ? l.Rises : l.Sinks))
+            {
+                ConvoyLog($"route: {(lift > 0 ? "Page Up raises" : "Page Down lowers")} it: {MathF.Abs(z - f.PushZ):0.0} m in {now - f.PushAt} ms");
+                if (lift > 0) l.Rises = true; else l.Sinks = true;
+            }
+            (f.PushAt, f.PushZ) = (now, z);
+        }
+        else if (now - f.PushAt > FlyNoMoveFor)
+        {
+            string seat = b.SeatName ?? "The vehicle", far = Bearings.Metres(MathF.Abs(off));
+            ConvoyLog($"route: {(lift > 0 ? "Page Up" : "Page Down")} held {(now - f.PushAt) / 1000.0:0.0} s with its height as it was, {z:0.0} m up, the track {track:0}, {r.Along:0} m along");
+            c.Lift = 0;
+            f.PushAt = 0;
+            if (lift > 0 && off > FlyNear)
+                return f.Rose ? FlyEnds(b, $"{seat} isn't going up any further, and the track is still {far} above you. Something may be over it. I've let go of the keys")
+                    : FlyEnds(b, $"Page Up isn't raising {seat}, and the track is {far} above you, so I've let go of the keys", " It may need starting first, or something may be over it.");
+            if (lift < 0 && off < -FlyNear && (!l.Sinks || atEnd))
+                return FlyEnds(b, l.Sinks
+                    ? $"This is the end of the drive, but {far} above it, and {seat} isn't going down any further. Something may be under it. I've let go of the keys"
+                    : $"Page Down isn't lowering {seat}, and the track is {far} below you, so I've let go of the keys");
+            if (lift > 0) (f.NoUpUntil, noUp) = (now + FlyRest, true); else (f.DownStopped, noDown) = (r.Along, true);
+        }
+
+        bool cant = gap > 0 ? noUp : noDown;   // (as near as it gets here)
+        float d = MathF.Abs(gap);
+        if (f.Hold ? d < FlyHoldTo || cant : d > FlyHoldFrom && !cant)
+        {
+            f.Hold = !f.Hold;
+            r.GotOnAt = now;
+            ConvoyLog($"route: {(f.Hold ? $"the track {off:+0;-0} m from here: {(off > 0 ? "up" : "down")} to it first" : "about level with the track: going on")}, {z:0.0} m up, {r.Along:0} m along");
+            if (f.Hold) (f.HoldZ, f.Told) = (z, false);
+            else if (f.Told && !atEnd) Line("At the track's height; going on.");
+        }
+        // (at its start after the route's own words on the step are heard out: this would cut them off)
+        if (f.Hold && !f.Told && d >= FlyTell && MathF.Abs(z - f.HoldZ) >= 1 && now - f.Began > 3500)
+        {
+            f.Told = true;
+            Line($"Going {(gap > 0 ? "up" : "down")} to the track first, {Bearings.Metres(d)} {(gap > 0 ? "above" : "below")} you.");
+        }
+        if (f.Hold || atEnd) (target, waiting) = (0, true);
+        else if (d > FlyHoldTo && !cant) target = MathF.Max(MathF.Min(target, RouteFloor), target * (1 - (d - FlyHoldTo) / (FlyHoldFrom - FlyHoldTo + 1)));
+        f.State = $", flown, {z:0.0} m up, the track {track:0}{(f.Hold ? off > 0 ? ", up to it first" : ", down to it first" : "")}{(c.Lift > 0 ? ", Page Up" : c.Lift < 0 ? ", Page Down" : "")}";
+        if (atEnd && (cant || d < from && c.Lift == 0) && MathF.Abs(b.Vel.Z) < 1) { RouteFinish(r, b, now); return false; }
+        return true;
+    }
+
+    /// <summary>Ends a flown route where its height can't be had, stopped by its controls if it's moving. Always false.</summary>
+    bool FlyEnds(Body b, string words, string then = "")
+    {
+        bool moving = Moving(b);
+        string? not = moving ? StartVehicleStop(b, "the track's height not had", heldUp: true) : null;
+        EndConvoy(words + (!moving ? "." : not == null ? " and I'm stopping." : $". {not}") + then);
+        return false;
+    }
+}

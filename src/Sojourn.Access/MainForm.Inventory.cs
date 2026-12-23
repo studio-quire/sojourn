@@ -1234,34 +1234,17 @@ public sealed partial class MainForm
         _ => $"{names.Count} items",
     };
 
-    /// <summary>Where an object rezzed in front of the avatar rests: 2 m ahead, on the ground (the terrain, or the floor
-    /// the avatar stands on when that's well above it).</summary>
-    async Task<(Vector3 Pos, float Ground)?> InFrontAsync()
+    /// <summary>Rezzes an object 2 m ahead and sets it down with its bottom on what's under it there; its id and what it's on,
+    /// or null (said). Its bottom is its lowest part's: by its root's own height alone, until lately, a thing whose other
+    /// parts hang below its root went into the ground (the blind tester's flying carpet, 2.1 m into the road: it turned under
+    /// her keys and couldn't move off).</summary>
+    async Task<(UUID Id, string On)?> RezOnGroundAsync(InventoryItem item, bool unboxing = false)
     {
-        if (_ops.Me() is not { } me) return null;
-        var rad = (90 - me.Heading) * Math.PI / 180;
-        var x = me.Pos.X + (float)(Math.Cos(rad) * 2);
-        var y = me.Pos.Y + (float)(Math.Sin(rad) * 2);
-        float feet = me.Pos.Z - 0.9f, ground = feet;
-        var r = await _ops.ReadAsync("TesselAgent", "ground", new JsonObject { ["points"] = new JsonArray(new JsonArray((double)x, (double)y)) });
-        if ((r["heights"] as JsonArray)?.FirstOrDefault() is JsonValue hv && hv.TryGetValue<double>(out var terrain) && feet - terrain < 1.5)
-            ground = (float)terrain;
-        return (new Vector3(x, y, ground + 0.5f), ground);
-    }
-
-    /// <summary>Rezzes an object 2 m ahead and sets it down with its bottom on the ground; its id, or null (said).</summary>
-    async Task<UUID?> RezOnGroundAsync(InventoryItem item, bool unboxing = false)
-    {
-        if (await InFrontAsync() is not { } at) { Answer("Not in a region yet."); return null; }
-        var r = await _ops.DoAsync("TesselBuild", "rez", new JsonObject { ["item_id"] = item.UUID.ToString(), ["pos"] = Xyz(at.Pos.X, at.Pos.Y, at.Pos.Z) });
+        if (await SpotAsync(PlaceWords.TwoAhead, null) is not { } at) { Answer("Not in a region yet."); return null; }
+        var r = await _ops.DoAsync("TesselBuild", "rez", new JsonObject { ["item_id"] = item.UUID.ToString(), ["pos"] = Xyz(at.X, at.Y, at.Z + 0.5) });
         if (PersonOps.Error(r) is { } e || !UUID.TryParse(r.Str("id"), out var id)) { Answer(RezRefused(item, PersonOps.Error(r), unboxing)); return null; }
-        var got = await _ops.ReadAsync("TesselObjects", "get", new JsonObject { ["ids"] = new JsonArray(id.ToString()), ["timeout"] = 3 });
-        if ((got["objects"] as JsonArray)?.FirstOrDefault() is JsonObject o && o["scale"] is JsonArray s && s.Count >= 3)
-        {
-            var half = (float)s[2]!.GetValue<double>() / 2;
-            await _ops.DoAsync("TesselBuild", "modify", new JsonObject { ["id"] = id.ToString(), ["pos"] = Xyz(at.Pos.X, at.Pos.Y, at.Ground + half) });
-        }
-        return id;
+        await SetDownAsync(id, at, 0);
+        return (id, OnWhat(at));
     }
 
     /// <summary>A rez that didn't come, said. Unboxing where the parcel shuts her out or is full says why plainly and where it
@@ -1283,8 +1266,8 @@ public sealed partial class MainForm
 
     async Task RezAsync(InventoryItem item)
     {
-        if (await RezOnGroundAsync(item) is null) return;
-        Answer($"Rezzed {item.Name}, 2 metres ahead, on the ground.");
+        if (await RezOnGroundAsync(item) is not { } rezzed) return;
+        Answer($"Rezzed {item.Name}, 2 metres ahead{(rezzed.On.Length > 0 ? rezzed.On : ", on the ground")}.");
         RefreshInventory(item.ParentUUID);
     }
 
@@ -1295,7 +1278,7 @@ public sealed partial class MainForm
     async Task UnboxAsync(InventoryItem box, InventoryFolder? into = null)
     {
         Answer($"Unboxing {box.Name}.");
-        if (await RezOnGroundAsync(box, unboxing: true) is not { } id) return;
+        if (await RezOnGroundAsync(box, unboxing: true) is not { Id: var id }) return;
         JsonArray items = new();
         string? unread = null;
         for (int i = 0; i < 6 && items.Count == 0; i++)

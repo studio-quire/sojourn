@@ -80,8 +80,11 @@ public sealed partial class WalkMode
         public int BackOffs;
         public Vector2 BackFrom;
         public long BackOffSince;             // backing off since (0: not)
+        public Flight? Fly;                   // flown: its heights followed by Page Up and Page Down (WalkMode.Flight.cs)
         readonly float[] _v;                  // each point's pace, a jump's run-up as fast as it was before (below)
         public readonly TaskCompletionSource<RouteDriveEnd> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool Flown;                    // recorded in flight, whether or not this vehicle can fly it (its words)
 
         public RouteRun(DriveTrack track)
         {
@@ -168,7 +171,7 @@ public sealed partial class WalkMode
         /// place on that pass; null when it passes nowhere so near. (Until lately that last place could be any, a
         /// jump's arc too: at the foot of a ramp the jump had landed on, three resumes said "The drive's track is 17
         /// metres above you here", the arc overhead.)</summary>
-        public (float Along, float Off)? PassNear(Vector2 me, float z, float near, float within)
+        public (float Along, float Off)? PassNear(Vector2 me, float? z, float near, float within)
         {
             if (ProjectOn(me, z, 0, S[^1]) is not { } nearest) return null;
             float reach = MathF.Min(within, nearest.Off + 8);
@@ -182,7 +185,7 @@ public sealed partial class WalkMode
                 float t = len2 < 1e-6f ? 0 : Math.Clamp(Vector2.Dot(me - a, ab) / len2, 0, 1);
                 if (Vector2.Distance(me, a + ab * t) > reach) continue;
                 float along = S[i] + t * (S[i + 1] - S[i]);
-                if (!Level(along, z)) continue;
+                if (z is { } h && !Level(along, h)) continue;
                 if (pass is not { } p || MathF.Abs(along - near) < MathF.Abs(p - near)) pass = along;
             }
             return pass is { } s ? ProjectOn(me, z, s - 30, s + 30) : null;
@@ -254,8 +257,9 @@ public sealed partial class WalkMode
 
     /// <summary>A route's //drive: the vehicle she's on driven along the track from the nearest place on it (to
     /// <paramref name="from"/> along it when resuming, else within its first 60 m, else where it passes her nearest along
-    /// to that or its start), within 25 m. Null, with why, when it can't; else a task ending once it's done.</summary>
-    public Task<RouteDriveEnd>? DriveRoute(DriveTrack track, float? from, out string? why)
+    /// to that or its start), within 25 m. <paramref name="flown"/> (WasFlown), on a vehicle that takes Page Up and Page
+    /// Down: at whatever height, and flown to the track's. Null, with why, when it can't; else a task ending once it's done.</summary>
+    public Task<RouteDriveEnd>? DriveRoute(DriveTrack track, float? from, bool flown, out string? why)
     {
         why = null;
         if (Me() is not { Sitting: true } b) { why = "You're not seated: the drive needs you on the vehicle. Sit on it, then //route resume."; return null; }
@@ -264,10 +268,13 @@ public sealed partial class WalkMode
             : Throttle != null ? $"{seat} runs on a throttle" : null;
         if (cant != null) { why = $"I can't drive the route: {cant}."; return null; }
         // (as it's played: where it went back the way it came left out, stops on a slope not made; DriveTrack.Played)
-        var played = track.Played(out var changes);
-        var run = new RouteRun(played);
+        // Flown by a vehicle that can be raised: as it went, from any height
+        bool fly = flown && TakesUpDown;
+        var changes = new List<string>();
+        var played = fly ? track.AsFlown() : track.Played(out changes);
+        var run = new RouteRun(played) { Fly = fly ? new Flight() : null, Flown = flown };
         var me = Global(b);
-        float z = b.Pos.Z;
+        float? z = fly ? null : b.Pos.Z;
         // from the ground at her level: within its first 60 m (resumed, 40 m either side of where it got to), else where
         // it passes her (not simply the nearest anywhere: on a track that laps, that was any lap's pass by here, the last
         // as likely as the first)
@@ -280,10 +287,12 @@ public sealed partial class WalkMode
             if (ground.Off <= RouteStartWithin && run.Z(ground.Along) is { } level)
             {
                 // ("6 metres above you, 14 metres, twelve o'clock.")
-                float up = level - z;
+                float up = level - b.Pos.Z;
                 var to = run.At(ground.Along) - me;
                 string where = to.Length() < 1 ? " here" : ", " + Bearings.Relative(to.X, to.Y, 0, Compass(b.Yaw));
-                why = $"The drive's track is {Bearings.Metres(MathF.Abs(up))} {(up > 0 ? "above" : "below")} you{where}. On it, //route resume drives it.";
+                string off = $"{Bearings.Metres(MathF.Abs(up))} {(up > 0 ? "above" : "below")} you{where}";
+                why = flown ? $"This drive was flown: its track is {off}, and {seat} doesn't take Page Up and Page Down, so I can't take it there. It needs something they raise and lower."
+                    : $"The drive's track is {off}. On it, //route resume drives it.";
                 return null;
             }
             var first = run.P[0] - me;
@@ -305,6 +314,7 @@ public sealed partial class WalkMode
         run.StartOff = start.Off;
         var c = _convoy = new Convoy("the route", UUID.Zero, ConvoyGap, _seatLearned!) { Route = run };
         ConvoyLog($"driving the route: {run.P.Length} points, {played.Length:0} m, {track.Secs:0} s as recorded, from {start.Along:0} m along ({start.Off:0.0} m off it), in {b.RegionName}");
+        if (flown) ConvoyLog(fly ? $"flown: by Page Up and Page Down, from {b.Pos.Z:0} m up, the track {run.Z(start.Along):0} there" : "flown, but the seat doesn't take Page Up and Page Down: driven as on the ground");
         if (changes.Count > 0) ConvoyLog($"the track as played: {string.Join("; ", changes)}");
         ConvoyLog($"the seat driven: {seat}");
         new Thread(() => ConvoyPresses(c)) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "convoy presses" }.Start();
@@ -334,7 +344,7 @@ public sealed partial class WalkMode
         approach = air = waiting = false;
         bool recordedAir = r.AirAt(r.Along);
         // (in the air the seat's place can come seldom, and a crossing's seat late: further ahead to look for her then)
-        float ahead = MathF.Max(30f, ground * 3 + 15) + (recordedAir || _airSince != 0 || now - c.CrossedAt < 5000 ? 40 : 0);
+        float ahead = MathF.Max(30f, ground * 3 + 15) + (recordedAir || r.Fly == null && _airSince != 0 || now - c.CrossedAt < 5000 ? 40 : 0);
         var (along, off) = r.Project(me, r.Along - 8, r.Along + ahead);
         (r.Along, r.Off) = (along, off);
         if (along > r.GotOn + RouteGotOn) (r.GotOn, r.GotOnAt) = (along, now);
@@ -354,8 +364,8 @@ public sealed partial class WalkMode
                 + (!moving ? "." : not == null ? " and I'm stopping." : $". {not}"));
             return false;
         }
-        bool flying = _airSince != 0 && now - _airSince < RouteAirFor;
-        if (r.Z(along) is { } level && !flying && !r.AirAt(along) && now - c.CrossedAt > 2000 && MathF.Abs(level - b.Pos.Z) > RouteFallen)
+        bool flying = r.Fly == null && _airSince != 0 && now - _airSince < RouteAirFor;
+        if (r.Fly == null && r.Z(along) is { } level && !flying && !r.AirAt(along) && now - c.CrossedAt > 2000 && MathF.Abs(level - b.Pos.Z) > RouteFallen)
         {
             if (r.FallenSince == 0) r.FallenSince = now;
             else if (now - r.FallenSince > RouteFallenFor)
@@ -364,13 +374,16 @@ public sealed partial class WalkMode
                 ConvoyLog($"route: {up:0.0} m under the track's height at {along:0} m along, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0},{b.Pos.Z:0}: letting go");
                 bool moving = Moving(b);
                 string? not = moving ? StartVehicleStop(b, "off the track", heldUp: true) : null;
-                EndConvoy($"You've come off the track, it's {Bearings.Metres(MathF.Abs(up))} {(up > 0 ? "above" : "below")} you, so I've let go of the keys"
+                string far = $"{Bearings.Metres(MathF.Abs(up))} {(up > 0 ? "above" : "below")} you";
+                EndConvoy((r.Flown ? $"This drive was flown: from here its track is {far}, and {b.SeatName ?? "your seat"} doesn't take Page Up and Page Down, so I've let go of the keys"
+                        : $"You've come off the track, it's {far}, so I've let go of the keys")
                     + (!moving ? "." : not == null ? " and I'm stopping." : $". {not}"));
                 return false;
             }
         }
         else r.FallenSince = 0;
-        if (along >= r.S[^1] - RouteEndWithin) { RouteFinish(r, b, now); return false; }
+        bool atEnd = along >= r.S[^1] - RouteEndWithin;
+        if (atEnd && r.Fly == null) { RouteFinish(r, b, now); return false; }
         if (!r.AirAt(along)) r.MarkedSince = 0;
         else if (r.MarkedSince == 0) (r.MarkedSince, r.MarkedFor) = (now, now - _airKnownAt < 500 ? RouteMarkTrust : r.AirFrom(along) + RouteMarkTrust);
         bool marked = r.MarkedSince != 0 && now - r.MarkedSince < r.MarkedFor && _airEndedAt < r.MarkedSince && ground > RouteMarkPace;
@@ -404,6 +417,7 @@ public sealed partial class WalkMode
             }
             waiting = r.WaitUntil != 0;
         }
+        if (r.Fly is { } fly && !FlyTick(c, r, fly, b, now, ground, atEnd, ref target, ref waiting)) return false;
         r.Target = target;
         aim = r.At(along + reach);
         return true;
@@ -482,7 +496,8 @@ public sealed partial class WalkMode
     /// <summary>For the log: a route drive's state.</summary>
     static string RouteState(RouteRun r, bool approach, bool air, bool waiting) =>
         $"route: {r.Along:0} m along of {r.S[^1]:0}, {r.Off:0.0} m off it, the pace asked {r.Target:0.0} m/s"
-        + (waiting ? ", waiting" : r.BackOffSince != 0 ? ", backing off" : air ? r.ByMark ? ", in the air as recorded" : ", in the air" : approach ? ", coming to a jump" : "");
+        + (r.Fly?.State ?? "")
+        + (r.Fly is { Hold: true } ? "" : waiting ? ", waiting" : r.BackOffSince != 0 ? ", backing off" : air ? r.ByMark ? ", in the air as recorded" : ", in the air" : approach ? ", coming to a jump" : "");
 
     /// <summary>A route's drive not moving with Up held: a little way back by Down, then on, aimed at the track again,
     /// twice about one place (against a wall, the Up that held it there never would). True while backing off, the keys
@@ -532,6 +547,9 @@ public sealed partial class WalkMode
 
     readonly Queue<(long T, float Clear)> _clears = new();
     readonly Queue<(long T, float Z)> _airZ = new();
+    (long At, float Metres)? _clearLast;
+    /// <summary>How far the seat is over the floor (or the water), for the recorder; null when not known just now.</summary>
+    public float? SeatClear => _clearLast is { } c && Environment.TickCount64 - c.At < 600 ? c.Metres : null;
     long _airSince, _airEndedAt = long.MinValue / 2, _airAskedAt, _airCrossedAt, _airKnownAt = long.MinValue / 2;
     ulong _airRegion;
     int _airVotes;
@@ -542,7 +560,8 @@ public sealed partial class WalkMode
 
     void AirTick(Body b, long now)
     {
-        if (!b.Sitting || _convoy == null && Recorder is not { On: true, Paused: false })
+        // (a route's flight has no use for it: off the floor all the way, it read one in the air again and again)
+        if (!b.Sitting || _convoy is null or { Route.Fly: not null } && Recorder is not { On: true, Paused: false })
         {
             if (_clears.Count > 0 || _airSince != 0) { _clears.Clear(); _airZ.Clear(); _airSince = 0; _airVotes = 0; }
             _airRegion = 0;
@@ -577,7 +596,11 @@ public sealed partial class WalkMode
                 // the water's top is a floor for a seat above it: over the sea the ray went to the seabed, and her hoverboard
                 // read "in the air" 107 times behind another person, each holding the wheel straight
                 if (w.Simulator is { } sim && sim.WaterHeight < at.Z) floor = MathF.Max(floor, sim.WaterHeight);
-                if (float.IsFinite(floor)) AirSample(at.Z - floor, climbing, Environment.TickCount64);
+                if (float.IsFinite(floor))
+                {
+                    _clearLast = (Environment.TickCount64, at.Z - floor);
+                    AirSample(at.Z - floor, climbing, Environment.TickCount64);
+                }
             }
             catch (Exception) { /* a region left meanwhile: the next look asks again */ }
             finally { _airBusy = false; }

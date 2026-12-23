@@ -12,7 +12,8 @@ namespace Sojourn.Access.Walk;
 /// kilometres, about 2 minutes 30 seconds:"), is the points, each `X,Y,SPEED` in the metres of the region the step
 /// before it ended in (as a route's `//go xyz` are, so past a border they run over 256 or below 0) and its speed there in
 /// metres a second, with `,a` where it was in the air (a jump), `,wN` where it stood still N seconds on the way and `,zN`
-/// where its height became N metres (since then, for a track that runs over itself; builds before pass over it). Points
+/// where its height became N metres (since then, for a track that runs over itself; builds before pass over it), and
+/// `,f` on the first point of one that was flown (since then; WasFlown, and WalkMode.Flight.cs plays it). Points
 /// are kept where they matter, not every couple of metres: the track's line strays no more than half a metre from where
 /// it went and its speed no more than about 0.8 m/s from how fast, with a point at least every 30 m; the replay lays its
 /// own every 2.5 m between them. Written by Claude Opus 5.5, for the blind tester's grid drive with jumps.
@@ -20,12 +21,14 @@ namespace Sojourn.Access.Walk;
 public sealed class DriveTrack
 {
     /// <summary>A point: where (the grid's metres), how fast it went there (m/s), whether it was in the air, how long
-    /// it stood still there (seconds; 0: it didn't), and how high (null: a track kept without heights).</summary>
-    public readonly record struct Point(double X, double Y, float V, bool Air = false, int Wait = 0, float? Z = null);
+    /// it stood still there (seconds; 0: it didn't), and how high (null: a track kept without heights). Fly: the drive
+    /// it's of was flown (all its points or none, so whatever is made of them stays so).</summary>
+    public readonly record struct Point(double X, double Y, float V, bool Air = false, int Wait = 0, float? Z = null, bool Fly = false);
 
     /// <summary>The seat as the region placed it while recording: when, where (the grid's metres), in the air, how high;
-    /// Held, driving after someone close ahead (a stop made then was waited behind them, and isn't kept as one).</summary>
-    public readonly record struct Sample(long T, double X, double Y, bool Air, float Z, bool Held = false);
+    /// Held, driving after someone close ahead (a stop made then was waited behind them, and isn't kept as one); Clear, how
+    /// far over the floor (null: not known).</summary>
+    public readonly record struct Sample(long T, double X, double Y, bool Air, float Z, bool Held = false, float? Clear = null);
 
     public readonly IReadOnlyList<Point> Points;
     /// <summary>How far along the track each point is, metres.</summary>
@@ -33,12 +36,15 @@ public sealed class DriveTrack
     public float Length => S[^1];
     /// <summary>About how long the drive took as recorded, stops included, seconds.</summary>
     public readonly double Secs;
+    /// <summary>It was flown (WasFlown), not driven along a road or a track, however high.</summary>
+    public bool Flown => Points[0].Fly;
     /// <summary>Stops left out as it was recorded: waited behind the one she was driving after (FromSamples).</summary>
     public int StopsLeftOut { get; init; }
 
     const float Tolerance = 0.5f;       // the line strays no more than this from where it went, metres
     const float SpeedWeight = 0.6f;     // a metre a second counts as this many metres: about 0.8 m/s of speed within the tolerance
     const float HeightWeight = 0.25f;   // a metre of height counts as this many: heights within 2 m between points
+    const float FlownHeightWeight = 0.6f;   // ... flown, within 1 m: nothing but the track says how high to be
     const float MostApart = 30f;        // a point at least this often
     public const double StillWithin = 1.5;   // a stop: within this of one place ...
     const long StillFor = 2000;         // ... for at least this long
@@ -72,6 +78,7 @@ public sealed class DriveTrack
         {
             sb.Append(' ').Append(N(p.X - fx)).Append(',').Append(N(p.Y - fy)).Append(',').Append(N(p.V));
             if (p.Air) sb.Append(",a");
+            if (p.Fly && z == null) sb.Append(",f");   // (on the first alone)
             if (p.Wait > 0) sb.Append(",w").Append(p.Wait.ToString(CultureInfo.InvariantCulture));
             if (p.Z is { } h && Math.Max(0, (int)MathF.Round(h)) is var whole && whole != z) sb.Append(",z").Append((z = whole).Value.ToString(CultureInfo.InvariantCulture));
         }
@@ -87,6 +94,7 @@ public sealed class DriveTrack
         Utils.LongToUInts(frame, out var fx, out var fy);
         var points = new List<Point>();
         float? z = null;
+        bool fly = false;
         foreach (var w in words)
         {
             var m = PointWord.Match(w.Trim());
@@ -99,10 +107,11 @@ public sealed class DriveTrack
             foreach (var flag in m.Groups[4].Value.Split(',', StringSplitOptions.RemoveEmptyEntries))
             {
                 if (flag == "a") air = true;
+                else if (flag == "f") fly = true;
                 else if (flag[0] == 'w' && int.TryParse(flag.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var s)) wait = Math.Clamp(s, 0, RouteRecorder.MaxWait);
                 else if (flag[0] == 'z' && int.TryParse(flag.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var h)) z = h;
             }
-            points.Add(new Point(x, y, v, air, wait, z));
+            points.Add(new Point(x, y, v, air, wait, z, fly));
         }
         return points.Count >= 2 ? new DriveTrack(points) : null;
     }
@@ -119,7 +128,8 @@ public sealed class DriveTrack
     /// <summary>The track from the seat's samples (at least one each time its place changed, and one each 250 ms while it
     /// didn't): speeds over about a second round each, a stop of 2 s or more (within 1.5 m) one point with its wait (none
     /// at the start or the end: a drive begins and ends where it stood), the takeoff and landing of each jump, and the
-    /// rest only where the line or the speed would stray. Null when it went under 5 m.</summary>
+    /// rest only where the line or the speed would stray. Flown, going straight up or down isn't standing still, and the
+    /// heights are kept closer. Null when it went under 5 m.</summary>
     public static DriveTrack? FromSamples(IReadOnlyList<Sample> raw)
     {
         int n = raw.Count;
@@ -127,6 +137,7 @@ public sealed class DriveTrack
         var s = new double[n];
         for (int i = 1; i < n; i++) s[i] = s[i - 1] + Dist(raw[i - 1].X, raw[i - 1].Y, raw[i].X, raw[i].Y);
         if (s[n - 1] < 5) return null;
+        bool flown = WasFlown(raw);
 
         var v = new float[n];
         for (int i = 0, j = 0, k = 0; i < n; i++)
@@ -147,7 +158,8 @@ public sealed class DriveTrack
         for (int a = 0; a < n;)
         {
             int b = a;
-            while (b + 1 < n && Dist(raw[a].X, raw[a].Y, raw[b + 1].X, raw[b + 1].Y) < StillWithin) b++;
+            while (b + 1 < n && Dist(raw[a].X, raw[a].Y, raw[b + 1].X, raw[b + 1].Y) < StillWithin
+                && !(flown && Math.Abs(raw[a].Z - raw[b + 1].Z) >= StillWithin)) b++;
             if (b > a && raw[b].T - raw[a].T >= StillFor)
             {
                 int held = 0;
@@ -184,7 +196,7 @@ public sealed class DriveTrack
         {
             float speedWeight = round < 3 ? SpeedWeight / (1 << round) : 0;
             float tol = round <= 3 ? Tolerance : Tolerance * (1 << (round - 3));
-            var keep = Simplify(raw, v, idx, forced, tol, speedWeight);
+            var keep = Simplify(raw, v, idx, forced, tol, speedWeight, flown ? FlownHeightWeight : HeightWeight);
             // a point at least every MostApart metres (keep is in idx's order, a part of it)
             var kept = new List<int>();
             int qk = 0;
@@ -195,11 +207,50 @@ public sealed class DriveTrack
                 else if (qk < keep.Count && s[i] >= next && s[keep[qk]] - s[i] >= 5) { kept.Add(i); next = s[i] + MostApart; }
             }
             if (kept.Count > MostPoints && tol < MostTolerance) continue;
-            var points = kept.Select(i => new Point(raw[i].X, raw[i].Y, MathF.Round(v[i], 1), raw[i].Air, wait[i], raw[i].Z)).ToList();
+            var points = kept.Select(i => new Point(raw[i].X, raw[i].Y, MathF.Round(v[i], 1), raw[i].Air, wait[i], raw[i].Z, flown)).ToList();
             var left = Enumerable.Range(0, kept.Count).Where(k => theirs[kept[k]]).ToList();
             return new DriveTrack(left.Count > 0 ? Lifted(points, left) : points) { StopsLeftOut = left.Count };
         }
     }
+
+    // --- flown -------------------------------------------------------------------------------------------------------
+    // A flight told from a drive along a raised track by the floor under it: the road or track it's on is a metre or two
+    // under a vehicle's seat, however high it runs. A seat's usual height over the floor is its lowest on the ride (3 m at
+    // most: a flight that never came down hasn't one), and FlownOver more than that is off the floor. A jump is that too,
+    // so a flight is off it for FlownFor on end; and a floor the collision model hasn't got looks like nothing at all for
+    // FloorWithin down, so that much alone only counts where it's most of the way.
+
+    /// <summary>Over the floor by this much more than the seat's usual: off it.</summary>
+    public const float FlownOver = 4f;
+    /// <summary>No floor nearer than this: as likely one the collision model hasn't got.</summary>
+    public const float FloorWithin = 60f;
+    const long FlownFor = 6000;
+
+    static bool WasFlown(IReadOnlyList<Sample> raw)
+    {
+        var clears = raw.Where(x => x.Clear != null).Select(x => x.Clear!.Value).OrderBy(x => x).ToList();
+        if (clears.Count < 20) return false;
+        float low = Math.Min(3f, clears[clears.Count / 20]) + FlownOver;
+        double known = 0, off = 0, sure = 0;
+        long? since = null;
+        long longest = 0;
+        for (int i = 1; i < raw.Count; i++)
+        {
+            if (raw[i].Clear is not { } clear) continue;
+            double d = Dist(raw[i - 1].X, raw[i - 1].Y, raw[i].X, raw[i].Y);
+            known += d;
+            if (clear <= low) { since = null; continue; }
+            off += d;
+            if (clear <= FloorWithin) sure += d;
+            since ??= raw[i].T;
+            longest = Math.Max(longest, raw[i].T - since.Value);
+        }
+        return longest >= FlownFor && (sure >= known * 0.2 || off >= known * 0.6);
+    }
+
+    /// <summary>The track as it's flown (WalkMode.Flight.cs): no jumps, which the recorder reads in a flight wherever its
+    /// height over the floor changes, and as it was otherwise: what Played changes is for what drives on the ground.</summary>
+    public DriveTrack AsFlown() => new(Points.Select(p => p with { Air = false, Fly = true }).ToList());
 
     // --- stops taken out ---------------------------------------------------------------------------------------------
     // A stop made only because of the one she drove after (they stopped, so she did, behind them), or one she takes out of a
@@ -326,10 +377,10 @@ public sealed class DriveTrack
     }
 
     /// <summary>Douglas-Peucker between each two forced points over the samples left (idx), in metres with speed counted
-    /// as <paramref name="speedWeight"/> metres a metre a second and height by HeightWeight: the indices kept, in order.</summary>
-    static List<int> Simplify(IReadOnlyList<Sample> raw, float[] v, List<int> idx, bool[] forced, float tol, float speedWeight)
+    /// as <paramref name="speedWeight"/> metres a metre a second and height by <paramref name="heightWeight"/>: the indices kept, in order.</summary>
+    static List<int> Simplify(IReadOnlyList<Sample> raw, float[] v, List<int> idx, bool[] forced, float tol, float speedWeight, float heightWeight)
     {
-        (double X, double Y, double V, double Z) At(int i) => (raw[i].X, raw[i].Y, v[i] * speedWeight, raw[i].Z * HeightWeight);
+        (double X, double Y, double V, double Z) At(int i) => (raw[i].X, raw[i].Y, v[i] * speedWeight, raw[i].Z * heightWeight);
         var keep = new bool[idx.Count];
         int start = 0;
         for (int q = 1; q < idx.Count; q++)
@@ -493,7 +544,7 @@ public sealed class DriveTrack
         }
         double t = hi;
         float? z = a.Z is { } za && b.Z is { } zb ? MathF.Round(za + (zb - za) * (float)t) : b.Z;
-        return new Point(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.V + (b.V - a.V) * (float)t, false, 0, z);
+        return new Point(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.V + (b.V - a.V) * (float)t, false, 0, z, a.Fly);
     }
 
     /// <summary>The track's grade at point i (rise over run, below 0 going down) from its heights over SlopeSpan either

@@ -497,7 +497,7 @@ public sealed class RouteRecorder
         }
         var behind = _walk.HeldBehind;
         if (behind != null) _heldBehind = behind;
-        d.Raw.Add(new DriveTrack.Sample(now, x, y, _walk.Airborne, b.Pos.Z, behind != null));
+        d.Raw.Add(new DriveTrack.Sample(now, x, y, _walk.Airborne, b.Pos.Z, behind != null, _walk.SeatClear));
         d.Reach = Math.Max(d.Reach, Math.Sqrt((x - d.Raw[0].X) * (x - d.Raw[0].X) + (y - d.Raw[0].Y) * (y - d.Raw[0].Y)));
         d.Last = b;
         // a ride not hers to drive: what it's kept as, said once it's gone a way (unless she's said already, or it runs on

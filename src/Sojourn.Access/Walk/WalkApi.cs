@@ -19,7 +19,7 @@ public sealed class WalkApi : LeapApi
     {
         _walk = walk;
         _onWindow = onWindow;
-        Op("status", "-> {on, held, surface, pos, vel, reported: {pos, vel}, cues_played, last_line, last_cue, sound}: whether walk mode has the keys, where it has her and where the region last said, what it last said and played", _ => Status());
+        Op("status", "-> {on, held, surface, pos, global, vel, reported: {pos, vel}, cues_played, last_line, last_cue, sound}: whether walk mode has the keys, where it has her and where the region last said, what it last said and played", _ => Status());
         Op("sweep", "-> {words, distances}: the sonar sweep (as S in walk mode: walls on four sides, openings by clock face, doors near), said to the person too",
             async (_, ct) =>
             {
@@ -34,6 +34,12 @@ public sealed class WalkApi : LeapApi
 
     static JsonArray Arr(System.Numerics.Vector3 v) => new(Math.Round(v.X, 2), Math.Round(v.Y, 2), Math.Round(v.Z, 2));
 
+    static JsonArray Global(WalkMode.Body b)
+    {
+        LibreMetaverse.Utils.LongToUInts(b.Region, out var x, out var y);
+        return new(Math.Round(x + (double)b.Pos.X, 2), Math.Round(y + (double)b.Pos.Y, 2), Math.Round(b.Pos.Z, 2));
+    }
+
     JsonNode Status() => Status(_walk.Me());
 
     JsonNode Status(WalkMode.Body? me) => new JsonObject
@@ -43,6 +49,8 @@ public sealed class WalkApi : LeapApi
         ["last_cue_ms_ago"] = _walk.Sounds.Last is { } la ? Environment.TickCount64 - la.At : null,
         ["walked"] = _walk.Walked.Last is { } w ? Math.Round(w, 2) : null, ["walked_all"] = Math.Round(_walk.Walked.All, 2),
         // where walk mode has her (dead-reckoned between the region's updates) and, beside it, the region's own last word
+        // (and in the grid's metres, in one answer with whether she's seated and driving)
+        ["global"] = me is { } bg ? Global(bg) : null,
         ["pos"] = me is { } b ? Arr(b.Pos) : null, ["vel"] = me is { } bv ? Arr(bv.Vel) : null,
         ["reported"] = me is { } br && _walk.Reported(br) is var r ? new JsonObject { ["pos"] = Arr(r.Pos), ["vel"] = Arr(r.Vel) } : null,
         ["gaps"] = _walk.LastGaps is { } gs ? new JsonArray(gs.Select(g => (JsonNode?)new JsonObject

@@ -84,6 +84,7 @@ public sealed partial class WalkMode
         public int OffsetSeen;                        // times it was learned from
         public float Kick = BlindDecel * ConvoyPressFor / 1000f;   // m/s a Down press takes off, as seen after each
         public int Kicks;                             // presses seen
+        public bool Rises, Sinks;                     // Page Up seen to raise it, Page Down to lower it (WalkMode.Flight.cs)
     }
 
     SeatLearned? _seatLearned;
@@ -110,6 +111,7 @@ public sealed partial class WalkMode
         public long CrossedAt = long.MinValue / 2;
         public string? Region, CrossedInto, Logged;
         public bool Fwd, Back, Left, Right, ToldWith, ToldFar, Doubt;
+        public volatile int Lift;                     // Page Up held (1) or Page Down (-1), a flown route's (WalkMode.Flight.cs)
         public long PressAt, BackAt, BackingSince, BackedAt;   // the last press begun, the last Down, backing since, a backing stopped
         public bool Backing;                          // backing up without being asked, Up pressed to stop it (logged once)
         public volatile bool PressDown, PressUp;      // a press under way, until PressUntil (let go by ConvoyPresses' thread)
@@ -215,6 +217,8 @@ public sealed partial class WalkMode
         K.Back => c.PressDown && Environment.TickCount64 < Volatile.Read(ref c.PressUntil),
         K.TurnL => c.Left,
         K.TurnR => c.Right,
+        K.Up => c.Lift > 0,
+        K.Down => c.Lift < 0,
         _ => false,
     };
 
@@ -335,12 +339,17 @@ public sealed partial class WalkMode
             since = Environment.TickCount64 - _drivenAt;
             if (_convoy != c || since < ConvoyGuardAfter || S.Client is not { Network.Connected: true } cl) return;
             var mv = cl.Self.Movement;
-            bool turn = false, up = false;
+            bool turn = false, up = false, lift = false;
             if (!turnGone)
             {
                 turnGone = true;
                 turn = mv.YawPos || mv.YawNeg || mv.TurnLeft || mv.TurnRight;
                 mv.YawPos = mv.YawNeg = mv.TurnLeft = mv.TurnRight = false;
+                if (c.Lift != 0)
+                {
+                    lift = mv.UpPos || mv.UpNeg;
+                    mv.UpPos = mv.UpNeg = mv.FastUp = false;
+                }
             }
             if (!upGone && since >= c.UpFor)
             {
@@ -349,11 +358,11 @@ public sealed partial class WalkMode
                 mv.AtPos = false;
                 mv.FastAt = mv.AtNeg;
             }
-            if (!turn && !up) return;
+            if (!turn && !up && !lift) return;
             mv.SendUpdate(true);
             (_lastControls, _sentAt) = (mv.AgentControls, Environment.TickCount64);
             Interlocked.CompareExchange(ref c.LetGoAt, Environment.TickCount64, 0);
-            what = turn && up ? "the turn and Up" : turn ? "the turn" : "Up";
+            what = string.Join(" and ", new[] { turn ? "the turn" : null, up ? "Up" : null, lift ? "Page Up or Page Down" : null }.OfType<string>());
         }
         ConvoyLog($"no decision for {since} ms (the window's thread held up): let go of {what}");
     }
@@ -365,6 +374,7 @@ public sealed partial class WalkMode
     {
         if (c.Backing) c.BackingSince = now;
         c.KickAt = 0;
+        if (c.Route?.Fly is { } fly) fly.PushAt = 0;
         if (c.UpLetGo) { c.UpLetGo = false; c.StuckSince = 0; }
         if (Interlocked.Exchange(ref c.LetGoAt, 0) != 0) ConvoyLog($"deciding again, {gap} ms after the last decision");
     }
@@ -448,6 +458,8 @@ public sealed partial class WalkMode
         if (doubt)
         {
             c.Left = c.Right = false;
+            c.Lift = 0;
+            if (c.Route?.Fly is { } fly) fly.PushAt = 0;
             c.UpFor = (int)ConvoyGuardAsWas;
             c.FarSince = 0;   // (her own crossing between two far sightings isn't "on end")
             if (c.Backing) { c.Backing = false; c.BackingSince = 0; }
@@ -477,8 +489,9 @@ public sealed partial class WalkMode
         float speed = Speed(b);
         float ground = moved?.Length() ?? speed, reach = MathF.Max(5f, ground);
         // in the air (a jump) by the seat's height over the floor now, and for a route's drive where its track was too: the
-        // wheel straight, Up as it was, no Down and nothing taken for backing (the seat's moves can come seldom and odd)
-        bool air = AirLately(now);
+        // wheel straight, Up as it was, no Down and nothing taken for backing (the seat's moves can come seldom and odd).
+        // Not in a route's flight, which is off the floor all the way
+        bool air = c.Route?.Fly == null && AirLately(now);
         Vector2 aim;
         float dist = 0, target = 0;
         bool approach = false, waiting = false;
@@ -495,7 +508,7 @@ public sealed partial class WalkMode
         bool paced = route != null || road != null;
         bool guessing = c.Lost != null;
         // a route's drive climbing steeply: the climb slows it (RouteClimbOver)
-        bool climbing = route != null && RouteClimb(c, route, now, me, b.Pos.Z, air) > DriveTrack.SlopeStop;
+        bool climbing = route is { Fly: null } && RouteClimb(c, route, now, me, b.Pos.Z, air) > DriveTrack.SlopeStop;
         c.UpFor = (int)(air || approach ? ConvoyGuardAsWas : ConvoyGuardAfter);
 
         // steered by the way it faces, not the way it's going: travel lags the wheel, and steering by it overshoots into a spin.

@@ -664,5 +664,46 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
     Check("20. a route turned round has its way too, and its turn back left out", RouteWay.Of(turned) is { } tw && Enumerable.Range(0, turned.Count).Count(i => tw.TurnsBack(i) != null) >= 1, Show(turned));
 }
 
+// --- 21. a drive that was flown (DriveTrack.WasFlown, its line, its climbs) -----------------------------------------------
+{
+    // samples each 0.1 s: along x at a pace, at a height, over a floor that far under the seat
+    var raw = new List<DriveTrack.Sample>();
+    long ms = 0;
+    double at = 0;
+    void On(double metres, double pace, Func<double, double> z, Func<double, double?> clear, bool air = false)
+    {
+        for (double d = 0; d < metres; d += pace / 10, at += pace / 10, ms += 100)
+            raw.Add(new(ms, AX + at, AY + 50, air, (float)z(d / metres), Clear: (float?)clear(d / metres)));
+    }
+    void Up(double from, double to, double floor)
+    {
+        for (double z = from; from < to ? z < to : z > to; z += from < to ? 0.4 : -0.4, ms += 100) raw.Add(new(ms, AX + at, AY + 50, false, (float)z, Clear: (float)(z - floor)));
+    }
+    DriveTrack Take() { var t = DriveTrack.FromSamples(raw)!; raw.Clear(); (ms, at) = (0, 0); return t; }
+
+    // a carpet: stood on the road, straight up 48 m, 600 m well up and as far again low over roofs, straight down onto a floor
+    void Carpet()
+    {
+        Up(33, 33.4, 31); On(0.4, 0.1, _ => 33, _ => 1.9);
+        Up(33, 81, 31.1); On(600, 15, _ => 81, _ => 40); On(600, 15, u => 81 - 10 * u, _ => 3); Up(71, 60, 58); On(0.2, 0.1, _ => 60, _ => 2);
+    }
+    Carpet();
+    var flight = Take();
+    Check("21. a flight is known for one", flight.Flown, $"{flight.Points.Count} points");
+    Check("21. going straight up isn't standing still, and its start and end are at the heights it stood at", flight.Points.All(p => p.Wait == 0)
+          && flight.Points[0].Z is < 35 && flight.Points[^1].Z is < 61.5f && flight.Points.Any(p => p.Z > 80 && p.X - AX < 2), string.Join(" ", flight.Points.Take(5).Select(p => $"{p.X - AX:0.0},{p.Z:0},w{p.Wait}")) + $" ... {flight.Points[^1].Z:0}");
+    var line = flight.Line(A);
+    var read = DriveTrack.Parse(line.Split(' ').Skip(1), A)!;
+    Check("21. its line says so once, and is read so", line.Split(",f").Length == 2 && read.Flown && read.Points.All(p => p.Fly), line[..Math.Min(120, line.Length)]);
+    Check("21. and so is the way back, and what's made of it to play", new DriveTrack(read.Points.Reverse().ToList()).Flown && read.Played(out _).Flown && read.AsFlown().Points.All(p => !p.Air), "");
+
+    // on the ground: a raised track 17 m up with jumps of 2.5 s, one place in eight with no floor known for it; a road
+    for (int i = 0; i < 8; i++) { On(150, 15, _ => 40, _ => 1.2); On(38, 15, u => 40 + 6 * Math.Sin(u * Math.PI), u => 1.2 + 17 * Math.Sin(u * Math.PI), air: true); On(20, 15, _ => 40, _ => 400); }
+    var raised = Take();
+    Check("21. a raised track with jumps isn't a flight", !raised.Flown && !raised.Line(A).Contains(",f") && raised.Points.Any(p => p.Air), "");
+    On(500, 12, u => 22 + 5 * u, _ => null);
+    Check("21. nor one with no floor known", !Take().Flown, "");
+}
+
 Console.WriteLine(failed == 0 ? "all passed" : $"{failed} failed");
 return failed;
