@@ -426,6 +426,17 @@ public sealed class GroupOps
         var mine = await TitlesOfAsync(gid, ct);
         if (!mine.ContainsKey(rid)) throw new LeapError("that role isn't one of mine in that group, so its title isn't mine to wear");
         c.Groups.ActivateTitle(gid, rid);
+        // Older OpenSim (our local grid's) gives me only the worn title's powers, and doesn't send them again when the title
+        // changes, so Need would go by the old ones: ask, and wait for them. Second Life's don't depend on the title.
+        var fresh = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Came(object? _, CurrentGroupsEventArgs e) => fresh.TrySetResult();
+        c.Groups.CurrentGroups += Came;
+        try
+        {
+            c.Groups.RequestCurrentGroups();
+            await Task.WhenAny(fresh.Task, Task.Delay(TimeSpan.FromSeconds(4), ct));
+        }
+        finally { c.Groups.CurrentGroups -= Came; }
         return new JsonObject { ["title_role"] = rid.ToString(), ["title"] = mine[rid].Title };
     }
 

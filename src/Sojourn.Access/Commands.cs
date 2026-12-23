@@ -1462,6 +1462,20 @@ public sealed partial class Commands
         return d == float.MaxValue ? 0 : MathF.Max(0, d);
     }
 
+    /// <summary>The way straight over the edge of her region that <paramref name="target"/> lies past; past a corner, over
+    /// the edge she's nearer, or both where she's within a metre of each.</summary>
+    internal static Vector2 OverEdge(Vector3 me, Vector3 target)
+    {
+        float x = target.X < 0 ? -1 : target.X >= 256 ? 1 : 0, y = target.Y < 0 ? -1 : target.Y >= 256 ? 1 : 0;
+        if (x != 0 && y != 0)
+        {
+            float toX = x < 0 ? me.X : 256 - me.X, toY = y < 0 ? me.Y : 256 - me.Y;
+            if (toX < toY - 1) y = 0;
+            else if (toY < toX - 1) x = 0;
+        }
+        return new(x, y);
+    }
+
     /// <summary>The avatar's position in the frame of the region with this handle (where a walk began: its target stays
     /// in that frame after a crossing), or null between regions.</summary>
     Vector3? MeIn(ulong origin)
@@ -1826,6 +1840,8 @@ public sealed partial class Commands
     /// point had been a stop of a second or more, and her route of 171 points walked as a string of stops.
     /// RouteWay.FlowMost, or on a recorded route nearer where it turns (RouteWay.FlowWithin).</summary>
     volatile float _flowOn;
+    /// <summary>The point walked on through is given with its height, so she's to be about at it too (RouteWay.Gentle).</summary>
+    volatile bool _flowLevel;
     /// <summary>A route's walk to a point past a border that it may finish without crossing (PlayLinesAsync, CrossesLater).</summary>
     volatile bool _crossLater;
 
@@ -1833,8 +1849,9 @@ public sealed partial class Commands
         Bystanders? people = null, bool dodge = false, (UUID Id, string What)? beside = null, Recorded? recorded = null)
     {
         long start = Environment.TickCount64, stillSince = start, nearerAt = start, noNearer = 0;
-        bool moved = false, again = false, pushed = false, letGo = false, nearer = false, travelling = false;
+        bool moved = false, again = false, carried = false, pushed = false, letGo = false, nearer = false, travelling = false;
         float flowWithin = _flowOn;
+        bool flowLevel = _flowLevel;
         bool flow = flowWithin > 0 && outOfReach == null && beside == null;
         var last = MeIn(origin) ?? target;
         double nearest = Flat(last, target), offLast = nearest;
@@ -1899,15 +1916,19 @@ public sealed partial class Commands
                 noNearer = 0;
                 continue;
             }
-            bool onTheMove = flow && !crossing && off <= flowWithin && still <= 700;
+            bool onTheMove = flow && !crossing && off <= flowWithin && still <= 700 && (!flowLevel || Math.Abs(me.Pos.Z - target.Z) < 1);
             bool arrived = !crossing && off <= near && still > 700 || onTheMove, late = recorded == null && now - start > 60_000;   // (a recorded stretch can be 200 m)
             // (up to a border not crossed yet, the push across above is what a stop gets, as before)
             bool held = !crossing && noNearer > (nearer ? 3000 : 4000) && (!travelling || noNearer > 10_000);
             bool stalled = held || still > (crossing ? 3000 : moved || recorded != null ? 2000 : 4000);
-            if (stalled && !arrived && !again && me.Region != origin && off > near)
+            // a crossing on the way: the new region doesn't carry the old one's autopilot on, so asked again as soon as she
+            // stands there (two seconds' stand past a border, another person seeing her turn in it), and once more
+            // if that left her standing: it can come before the region has her
+            bool stands = !carried && still > 500;
+            if ((stalled || stands) && !arrived && !again && me.Region != origin && off > near)
             {
-                // a crossing on the way: the new region doesn't carry the old one's autopilot on, so asked again once
-                again = true;
+                if (stands) carried = true;
+                else again = true;
                 Utils.LongToUInts(origin, out var ox, out var oy);
                 AutoPilotTo(c, ox + (double)target.X, oy + (double)target.Y, target.Z, ct);
                 stillSince = nearerAt = now;
@@ -1951,12 +1972,16 @@ public sealed partial class Commands
         return false;
     }
 
-    /// <summary>Walks the avatar across the border by the forward control, facing the goal: held until the region
-    /// changes (3 s at most), then let go.</summary>
+    /// <summary>Walks the avatar across the border by the forward control, facing straight over the edge the goal is past:
+    /// held until the region changes (3 s at most), then let go. Facing the goal, as until lately, she was walked back
+    /// from the border when the region had let her a step past the goal without handing her over: 256.88, 198.12 for a goal
+    /// at 256.80, 198.20, her route paused there twice.</summary>
     async Task PushAcrossAsync(GridClient c, Vector3 from, Vector3 target, ulong origin)
     {
         var mv = c.Self.Movement;
-        mv.BodyRotation = mv.HeadRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.Atan2(target.Y - from.Y, target.X - from.X));
+        var over = OverEdge(from, target);
+        mv.BodyRotation = mv.HeadRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.Atan2(over.Y, over.X));
+        WalkNote(string.Create(CultureInfo.InvariantCulture, $"go: standing at the border, not handed over: walked straight over it from {from.X:0.00},{from.Y:0.00} ({Bearings.Point(90 - Math.Atan2(over.Y, over.X) * 180 / Math.PI)}), for {target.X:0.00},{target.Y:0.00}"));
         mv.AtPos = true;
         mv.SendUpdate(true);
         for (int i = 0; i < 30 && c.Network.CurrentSim?.Handle == origin; i++)
@@ -3126,8 +3151,10 @@ public sealed partial class Commands
                     WalkNote($"route: line {i + 1} ({line.Trim()}) read in the frame of the step before, as the route was recorded through 0.1.0.1527 and its point is far off here and a few metres off there");
                     at = before;
                 }
-                bool flowing = !drive && FlowsOn(lines, i);
+                bool gentle = !drive && way?.Gentle(i) == true;
+                bool flowing = !drive && FlowsOn(lines, i, gentle);
                 _flowOn = flowing ? way?.FlowWithin(i) ?? Walk.RouteWay.FlowMost : 0;
+                _flowLevel = flowing && gentle;
                 _walkedFrom = drive ? null : way?.From(i);
                 _crossLater = !drive && CrossesLater(lines, i);
                 bool given = false, point = !drive && WalkToPoint(line, out given);
@@ -3137,7 +3164,7 @@ public sealed partial class Commands
                     WalkNote(string.Create(CultureInfo.InvariantCulture, $"route: line {i + 1} ({line.Trim()}) gives no height: taken at {rz:0.00}, the height of the point before, which she ended off by half a metre or more"));
                 bool ok;
                 try { ok = drive ? await DriveAsync(Split(line.TrimStart()[2..].TrimStart('/')).Skip(1).ToList(), at, driveFrom) : await RunAsync(line, LineFrame(at)); }
-                finally { (_flowOn, _crossLater) = (0, false); (_routeZ, _walkedFrom) = (null, null); }
+                finally { (_flowOn, _flowLevel, _crossLater) = (0, false, false); (_routeZ, _walkedFrom) = (null, null); }
                 // (what ended a drive: the route says it, with how to go on from where it got to)
                 string why = drive && _driveEnd?.Why is { } w ? " " + w : "";
                 // (one that couldn't start, too far from the track, keeps where the last got to: resumed from a lap's pass
@@ -3500,10 +3527,10 @@ public sealed partial class Commands
 
     /// <summary>A route's walk to a point that the next step (notes between are read on the way) walks on from to
     /// another point: walked on through rather than stopped at (_flowOn). Not a point given with its height (the top of
-    /// steps, arrived at whole), and not before a teleport, a wait, a seat or a touch, where she stops as before.</summary>
-    static bool FlowsOn(List<string> lines, int i)
+    /// steps, arrived at whole) unless <paramref name="gentle"/> (RouteWay.Gentle), and not before a teleport, a wait, a seat or a touch, where she stops as before.</summary>
+    static bool FlowsOn(List<string> lines, int i, bool gentle)
     {
-        if (!WalkToPoint(lines[i], out bool level) || level) return false;
+        if (!WalkToPoint(lines[i], out bool level) || level && !gentle) return false;
         for (int j = i + 1; j < lines.Count; j++)
             if (IsCommand(lines[j])) return WalkToPoint(lines[j], out _);
         return false;

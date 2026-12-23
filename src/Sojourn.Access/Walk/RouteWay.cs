@@ -71,6 +71,30 @@ public sealed class RouteWay
         return cos <= 0 ? FlowLeast : Math.Clamp(CornerCut / MathF.Max(MathF.Sqrt(MathF.Max(0, 1 - cos * cos)), 0.01f), FlowLeast, FlowMost);
     }
 
+    /// <summary>The steepest a way may be, rise over run, for a point on it given with its height to be walked on through: a
+    /// ramp or a road uphill, where steps (0.5 and steeper) are still arrived at whole. The recorder gives a height wherever
+    /// it changed by over a metre, so on a hill each of her club route's points had one, and was a full stop: 27 in
+    /// its first 84 steps, another person beside her seeing her pause and turn at them.</summary>
+    public const float Slope = 0.4f;
+
+    /// <summary>Whether line <paramref name="i"/>'s point is given with its height, on a way no steeper than Slope both to
+    /// it and on from it. False where the route doesn't say how high it came from.</summary>
+    public bool Gentle(int i)
+    {
+        if (From(i) is not { } from || Height(_byLine[i]) is not { } z || _byLine[i] + 1 >= _places.Count) return false;
+        int k = _byLine[i];
+        var (p, n) = (_places[k], _places[k + 1]);
+        if (!Joined(p, n) || n.By != RouteReverse.By.Walk) return false;
+        // (a point without a height is within a metre of the last one that has one)
+        float? low = null;
+        for (int j = k - 1; j >= 0 && low == null && Joined(_places[j], p); j--) low = Height(j);
+        if (low is not { } was) return false;
+        float run = new Vector2(from.X, from.Y).Length(), on = new Vector2((float)(n.X - p.X), (float)(n.Y - p.Y)).Length();
+        return MathF.Abs(z - was) <= Slope * run && MathF.Abs((Height(k + 1) ?? z) - z) <= Slope * on;
+    }
+
+    float? Height(int k) => _places[k].By == RouteReverse.By.Walk ? Commands.PointHeight(_lines[_lineOf[_places[k].Step]]) : (float?)_places[k].Z;
+
     /// <summary>The line up to which the walks from line <paramref name="i"/> on only turn back over a border and come
     /// forward again to where the step before ended, with nothing done on the way (a wait, a touch, a note, a seat, a change
     /// of level): left out, she walks on from where she is. Null where they don't. Her route recorded on 1527 has one at

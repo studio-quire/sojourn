@@ -16612,6 +16612,7 @@ def route_as_walked(run):
     each a route of two or three points:
     - up the steps, as a recorded route: straight up, no way round said, a few seconds; the same lines without the
       recorder's "Starts in" (handwritten): planned round, 19 metres, as before, so the model does have only that way;
+    - points with their heights on the level: walked on through, where steps' are arrived at whole;
     - a wall across the steps' top since: stuck there, and the long way round said for how long it is but not walked, the
       point reached by the teleport;
     - set out 1.4 m beside the line, into a pocket of a wall (left out of the model): back onto the recorded way, said, and on to
@@ -16726,6 +16727,13 @@ def route_as_walked(run):
         track, said, log, took = play("up the steps, handwritten", steps, recorded=False)
         planned = next((int(n[1]) for s in said if (n := re.match(r"Walking (\d+) metres to .*around", s))), 0)
         run.check("(the same points in a handwritten route: planned round by the far end, as before)", planned >= 17 and min(t[0] for t in track) < -4, words(track, said))
+
+        level = [(6, -4), (2, -4, P + 0.9), (-2, -4.3, P + 0.9), (-8, -4, P + 0.9)]
+        place(6, -4, "at the east end of a lane whose points have heights")
+        track, said, log, took = play("points with heights on a gentle way", level)
+        run.check("points given with their heights on a gentle way: walked on through, the last one arrived at",
+                  ended(track, -8, -4) and sum("walking on through it" in l for l in log) >= 2
+                  and sum(s.startswith("Finished walking") for s in said) == 1 and any(s.startswith("Route finished") for s in said), words(track, said))
 
         wall = rez(**box(1, 2.2, D - 0.1, 5, 2.4, D + 2.5, name="Way Wall"))
         wait(lambda: near(ray(3, 1, D + 1, [0, 1, 0], 4), 1.2), 15, 0.5)
