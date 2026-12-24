@@ -95,13 +95,13 @@ public sealed partial class MainForm
         {
             e.SuppressKeyPress = e.Handled = true;
             var text = _chatInput.Text;
-            if (text.Trim().Length == 0) return;
+            if (text.Trim().Length == 0) { _cmd.RunOffered(); return; }
             if (!Commands.IsCommand(text) && !LongLineReady(text)) return;
             Remember(_chatSent, text);
             _chatRecall = -1;
             _chatInput.Clear();
             NoteTyped(text);
-            if (Commands.IsCommand(text)) { _ = _cmd.RunAsync(text); return; }
+            if (Commands.IsCommand(text)) { _ = _cmd.RunAsync(text, typed: true); return; }
             var type = e.Control ? "shout" : e.Shift ? "whisper" : "normal";
             // a gesture's trigger plays it instead of being said (its replacement text, or the rest of the line, is)
             _ = SayOrPlayAsync(text, type);
@@ -148,7 +148,7 @@ public sealed partial class MainForm
     {
         text = text.Trim();
         if (await TriggeredAsync(text) is { } revised) { if (revised.Length > 0) await SayAsync(revised, type); return; }
-        if (Commands.OneSlash(text) is { } command) { NoteTyped(command); await _cmd.RunAsync(command); return; }
+        if (Commands.OneSlash(text) is { } command) { NoteTyped(command); await _cmd.RunAsync(command, typed: true); return; }
         await SayAsync(MuEmote(text), type);   // (after the triggers: a gesture's may start with a colon)
     }
 
@@ -253,13 +253,13 @@ public sealed partial class MainForm
         {
             e.SuppressKeyPress = e.Handled = true;
             var text = cv.Input.Text;
-            if (text.Trim().Length == 0) return;
+            if (text.Trim().Length == 0) { _cmd.RunOffered(); return; }
             if (!cv.Builders && !Commands.IsCommand(text) && !LongLineReady(text)) return;
             Remember(cv.Sent, text);
             cv.Recall = -1;
             cv.Input.Clear();
             NoteTyped(text);
-            if (Commands.IsCommand(text)) { _ = _cmd.RunAsync(text); return; }
+            if (Commands.IsCommand(text)) { _ = _cmd.RunAsync(text, typed: true); return; }
             _ = cv.Builders ? SendToBuildersAsync(cv, text) : SendImAsync(cv, text);
         }
         else if (e.Control && e.KeyCode is Keys.Up or Keys.Down)
@@ -317,9 +317,19 @@ public sealed partial class MainForm
         Answer($"{leaving}Conference started with {names}; calling them in voice. What you type here goes to them all.");
     }
 
+    /// <summary>Control+W: the conversation she's in is closed. In any other area it goes back to Say: every area is a tab in
+    /// Radegast, which Control+W closes, and the blind tester's friend pressed it some 170 times in December on finishing
+    /// with the settings, the inventory or a person, each answered "Not in a conversation." where he was. Not away from
+    /// a confirmation waiting in Notices, whose Enter would then go to Say.</summary>
     void CloseConversation()
     {
-        if (_areas.SelectedTab != _conversationsPage || _conversations.SelectedTab?.Tag is not Conversation cv) { Reader?.Answer("Not in a conversation."); return; }
+        if (_areas.SelectedTab != _conversationsPage || _conversations.SelectedTab?.Tag is not Conversation cv)
+        {
+            if (_areas.SelectedTab == _chatPage) Reader?.Answer("Not in a conversation.");
+            else if (_areas.SelectedTab == _noticesPage && Host?.Assistant.Panel.Read(p => p.Confirm) != null) Reader?.Answer("A confirmation is waiting here: Enter confirms, Escape cancels.", keep: false);
+            else GoArea(_chatPage);
+            return;
+        }
         if (cv.Builders) CloseBuildersTab();
         else
         {

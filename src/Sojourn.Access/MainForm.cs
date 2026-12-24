@@ -727,7 +727,7 @@ public sealed partial class MainForm : Form
         Shift+F8: stop the screen playing here
         Alt or F10: the menu bar
         Control+Tab or Control+Page Down: the next conversation (IMs and group chats), with Shift or Page Up the one before
-        Control+W: close a conversation
+        Control+W: close a conversation; anywhere else (the inventory, settings), back to Say
         In a conversation, the Applications key: a sound of its own for their IMs
         On Friends, the Applications key: start a conference with several of them
         Tab and Shift+Tab: between the history and where you type

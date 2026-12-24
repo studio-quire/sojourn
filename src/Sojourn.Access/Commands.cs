@@ -53,8 +53,11 @@ public sealed partial class Commands
     /// <summary>A `//` line; true when it did what it says (a walk got there, a teleport arrived), which a route waits
     /// for before its next line. <paramref name="frame"/>: a route's line, the region whose coordinates its `//go xyz`
     /// is in, when that isn't the one she's in (a step left out by `//route skip` that would have crossed a border).</summary>
-    public async Task<bool> RunAsync(string line, ulong frame = 0)
+    /// <param name="typed">Typed by her just now, not a route's line: a mistyped one is offered back (RunOffered).</param>
+    public async Task<bool> RunAsync(string line, ulong frame = 0, bool typed = false)
     {
+        if (typed) _offered = null;
+        line = RunTogether(line) ?? line;
         var words = Split(line.TrimStart()[2..].TrimStart('/'));   // ////unsit as //unsit (a typed extra pair, 0.1.0.877)
         if (words.Count == 0) { Help(""); return false; }
         var verb = words[0].ToLowerInvariant().TrimEnd(':');   // "//build:" as the usage line writes it
@@ -132,7 +135,8 @@ public sealed partial class Commands
                 case "road": if (WalkMode is { } roadWalk) roadWalk.RoadCommand(string.Join(" ", rest).ToLowerInvariant()); else _say("Not in a region yet."); return true;
                 case "tp": return await TeleportAsync(rest);
                 case "status": await StatusAsync(rest); return true;
-                case "route": await RouteAsync(rest); return true;
+                // (//play NAME is the blind tester's own word for it, three times in December, offered //pay)
+                case "route" or "play": await RouteAsync(rest); return true;
                 case "drive": return await DriveAsync(rest, frame);
                 case "record": if (Record != null) await Record(AfterVerb(line)); return true;
                 case "pause": return await PauseAsync(rest);
@@ -170,6 +174,7 @@ public sealed partial class Commands
                 case "pointing": if (Pointing != null) await Pointing(string.Join(" ", rest)); return true;
                 case "point": if (PointAt != null) await PointAt(string.Join(" ", rest)); return true;
                 case "sendlog": SendLog?.Invoke(); return true;
+                case "send" when rest.Count == 0 || rest[0].Equals("log", StringComparison.OrdinalIgnoreCase): SendLog?.Invoke(); return true;
                 case "log" or "sessionlog": SessionLog?.Invoke(); return true;
                 case "clearcache": ClearCache?.Invoke(string.Join(" ", rest)); return true;
                 case "newwindow": NewWindow?.Invoke(); return true;
@@ -177,7 +182,12 @@ public sealed partial class Commands
                 default:
                 {
                     var guess = Typos.Closest(verb, CommandWords);
-                    _say($"No command {verb}. {(guess != null ? $"Did you mean //{guess}? " : "")}Control+Up brings your line back; //help lists them.");
+                    if (typed && guess != null)
+                    {
+                        _offered = ($"//{guess} {AfterVerb(line)}".TrimEnd(), Environment.TickCount64);
+                        _say($"No command {verb}. Did you mean //{guess}? Enter alone runs it so; Control+Up brings your line back.");
+                    }
+                    else _say($"No command {verb}. {(guess != null ? $"Did you mean //{guess}? " : "")}Control+Up brings your line back; //help lists them.");
                     return false;
                 }
             }
@@ -192,6 +202,43 @@ public sealed partial class Commands
     }
 
     IEnumerable<string> CommandWords => All.Select(u => u.Name);
+
+    /// <summary>What a mistyped line most likely was, for Enter in the empty box while it's fresh.</summary>
+    (string Line, long At)? _offered;
+
+    /// <summary>Enter with nothing typed: the line just offered ("Did you mean //follow?") is run. False when there's none.</summary>
+    public bool RunOffered()
+    {
+        if (_offered is not { } o || Environment.TickCount64 - o.At > 60_000) return false;
+        _s.Log.LogInformation("typed: Enter alone, for the //{Verb} offered", o.Line[2..].Split(' ', 2)[0]);
+        _ = RunAsync(o.Line, typed: true);
+        return true;
+    }
+
+    /// <summary>Each command's own words as its usage has them ("//route stop"): what may be run together with it.</summary>
+    static readonly Lazy<Dictionary<string, string>> Together = new(MakeTogether);   // (All is made after it)
+
+    static Dictionary<string, string> MakeTogether()
+    {
+        var made = new Dictionary<string, string>();
+        foreach (var (name, usage, _) in All)
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(usage, $@"//{name} ([a-z]+)\b"))
+                made.TryAdd(name + m.Groups[1].Value, $"{name} {m.Groups[1].Value}");
+        foreach (var word in new[] { "pause", "again", "next" }) made.TryAdd("route" + word, "route " + word);
+        foreach (var name in new[] { "route", "follow" }) made.TryAdd("stop" + name, name + " stop");
+        foreach (var c in All) made.Remove(c.Name);
+        return made;
+    }
+
+    /// <summary>A command and its word typed as one, with the space put back: "//routestop" as "//route stop"; null for any
+    /// other line. The blind tester's, six times in December, twice to stop a route that was going, each only answered
+    /// with what she'd meant.</summary>
+    static string? RunTogether(string line)
+    {
+        var after = AfterVerb(line);
+        var verb = line.TrimStart().TrimStart('/').Split((char[]?)null, 2)[0].ToLowerInvariant();
+        return Together.Value.TryGetValue(verb, out var apart) ? $"//{apart} {after}".TrimEnd() : null;
+    }
 
     /// <summary>Radegast's parsing: words, "quoted words" as one, backslash escapes.</summary>
     static List<string> Split(string s)
@@ -2871,6 +2918,7 @@ public sealed partial class Commands
     async Task RouteAsync(List<string> a)
     {
         var arg = string.Join(" ", a).Trim();
+        arg = RouteWordNamed(arg) ?? arg;
         // (pause too: a route's own words call where it stops "paused", and the blind tester typed //route pause three
         // times at 17 m/s, each "No notecard called pause.", before //route stop)
         if (arg.Equals("stop", StringComparison.OrdinalIgnoreCase) || arg.Equals("pause", StringComparison.OrdinalIgnoreCase))
@@ -2929,6 +2977,17 @@ public sealed partial class Commands
         var r = await _ops.ReadAsync("TesselInventory", "readNotecard", new JsonObject { ["item_id"] = card.Id.ToString() });
         if (PersonOps.Error(r) is { } e) { _say($"Couldn't read {card.Name}: {e}"); return; }
         await PlayRouteAsync(card.Name, r.Str("text") ?? "");
+    }
+
+    /// <summary>`//route resume h2ff` (or stop, pause, skip), with the name of the route playing or paused after its word, as
+    /// the word alone; null for anything else. The blind tester's one day heard "No notecard called resume h2ff."</summary>
+    string? RouteWordNamed(string arg)
+    {
+        var at = arg.IndexOf(' ');
+        if (at < 0 || arg[..at].ToLowerInvariant() is not ("stop" or "pause" or "resume" or "again" or "skip" or "next")) return null;
+        var name = arg[at..].Trim();
+        bool Is(string? going) => going != null && going.Contains(name, StringComparison.OrdinalIgnoreCase);
+        return Is(_playing) || Is(_routeAt?.Name) ? arg[..at] : null;
     }
 
     /// <summary>`//route`'s words for a route backwards: what's left once a first word back, backwards or reverse (or a

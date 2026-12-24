@@ -202,6 +202,11 @@ public sealed class WorldHub
 
     static readonly TimeSpan SharedAtMost = TimeSpan.FromMinutes(2);
 
+    /// <summary>Where a fetch starts: LibreMetaverse looks in its cache on disk first, on the caller's thread, and on a PC short
+    /// of memory opening a file can take a second. On the shared pool that was 45 of its 73 busy threads, each opening an
+    /// animation's file, as the blind tester's carpet went over five borders, whose replies then waited up to 3 s. A download's own waiting is off these threads.</summary>
+    static readonly WorkerSet Starting = WorkerSet.Named("assets", "the assets' cache", 4, ThreadPriority.Normal);
+
     /// <summary>The download is no one caller's: one that gives up (its token) stops waiting, and the others still get it.
     /// (On the first caller's token, an outfit's bake put off for the next took the next one's textures with it.)</summary>
     async Task<object?> Shared(string gridKey, UUID id, int kind, Func<GridClient, CancellationToken, Task<object?>> fetch, CancellationToken ct)
@@ -210,7 +215,7 @@ public sealed class WorldHub
         var mine = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var task = _inflight.GetOrAdd(key, mine.Task);
         if (ReferenceEquals(task, mine.Task))
-            _ = Task.Run(async () =>
+            Starting.Post(async () =>
             {
                 using var cts = new CancellationTokenSource(SharedAtMost);
                 object? got = null;

@@ -813,6 +813,7 @@ public sealed class RouteRecorder
     {
         _steps.Add(s);
         var extra = (s.Kind is Kind.Stand && s.Secs > 0 ? $", a ride of {Duration(s.Secs)}" : "")
+            + (s.Kind is Kind.Drive && s.Track!.Flown ? ", flown" : "")
             + (s.Kind is not Kind.Drive && s.Track is { } way ? $", its way {DriveTrack.LengthWords(way.Length)}" : "")
             + (s.Kind is not Kind.Drive && s.Driver != null ? $", {Who(s.Driver)} aboard" : "");
         _walk.Note(FormattableString.Invariant($"record: kept {Words(s)}{extra}, in {s.RegionName} at {s.Pos.X:0.0},{s.Pos.Y:0.0},{s.Pos.Z:0.0} ({_steps.Count} kept)"));

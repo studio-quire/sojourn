@@ -3323,6 +3323,11 @@ def im(run, nonce, tester_id):
         time.sleep(1)
         gone = not [t for t in tab_items() if VNAME in t]
         run.check("Ctrl+W closes the conversation", gone, f"then {after}" if gone else "its tab is still there")
+        key("alt+4")
+        wait_focus(lambda d: d["id"] != "chatInput", 4)
+        key("ctrl+w")
+        back = wait_focus(lambda d: d["id"] == "chatInput", 4)
+        run.check("Ctrl+W in the inventory goes back to Say", back, label(back) if back else focus_label())
 
 
 def im_held(run, nonce, tester_id):
@@ -8337,7 +8342,7 @@ def search_and_people(run):
 def more_commands(run):
     """The rest of Radegast's // set: siminfo (with its server where the grid says), parcelinfo (with each parcel's
     traffic where the region answers), scriptinfo and scriptinfo parcel (the region's LandResources); //thread running a
-    pause without waiting, //threads naming it, //kill stopping it."""
+    pause without waiting, //threads naming it, //kill stopping it; words run together and slips."""
     for command, words in (("//siminfo", [f"Region {REGION}", "time dilation"]), ("//parcelinfo", ["parcel", "Here, "]),
                            ("//scriptinfo", ["wearing"])):
         m = mark()
@@ -8361,6 +8366,21 @@ def more_commands(run):
     time.sleep(0.5)
     say_in_app("//threads")
     run.expect("and then nothing's running", ["Nothing running."], m, 6)
+    # a command and its word run together; a slip offered back, and Enter in the empty box taking it
+    for typed, words in (("//routestop", ["No route playing."]), ("//routeresume", ["No route to resume."]), ("//stopfollow", ["Not following anyone"])):
+        m = mark()
+        say_in_app(typed)
+        run.expect(f"{typed}, run together, is run", words, m, 6)
+    m = mark()
+    say_in_app("//threds")
+    run.expect("a slip is offered back", ["Did you mean //threads? Enter alone runs it so"], m, 6)
+    m = mark()
+    say_in_app("")
+    run.expect("Enter alone runs what was offered", ["Nothing running."], m, 6)
+    m = mark()
+    say_in_app("")
+    time.sleep(1.5)
+    run.check("and only once", not said_since(m), " / ".join(e.get("text") or "" for e in said_since(m)))
     # the music's title on asking (titles read out on every change can be turned off in Alt+0)
     m = mark()
     say_in_app("//status music")
@@ -18912,14 +18932,16 @@ def flight_recording(run):
         finally:
             u(f"keyup focus | {vk}")
 
-    def carpet(what, options="lift 1"):
-        """A fresh carpet on the ground at 222, the tester seated on it."""
+    def carpet(what, options="lift 1", seat=CARPET):
+        """A fresh carpet on the ground at 222, the tester seated on it. Another name for one the app hasn't yet seen
+        Page Up raise: what it learns of a seat goes by its name."""
         say_in_app("//stand")
         time.sleep(1.5)
-        try:
-            v(f"derez {CARPET}", timeout=15)
-        except Exception:
-            pass
+        for old in (CARPET, CARPET + "2", CARPET + "3"):
+            try:
+                v(f"derez {old}", timeout=15)
+            except Exception:
+                pass
         m = mark()
         say_in_app(f"//tp {REGION}/221/{y - 2}/{gz + 1.5:.0f}")   # (from Atelier East, after a flight)
         there = wait(lambda: next((e for e in said_since(m) if re.match(r"(Arrived|Teleported)", e.get("text") or "")), None), 40, 0.3)
@@ -18928,13 +18950,13 @@ def flight_recording(run):
         time.sleep(1.5)
         v(f"tp {REGION} 230 {y + 3} {gz + 1.5}", timeout=40)
         time.sleep(2)
-        made = v(f"kart {CARPET} 222 {y} {gz + 0.4} facing 0 {options}", timeout=60)
+        made = v(f"kart {seat} 222 {y} {gz + 0.4} facing 0 {options}", timeout=60)
         v(f"tp {COURSE_REGION} 110 {y} 22.5", timeout=40)
         if not run.check(f"(a fresh carpet, {what})", made.startswith("kart"), made):
             return False
-        wait(lambda: [o for o in api("TesselObjects", "nearby", dist=10, query=CARPET).get("objects") or [] if o.get("name") == CARPET], 15, 0.5)
+        wait(lambda: [o for o in api("TesselObjects", "nearby", dist=10, query=seat).get("objects") or [] if o.get("name") == seat], 15, 0.5)
         m = mark()
-        say_in_app(f"//sit {CARPET}")
+        say_in_app(f"//sit {seat}")
         ok = run.expect(f"(on the carpet, {what})", ["kart controls taken"], m, 25)
         time.sleep(3)
         return ok
@@ -19017,7 +19039,7 @@ def flight_recording(run):
 
         # an older recording's: nothing in it of flying
         old = f"//drive 222,{y},0,z{gz + 1:.0f} 223,{y},1,z{gz + 25:.0f} 250,{y},5 252,{y},0"
-        if carpet("an older recording's drive"):
+        if carpet("an older recording's drive", seat=CARPET + "2"):
             m = mark()
             say_in_app(old)
             run.expect("an older recording's track well over the ground is flown to as well", ["Going up to the track first"], m, 12)
@@ -19040,20 +19062,49 @@ def flight_recording(run):
                       ended and all(w in ended[1] for w in (f"Page Up isn't raising {CARPET}", "metres above you", "It may need starting first")), ended[1] if ended else drives()[-300:])
         deck = api("TesselBuild", "create", 20, shape="box", pos=[237, y, gz + 14], scale=[40, 8, 0.5], name="Flight Deck")["id"]
         time.sleep(2)
-        if carpet("under a raised track"):
+        if carpet("under a raised track", seat=CARPET + "3"):
             m = mark()
             say_in_app(f"//drive 222,{y},0,z{gz + 15:.0f} 250,{y},5 252,{y},0")
-            run.expect("a track on a platform over her isn't a flight's: refused as before", ["The drive's track is", "metres above you", "On it, //route resume drives it"], m, 6)
+            run.expect("a track on a platform over her isn't a flight's: refused as before, with what to do if it flies", ["The drive's track is", "metres above you", "On it, //route resume drives it", "hold Page Up"], m, 6)
+        # a low flight, 4 m over the road: recorded as one; and one unmarked, flown once Page Up by hand has raised the seat
+        gated(run, "(the platform deleted)", "TesselBuild", "delete", 30, ids=[deck])
+        deck = None
+        if carpet("a low flight", seat=CARPET + "3"):
+            m = mark()
+            say_in_app("//record")
+            run.expect("(recording again)", ["Recording a route"], m, 5)
+            key("f3")
+            wait_focus(lambda d: d["id"] == "walkPad", 5)
+            z0 = gpos()[2]
+            held(33, lambda g: g[2] > z0 + 3.5, 10)
+            run.check("Page Up held by hand, rising: learned", wait(lambda: "Page Up held by hand raises" in latest_app_log(), 3, 0.3), "")
+            held(38, lambda g: g[0] > corner[0] + 247, 20)
+            kart_still(20)
+            key("esc")
+            wait_focus(lambda d: d["id"] == "chatInput", 5)
+            m = mark()
+            say_in_app("//stand")
+            run.expect("(standing after the low flight)", ["Standing"], m, 5)
+            time.sleep(2)
+            run.check("a low flight is kept as flown", re.search(r"record: kept the drive, .*, flown", latest_app_log().rsplit("Recording a route", 1)[-1]), latest_app_log()[-400:])
+            say_in_app("//record discard")
+        if carpet("a low drive not marked as flown", seat=CARPET + "3"):
+            say_in_app(f"//drive 222,{y},0,z{gz + 1:.0f} 224,{y},2,z{gz + 5:.0f} 251,{y},5 254,{y},0")
+            high = []   # (a length of its own: a track once told as flown stays so, by its points and length)
+            wait(lambda: (high.append(gpos()[2]), "the drive's end reached" in drives())[1], 40, 0.3)
+            run.check("a low track not marked as flown is flown on a seat Page Up raises", "not marked as flown, on something Page Up raises" in latest_app_log() and high and max(high) > gz + 4,
+                      f"at most {max(high, default=0):.1f} m up, the track {gz + 5:.0f}; " + drives()[-300:])
     finally:
         back_to_chat()
         say_in_app("//route stop")
         say_in_app("//record discard")
         say_in_app("//stand")
         time.sleep(1.5)
-        try:
-            v(f"derez {CARPET}", timeout=15)
-        except Exception:
-            pass
+        for old in (CARPET, CARPET + "2", CARPET + "3"):
+            try:
+                v(f"derez {old}", timeout=15)
+            except Exception:
+                pass
         if deck:
             gated(run, "(the platform deleted)", "TesselBuild", "delete", 30, ids=[deck])
         delete_by_search(run, name)

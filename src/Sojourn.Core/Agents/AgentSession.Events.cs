@@ -17,6 +17,15 @@ public sealed partial class AgentSession
     public RegionWorld? Region => Client?.Network.CurrentSim is { } sim ? World.Region(GridKey, sim.Handle) : null;
     public Notifications Notify => State.Notify;
 
+    /// <summary>LibreMetaverse's own animesh players (3.5.0) let go of: nothing here uses them (the renderer hears
+    /// ObjectAnimation itself), and each such packet had them fetch every animation again, its cached file opened on the pool
+    /// (24 of the 73 threads held in the blind tester's log of one day), decode it, and keep it for the session.</summary>
+    void DropAnimeshManager(GridClient c)
+    {
+        try { c.Objects.ObjectAnimation -= (EventHandler<ObjectAnimationEventArgs>)Delegate.CreateDelegate(typeof(EventHandler<ObjectAnimationEventArgs>), c.Animesh, "OnObjectAnimation"); }
+        catch (ArgumentException e) { Log.LogWarning("LibreMetaverse's animesh manager is still listening: {Error}", e.Message); }
+    }
+
     /// <summary>The region worlds this session sees: its own region first, then neighbours it's connected to.</summary>
     public IEnumerable<RegionWorld> VisibleRegions()
     {
@@ -146,6 +155,7 @@ public sealed partial class AgentSession
         CrossingGuard.Attach(c, Log, msg => Notify.Add("CrossingFailed", "notify", msg, Notifications.None));
         SelfUpdateGuard.Attach(c, Log);
         ChildCapsGuard.Attach(c, Log);
+        DropAnimeshManager(c);
         RegionTeardown.Attach(c, Log, sim => World.Drop(c, sim));
         CircuitGuard.Attach(c, Log);
         SelfTrace.Attach(c, Log);

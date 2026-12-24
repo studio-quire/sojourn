@@ -287,10 +287,15 @@ public sealed partial class MainForm
             default:
                 // (her own word, for a log: twice one day she typed one it didn't take, and the log couldn't say which)
                 Host?.Log.LogInformation("record: no verb {Verb}", verb);
+                // ("delete" is taken for neither: once she then typed undo, once discard)
+                if (verb is "delete" or "remove") { Answer($"{undo} takes back the last thing kept; //record discard throws the whole route away."); return; }
+                if (Typos.Closest(verb, RecordVerbs) is { } meant) { Answer($"//record doesn't take {verb}. Did you mean //record {meant}?"); return; }
                 Answer($"//record doesn't take {verb}. It takes: note WORDS, wait SECONDS, undo, pause, resume, drive, ride, save NAME, discard; alone, how it's going.");
                 return;
         }
     }
+
+    static readonly string[] RecordVerbs = { "note", "wait", "undo", "pause", "resume", "drive", "ride", "save", "discard" };
 
     static string Steps(int n) => n == 1 ? "1 step" : $"{n} steps";
 

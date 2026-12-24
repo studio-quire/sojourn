@@ -219,9 +219,14 @@ public sealed class DriveTrack
     // most: a flight that never came down hasn't one), and FlownOver more than that is off the floor. A jump is that too,
     // so a flight is off it for FlownFor on end; and a floor the collision model hasn't got looks like nothing at all for
     // FloorWithin down, so that much alone only counts where it's most of the way.
+    // A low flight is told by how it wavers. In the blind tester's logs of December, her bikes and her car were over 1.5 m
+    // above their lowest at 0 to 2 in a hundred places while moving, 3,800 of them, and the carpet another person flew along
+    // the road at 63 in a hundred, 2 to 5 m over it, but over FlownOver at only 11.
 
     /// <summary>Over the floor by this much more than the seat's usual: off it.</summary>
     public const float FlownOver = 4f;
+    const float WaverOver = 1.5f, WaverShare = 0.4f;
+    const long WaverFor = 3000;
     /// <summary>No floor nearer than this: as likely one the collision model hasn't got.</summary>
     public const float FloorWithin = 60f;
     const long FlownFor = 6000;
@@ -230,22 +235,29 @@ public sealed class DriveTrack
     {
         var clears = raw.Where(x => x.Clear != null).Select(x => x.Clear!.Value).OrderBy(x => x).ToList();
         if (clears.Count < 20) return false;
-        float low = Math.Min(3f, clears[clears.Count / 20]) + FlownOver;
-        double known = 0, off = 0, sure = 0;
-        long? since = null;
-        long longest = 0;
+        float usual = Math.Min(3f, clears[clears.Count / 20]), low = usual + FlownOver;
+        double known = 0, off = 0, sure = 0, waver = 0;
+        long? since = null, wavers = null;
+        long longest = 0, longWaver = 0;
         for (int i = 1; i < raw.Count; i++)
         {
             if (raw[i].Clear is not { } clear) continue;
             double d = Dist(raw[i - 1].X, raw[i - 1].Y, raw[i].X, raw[i].Y);
             known += d;
+            if (clear <= usual + WaverOver || clear > FloorWithin) wavers = null;
+            else
+            {
+                waver += d;
+                wavers ??= raw[i].T;
+                longWaver = Math.Max(longWaver, raw[i].T - wavers.Value);
+            }
             if (clear <= low) { since = null; continue; }
             off += d;
             if (clear <= FloorWithin) sure += d;
             since ??= raw[i].T;
             longest = Math.Max(longest, raw[i].T - since.Value);
         }
-        return longest >= FlownFor && (sure >= known * 0.2 || off >= known * 0.6);
+        return longest >= FlownFor && (sure >= known * 0.2 || off >= known * 0.6) || longWaver >= WaverFor && waver >= known * WaverShare;
     }
 
     /// <summary>The track as it's flown (WalkMode.Flight.cs): no jumps, which the recorder reads in a flight wherever its

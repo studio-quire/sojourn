@@ -765,7 +765,9 @@ public sealed partial class InventoryOps
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(20));
         var owner = InLibrary(item.UUID) ? LibraryOwner : item.OwnerID;
-        var read = await TextAssets.FetchAsync(_s, item, item.AssetUUID, UUID.Zero, owner, type, kind, "", cts.Token);
+        TextAssets.Read read;
+        try { read = await TextAssets.FetchAsync(_s, item, item.AssetUUID, UUID.Zero, owner, type, kind, "", cts.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new LeapError($"the {kind}'s text didn't arrive: try again"); }
         if (!read.Arrived) throw new LeapError($"the {kind}'s text didn't arrive");
         if (read.NotText) throw new LeapError($"Second Life sent something that isn't the {kind}'s text");
         return read.Data!;
@@ -875,7 +877,9 @@ public sealed partial class InventoryOps
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(20));
         var owner = InLibrary(item.UUID) ? LibraryOwner : item.OwnerID;
-        var read = await TextAssets.FetchAsync(_s, item, item.AssetUUID, UUID.Zero, owner, AssetType.Landmark, "landmark", "", cts.Token);
+        TextAssets.Read read;
+        try { read = await TextAssets.FetchAsync(_s, item, item.AssetUUID, UUID.Zero, owner, AssetType.Landmark, "landmark", "", cts.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new LeapError("the landmark didn't arrive: try again"); }
         if (!read.Arrived) throw new LeapError("the landmark didn't arrive");
         var (regionId, pos, handle) = ParseLandmark(Encoding.UTF8.GetString(read.Data!))
                                       ?? throw new LeapError("the landmark couldn't be read");

@@ -272,7 +272,7 @@ public sealed partial class WalkMode
         bool fly = flown && TakesUpDown;
         var changes = new List<string>();
         var played = fly ? track.AsFlown() : track.Played(out changes);
-        var run = new RouteRun(played) { Fly = fly ? new Flight() : null, Flown = flown };
+        var run = new RouteRun(played) { Fly = fly ? new Flight { Rough = !track.Flown } : null, Flown = flown };
         var me = Global(b);
         float? z = fly ? null : b.Pos.Z;
         // from the ground at her level: within its first 60 m (resumed, 40 m either side of where it got to), else where
@@ -292,7 +292,7 @@ public sealed partial class WalkMode
                 string where = to.Length() < 1 ? " here" : ", " + Bearings.Relative(to.X, to.Y, 0, Compass(b.Yaw));
                 string off = $"{Bearings.Metres(MathF.Abs(up))} {(up > 0 ? "above" : "below")} you{where}";
                 why = flown ? $"This drive was flown: its track is {off}, and {seat} doesn't take Page Up and Page Down, so I can't take it there. It needs something they raise and lower."
-                    : $"The drive's track is {off}. On it, //route resume drives it.";
+                    : $"The drive's track is {off}. On it, //route resume drives it.{(up > 0 && TakesUpDown ? $" If {seat} flies, hold Page Up in walk mode till it rises, then //route resume." : "")}";
                 return null;
             }
             var first = run.P[0] - me;

@@ -26,6 +26,9 @@ public sealed partial class WalkMode
     const float FlyNear = 3f;                           // stopped short by something this near its height: near enough
     const float FlownLook = 60f, FlownEvery = 3f;       // an older recording: its track looked under this near her, each this far
     const int FlownLeast = 8, FlownMost = 200;
+    const float FlyRoughOver = 1.5f;                    // one not marked as flown has its heights within 2 m only: this much over them
+    const long HandLiftFor = 800;                       // Page Up held by hand this long ...
+    const float HandLiftBy = 1f;                        // ... with this much height got: it flies
 
     /// <summary>What flying a route's track keeps.</summary>
     sealed class Flight
@@ -39,12 +42,28 @@ public sealed partial class WalkMode
         public long NoUpUntil;                          // something over it, nearly at the track's height: Page Up left alone
         public float? DownStopped;                      // something under it here along the track: Page Down left alone
         public bool End;                                // at the track's end
+        public bool Rough;                              // the track's heights are rough: flown a little over them
         public bool Rose;                               // Page Up has raised it on this drive
         public string State = "";                       // for the log
     }
 
     /// <summary>The seat's script keeps Page Up and Page Down.</summary>
     bool TakesUpDown => (S.ControlsKept & (ScriptControlChange.Up | ScriptControlChange.Down)) == (ScriptControlChange.Up | ScriptControlChange.Down);
+
+    (long At, float Z)? _handLift;
+
+    /// <summary>Page Up held by hand, standing or coasting, and the seat rising with it: it's learned as something Page Up
+    /// raises, so a drive recorded before recordings said they were flown is flown on it (WasFlown).</summary>
+    void HandLiftTick(Body b, long now)
+    {
+        if (!b.Sitting || _convoy != null || !_k[(int)K.Up] || _k[(int)K.Fwd] || !TakesUpDown) { _handLift = null; return; }
+        if (_seatLearned is { Rises: true } known && known.Seat == b.SeatName) return;
+        if (_handLift is not { } from) { _handLift = (now, b.Pos.Z); return; }
+        if (now - from.At < HandLiftFor || b.Pos.Z - from.Z < HandLiftBy) return;
+        if (_seatLearned?.Seat != b.SeatName) _seatLearned = new SeatLearned(b.SeatName);
+        _seatLearned!.Rises = true;
+        ConvoyLog($"Page Up held by hand raises {b.SeatName}: {b.Pos.Z - from.Z:0.0} m in {now - from.At} ms");
+    }
 
     readonly HashSet<(int Points, float Length)> _flownTracks = new();
 
@@ -55,7 +74,10 @@ public sealed partial class WalkMode
     {
         var key = (track.Points.Count, track.Length);
         if (track.Flown || _flownTracks.Contains(key)) return true;
-        if (track.Points[0].Z == null || !_rays.Ready || Me() is not { Sitting: true } b) return false;
+        if (track.Points[0].Z == null || Me() is not { Sitting: true } b) return false;
+        // (something seen to rise by Page Up has to be kept at the track's heights however it was recorded)
+        if (_seatLearned is { Rises: true } l && l.Seat == b.SeatName && TakesUpDown) { ConvoyLog("route: a drive not marked as flown, on something Page Up raises: flown"); return true; }
+        if (!_rays.Ready) return false;
         var run = new RouteRun(track);
         var me = Global(b);
         Utils.LongToUInts(b.Region, out var gx, out var gy);
@@ -96,6 +118,7 @@ public sealed partial class WalkMode
         var l = c.Learned;
         float z = b.Pos.Z;
         float track = (atEnd ? r.Track.Points[^1].Z : r.Z(r.Along + ground * FlyAhead)) ?? z;
+        if (f.Rough && !atEnd) track += FlyRoughOver;
         float off = track - z;   // over 0: the track is above
         // (stuck here just before: over whatever it met)
         float gap = off + (r.BackOffs > 0 && MathF.Abs(r.Along - r.StuckAt) <= RouteStuckAgain ? RouteBackOff * r.BackOffs : 0);
