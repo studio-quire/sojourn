@@ -12,7 +12,7 @@
   // nothing about requests kept beyond Cloudflare's own request counts: no Workers Logs, no traces, no logpush
   "observability": { "enabled": false },
   "logpush": false
-  // secrets (wrangler secret put, by tools/relay.py): ANTHROPIC_KEY, the studio's key for its "Sojourn relay"
+  // secrets (wrangler secret put, by tools/relay.py): ANTHROPIC_KEY, the studio's key for its own
   // workspace; TOKENS, {"<sha-256 of a token, hex>": {"name": "...", "cap": <dollars a month>}}; ADMIN, the sha-256 (hex)
   // of the studio's admin secret, for reading the logs testers send (tools/relay.py logs)
 }

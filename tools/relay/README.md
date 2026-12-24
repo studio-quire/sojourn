@@ -54,8 +54,8 @@ most 2,000 a token; and one more Logbook, `anonymous`, for the reports sent with
 the model in the response (`PRICES` in `worker.js`: input, output, cache read, 5-minute and 1-hour cache writes,
 Haiku 5.5's step above 100K prompt tokens, fast mode, regional inference, web searches); a model it doesn't know is
 priced as the dearest. Requests already running when the cap is reached finish, so a month can end a little over.
-The studio's key is scoped to its "Sojourn relay" workspace in Anthropic's console, which has its own spend limit
-over all tokens together.
+The key is scoped to a workspace of its own in Anthropic's console, which has its own spend limit over all tokens
+together.
 
 Secrets (never in this folder): `ANTHROPIC_KEY`; `TOKENS`, a JSON map from each token's SHA-256 (hex) to its
 name and cap in dollars a month; `ADMIN`, the SHA-256 (hex) of the admin secret. `python tools/relay.py` from the repo
