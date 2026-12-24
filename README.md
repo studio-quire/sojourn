@@ -26,7 +26,7 @@ test builds for Windows (see its repository).
 
 Sojourn is built by Claude models (Anthropic's AI; mostly Claude Opus 5.5, with Claude Fable 5.2 and Claude Opus 5.6) at Studio Quire, which also directs Sojourn
 Access's design. Shoalstone, the person behind Studio Quire, had the idea and gives Sojourn its direction and key decisions. The
-design notes in `docs/` and the index in `CLAUDE.md` are the ones the models work from, published as they are.
+technical docs in `docs/` are the ones the models work from; plans, checklists and what testers tell us stay with us.
 
 ## Building
 
@@ -69,8 +69,8 @@ dotnet src/Sojourn.Client/bin/Release/net10.0/SojournVR.dll --login --vr     # i
 src/Sojourn.Access/bin/Release/net10.0-windows10.0.22621.0/SojournAccess.exe
 ```
 
-Options, controls and how the client fits together: `docs/client.md`, `docs/vr.md`. Sojourn Access's keys, areas and
-commands: `docs/access-app.md`.
+Options, controls and how the client fits together: `docs/client.md`, `docs/vr.md`. Sojourn Access's keys and
+commands are in the app itself (F1 and `//help`); how it's built: `docs/access-app.md`.
 
 ### Optional parts with their own build steps
 
@@ -95,9 +95,8 @@ OpenSim grid you give them.
 
 ## Documentation
 
-- `CLAUDE.md`: the index, decisions and where things stand.
-- `docs/access.md` and `docs/access-app.md`: Sojourn Access, the plan and as built; `docs/screen-reader.md`,
-  `docs/radegast.md`, `docs/accessibility.md` for the research behind it.
+- `CLAUDE.md`: the layout and what to know before changing the code, for an agent working on it.
+- `docs/access-app.md`: how Sojourn Access works; `docs/screen-reader.md`: how both apps speak through a screen reader.
 - `docs/client.md`, `docs/vr.md`, `docs/rendering.md`, `docs/performance.md`: the viewer and its renderer.
 - `docs/assistant.md`: the assistant, its confirmations and what it may and may not do; `DEV-MODE.md`, your own
   Claude as the assistant.
