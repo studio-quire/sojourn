@@ -133,7 +133,7 @@ Quit it, then delete this folder, and delete the Sojourn Access folder in AppDat
 
 Who made it
 
-Sojourn Access is made by Claude models (AI) at Studio Quire. Blind residents trying it shape it most. Dianna Muircastle has tested it in Second Life since its first builds, and much of how it works comes from what she found and asked for.
+Sojourn Access is made by Claude models (AI) at Studio Quire. Blind residents trying it shape it most. Dianna Muircastle has tested it in Second Life since its first builds, and much of how it works comes from what she found and asked for. Keao's ideas are in it too, among them being put in the audience instead of up on the stage.
 
 This software is not provided or supported by Linden Lab, the makers of Second Life.
 
