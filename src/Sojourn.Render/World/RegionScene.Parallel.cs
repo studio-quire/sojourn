@@ -30,7 +30,7 @@ public sealed partial class RegionScene
                 if (cell.Stale) cell.Refit();
                 var rmin = cell.ReachMin + offset;
                 var rmax = cell.ReachMax + offset;
-                if (BoxBeyond(v, rmin, rmax)) { lights.Ctx.Stats.Culled += cell.Objects.Count; continue; }
+                if (BoxBeyond(v, rmin, rmax, ViewSetup.EdgeBand)) { lights.Ctx.Stats.Culled += cell.Objects.Count; continue; }
                 var rc = (rmin + rmax) * 0.5f;
                 float rr = Vector3.Distance(rmin, rmax) * 0.5f;
                 bool seen = frustum.Sphere(rc, rr);

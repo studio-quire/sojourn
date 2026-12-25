@@ -91,7 +91,11 @@ public sealed class FlexiSim
     }
 
     /// <summary>Moved by a long way at once (a teleport, a region crossing, a seat): the chain starts again straight.</summary>
-    public void Reset() => _initialized = false;
+    public void Reset()
+    {
+        _initialized = false;
+        _initializedRes = -1;   // (kept, the sections were set from where they had been)
+    }
 
     public Vector3 AnchorOf(Vector3 framePos, Quaternion frameRot, Vector3 scale) =>
         framePos - scale.Z / 2 * Vector3.Transform(Vector3.UnitZ, frameRot);

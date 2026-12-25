@@ -77,7 +77,19 @@ public sealed class GeometryPool : IDisposable
         public GpuBuffer Vertices = vb, Indices = ib;
         public RangeAllocator VAlloc = new(vb.Size / PipelineBuilder.VertexStride);
         public RangeAllocator IAlloc = new(ib.Size / 4);
-        public ulong Bytes => Vertices.Size + Indices.Size;
+        public ulong Bytes => Released ? 0 : Vertices.Size + Indices.Size;
+        /// <summary>Its buffers were let go (<see cref="Trim"/>): it holds nothing and takes nothing, keeping its place in
+        /// the list, which ranges name, until a new arena takes it.</summary>
+        public bool Released { get; private set; }
+        /// <summary>When it was first seen empty (Environment.TickCount64); 0 while it holds anything.</summary>
+        internal long EmptySince;
+
+        internal void Release()
+        {
+            Vertices.Dispose();
+            Indices.Dispose();
+            (VAlloc, IAlloc, Released) = (new RangeAllocator(0), new RangeAllocator(0), true);
+        }
     }
 
     readonly VulkanContext _vk;
@@ -102,8 +114,34 @@ public sealed class GeometryPool : IDisposable
         var vb = new GpuBuffer(_vk, Math.Max(vertexBytes, _vertexBytes), BufferUsageFlags.VertexBufferBit | BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit, MemoryUse.GpuOnly);
         var ib = new GpuBuffer(_vk, Math.Max(indexBytes, _indexBytes), BufferUsageFlags.IndexBufferBit | BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit, MemoryUse.GpuOnly);
         var a = new Arena(vb, ib);
-        Arenas.Add(a);
+        int place = Arenas.FindIndex(x => x.Released);
+        if (place < 0) Arenas.Add(a); else Arenas[place] = a;
         return a;
+    }
+
+    /// <summary>Let go of arenas that have held nothing for <paramref name="idleMs"/> (the places left behind), all but the
+    /// last one. Nothing else gives them back: they counted as video memory in use for the rest of the run, and textures
+    /// were kept smaller for it. <paramref name="settle"/> waits for the frames in flight. Render thread, between frames.</summary>
+    public void Trim(long idleMs, Action settle)
+    {
+        long now = System.Environment.TickCount64;
+        int live = Arenas.Count(a => !a.Released);
+        bool settled = false;
+        foreach (var a in Arenas)
+        {
+            if (a.Released) continue;
+            if (a.VAlloc.Used + a.IAlloc.Used > 0) { a.EmptySince = 0; continue; }
+            if (a.EmptySince == 0) a.EmptySince = now;
+            if (now - a.EmptySince < idleMs || live == 1) continue;
+            if (!settled)
+            {
+                if (_up.HasPending) _up.FlushNow();   // (a copy still staged may name its buffers)
+                settle();
+                settled = true;
+            }
+            a.Release();
+            live--;
+        }
     }
 
     /// <summary>Allocate and queue the upload of one mesh. vertices: packed MeshVertex data.</summary>

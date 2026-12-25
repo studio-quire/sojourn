@@ -13,7 +13,9 @@ namespace Sojourn.Render.Environment;
 ///   the viewer's accumulates while it runs; kept continuous here across changes of what's shown, held still while
 ///   paused (Pause Clouds), carrying on from there after, and zero while the scroll rate is exactly zero, as the
 ///   viewer's.
-/// Claude Opus 5.5, 2026-10-28.
+/// - The water's ripples (WaveTravel), summed frame by frame so neither the hour's turn nor a change of the waves'
+///   directions makes them jump. A jump in the time shown starts them from that time again, as a still's.
+/// Claude Opus 5.5, 2026-10-28; the ripples Claude Opus 5.6, 2026-12-24.
 /// </summary>
 public sealed class EnvironmentFader
 {
@@ -29,6 +31,8 @@ public sealed class EnvironmentFader
     double _fadeStart, _fadeLength;
     Vector2 _offset, _shownScroll;
     bool _paused, _rebase;
+    WaveTravel _waves;
+    double _wavesAt = double.NegativeInfinity;   // Unix seconds
 
     /// <summary>Whether a cross-fade is under way.</summary>
     public bool Fading { get; private set; }
@@ -80,13 +84,18 @@ public sealed class EnvironmentFader
         }
         _shownScroll = scroll;
 
+        double since = snap.UnixSeconds - _wavesAt;
+        _waves = Math.Abs(since) < 60 ? _waves.Moved(water, since) : WaveTravel.At(water, SkyUniforms.AnimationClock(snap.UnixSeconds));
+        _wavesAt = snap.UnixSeconds;
+        snap.Waves = _waves;
+
         if (ReferenceEquals(sky, snap.Sky) && ReferenceEquals(water, snap.Water) && scroll == raw) return snap;
         return new EnvironmentSnapshot
         {
             Sky = sky, Water = water,
             SkySource = snap.SkySource, WaterSource = snap.WaterSource, SkyLayer = snap.SkyLayer, WaterLayer = snap.WaterLayer,
             RequestedSkyTrack = snap.RequestedSkyTrack, SkyTrack = snap.SkyTrack, SkySample = snap.SkySample, WaterSample = snap.WaterSample,
-            CloudScrollDelta = scroll, Utc = snap.Utc, UnixSeconds = snap.UnixSeconds,
+            CloudScrollDelta = scroll, Waves = _waves, Utc = snap.Utc, UnixSeconds = snap.UnixSeconds,
         };
     }
 

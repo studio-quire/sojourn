@@ -48,7 +48,7 @@ by Claude Opus 5.5, 2026-10-29 and 30. Agent-facing.
   remember choice goes with it). Its console goes to `B/logs/launcher-console.log`; no console window.
 - **While it runs**, Launch's place shows its state: starting, logging in, terms or authenticator code, in the headset or on the
   desktop, closing; the grid's terms or MFA code are answered in the card (> The grid's questions at the desk); a
-  stop key closes the client's window as the person would (ended after 20 s if it hasn't). A run that starts itself again (a lost GPU, back to its login screen) is followed. The headset menu's quit key
+  stop key closes the client's window as the person would (ended after 20 s if it hasn't). A run that starts itself again (a lost GPU, back to its login screen) is followed, and so is one still running from a launcher closed meanwhile (`ClientRun.Rejoin`: by the state file's pid; its questions are answered at its own sheet, as the pipe went with that launcher). The headset menu's quit key
   ends the client, an ordinary end, and Launch is back; the launcher stays open, for the person to close (the user,
   2026-11-02; a last state `quit` from older clients still closes it, `ClientRun.Poll`). A failed login
   stops the run and leaves the grid's reason at the foot, the form as typed. A crash leaves "stopped unexpectedly" and

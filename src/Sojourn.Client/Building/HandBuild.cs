@@ -467,7 +467,9 @@ public sealed class HandBuild
             _armed = false;
             if (_rayOn && !blocked && !hidden && focused && o is { } ro) BeginDrag(ro, u!.Value);
         }
-        if (trigger < 0.35f) _armed = true;
+        // (out of focus the controllers read as let go: a trigger held as the system menu closes isn't a press)
+        if (!focused) _armed = false;
+        else if (trigger < 0.35f) _armed = true;
         _hoverThing = _drag == null && _hot == null && !hidden ? Movable(hit) : UUID.Zero;
         if (hidden) return scene;
         return Draw(scene);
@@ -793,6 +795,7 @@ public sealed class HandBuild
             _keysArmed = false;
             _hoverKey = -1;
             _onSheet = false;
+            _down = null;
             EndSheetDrag(cancel: true);
             return;
         }
@@ -823,7 +826,7 @@ public sealed class HandBuild
         RightOn = _onSheet || _down != null || _dragging;
         int hover = key is { } hk ? d.Keys.IndexOf(hk) : -1;
         if (hover != _hoverKey) { _hoverKey = hover; _pressedHere = false; Changed(); }
-        if (!focused) { _keysArmed = false; EndSheetDrag(cancel: true); return; }
+        if (!focused) { _keysArmed = false; _down = null; EndSheetDrag(cancel: true); return; }
         float trigger = boards.RightTrigger;
         if (trigger < 0.35f)
         {

@@ -200,12 +200,16 @@ public sealed class HandMove
         var w = _s.Region!;
         var pos = N(w.RegionPosition(root));
         var rot = N(w.RegionRotation(root));
+        // taken again before the region has answered the last move: from where it was put (and is drawn), not from the
+        // region's older word, which would throw it back by as much as that move had left to arrive
+        if (_settlingGrab is { Refusal: null } last && last.Root.ID == root.ID && last.Region == sim.Handle && Environment.TickCount64 < last.SettleUntil)
+            (pos, rot) = (last.Pos, last.Rot);
         var g = new Grab
         {
             Root = root, Region = sim.Handle, Name = root.Properties?.Name is { Length: > 0 } n ? n : "an object",
             From = pos, FromRot = rot, Pos = pos, Rot = rot, SentPos = pos, SentRot = rot,
             WasSelected = _s.State.Selected.ContainsKey(root.LocalID),
-            Record = _s.Undo.BeforeHandMove(root),
+            Record = _s.Undo.BeforeHandMove(root, (L(pos), L(rot))),
         };
         if (!g.WasSelected) c.Objects.SelectObject(sim, root.LocalID, false);
         _grab = g;
@@ -265,6 +269,7 @@ public sealed class HandMove
         for (int i = 0; i < 30; i++)
         {
             await Task.Delay(100);
+            if (_grab?.Root.ID == g.Root.ID) break;   // taken again: where it goes now says nothing about this move
             if (_s.World.Region(_s.GridKey, g.Region) is not { } w || w.PrimById(g.Root.ID) is not { } p)
             {
                 result = "gone";

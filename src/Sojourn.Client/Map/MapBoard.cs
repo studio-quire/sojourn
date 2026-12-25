@@ -164,6 +164,7 @@ public sealed class MapBoard : IDisposable
     bool _layer;
     string _drawnKey = "";
     long _drawnAt;
+    DateTime _namesAsked;
     OverlayImage? _image;
 
     /// <summary>The newest picture (null until the first is drawn, or while it's put away). The mini-map's last one is
@@ -180,7 +181,7 @@ public sealed class MapBoard : IDisposable
         var r = L.MapRect;
         var (w, n) = MapPainter.ToGlobal(_view, r.Left, r.Top);
         var (e, s) = MapPainter.ToGlobal(_view, r.Right, r.Bottom);
-        _map.Want(w, s, e, n, people: _view.Mpp <= 8);
+        _map.Want(w, s, e, n, people: _view.Mpp <= 8, ref _namesAsked);
         bool worldUp = WorldUp?.Invoke() == true;
         string meKey = me is { } q ? $"{Math.Round(q.X / _view.Mpp)},{Math.Round(q.Y / _view.Mpp)},{MathF.Round(q.Heading * 12)}" : "";
         string key = $"{Lang.Code}|{_view}|{meKey}|{scale}|{layer}|{_look().GetHashCode()}|{Tracking?.Invoke()}|{worldUp}";
@@ -192,12 +193,14 @@ public sealed class MapBoard : IDisposable
         _drawnAt = now;
         var view = _view;
         var look = _look();
-        var scene = new MapPainter.Scene(_map.Regions(), _map.Marks(closeUp: view.Mpp <= 2), me, view.Picked == null ? Line?.Invoke() : null,
-            Track != null, Tracking?.Invoke() == true, worldUp);
+        var line = view.Picked == null ? Line?.Invoke() : null;
+        bool track = Tracking?.Invoke() == true;
         _ = Task.Run(() =>
         {
             try
             {
+                // (thousands of regions with the whole grid in view: gathered here, not on the frame's thread)
+                var scene = new MapPainter.Scene(_map.Regions(), _map.Marks(closeUp: view.Mpp <= 2), me, line, Track != null, track, worldUp);
                 var (px, pw, ph, used) = MapPainter.Board(view, scene, _tiles, look, scale, layer);
                 _image = new OverlayImage(px, pw, ph, Interlocked.Increment(ref _version), look.Frost, look.TintOpacity);
                 ImageScale = used;
@@ -427,7 +430,15 @@ public sealed class MapBoard : IDisposable
             }
         }
         Hover(_onBoard ? at : null);
-        if (!focused) { _armed = false; return; }
+        if (!focused)
+        {
+            // a press ends where the focus went (the system menu): not finished as it comes back
+            if (_dragging) { Placement.CancelGrab(); _dragging = false; }
+            _armed = _down = false;
+            _panFrom = null;
+            _pressedKey = MapKey.None;
+            return;
+        }
         float trigger = input.RightTrigger;
         if (trigger < 0.35f) _armed = true;
         if (!_down && trigger > 0.6f && _armed && _onBoard && at is { } p0)
@@ -456,6 +467,7 @@ public sealed class MapBoard : IDisposable
             }
             else if (at is { } p1) Move(p1);
         }
+        else if (trigger > 0.6f) _armed = false;   // a pull held for something else, its ray passing over the board
     }
 
     /// <summary>The board's layer this frame (room pose and width in metres), or null.</summary>

@@ -9,7 +9,9 @@ namespace Sojourn.Render.Environment;
 /// missing optional keys fall back to the validator default (or the LLSD "undefined" value: 0, zero
 /// vector, null UUID), missing required keys and wrong types make the settings invalid, numeric
 /// ranges and vector components are clamped, quaternions normalised.
-/// One deliberate leniency: Integer is accepted where the viewer demands Real (and vice versa).
+/// One deliberate leniency: Integer is accepted where the viewer demands Real (and vice versa). One strictness: a NaN
+/// (or an infinity nothing clamps) makes the settings invalid, as a wrong type does; blended or integrated it would
+/// spread to the whole view and stay.
 /// </summary>
 internal sealed class SettingsReader
 {
@@ -64,7 +66,9 @@ internal sealed class SettingsReader
     {
         if (!CheckPresent(key, required && dflt is null, OSDType.Real, out var v))
             return dflt ?? 0f;
-        return Math.Clamp((float)v.AsReal(), min, max);
+        float f = (float)v.AsReal();
+        if (float.IsNaN(f)) Fail($"'{key}' isn't a number");
+        return Math.Clamp(f, min, max);
     }
 
     /// <summary>Real with no range check (validator without verifier, or keys the viewer reads unvalidated).</summary>
@@ -93,6 +97,11 @@ internal sealed class SettingsReader
             float? hi = i < maxs.Length ? maxs[i] : 0f;
             if (lo is float l && l > c) c = l;
             if (hi is float h && h < c) c = h;
+            if (!float.IsFinite(c))
+            {
+                Fail($"'{key}' isn't all numbers");
+                return null;
+            }
             result[i] = c;
         }
         return result;
@@ -113,6 +122,11 @@ internal sealed class SettingsReader
         float mag = MathF.Sqrt(q.X * q.X + q.Y * q.Y + q.Z * q.Z + q.W * q.W);
         if (MathF.Abs(mag - 1f) <= 1e-5f)
             return q;
+        if (!float.IsFinite(mag))
+        {
+            Fail($"'{key}' isn't all numbers");
+            return null;
+        }
         return mag > EnvMath.FpMagThreshold ? Quaternion.Multiply(q, 1f / mag) : Quaternion.Identity;
     }
 

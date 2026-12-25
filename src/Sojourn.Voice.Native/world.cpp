@@ -350,6 +350,7 @@ constexpr int kMediaStreams = 16;
 struct MediaStream {
     sm::Header* h = nullptr;
     const float* ring = nullptr;
+    uint32_t cap = 0;   // the ring's frames as the client made it: the header is the helper's to write, so not read again
     float gain = 0, gain_now = 0;
     bool spatial = false;
     double pos[2][3] = {};
@@ -413,8 +414,8 @@ static void MixMedia(World* w, float* bus) {
         if (!st.h) continue;
         sm::Header* h = st.h;
         int64_t wr = h->audio_write, rd = h->audio_read;
-        uint32_t cap = h->audio_capacity;
-        int rate = h->audio_rate > 0 ? h->audio_rate : kRate;
+        uint32_t cap = st.cap;
+        int rate = h->audio_rate > 0 ? std::min(std::max((int)h->audio_rate, 4000), 384000) : kRate;
         int64_t avail = wr - rd;
         if (avail < 0 || avail > (int64_t)cap) { rd = wr; avail = 0; }
         // the helper's clock and the device's drift apart, and a stall leaves a backlog: past 250 ms queued, skip to 80 ms
@@ -549,6 +550,9 @@ void WorldMix(float* stereo) {
     for (int n = 0; n < kFrame; n++) {
         float g = b0 + db * (n + 1);
         float l = bus[2 * n] * g, r = bus[2 * n + 1] * g;
+        // (one bad sample, from a sound or a stream someone else made, would stay in the limiter's envelope for good)
+        if (!std::isfinite(l)) l = 0;
+        if (!std::isfinite(r)) r = 0;
         float peak = std::max(std::fabs(l), std::fabs(r));
         env = peak > env ? peak : env * rel + peak * (1 - rel);
         float lim = env > thr ? thr / env : 1.0f;
@@ -1030,6 +1034,7 @@ SV_API int sv_media_attach(int stream, void* section) {
     st = MediaStream();
     st.h = h;
     st.ring = (const float*)((uint8_t*)section + h->audio_offset);
+    st.cap = h->audio_capacity;
     h->audio_read = h->audio_write;
     return 0;
 }

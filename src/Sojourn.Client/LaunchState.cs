@@ -35,7 +35,6 @@ public static class LaunchState
     {
         var asked = question?.ToJsonString();
         if (FilePath == null || state == _state && headset == _headset && detail == _detail && asked == _question) return;
-        (_state, _headset, _detail, _question) = (state, headset, detail, asked);
         try
         {
             var o = new JsonObject
@@ -46,6 +45,7 @@ public static class LaunchState
             var tmp = FilePath + "." + Environment.ProcessId + ".tmp";
             File.WriteAllText(tmp, o.ToJsonString());
             File.Move(tmp, FilePath, overwrite: true);
+            (_state, _headset, _detail, _question) = (state, headset, detail, asked);   // (one that didn't get there is written again)
         }
         catch (Exception) { }
     }

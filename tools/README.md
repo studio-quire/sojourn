@@ -13,7 +13,7 @@ grid unless the script says so).
 - `probe.py`: Sojourn.Session without the VR client: two console hosts log in, answer SojournSettings and hear each other; no GPU.
 - `crossing.py`: a seated region crossing in the visitor's kart through one console host (in the new region, still seated, connected; `--sound` its loop heard from the kart; `--noack MS` the old 60 s wait emulated; `--corner` two crossings 3 s apart while the first still waits, as a train over a region corner; `--lost` a crossing that fails and leaves the rider in no region, logged in again ~20 s on; `--orphan` that with a neighbour LibreMetaverse lets go of without closing, which must be closed mid-session and leave no event queue polling through the old client; `--guard-off`); no GPU.
 - `dev.py`: dev mode: start, watch, say, shot, log, call, restart (docs/driving.md); also runs from an installed copy (`launch`, the launcher's `--dev`; the public DEV-MODE.md, docs/dev-mode.md > Outside the studio). Standard library only, so the package ships it as is.
-- `xrsim.py`: Meta's XR Simulator for a tool's client, its programs closed after the last one (docs/vr.md).
+- `xrsim.py`: Meta's XR Simulator for a tool's client, its programs closed after the last one; `quiet` puts `winsparkle_standin.c` in its updater's place (docs/vr.md).
 - `grid.py`: the local grid: start/stop (a start ends with a login of its own, after which first logins can arrive together: `docs/client.md` > The local grid), accounts, console (`grid.console(command)` in a script comes back when the command is done, an error if it isn't in two minutes; `wait=` only for one that prints after its prompt), `scene light|dense`, `voice up`. It runs under a keeper that writes how it ended (exit code, what was running, a crash's dump) to `local/grid/ends.log`: `docs/client.md` > How the grid ended.
 - `fixtures.py`: the test inventory, fountain and second account.
 - `openjpeg.py`: builds the vendored J2C decoder. `voice.py`, `media.py`: voice's shim and media's helpers (fetch, build, tests).
@@ -29,6 +29,7 @@ grid unless the script says so).
 - `vrlog.py`: a headset session's logs, summarised. `jitter.py`: how steady the view is, from a vr.csv.
 - `lagtest.py`: lag on purpose in the headset, the pacing switches on the menu, its report.
 - `mirrorshot.py`: what the headset really shows (Meta's compositor mirror, captured without focus, `--burst N`).
+- `unshown.py`: frames that aren't shown, with the validation layers on: `off`, tracking lost and the headset off and on (XR Simulator); `places`, whether a place left behind gives its video memory back (performance grid, desktop).
 - `motion.py`: walking, walls, steps, seats and looking around in the XR Simulator. `hands.py`: hands over the menus there. `keyboard.py`: the headset's keyboard there.
 - `forest.py`: the synthetic SL-like forest on the performance grid; `crowd.py`: its NPC crowd of rigged-mesh avatars; `teleports.py`: a long session's teleports there.
 - `perfrun.py`: timed runs on the performance grid, summarised (`--as`, `--port`, `--base` for a second session).

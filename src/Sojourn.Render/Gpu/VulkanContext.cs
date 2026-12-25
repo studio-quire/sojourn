@@ -48,6 +48,9 @@ public sealed unsafe class VulkanContext : IDisposable
     /// one of those.</summary>
     public readonly object QueueLock = new();
     public uint QueueFamily { get; }
+    /// <summary>How many bits of a timestamp count on this queue (64 on NVIDIA, 36 on many Intel GPUs, whose clock comes
+    /// round again after an hour or so); 0: it takes none.</summary>
+    public uint TimestampBits { get; private set; }
     public PhysicalDeviceProperties Properties { get; }
     public PhysicalDeviceMemoryProperties MemoryProperties { get; }
     public string DeviceName { get; }
@@ -360,6 +363,7 @@ public sealed unsafe class VulkanContext : IDisposable
                 SurfaceApi.GetPhysicalDeviceSurfaceSupport(PhysicalDevice, i, Surface, out var present);
                 if (!present) continue;
             }
+            TimestampBits = fams[i].TimestampValidBits;
             return i;
         }
         throw new InvalidOperationException("No graphics queue");

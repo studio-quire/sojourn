@@ -37,7 +37,7 @@ sealed class ClientRun
     readonly object _consoleLock = new();
     DateTime _stateTime;
     DateTime? _stopAskedAt;
-    bool _crashMarked;
+    bool _crashMarked, _exitSeen;
     AnonymousPipeServerStream? _answers;
 
     public RunStatus Status { get; private set; } = new(Phase.Idle);
@@ -68,12 +68,17 @@ sealed class ClientRun
         psi.Environment["SOJOURN_STATE_FILE"] = _places.StatePath;
         Dumps(psi);
         try { File.Delete(_places.StatePath); } catch (Exception) { }
-        Directory.CreateDirectory(Path.GetDirectoryName(_places.ConsoleLog)!);
-        lock (_consoleLock)
+        try
         {
-            _console?.Dispose();
-            _console = new StreamWriter(new FileStream(_places.ConsoleLog, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false)) { AutoFlush = true };
+            Directory.CreateDirectory(Path.GetDirectoryName(_places.ConsoleLog)!);
+            lock (_consoleLock)
+            {
+                _console?.Dispose();
+                _console = null;
+                _console = new StreamWriter(new FileStream(_places.ConsoleLog, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false)) { AutoFlush = true };
+            }
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // (the run goes without its console kept)
         var p = new Process { StartInfo = psi };
         p.OutputDataReceived += (_, e) => Copy(e.Data);
         p.ErrorDataReceived += (_, e) => Copy(e.Data);
@@ -91,9 +96,42 @@ sealed class ClientRun
         _proc = p;
         _pid = p.Id;
         _stopAskedAt = null;
-        _crashMarked = false;
+        _crashMarked = _exitSeen = _quitBefore = false;
         _stateTime = default;
         Status = new(Phase.Starting);
+        return null;
+    }
+
+    /// <summary>A launcher closed while its client ran, open again: that run is followed as before (its state, the stop
+    /// key), so no second client starts beside it and no update is offered that would close it. One that's closing is
+    /// followed too: it's still logging out, and may start itself again at the login screen. Its questions are answered
+    /// at its own sheet, as the pipe went with the old launcher. Whether there was one.</summary>
+    public bool Rejoin()
+    {
+        if (_proc != null || ReadState() is not { } f || Named(f) is not { } p) return false;
+        try { Follow(p); }
+        catch (Exception) { return false; }   // (ended meanwhile)
+        _stopAskedAt = null;
+        _crashMarked = false;
+        _quitBefore = f.Quit;
+        Status = new(f.Phase, f.Headset, f.Detail, f.Log, f.Question);
+        return true;
+    }
+
+    bool _quitBefore;   // it was already quitting when it was rejoined: this launcher was opened since, and stays
+
+    /// <summary>The process a state file names, if it's the client that wrote it: Windows gives a dead one's number to
+    /// others, and what's followed here is what the stop key ends. Ours by name, and begun before the file was written.</summary>
+    Process? Named(FileState f)
+    {
+        if (Alive(f.Pid) is not { } p) return null;
+        try
+        {
+            var name = Path.GetFileNameWithoutExtension(_places.Client().Psi?.FileName);
+            if (string.Equals(p.ProcessName, name, StringComparison.OrdinalIgnoreCase) && p.StartTime.ToUniversalTime() <= _stateTime) return p;
+        }
+        catch (Exception) { }   // (ended meanwhile, or not ours to look at)
+        p.Dispose();
         return null;
     }
 
@@ -140,7 +178,7 @@ sealed class ClientRun
         if (_proc == null || !Running) return false;
         var before = Status;
         var file = ReadState();
-        if (file is { } f && f.Pid != _pid && Alive(f.Pid) is { } next) Follow(next);
+        if (file is { } f && f.Pid != _pid && Named(f) is { } next) Follow(next);
 
         if (_stopAskedAt is { } asked && DateTime.UtcNow - asked > TimeSpan.FromSeconds(20) && !_proc.HasExited)
             try { _proc.Kill(entireProcessTree: true); } catch (Exception) { }
@@ -149,6 +187,7 @@ sealed class ClientRun
         {
             // started again (a lost GPU, back to its login screen): the old run's child carries on
             if (Successor(_pid) is { } succ) { Follow(succ); Status = new(Phase.Starting); }
+            else if (!_exitSeen) _exitSeen = true;   // what it wrote as it died may still be on its way: ended at the next look
             else
             {
                 int code = SafeExitCode(_proc);
@@ -156,7 +195,7 @@ sealed class ClientRun
                 bool crashed = _stopAskedAt == null && (code != 0 || _crashMarked);
                 Status = crashed ? new(Phase.Crashed, Detail: code == 75 ? "the graphics card was reset" : null, Log: log) { ExitCode = code } : new(Phase.Ended, Log: log);
                 // quit in the client's menu: Sojourn closes, this too (logging out leaves the launcher open, to Launch again)
-                if (!crashed && file is { Quit: true }) System.Windows.Application.Current?.Shutdown();
+                if (!crashed && file is { Quit: true } && !_quitBefore) System.Windows.Application.Current?.Shutdown();
                 lock (_consoleLock) { _console?.Dispose(); _console = null; }
                 _answers?.Dispose();
                 _answers = null;
@@ -193,6 +232,7 @@ sealed class ClientRun
 
     void Follow(Process next)
     {
+        _exitSeen = false;
         _proc = next;
         _pid = next.Id;
         _ = next.Handle;   // opened now, so its exit code can be read once it's gone
@@ -208,7 +248,7 @@ sealed class ClientRun
             var info = new FileInfo(_places.StatePath);
             if (!info.Exists) return _last = null;
             if (info.LastWriteTimeUtc == _stateTime && _last != null) return _last;
-            _stateTime = info.LastWriteTimeUtc;
+            var written = info.LastWriteTimeUtc;
             using var s = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             if (JsonNode.Parse(s) is not JsonObject o) return _last;
             var phase = (string?)o["state"] switch
@@ -216,6 +256,7 @@ sealed class ClientRun
                 "starting" => Phase.Starting, "form" => Phase.Form, "connecting" => Phase.Connecting, "terms" => Phase.Terms,
                 "code" => Phase.Code, "failed" => Phase.Failed, "world" => Phase.World, "ending" or "quit" => Phase.Ending, _ => Phase.Starting,
             };
+            _stateTime = written;   // (only once read: a file held or half there is looked at again)
             return _last = new((int?)o["pid"] ?? 0, phase, (bool?)o["headset"] ?? false, (string?)o["detail"], (string?)o["log"],
                 o["question"] is JsonObject q ? (JsonObject)q.DeepClone() : null, (bool?)o["answers"] ?? false, (string?)o["state"] == "quit");
         }

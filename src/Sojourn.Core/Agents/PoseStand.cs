@@ -89,7 +89,8 @@ public sealed class PoseStand
         else
         {
             _s.Ao.Pause("pose", true);
-            await _s.Anims.StopAsync(null, ct, keepPermissions: true);
+            try { await _s.Anims.StopAsync(null, ct, keepPermissions: true); }
+            catch { _s.Ao.Pause("pose", false); throw; }   // no pose came on: the AO mustn't stay paused for one
             bool sitting = _s.Region?.AvatarById(c.Self.AgentID) is { ParentID: not 0 };
             _locked = a.Bool("lock", _s.InventoryStore.Flag("pose_lock", true)) && !sitting;
             if (_locked) c.Self.SitOnGround();
@@ -114,8 +115,17 @@ public sealed class PoseStand
         _pose = UUID.Zero;
         if (_locked) c.Self.Stand();
         _locked = false;
-        await _s.Anims.StopAsync(null, ct, keepPermissions: true);
-        _s.Ao.Pause("pose", false);
+        try { await _s.Anims.StopAsync(null, ct, keepPermissions: true); }
+        finally { _s.Ao.Pause("pose", false); }
         return Status();
+    }
+
+    /// <summary>A new login: the avatar arrives out of its pose, so the stand is off and the AO free.</summary>
+    internal void Forget()
+    {
+        if (!On) return;
+        _pose = UUID.Zero;
+        _locked = false;
+        _s.Ao.Pause("pose", false);
     }
 }

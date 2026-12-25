@@ -19,7 +19,7 @@ public sealed class StandKey
 {
     readonly AgentSession _s;
     Vector3? _token;   // in the room
-    bool _lit, _down, _armed = true;
+    bool _lit, _armed = true;
 
     public StandKey(AgentSession s) => _s = s;
 
@@ -31,15 +31,16 @@ public sealed class StandKey
         _lit = false;
         bool seated = _s.Client is { Network.Connected: true } c && c.Self.SittingOn != 0;
         _token = seated && !blocked && focused && pilot.Watch(input, along: 0.095f) is { } t ? pilot.RegionToRoom(t) : null;
-        if (input.RightTrigger < 0.35f) { _armed = true; _down = false; }
+        // (a pull counts only where it began: one held for something else, its ray passing over this, doesn't)
+        bool pulled = _armed && focused && input.RightTrigger > 0.6f;
+        if (input.RightTrigger < 0.35f) _armed = true;
+        if (pulled || !focused) _armed = false;
         if (_token is not { } tk || input.RightAim is not { } q || input.RightAimPos is not { } from) return;
         var dir = Vector3.Transform(-Vector3.UnitZ, q);
         float along = Vector3.Dot(tk - from, dir);
         _lit = along > 0 && Vector3.Distance(from + dir * along, tk) < 0.025f;
-        if (_lit && _armed && !_down && input.RightTrigger > 0.6f)
+        if (_lit && pulled)
         {
-            _down = true;
-            _armed = false;
             if (_s.RlvActive && _s.RlvRefused(_s.Rlv.CanStand()) != null) return;   // RLV's @unsit (the way out still stands)
             _s.Client!.Self.Stand();
         }

@@ -47,7 +47,7 @@ public sealed partial class FrameRenderer
         public readonly List<(LabelTex Tex, HudLabel Label)> Labels = new();
         /// <summary>Per view, per label: the device address of its four clip corners.</summary>
         public ulong[][] LabelCorners = Array.Empty<ulong[]>();
-        public ulong Bytes => Renderer.ArenaBytes(List, Views.Count) + 1024 + (ulong)(Labels.Count * Views.Count * 80);
+        public ulong Bytes => Renderer.ArenaBytes(List, Views.Count) + 1024 + (ulong)(Labels.Count * Views.Count * 256);   // (each allocation starts on 256 bytes)
     }
 
     /// <summary>The HUDs' draw list and views for this frame, or null when there's nothing to draw.</summary>

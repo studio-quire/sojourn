@@ -88,14 +88,19 @@ public sealed class RlvView
     }
 
     /// <summary>The desktop camera's vertical field of view (radians) within @setcam_fovmin/max, or as a script set it
-    /// by @setcam_fov.</summary>
+    /// by @setcam_fov, until the person sets their own again (RLVa changes the viewer's own, which they can change back).</summary>
     public float Fov(float fov)
     {
         if (!_s.RlvActive) return fov;
-        if (_s.Rlv.CameraFov is { } asked) fov = asked;
+        var asked = _s.Rlv.CameraFov;
+        if (asked != _asked) (_asked, _askedOver) = (asked, fov);
+        else if (fov != _askedOver) _askedOver = null;
+        if (asked is { } a && _askedOver != null) fov = a;
         var cam = _s.Rlv.Camera();
         if (cam.FovMin is { } min) fov = MathF.Max(fov, min);
         if (cam.FovMax is { } max) fov = MathF.Min(fov, max);
-        return fov;
+        return Math.Clamp(fov, 0.0873f, 3.054f);   // the viewer's own bounds, 5 to 175 degrees, whatever a script gives
     }
+
+    float? _asked, _askedOver;   // the field of view a script asked for last, and the person's own then (null: changed since)
 }

@@ -7,7 +7,7 @@
   python tools/rlv.py test      a console host (Sojourn.SessionProbe, no GPU) as Sojourn Rlv on :9768 with RLV on: version
                                 replies, @getstatus and @clear, @notify, teleports (@tploc, @tplm, @tplocal), sitting
                                 (@sit, @unsit, @sit:<id>=force, @unsit=force, @getsitid), chat (@sendchat, @redirchat,
-                                @chatshout, @sendchannel, @recvchat, @recvemote), @shownames on what's heard, the gate's
+                                @chatshout, @sendchannel, @recvchat, @recvemote), @shownames with an op that returns a list, @touchthis on one thing, the gate's
                                 words for the assistant (SojournRlv status), and the #RLV folder: @getinv, @attach:<folder>=force,
                                 @getattach, @getinvworn, @getpath, @detach=n holding the Cuff on against the agent API,
                                 @remattach and @detach:<folder>=force, the Cuff's restrictions going with it when it comes off;
@@ -380,6 +380,23 @@ def test():
         lines = [d.get("message") for d in chat_lines(s) if d.get("from") == "RLV Rig"]
         ok("@recvchat and @recvemote hide what's said", "..." in lines and " ..." in lines, lines)
         rig("@clear=recv")
+
+        # --- names and touching --------------------------------------------------------------------------------------
+        # an op that answers with a list, its strings gone through one by one while names are hidden (each such op
+        # failed until 2026-12-24: the walk put every node back into an array it was already in)
+        rig("@shownames=n")
+        time.sleep(1)
+        r = call("TesselObjects", "nearby", dist=40, query=NAMES[0], timeout=6)
+        names = [o.get("name") for o in r.get("objects") or [] if isinstance(o, dict)]
+        ok("@shownames: an op that returns a list still answers", NAMES[0] in names, r.get("error") or names)
+        rig("@clear=shownames")
+        rig(f"@touchthis:{cuff_id}=n")
+        time.sleep(1)
+        r = call("LLAgent", "requestTouch", obj_uuid=cuff_id)
+        ok("@touchthis refuses the thing it names", "@touchthis" in str(r.get("error", "")), r.get("error") or r)
+        r = call("LLAgent", "requestTouch", obj_uuid=rig_id)
+        ok("and leaves the rest to touch", not r.get("error"), r.get("error") or r)
+        rig("@clear=touchthis")
 
         # --- the #RLV folder ----------------------------------------------------------------------------------------
         root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]

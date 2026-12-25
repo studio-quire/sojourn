@@ -29,7 +29,6 @@ public sealed class SettingsMenu : ISettingsMenu
     sealed record Drawn(OverlayImage Image, Panel.Raster Raster, string View);   // View: the section, group and page drawn
     volatile Drawn? _latest;   // written by the draw task, whole
     Drawn? _shown;             // what Frame handed out this frame (main thread): keys and presses go by it
-    long _imageVersion;
     (KeyKind Kind, int Index, long Version)? _down;
     int _section;
     string? _group;     // the open group's label (in the section on screen), and the page it was opened from
@@ -905,7 +904,7 @@ public sealed class SettingsMenu : ISettingsMenu
                 {
                     var r = Panel.DrawMenu(look, tabs, section, rows, help, hover, scale, version, page, maxHeight, wide, group: group, tip: tip, text: text,
                         quit: quit, quitAsk: quitAsk);
-                    _latest = new Drawn(new OverlayImage(r.Rgba, r.Width, r.Height, Interlocked.Increment(ref _imageVersion), r.Frost, r.Edge), r, view);
+                    _latest = new Drawn(new OverlayImage(r.Rgba, r.Width, r.Height, OverlayImage.NextVersion(), r.Frost, r.Edge), r, view);
                 }
                 finally { _drawing = false; }
             });

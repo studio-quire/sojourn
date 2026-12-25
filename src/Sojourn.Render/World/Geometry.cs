@@ -307,7 +307,7 @@ public sealed class GeometryCache
                 if (status == FetchStatus.NotFound || w.Failures > 6)
                 {
                     foreach (var s in w.Shapes) s.Shape.Failed = true;
-                    _meshFailed[id] = 0;
+                    _meshFailed[id] = status == FetchStatus.NotFound ? long.MaxValue : now + GaveUpMs;
                     w.Done = true;
                     _meshWants.TryRemove(KeyValuePair.Create(id, w));
                     Log?.Invoke(status == FetchStatus.NotFound ? $"mesh {id}: not found" : $"mesh {id}: gave up after {w.Failures} failed downloads");
@@ -342,7 +342,10 @@ public sealed class GeometryCache
     // --- what a mesh costs, from its header alone (the viewer's LLMeshCostData) -------------------------------------
 
     readonly ConcurrentDictionary<UUID, float[]?> _meshTris = new();
-    readonly ConcurrentDictionary<UUID, byte> _meshFailed = new();
+    /// <summary>Meshes that didn't come, and when to ask again (never: the grid hasn't them).</summary>
+    readonly ConcurrentDictionary<UUID, long> _meshFailed = new();
+    /// <summary>A mesh whose downloads kept failing (an outage) is asked for again after this.</summary>
+    const long GaveUpMs = 5 * 60_000;
 
     /// <summary>A mesh's estimated triangles by LOD (lowest to high), from the sizes its header gives each LOD as the
     /// viewer estimates them (LLMeshCostData::init: bytes less 384, at least 16, over 16 bytes a triangle). Null while
@@ -506,7 +509,7 @@ public sealed class GeometryCache
                             // asked for again while waiting, so a busy queue can't leave the build waiting for good
                             for (int i = 1; tex.State == TexState.Loading || (tex.State == TexState.Ready && tex.Rgba == null); i++)
                             {
-                                if (shape.Evicted) return;
+                                if (shape.Evicted || _stopped) return;   // (stopped: its map will never come)
                                 await _work.Delay(50);
                                 if (i % 20 == 0) tex = textures.Request(shape.Key.Asset, assets, keepCpu: true);
                             }
@@ -519,7 +522,7 @@ public sealed class GeometryCache
                             }
                             finally { _gate.Release(); }
                             if (faces != null) { Built(shape); return; }
-                            if (shape.Evicted) return;
+                            if (shape.Evicted || _stopped) return;
                             await _work.Delay(50);
                         }
                     }
@@ -625,7 +628,8 @@ public sealed class GeometryCache
         var faces = new List<FaceGeometry>(fm.Faces.Count);
         var min = new Vector3(float.MaxValue);
         var max = new Vector3(float.MinValue);
-        for (int fi = 0; fi < fm.Faces.Count; fi++)
+        // (a texture entry has 45 faces at most, and asking it for another throws, in the frame: no real mesh has over 8)
+        for (int fi = 0; fi < Math.Min(fm.Faces.Count, Primitive.TextureEntry.MAX_FACES); fi++)
         {
             var f = fm.Faces[fi];
             if (f.Vertices == null || f.Indices == null || f.Indices.Count < 3) continue;
@@ -795,6 +799,13 @@ public sealed class GeometryCache
     {
         var freed = new List<MeshRange>();
         long now = System.Environment.TickCount64;
+        // the shapes of a mesh given up on a while ago, and not there for good: let go of, so whoever holds one asks again
+        HashSet<UUID>? again = null;
+        foreach (var (id, at) in _meshFailed)
+            if (now >= at && _meshFailed.TryRemove(id, out _)) (again ??= new()).Add(id);
+        if (again != null)
+            foreach (var kv in _shapes)
+                if (kv.Value.Failed && again.Contains(kv.Key.Asset) && _shapes.TryRemove(kv)) kv.Value.Evicted = true;
         foreach (var kv in _shapes)
         {
             var s = kv.Value;

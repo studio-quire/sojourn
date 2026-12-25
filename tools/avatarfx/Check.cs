@@ -165,6 +165,8 @@ static partial class Tool
         Ok(MathF.Abs(s1 - 0.64f) < 0.001f && MathF.Abs(s2 - s1) < 0.01f, $"animesh: 100 m across scaled to 64 m (x{s1:F3}, held at x{s2:F3})");
         Ok(MathF.Abs(s3 - 0.5f) < 0.001f && s4 == 1, $"animesh: a 128 m mesh on a small skeleton too (x{s3:F3}); under 64 m untouched (x{s4})");
 
+        CheckMotion(cd, Ok);   // Motion.cs
+
         Console.WriteLine(fails == 0 ? "all passed" : $"{fails} failed");
         return fails;
     }

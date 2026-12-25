@@ -58,6 +58,9 @@ public sealed class EnvironmentSnapshot
     /// exact). Zero when the current scroll rate is exactly zero, as the viewer resets it.
     /// </summary>
     public Vector2 CloudScrollDelta { get; init; }
+    /// <summary>Where the water's ripples have got to, carried from frame to frame (EnvironmentFader); null for a single
+    /// evaluation, whose waves go by the time alone (WaterUniforms).</summary>
+    public WaveTravel? Waves { get; set; }
     public DateTime Utc { get; init; }
     /// <summary>Unix seconds of <see cref="Utc"/>.</summary>
     public double UnixSeconds { get; init; }

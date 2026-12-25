@@ -83,6 +83,8 @@ FrameRenderer MakeRenderer(XrRuntime? creator)
         var surface = window.VkSurface;
         return new FrameRenderer(new FrameRendererOptions
         {
+            // (a test's: small arenas, so that a place needs several and what's given back can be seen, tools/unshown.py)
+            GeometryArenaScale = double.TryParse(Environment.GetEnvironmentVariable("SOJOURN_GEOMETRY_ARENAS"), System.Globalization.CultureInfo.InvariantCulture, out var arenas) ? arenas : 1,
             CacheDirectory = Path.Combine(opt.BaseDir, "cache", "render"),
             ShadowResolutionCap = opt.ShadowCap,
             Vulkan = new Sojourn.Render.Gpu.VulkanSetup
@@ -700,7 +702,7 @@ if (headset != null)
     menuPlaces.PlacesChanged += settingsMenu.Changed;   // (its reset key shows while any is put somewhere)
     assistant.ResetMenus = menuPlaces.Reset;
 }
-bool vrPanelWasVisible = false, vrTriggerDown = false, vrMenuShown = false, vrConfirmShown = false, vrRayOnPanel = false;
+bool vrPanelWasVisible = false, vrTriggerDown = false, vrTriggerStale = false, vrMenuShown = false, vrConfirmShown = false, vrRayOnPanel = false;
 bool vrWorldHand = false;   // the pointer is out in the world freely this frame: the world's touch and sit have the hand
 var vrPanelPosBefore = System.Numerics.Vector3.Zero;
 (System.Numerics.Vector3, System.Numerics.Quaternion, Vector2)? vrPanelPlane = null;   // the panel's layer this frame (the left ray stops there)
@@ -786,11 +788,14 @@ while (!window.IsClosing && !chat.QuitRequested && !(bench?.Done ?? false) && !l
             renderer.WaitIdle();
             headset.Dispose();
             headset = null;
+            regionFeed.ViewRegion = () => 0;   // (the desktop's view is where the avatar is: a region it leaves goes)
+            regionFeed.LetGoOfKept();
             mirror = null;
             xr?.Dispose();
             xr = null;
             presenter.Vsync = opt.Vsync;
             presenter.Blank = false;   // the window is the view now
+            renderer.Profiler.OverMs = double.PositiveInfinity;   // and the load governor's period the desktop's again
             continue;
         }
         DeviceLoss.Watch(headset.State);   // a run restarted after a loss, kept out of view: once more (DeviceLoss.cs)
@@ -928,7 +933,7 @@ while (!window.IsClosing && !chat.QuitRequested && !(bench?.Done ?? false) && !l
     }
     if (!presenter.Vsync && opt.FpsCap > 0)
     {
-        double next = now + 1.0 / opt.FpsCap - (clock.Elapsed.TotalSeconds - now);
+        double next = now + 1.0 / opt.FpsCap;
         while (clock.Elapsed.TotalSeconds < next - 0.002) Thread.Sleep(1);
     }
 }
@@ -1182,6 +1187,9 @@ void HeadsetFrame(XrSession hs, MirrorTarget target)
             LagHook.Frame();   // SOJOURN_LAG_CPU_MS: lag on purpose on the render thread, as a heavy scene would be (tools/lagtest.py)
             stats = frameReq != null ? renderer.RenderFrame(frameReq, target) : null;
             hs.EndFrameIfOpen();
+            // nothing to show (the headset off): the world kept current all the same, as when minimised, or every update of
+            // the hours it's off waits to be applied after it's back on, and media nobody sees goes on being drawn
+            if (frameReq == null) renderer.Tick();
         }
         catch
         {
@@ -1378,8 +1386,9 @@ OverlayScene? HeadsetAssistant(XrSession hs, XrFrame xf, float dt)
         // out of the person's sight (the system menu, the headset off): a confirmation arms only once seen again, and a
         // trigger already held when input comes back isn't a press
         pending?.MarkMoved();
-        vrTriggerDown = true;
+        vrTriggerStale = true;   // (out of focus the controllers read as let go, so it's the first release seen after that counts)
     }
+    else if (input.RightTrigger < 0.35f) vrTriggerStale = false;
     // the panel and the settings menu each have their own placement (each put somewhere apart, or following)
     var place = menu ? menuPlacement : vrPlacement;
     if (visible && (!vrPanelWasVisible || menu != vrMenuShown)) place.Place();
@@ -1411,7 +1420,7 @@ OverlayScene? HeadsetAssistant(XrSession hs, XrFrame xf, float dt)
 
     // the trigger's edges, followed whether or not the ray is live, so a pull already held when it comes up (a
     // confirmation arriving under it) is never a press
-    bool pressed = input.RightTrigger > 0.6f, released = input.RightTrigger < 0.35f;
+    bool pressed = input.RightTrigger > 0.6f && !vrTriggerStale, released = input.RightTrigger < 0.35f;
     bool down = pressed && !vrTriggerDown, up = released && vrTriggerDown;
     if (down) vrTriggerDown = true; else if (up) vrTriggerDown = false;
     vrWorldHand = false;

@@ -28,6 +28,13 @@ public sealed class RenderMaterialTracker
     /// <summary>Material ids by texture entry index (zero where none), or null if the object has none.</summary>
     public UUID[]? Get(ulong regionHandle, uint localId) => _ids.TryGetValue((regionHandle, localId), out var ids) ? ids : null;
 
+    /// <summary>A region left: what it said of its objects goes (no kill comes for them; back there, each is told of anew).</summary>
+    public void ForgetRegion(ulong handle)
+    {
+        foreach (var (key, _) in _ids)
+            if (key.Handle == handle) _ids.TryRemove(key, out _);
+    }
+
     void OnObjectUpdate(object? sender, PacketReceivedEventArgs e)
     {
         var p = (ObjectUpdatePacket)e.Packet;

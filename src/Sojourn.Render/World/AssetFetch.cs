@@ -90,6 +90,15 @@ public static class J2c
         return w > 0 && h > 0 && levels >= 0;
     }
 
+    /// <summary>Whether decoding at <paramref name="reduce"/> halvings would make more pixels than any real texture has:
+    /// 4096 square of five components (Second Life's largest are 2048). A few bytes can claim any size, and the decoders
+    /// allocate it before finding out: a 2 KB file claiming 16000 square took 5 GB and 8 s (2026-12-24).</summary>
+    public static bool TooBig(long w, long h, long comps, int reduce)
+    {
+        reduce = Math.Clamp(reduce, 0, 30);
+        return Math.Max(1, w >> reduce) * (double)Math.Max(1, h >> reduce) * comps > 4096.0 * 4096 * 5;
+    }
+
     /// <summary>The discard level a view wants for a texture of this size, from the screen area (pixels) it covers:
     /// each level down quarters the texels, so one per factor of four the texture's area exceeds the screen's.</summary>
     public static int WantedLevel(int w, int h, float area, int levels, int maxDimension)

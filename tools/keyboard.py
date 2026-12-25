@@ -8,6 +8,7 @@ Both as Media Pilot, with the panel shown (the idle panel carries the keyboard k
 Written by Claude Opus 5.5, 2026-10-26.
 """
 import json
+import os
 import subprocess
 import sys
 import time
@@ -82,7 +83,7 @@ def run(target):
 
 def main(names):
     names = names or ["assistant", "page"]
-    if subprocess.run([sys.executable, str(ROOT / "tools" / "client.py"), "build"], capture_output=True).returncode:
+    if not os.environ.get("SOJOURN_CLIENT_DLL") and subprocess.run([sys.executable, str(ROOT / "tools" / "client.py"), "build"], capture_output=True).returncode:
         print("the client didn't build")
         return 1
     srv = None

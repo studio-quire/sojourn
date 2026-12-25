@@ -153,7 +153,9 @@ public sealed class ThingCard
         if (_facts == null) return;
         _cts.Cancel();
         _facts = null;
+        if (_downDo == ThingDo.Ask) _assistant.TalkLost();   // (gone from under a held ask key: its release won't come here)
         _down = null;
+        _downDo = null;
         _deskDown = null;
         if (!(_asking && _assistant.Talking)) Unpin();
         _asking = _asking && _assistant.Talking;
@@ -222,7 +224,7 @@ public sealed class ThingCard
 
     // --- drawing (off the main thread) -----------------------------------------------------------------------------
 
-    sealed record Drawn(OverlayImage Image, List<CardKey> Keys, Vector2 Logical, long Version);
+    sealed record Drawn(OverlayImage Image, List<CardKey> Keys, Vector2 Logical, long Version, IReadOnlyList<ThingAction> List);
     volatile Drawn? _latest;
     bool _drawing;
     (long Version, int Hover, float Scale, bool Layer, int Phase, object Look)? _drawnKey;
@@ -258,7 +260,7 @@ public sealed class ThingCard
                 {
                     var (px, w, h, used, keys, _) = ThingCardPainter.Draw(view, look, scale, layer);
                     var img = new OverlayImage(px, w, h, Interlocked.Increment(ref _imageVersion), look.Frost, look.TintOpacity);
-                    _latest = new Drawn(img, keys, new Vector2(w / used, h / used), version);
+                    _latest = new Drawn(img, keys, new Vector2(w / used, h / used), version, view.Actions);
                 }
                 catch (Exception e) { Console.Error.WriteLine($"thing card: couldn't draw it ({e.GetType().Name}: {e.Message})"); }
                 finally { _drawing = false; }
@@ -270,12 +272,19 @@ public sealed class ThingCard
     // --- pressing it ---------------------------------------------------------------------------------------------------
 
     CardKey? _down;   // the key a press went down on (a release acts only on that same one)
+    ThingDo? _downDo;   // and what it does
+
+    /// <summary>What an action's key does, by the picture it's in: the facts coming in can change the list, and so what's
+    /// in each row, while a press is held or before the new picture shows.</summary>
+    ThingDo? DoOf(CardKey? key) =>
+        key is { Kind: CardKeyKind.Action } k && _latest is { } d && k.Index < d.List.Count ? d.List[k.Index].Do : null;
 
     void PressDown(CardKey? key)
     {
         _down = key;
+        _downDo = DoOf(key);
         // the ask key talks while held, as the grip does
-        if (key is { Kind: CardKeyKind.Action } k && k.Index < _list.Count && _list[k.Index].Do == ThingDo.Ask)
+        if (_downDo == ThingDo.Ask)
         {
             bool was = _assistant.Talking;
             _asking = true;
@@ -287,15 +296,21 @@ public sealed class ThingCard
 
     void PressUp(CardKey? key)
     {
-        var down = _down;
-        _down = null;
-        if (down is { Kind: CardKeyKind.Action } dk && dk.Index < _list.Count && _list[dk.Index].Do == ThingDo.Ask)
+        var (down, downDo) = (_down, _downDo);
+        (_down, _downDo) = (null, null);
+        if (downDo == ThingDo.Ask)
         {
             _assistant.TalkRelease();
             Changed();
             return;
         }
-        if (down is not { } d || key is not { } k || d.Kind != k.Kind || d.Index != k.Index || _facts is not { } f) return;
+        if (down is not { } d || key is not { } k || d.Kind != k.Kind || _facts is not { } f) return;
+        if (k.Kind == CardKeyKind.Action)
+        {
+            if (downDo is { } what && DoOf(k) == what) Act(what, f);
+            return;
+        }
+        if (d.Index != k.Index) return;
         switch (k.Kind)
         {
             case CardKeyKind.Close: Close(); return;
@@ -305,9 +320,6 @@ public sealed class ThingCard
                 return;
             case CardKeyKind.CopyAll:
                 Run(ThingDo.Open, f);
-                return;
-            case CardKeyKind.Action when k.Index < _list.Count:
-                Act(_list[k.Index].Do, f);
                 return;
         }
     }
@@ -336,7 +348,7 @@ public sealed class ThingCard
                         if (amounts.Count == 0 && any) amounts = [1, 5, 10, 20];
                         if (suggested is { } sg && any && !amounts.Contains(sg)) amounts.Insert(0, sg);
                     }
-                    catch (Exception e) when (e is not OperationCanceledException) { amounts = []; OnMain(() => { _note = Lang.F("Couldn't ask what it takes: {0}", e.Message); Changed(); }); }
+                    catch (Exception e) when (e is not OperationCanceledException) { amounts = []; OnMain(() => { if (ct.IsCancellationRequested) return; _note = Lang.F("Couldn't ask what it takes: {0}", e.Message); Changed(); }); }
                     OnMain(() => { if (!ct.IsCancellationRequested) { _amounts = amounts; Changed(); } });
                 }, ct);
                 return;
@@ -350,7 +362,7 @@ public sealed class ThingCard
                 {
                     List<ThingActions.Content> items;
                     try { items = await _actions.ContentsAsync(f, ct); }
-                    catch (Exception e) when (e is not OperationCanceledException) { items = []; OnMain(() => { _note = e.Message; Changed(); }); }
+                    catch (Exception e) when (e is not OperationCanceledException) { items = []; OnMain(() => { if (ct.IsCancellationRequested) return; _note = e.Message; Changed(); }); }
                     OnMain(() => { if (!ct.IsCancellationRequested) { _contents = items; Changed(); } });
                 }, ct);
                 return;
@@ -378,16 +390,19 @@ public sealed class ThingCard
         var at = _point.In(f.Region);
         var copy = _contents;
         var ct = _cts.Token;
+        // what was asked for goes on if the card is put away meanwhile (copying a box's contents out takes seconds, and
+        // the card goes at a press anywhere else); a spend still waiting for its confirmation is withdrawn with it
+        var run = what is ThingDo.Buy or ThingDo.Pay ? ct : CancellationToken.None;
         _log($"thing card: {what} on {f.Name}{(amount > 0 ? $", L${amount}" : "")}");
         _ = Task.Run(async () =>
         {
             (bool Ok, string? Say) r;
-            try { r = await _actions.RunAsync(what, f, at, amount, copy, ct); }
+            try { r = await _actions.RunAsync(what, f, at, amount, copy, run); }
             catch (OperationCanceledException) { return; }
             catch (Exception e) { r = (false, Lang.F("Didn't work: {0}", e.Message)); }
             OnMain(() =>
             {
-                if (_facts == null || ct.IsCancellationRequested) return;
+                if (_facts == null || ct.IsCancellationRequested) { if (r.Say != null) _log($"thing card, after it went: {r.Say}"); return; }
                 _working = false;
                 if (r.Say is null) { Close(); return; }
                 _note = r.Say;
@@ -430,7 +445,15 @@ public sealed class ThingCard
         Tick(cut);
         if (_facts is null) { EndCardDrag(cancel: true); return; }
         // the pointer going off leaves it up (the user: letting go of A closed it); its keys wait for the ray again
-        if (hidden || pilot.Region == 0) { _armed = false; _hover = -1; _onCard = false; EndCardDrag(cancel: true); return; }
+        if (hidden || pilot.Region == 0)
+        {
+            (_armed, _hover, _onCard) = (false, -1, false);
+            // a press ends out of sight; the ask key still talks while it's held
+            if (_downDo != ThingDo.Ask) (_down, _downDo) = (null, null);
+            else if (boards.RightTrigger < 0.35f) PressUp(null);
+            EndCardDrag(cancel: true);
+            return;
+        }
         if (Picture(UiSize.Raster, Sojourn.Session.Assistant.GlassLight.Layers) is not { } d) return;
         if (_place) { Placement.Place(); _place = false; }
         if (d.Logical.X > 0) _size = d.Logical * UiSize.MetresPerPx(PanelPlacement.Distance);
@@ -458,7 +481,14 @@ public sealed class ThingCard
         RightOn = _onCard || _down != null || _dragging;
         int hover = key is { } hk ? d.Keys.IndexOf(hk) : -1;
         if (hover != _hover) { _hover = hover; Changed(); }
-        if (!focused) { _armed = false; EndCardDrag(cancel: true); return; }
+        if (!focused)
+        {
+            _armed = false;
+            if (_downDo == ThingDo.Ask) _assistant.TalkLost();
+            (_down, _downDo) = (null, null);
+            EndCardDrag(cancel: true);
+            return;
+        }
         float trigger = boards.RightTrigger;
         if (trigger < 0.35f)
         {

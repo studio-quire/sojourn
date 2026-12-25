@@ -18,7 +18,7 @@ namespace Sojourn.Client.Social;
 public sealed class NoticeBell(SocialView social)
 {
     Vector3? _token;   // in the room
-    bool _lit, _down, _armed = true;
+    bool _lit, _armed = true;
     int _folded, _waiting;
     long _countedAt;
 
@@ -29,22 +29,24 @@ public sealed class NoticeBell(SocialView social)
     {
         _lit = false;
         // counted a few times a second, not every frame
-        if (Environment.TickCount64 - _countedAt > 250 || _down)
+        if (Environment.TickCount64 - _countedAt > 250)
         {
             _countedAt = Environment.TickCount64;
             (_waiting, _folded) = social.Waiting;
         }
         _token = _waiting > 0 && !blocked && focused && pilot.Watch(input, along: 0.145f) is { } t ? pilot.RegionToRoom(t) : null;
-        if (input.RightTrigger < 0.35f) { _armed = true; _down = false; }
+        // (a pull counts only where it began: one held for something else, its ray passing over this, doesn't)
+        bool pulled = _armed && focused && input.RightTrigger > 0.6f;
+        if (input.RightTrigger < 0.35f) _armed = true;
+        if (pulled || !focused) _armed = false;
         if (_token is not { } tk || input.RightAim is not { } q || input.RightAimPos is not { } from) return;
         var dir = Vector3.Transform(-Vector3.UnitZ, q);
         float along = Vector3.Dot(tk - from, dir);
         _lit = along > 0 && Vector3.Distance(from + dir * along, tk) < 0.025f;
-        if (_lit && _armed && !_down && input.RightTrigger > 0.6f)
+        if (_lit && pulled)
         {
-            _down = true;
-            _armed = false;
             social.Recall();
+            _countedAt = 0;   // (counted again next frame)
         }
     }
 

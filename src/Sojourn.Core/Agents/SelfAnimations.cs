@@ -39,6 +39,7 @@ public sealed class SelfAnimations
     public void Wire(GridClient c)
     {
         _sequence.Clear();
+        _s.PoseStand.Forget();
         _s.Ao.Wire(c);
         c.Avatars.AvatarAnimation += (_, e) => _s.Guard("selfanims", () =>
         {

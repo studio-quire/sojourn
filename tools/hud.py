@@ -169,7 +169,7 @@ def wear():
     hud = wait(lambda: next((h for h in api("list", "SojournHud")["huds"] if h["name"] == NAME and h["drawn"]), None), 30)
     if hud is None:
         raise RuntimeError(f"{NAME} isn't drawn on the HUD")
-    api("modify", "TesselBuild", id=hud["id"], pos=[0, 0, 0], rot_euler=[0, 0, 0])
+    api("modify", "TesselBuild", id=hud["id"], local_pos=[0, 0, 0], local_rot=[0, 0, 0, 1])   # (pos is the region's frame since 2026-11-17)
     time.sleep(1.5)
     return iid, hud["id"]
 
@@ -190,7 +190,7 @@ def test(names):
     import numpy as np
     import grid
     names = set(names or ["text", "media", "popup"])
-    if subprocess.run([sys.executable, str(ROOT / "tools" / "client.py"), "build"], capture_output=True).returncode:
+    if not os.environ.get("SOJOURN_CLIENT_DLL") and subprocess.run([sys.executable, str(ROOT / "tools" / "client.py"), "build"], capture_output=True).returncode:
         print("the client didn't build: python tools/client.py build")
         return 1
     if mf.fixtures() or rez_fixture():
@@ -202,7 +202,7 @@ def test(names):
     (PILOT / "vr-settings.json").write_text(json.dumps({"confirmTouches": False, "panelHidden": True}))
     env = dict(os.environ, SOJOURN_TEST_INPUT="1")
     dotnet = Path(os.environ["LOCALAPPDATA"]) / "dotnet-sdk" / "dotnet.exe"
-    client = ROOT / "src" / "Sojourn.Client" / "bin" / "Release" / "net10.0" / "SojournVR.dll"
+    client = Path(os.environ.get("SOJOURN_CLIENT_DLL") or ROOT / "src" / "Sojourn.Client" / "bin" / "Release" / "net10.0" / "SojournVR.dll")
     log = open(PILOT / "console.txt", "w", encoding="utf-8")
     W, H = 960, 540
     proc = subprocess.Popen([str(dotnet), str(client), "--window", f"{W}x{H}", "--fps", "30", "--no-assistant", "--no-voice",
@@ -328,7 +328,7 @@ def headset():
     place on the 16:9 screen as the desktop test found it) must reach the page, and the left hand's held sweep must be
     the page's gesture (a press and drag: it holds still first), not the HUD's touch."""
     global API_PORT
-    if subprocess.run([sys.executable, str(ROOT / "tools" / "client.py"), "build"], capture_output=True).returncode:
+    if not os.environ.get("SOJOURN_CLIENT_DLL") and subprocess.run([sys.executable, str(ROOT / "tools" / "client.py"), "build"], capture_output=True).returncode:
         print("the client didn't build")
         return 1
     if mf.fixtures() or rez_fixture():
@@ -379,6 +379,25 @@ def headset():
         downs = text.count("media gesture: down on")
         check("the left hand's hold and sweep is the page's gesture, not the HUD's touch", downs >= 2 and "hud touched" not in text,
               f"{downs} page gestures begun, the HUD touched: {'hud touched' in text}")
+        # the board up over a teleport to the region beside: it stays while that region sends the HUDs anew
+        api("show", "SojournHud", on=True)
+        time.sleep(1)
+        looks = []
+        import threading
+        going = threading.Thread(target=lambda: api("requestTeleport", "LLAgent", regionname="Atelier East", x=128, y=128, z=30,
+                                                    skip_confirmation=True, timeout=30))
+        going.start()
+        end = time.time() + 30
+        while time.time() < end:
+            try:
+                r = api("list", "SojournHud", timeout=5)
+                looks.append((r["shown"], len(r["huds"])))
+            except Exception:
+                pass
+            time.sleep(0.2)
+        going.join()
+        check("the board stays up over a teleport, and the HUD is on it again", looks and all(s for s, _ in looks) and looks[-1][1] == 1,
+              f"{len(looks)} looks, put away in {sum(not s for s, _ in looks)}, no HUDs yet in {sum(n == 0 for _, n in looks)}")
     finally:
         try:
             if iid:

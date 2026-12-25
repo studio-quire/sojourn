@@ -637,7 +637,6 @@ public sealed class AssistantHost
     sealed record Drawn(OverlayImage Image, Panel.Raster Raster);
     volatile Drawn? _latest;   // written by the draw task, whole
     Drawn? _shown;             // what Frame handed out this frame (main thread): keys and presses go by it
-    long _imageVersion;
     string? _pointing;
 
     /// <summary>The latest raster of the panel, redrawn in the background when it changes; null while hidden. Keys
@@ -665,7 +664,7 @@ public sealed class AssistantHost
                 {
                     var r = Panel.Draw(scale);
                     var before = _latest?.Raster;
-                    _latest = new Drawn(new OverlayImage(r.Rgba, r.Width, r.Height, Interlocked.Increment(ref _imageVersion), r.Frost, r.Edge), r);
+                    _latest = new Drawn(new OverlayImage(r.Rgba, r.Width, r.Height, OverlayImage.NextVersion(), r.Frost, r.Edge), r);
                     if (r.Confirm is { } pc)
                     {
                         pc.MarkShown();   // on screen from the next frame

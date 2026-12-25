@@ -8,6 +8,7 @@ public sealed partial class RlvEngine
 {
     /// <summary>Where the avatar stood before a sit while @standtp holds: standing up takes them back there.</summary>
     Vector3d _sitSource;
+    DateTime _sitSourceAt;
     float _height;
     DateTime _groupChanged;
 
@@ -39,6 +40,7 @@ public sealed partial class RlvEngine
                 {
                     if (_host.Sitting) return RlvRet.Lock;
                     _sitSource = _host.Position;
+                    _sitSourceAt = DateTime.UtcNow;
                 }
                 _pendingSit = cmd.Object;
                 _host.Sit(target);
@@ -374,7 +376,8 @@ public sealed partial class RlvEngine
     {
         lock (_gate)
         {
-            if (Count("standtp") > 0 && _sitSource == default) _sitSource = from;
+            // (a forced sit's own spot only while it's this sit's: one the region never granted leaves it behind)
+            if (Count("standtp") > 0 && (_sitSource == default || DateTime.UtcNow - _sitSourceAt > TimeSpan.FromSeconds(15))) _sitSource = from;
             bool legal = Count("sit") == 0 || _pendingSit != UUID.Zero && !HasExcept("sit", _pendingSit);
             Notify(seat == UUID.Zero ? $"sat ground {(legal ? "legally" : "illegally")}" : $"sat object {(legal ? "legally" : "illegally")} {seat}", "");
             _pendingSit = UUID.Zero;

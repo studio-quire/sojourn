@@ -331,7 +331,7 @@ public sealed class MapWiring : IDisposable
 
     // --- the atlas --------------------------------------------------------------------------------------------------------
 
-    long _atlasOf = -1;
+    byte[][] _atlasOf = [];   // the pictures in it, by their pixels: each owner numbers its own, so versions can match
     OverlayImage? _atlas;
     Vector4[] _uvs = [];
     long _atlasVersion;
@@ -340,9 +340,7 @@ public sealed class MapWiring : IDisposable
     /// afresh only when one of them changed.</summary>
     (OverlayImage Atlas, Vector4[] Uvs) Atlas(List<OverlayImage> images)
     {
-        long key = images.Count;
-        foreach (var i in images) key = key * 1_000_003 + i.Version * 31 + i.Width;
-        if (_atlas != null && key == _atlasOf && _uvs.Length == images.Count) return (_atlas, _uvs);
+        if (_atlas != null && images.Count == _atlasOf.Length && !images.Where((p, i) => !ReferenceEquals(p.Rgba, _atlasOf[i])).Any()) return (_atlas, _uvs);
         int w = images.Max(i => i.Width), h = images.Sum(i => i.Height + 2);
         var px = new byte[w * h * 4];
         var uvs = new Vector4[images.Count];
@@ -357,7 +355,7 @@ public sealed class MapWiring : IDisposable
         }
         _atlas = new OverlayImage(px, w, h, Interlocked.Increment(ref _atlasVersion));
         _uvs = uvs;
-        _atlasOf = key;
+        _atlasOf = images.Select(i => i.Rgba).ToArray();
         return (_atlas, _uvs);
     }
 

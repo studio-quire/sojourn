@@ -87,6 +87,9 @@ public:
     webrtc::scoped_refptr<webrtc::AudioTrackInterface> track;
     bool answer_set = false;  // signalling thread only
     bool answerer = false;
+    // Signalling thread only, and set before pc->Close(). libwebrtc delivers an offer still being made, or its failure,
+    // from inside that call, while pc is still set: callbacks ask this, not pc. (Without it nothing crashed in 900 closings
+    // mid-offer, 2026-12-24, but a closed connection sent errors and asked to be renegotiated.)
     bool closed = false;
     std::vector<std::unique_ptr<webrtc::IceCandidate>> held;
     webrtc::PeerConnectionInterface::PeerConnectionState state = webrtc::PeerConnectionInterface::PeerConnectionState::kNew;
@@ -145,6 +148,7 @@ public:
         auto obs = webrtc::make_ref_counted<SdpCreated>();
         webrtc::scoped_refptr<Peer> self(this);
         obs->ok = [self](std::unique_ptr<webrtc::SessionDescriptionInterface> d) {
+            if (self->closed) return;
             std::string sdp;
             d->ToString(&sdp);
             std::string edited = EditOffer(sdp);
@@ -162,6 +166,7 @@ public:
             Emit(self->id, SV_EV_OFFER, edited.c_str(), nullptr, 0);
         };
         obs->fail = [self](webrtc::RTCError e) {
+            if (self->closed) return;
             Emit(self->id, SV_EV_ERROR, e.message(), nullptr, 0);
             Emit(self->id, SV_EV_RENEGOTIATE, nullptr, nullptr, 0);
         };
@@ -178,6 +183,7 @@ public:
         }
         auto rs = webrtc::make_ref_counted<RemoteSet>();
         rs->done = [self](webrtc::RTCError e) {
+            if (self->closed) return;
             if (!e.ok()) {
                 Emit(self->id, SV_EV_ERROR, e.message(), nullptr, 0);
                 return;
@@ -186,6 +192,7 @@ public:
             self->FlushHeld();
             auto obs = webrtc::make_ref_counted<SdpCreated>();
             obs->ok = [self](std::unique_ptr<webrtc::SessionDescriptionInterface> d) {
+                if (self->closed) return;
                 std::string a;
                 d->ToString(&a);
                 auto set = webrtc::make_ref_counted<LocalSet>();
@@ -211,6 +218,7 @@ public:
         }
         auto rs = webrtc::make_ref_counted<RemoteSet>();
         rs->done = [self](webrtc::RTCError e) {
+            if (self->closed) return;
             if (!e.ok()) {
                 Emit(self->id, SV_EV_ERROR, e.message(), nullptr, 0);
                 Emit(self->id, SV_EV_RENEGOTIATE, nullptr, nullptr, 0);

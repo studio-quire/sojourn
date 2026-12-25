@@ -35,6 +35,18 @@ public sealed unsafe class GpuAllocator : IDisposable
     public ulong TotalUsed { get; private set; }
     /// <summary>Of TotalAllocated, the host-visible (persistently mapped) part.</summary>
     public ulong HostVisibleAllocated { get; private set; }
+    /// <summary>Free space inside the blocks on the card (not those in the PC's memory, which a full card spills to).</summary>
+    public ulong DeviceLocalSlack
+    {
+        get
+        {
+            ulong free = 0;
+            lock (_lock)
+                foreach (var b in _blocks)
+                    if (b != null && (_vk.MemoryProperties.MemoryTypes[b.Type].PropertyFlags & MemoryPropertyFlags.DeviceLocalBit) != 0) free += b.Size - b.Used;
+            return free;
+        }
+    }
     public int Blocks { get { lock (_lock) return _blocks.Count(b => b != null); } }
 
     public GpuAllocator(VulkanContext vk) => _vk = vk;
@@ -55,6 +67,31 @@ public sealed unsafe class GpuAllocator : IDisposable
     public GpuAllocation Allocate(MemoryRequirements req, MemoryPropertyFlags required, MemoryPropertyFlags preferred, bool linear, bool dedicated = false)
     {
         int type = FindType(req.MemoryTypeBits, required, preferred);
+        try { return Allocate(req, type, linear, dedicated); }
+        catch (VulkanException e) when (e.Result == Result.ErrorOutOfDeviceMemory && (required & MemoryPropertyFlags.DeviceLocalBit) != 0
+                                        && ElsewhereType(req.MemoryTypeBits) is >= 0 and var other)
+        {
+            // the card is full: in the PC's memory, slower for the GPU to reach, rather than the end of the program (the
+            // load governor lets textures go meanwhile, and what's made after that is on the card again)
+            if (!_saidFull) _vk.Log?.Invoke($"video memory is full ({req.Size >> 20} MB more asked for): using the PC's memory for what doesn't fit");
+            _saidFull = true;
+            return Allocate(req, other, linear, dedicated);
+        }
+    }
+
+    bool _saidFull;
+
+    /// <summary>The first of these memory types that isn't the card's own; -1 for none (an integrated GPU).</summary>
+    int ElsewhereType(uint typeBits)
+    {
+        var mp = _vk.MemoryProperties;
+        for (int i = 0; i < mp.MemoryTypeCount; i++)
+            if ((typeBits & (1u << i)) != 0 && (mp.MemoryTypes[i].PropertyFlags & MemoryPropertyFlags.DeviceLocalBit) == 0) return i;
+        return -1;
+    }
+
+    GpuAllocation Allocate(MemoryRequirements req, int type, bool linear, bool dedicated)
+    {
         bool hostVisible = (_vk.MemoryProperties.MemoryTypes[type].PropertyFlags & MemoryPropertyFlags.HostVisibleBit) != 0;
         lock (_lock)
         {

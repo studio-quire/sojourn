@@ -274,7 +274,7 @@ public sealed class ProbeManager : IDisposable
         long serial = ++_changeSerial;
         int x0 = (int)MathF.Floor(min.X / ProbeSpacing), x1 = (int)MathF.Floor(max.X / ProbeSpacing);
         int y0 = (int)MathF.Floor(min.Y / ProbeSpacing), y1 = (int)MathF.Floor(max.Y / ProbeSpacing);
-        if ((long)(x1 - x0 + 1) * (y1 - y0 + 1) > 4096) { rp.WholeChange = serial; return; }
+        if (((long)x1 - x0 + 1) * ((long)y1 - y0 + 1) > 4096) { rp.WholeChange = serial; return; }
         for (int y = y0; y <= y1; y++)
             for (int x = x0; x <= x1; x++)
                 rp.Changes[(x, y)] = serial;

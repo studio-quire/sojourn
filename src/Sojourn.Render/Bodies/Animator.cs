@@ -81,7 +81,10 @@ public sealed class MotionLibrary(SkeletonDef skeleton, Action<string>? log = nu
             {
                 try
                 {
-                    var data = await source.GetAssetAsync(id, AssetType.Animation, CancellationToken.None).ConfigureAwait(false);
+                    byte[]? data = null;
+                    // (a download that throws, a dropped connection say, is a failed fetch like any other: tried again)
+                    try { data = await source.GetAssetAsync(id, AssetType.Animation, CancellationToken.None).ConfigureAwait(false); }
+                    catch (Exception ex) { log?.Invoke($"animation {id}: {ex.GetType().Name}: {ex.Message}"); }
                     if (data == null)
                     {
                         log?.Invoke($"animation {id}: not available");
@@ -220,7 +223,10 @@ public sealed partial class AvatarAnimator
         int pooled = 0;
         foreach (var a in _byOrder)
         {
-            float t = (float)Math.Min(now - a.Start, UnknownAge);
+            // the age for easing and one-shots stops counting at an hour; a loop's place in it goes on by the whole age
+            // (capped too, every loop froze once it was an hour old, and any already playing at the first look at once)
+            double age = now - a.Start;
+            float t = (float)Math.Min(age, UnknownAge);
             var id = Remap(a.Id, shape.Male);
             if (Anim.Expressions.TryGetValue(id, out var exprName))
             {
@@ -233,7 +239,7 @@ public sealed partial class AvatarAnimator
             if (m == null) { if (loading) pending++; continue; }
             float w = MotionWeight(m, t, out bool finished);
             if (finished) continue;
-            float lt = m.LocalTime(t);
+            float lt = m.LocalTime(age);
             if (!m.Loop) lt = Math.Min(lt, m.Duration);
             // the per-joint arrays are the animator's own, reused frame to frame (an avatar a frame each allocated them)
             if (pooled == _sampleArrays.Count) _sampleArrays.Add((new Quaternion?[n], new Vector3?[n]));

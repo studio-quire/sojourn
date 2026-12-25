@@ -95,7 +95,11 @@ public sealed partial class InventoryOps
             _s.Log.LogInformation("inventory: {Count} moved into {Dest}, shown by the service after {Ms} ms ({Reads} reads); {Left} not shown",
                 nodes.Count - pending.Count, dest, Environment.TickCount64 - start, reads, pending.Count);
         }
-        else foreach (var n in nodes) Follow(c, n, dest);
+        else
+        {
+            foreach (var n in nodes) Follow(c, n, dest);
+            return;   // (nobody to ask: until 2026-12-24 this went on to say it couldn't be asked, though the thing had moved)
+        }
         if (pending.Count == 0) return;
         int went = nodes.Count - pending.Count;
         string others = went > 0 ? $" (the {went} other{(went == 1 ? " was" : "s were")} {verb})" : "";

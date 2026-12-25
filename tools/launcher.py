@@ -26,6 +26,9 @@ base dir and logins folder:
 3. Terms of Service with SOJOURN_TEST_INPUT=1: I agree, Continue, in world.
 4. MFA again with a lost GPU faked once in world: the restarted client (a copy of the pipe handed on) asks again and
    takes the launcher's answer too.
+Then a run left by its launcher (rejoin_run): the launcher closed with the client in world, the client goes on; opened
+again it shows that run, starts no second client, and its stop key ends it. And a state file whose number is by now
+another program's: nothing followed, that program left alone.
 What it can't check: a real hand's press passing RealPress (that's the person's), SendInput (it only reaches the
 desktop the person's input goes to; the hooks' injected flags are Windows' own), and the headset.
 """
@@ -250,6 +253,77 @@ def one_run(n, ask, test_input, restart=False):
         kill_ours()
 
 
+def clients(base):
+    """The pids of the VR clients running on this base dir (each is given it on its command line)."""
+    ps = (f"Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*SojournVR*' -and $_.CommandLine -like '*{base}*' "
+          "-and $_.Name -notin 'powershell.exe','QuireUia.exe' }} | ForEach-Object ProcessId").replace("}}", "}")
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW).stdout
+    return sorted(int(x) for x in out.split())
+
+
+def rejoin_run():
+    base = TEST / "rejoin"
+    env = {**os.environ, "SOJOURN_LOGINS": str(TEST / "logins"), "SOJOURN_KEYS": str(TEST / "keys"), "SOJOURN_BACKGROUND": "1",
+           "SOJOURN_TEST_INPUT": "1"}
+    env.pop("SOJOURN_FOREGROUND", None)
+    env.pop("SOJOURN_FAKE_LOGIN_ASK", None)
+    args = [DOTNET, DLL, "--base-dir", base, "--desktop", "--", "--no-assistant", "--no-voice", "--no-media", "--minutes", "5"]
+    pids = []
+
+    def open_launcher():
+        pids.append(launch_hidden(args, env=env))
+        u(f"watch {pids[-1]}")
+
+    def stop_shown():
+        return "Stop" in u("find name=Stop;type=Button")
+
+    try:
+        open_launcher()
+        wait(lambda: u("find name=Launch;type=Button"), 30)
+        try:
+            u("set name=Username;type=Edit | Sojourn Launcher")
+            u("select name=other;type=RadioButton")
+            u("set name=Login URI;type=Edit | http://127.0.0.1:9700/")
+        except RuntimeError:
+            pass
+        u("set name=Password | sojourn-local")
+        u("invoke name=Launch;type=Button")
+        if not check(bool(wait(lambda: state(base).get("state") == "world", 120)), "rejoin: in world", state(base).get("state", "?")):
+            return
+        client = state(base)["pid"]
+        u("invoke name=Close;type=Button")
+        gone = wait(lambda: str(pids[0]) not in subprocess.run(["tasklist", "/FI", f"PID eq {pids[0]}", "/NH"], capture_output=True, text=True).stdout, 15)
+        time.sleep(8)   # (what the client says meanwhile goes to a pipe nobody reads)
+        check(bool(gone) and clients(base) == [client], "rejoin: the launcher closed, the client goes on", clients(base))
+        open_launcher()
+        check(bool(wait(stop_shown, 30)), "rejoin: opened again, the launcher shows the run")
+        time.sleep(3)
+        check(clients(base) == [client] and state(base).get("pid") == client, "rejoin: no second client", clients(base))
+        u("invoke name=Stop")
+        check(bool(wait(lambda: not clients(base), 30, 1)), "rejoin: its stop key ends the client", clients(base))
+        check(bool(wait(lambda: u("find name=Launch;type=Button"), 15)), "rejoin: Launch is back")
+        u("invoke name=Close;type=Button")
+        time.sleep(2)
+
+        # the number in the state file is another program's now, even one of the client's process name (dotnet here:
+        # another launcher), begun since the file was written
+        bystander = launch_hidden([DOTNET, DLL, "--base-dir", TEST / "bystander", "--desktop"], env=env)
+        pids.append(bystander)
+        time.sleep(3)
+        path = base / "launcher-state.json"
+        path.write_text(json.dumps({"pid": bystander, "state": "world", "headset": False}), encoding="utf-8")
+        old = time.time() - 3600
+        os.utime(path, (old, old))
+        open_launcher()
+        check(bool(wait(lambda: u("find name=Launch;type=Button"), 30)), "a stale state file: Launch is offered, nothing followed")
+        alive = str(bystander) in subprocess.run(["tasklist", "/FI", f"PID eq {bystander}", "/NH"], capture_output=True, text=True).stdout
+        check(alive, "and the program with that number is left alone")
+    finally:
+        for pid in pids:
+            kill_tree(pid)
+        kill_ours()
+
+
 def wpf_check():
     """tools/inputcheck -wpf on the hidden desktop: RealPress as WPF handles input (it refuses to run anywhere else)."""
     if subprocess.run([str(DOTNET), "build", str(INPUTCHECK), "-c", "Release", "-v:q", "-nologo"], creationflags=BELOW_NORMAL).returncode != 0:
@@ -284,6 +358,7 @@ def check_all():
         one_run(2, "mfa", test_input=True)
         one_run(3, "tos", test_input=True)
         one_run(4, "mfa", test_input=True, restart=True)
+        rejoin_run()
     finally:
         try:
             u("quit", timeout=5)

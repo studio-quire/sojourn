@@ -228,10 +228,13 @@ public sealed partial class AgentSession
             switch (n)
             {
                 case JsonObject o:
-                    foreach (var k in o.Select(kv => kv.Key).ToList()) o[k] = Walk(o[k]);
+                    foreach (var k in o.Select(kv => kv.Key).ToList())
+                        if (Walk(o[k]) is var w && !ReferenceEquals(w, o[k])) o[k] = w;
                     return o;
                 case JsonArray a:
-                    for (int i = 0; i < a.Count; i++) a[i] = Walk(a[i]);
+                    // (only what changed is put back: an array refuses a node that's already in it)
+                    for (int i = 0; i < a.Count; i++)
+                        if (Walk(a[i]) is var w && !ReferenceEquals(w, a[i])) a[i] = w;
                     return a;
                 case JsonValue v when v.TryGetValue<string>(out var s):
                     var f = RlvFilterText(s);

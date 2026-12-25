@@ -20,6 +20,8 @@ namespace Sojourn.Client.Xr;
 ///   slides that far through the region over S seconds: a drag) |
 ///   lhand X Y Z S / rhand X Y Z S (the left or right controller's grip moved over S seconds to that offset from the
 ///   head in the room, held level with the fingers pointing ahead, the hand's aim with them unless aim/raim says; stays) |
+///   untracked S (the headset without tracking: the runtime wants frames, none can be shown) | off S (as when it's taken off:
+///   the runtime wants none; the session itself goes on, which a real headset may end) |
 ///   panel X Y Z (the assistant's panel put at that offset from the head, facing it, as if dragged there) |
 ///   shot NAME (both eyes saved as shots/NAME.png and NAME-eye1.png in the base dir, and the mirror window as it
 ///   shows, the menus over the eyes, as NAME-mirror.png)
@@ -63,7 +65,7 @@ public sealed partial class VrScript
     static float Duration((string Op, float[] Args, string Text) s) => s.Op switch
     {
         "wait" => s.Args[0], "stick" or "rstick" => s.Args[2], "press" => s.Args[0], "ltrig" or "rtrig" => s.Args[1], "head" => s.Args[3],
-        "lhand" or "rhand" or "rslide" => s.Args[3],
+        "lhand" or "rhand" or "rslide" => s.Args[3], "untracked" or "off" => s.Args[0],
         _ => 0,
     };
 
@@ -122,6 +124,8 @@ public sealed partial class VrScript
             {
                 case "stick": c.LeftStick = new Vector2(s.Args[0], s.Args[1]); break;
                 case "rstick": c.RightStick = new Vector2(s.Args[0], s.Args[1]); break;
+                case "untracked": f.Tracked = f.BeganTracked = false; break;
+                case "off": f.ShouldRender = false; break;
                 case "ltrig": c.LeftTrigger = s.Args[0]; break;
                 case "rtrig": c.RightTrigger = s.Args[0]; break;
                 case "head": _head = Vector3.Lerp(_headFrom, _headTo, (float)Math.Clamp(into / Math.Max(1e-3, s.Args[3]), 0, 1)); break;

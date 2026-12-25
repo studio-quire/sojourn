@@ -81,7 +81,7 @@ public sealed partial class RegionScene
     /// <summary>A frame has drawn it (synced it) at least once: its objects are indexed.</summary>
     public bool Synced => _frame > 0;
     int _roundRobin;
-    long _nextUnplaced, _nextReconcile;
+    long _nextUnplaced, _nextReconcile, _packetsSeen;
 
     /// <summary>Changes applied per frame at most (a region arriving queues thousands; the rest wait a frame), and the
     /// time they may take (a few thousand new objects took 5-10 ms on arrival: a batch a frame instead).</summary>
@@ -115,7 +115,11 @@ public sealed partial class RegionScene
                 if (change.Kind == RegionSource.ChangeRemoved) { if (_objects.TryGetValue(change.LocalId, out var gone)) Remove(gone); }
                 else Touch(change.LocalId);
             }
-            if (n > 0) _world.Motion.Heard(Source.Handle);
+            // heard from: its circuit, as the viewer means it, not only its objects (in a still place nothing else changes,
+            // and a long keyframed ride stopped there after three seconds)
+            long packets = Source.HasSimulator ? Source.Simulator.Stats.GetRecvPackets() : 0;
+            if (n > 0 || packets != _packetsSeen) _world.Motion.Heard(Source.Handle);
+            _packetsSeen = packets;
             Verify(now);
             if (now >= _nextUnplaced && _unplaced.Count > 0)
             {
@@ -254,8 +258,10 @@ public sealed partial class RegionScene
     }
 
     /// <summary>Work out where an object is (it, or its parent, changed), file it in the index, and do the same for
-    /// its children.</summary>
-    void Place(SceneObject obj)
+    /// its children. A linkset is two deep (root, children): no further down than that, since while an object is linked
+    /// again under what was its child, the first update leaves each the other's parent (and following them round overflowed
+    /// the stack, which ends the program); the next puts it right.</summary>
+    void Place(SceneObject obj, int depth = 0)
     {
         var prim = obj.Prim;
         if (prim.ParentID != obj.ParentSeen || !obj.Parented)
@@ -305,7 +311,7 @@ public sealed partial class RegionScene
             NoteMotion(obj);
         }
         if (_children.TryGetValue(obj.LocalId, out var children))
-            foreach (var c in children.ToArray()) Place(c);
+            if (depth < 2) foreach (var c in children.ToArray()) Place(c, depth + 1);
     }
 
     /// <summary>Extents (the shadow fit's box) and the cull sphere, as the draw list tests them; the probe scan's volume.</summary>
@@ -347,6 +353,12 @@ public sealed partial class RegionScene
 
     void NoteProbeChange(Vector3 min, Vector3 max)
     {
+        // no probe scan comes for a region out of their range, or with probes off: past this many, one box over them all
+        if (_probeChanges.Count >= 8192)
+        {
+            foreach (var (lo, hi) in _probeChanges) (min, max) = (Vector3.Min(min, lo), Vector3.Max(max, hi));
+            _probeChanges.Clear();
+        }
         _probeChanges.Add((min, max));
         _probeDirty = true;
         ProbeVersion++;

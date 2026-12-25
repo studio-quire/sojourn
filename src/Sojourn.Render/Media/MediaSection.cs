@@ -22,6 +22,9 @@ public sealed unsafe class MediaSection : IDisposable
     public byte* Base { get; private set; }
     IntPtr _map;
     readonly long _size;
+    // where the frames and the sound are, kept here: the header's copies are the helper's to write, and it runs web pages
+    readonly long[] _frameAt = new long[Buffers];
+    readonly long _audioAt, _audioFrames;
     long _lastSeq;
 
     public MediaSection(string name, uint maxWidth, uint maxHeight, uint audioFrames = 48000)
@@ -30,13 +33,12 @@ public sealed unsafe class MediaSection : IDisposable
         MaxWidth = maxWidth;
         MaxHeight = maxHeight;
         long at = HeaderBytes;
-        var offs = new long[Buffers];
         for (int i = 0; i < Buffers; i++)
         {
-            offs[i] = at;
+            _frameAt[i] = at;
             at = Align(at + (long)maxWidth * maxHeight * 4, 65536);
         }
-        long audioAt = at;
+        (_audioAt, _audioFrames) = (at, audioFrames);
         _size = at + audioFrames * 8L;
         var sa = Security.LowIntegrityForUser(out var sd);
         try
@@ -52,8 +54,8 @@ public sealed unsafe class MediaSection : IDisposable
         W32(4, Version);
         W32(OffMaxW, maxWidth);
         W32(OffMaxH, maxHeight);
-        for (int i = 0; i < Buffers; i++) *(long*)(Base + OffFrame + 8 * i) = offs[i];
-        *(long*)(Base + OffAudio) = audioAt;
+        for (int i = 0; i < Buffers; i++) *(long*)(Base + OffFrame + 8 * i) = _frameAt[i];
+        *(long*)(Base + OffAudio) = _audioAt;
         W32(OffAudioCap, audioFrames);
         *(int*)(Base + OffLatest) = -1;
         *(int*)(Base + OffReading) = -1;
@@ -87,8 +89,7 @@ public sealed unsafe class MediaSection : IDisposable
         dy = Math.Clamp(dy, 0, h);
         dw = Math.Clamp(dw, 0, w - dx);
         dh = Math.Clamp(dh, 0, h - dy);
-        long off = *(long*)(Base + OffFrame + 8 * latest);
-        frame = new MediaFrame(Base + off, w, h, (int)MaxWidth * 4, dx, dy, dw, dh, fseq);
+        frame = new MediaFrame(Base + _frameAt[latest], w, h, (int)MaxWidth * 4, dx, dy, dw, dh, fseq);
         return true;
     }
 
@@ -110,8 +111,7 @@ public sealed unsafe class MediaSection : IDisposable
         byte* info = Base + OffInfo + latest * InfoSize;
         int w = *(int*)(info + 8), h = *(int*)(info + 12);
         if (w <= 0 || h <= 0 || w > MaxWidth || h > MaxHeight) { EndPeek(); return false; }
-        long off = *(long*)(Base + OffFrame + 8 * latest);
-        frame = new MediaFrame(Base + off, w, h, (int)MaxWidth * 4, 0, 0, w, h, *(long*)info);
+        frame = new MediaFrame(Base + _frameAt[latest], w, h, (int)MaxWidth * 4, 0, 0, w, h, *(long*)info);
         return true;
     }
 
@@ -145,10 +145,10 @@ public sealed unsafe class MediaSection : IDisposable
     {
         if (Base == null) return;
         *(int*)(Base + OffAudioRate) = rate;
-        long cap = *(uint*)(Base + OffAudioCap);
+        long cap = _audioFrames;
         long w = Volatile.Read(ref *(long*)(Base + OffAudioWrite)), r = Volatile.Read(ref *(long*)(Base + OffAudioRead));
         int n = (int)Math.Min(stereo.Length / 2, Math.Max(0, cap - (w - r)));
-        float* ring = (float*)(Base + *(long*)(Base + OffAudio));
+        float* ring = (float*)(Base + _audioAt);
         for (int i = 0; i < n; i++)
         {
             long at = (w + i) % cap * 2;

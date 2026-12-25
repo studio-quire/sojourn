@@ -80,6 +80,8 @@ public sealed class HudBoard
     Aim _right, _left;
     Vector3? _token;
     bool _tokenLit, _closeLit;
+    ulong _region;
+    long _regionAt;
 
     /// <summary>Each headset frame, before the panel's and the world's hands: places the board, reads both rays and
     /// triggers. panel: the panel's layer last frame (it's in front: a ray reaching it first isn't on the board).
@@ -90,7 +92,11 @@ public sealed class HudBoard
     {
         (_rightFrom, _leftFrom) = (input.RightAimPos, input.LeftAimPos);
         var worn = _view.Worn.Objects;
-        if (worn.Count == 0 && Shown) Shown = false;
+        // no HUDs worn: put away; but not while a region just come into is still sending them (crossing with a vehicle's
+        // HUD up, or a teleport): it stays, empty for that moment
+        long now = Environment.TickCount64;
+        if (_view.Region != _region) (_region, _regionAt) = (_view.Region, now);
+        if (worn.Count == 0 && Shown && now - _regionAt > 20_000) Shown = false;
         // placed afresh each time it's called up: where it was put if that's in view, else following in front. Hidden a
         // while (a confirmation, X, a page up close) it goes on following out of sight, and comes back where that left it
         if (Shown && (!_visible || _place)) { Placement.Place(); _place = false; }

@@ -209,7 +209,9 @@ public sealed class RenderWorld : IDisposable
         lock (_retire)
         {
             _frameNumber++;
-            long safe = _frameNumber - Gpu.Frames.Length - 1;
+            // the last frame known finished on the GPU is Frames.Length before this one; one more for a probe capture in
+            // slices, whose draw list, built in one frame, is drawn in the two after it as well (FrameRenderer's _slice)
+            long safe = _frameNumber - Gpu.Frames.Length - 2;
             for (int i = _retire.Count - 1; i >= 0; i--)
                 if (_retire[i].Frame <= safe)
                 {
@@ -250,6 +252,10 @@ public sealed class RenderWorld : IDisposable
     }
 
     public void RetireLater(Action free) { lock (_retire) _retire.Add((_frameNumber, free)); }
+    /// <summary>What only this frame's own commands use (a copy's staging buffer), never a draw list kept over frames: free
+    /// as soon as the GPU is known to be done with the frame, a frame sooner than <see cref="RetireLater"/>. A media surface
+    /// has two such buffers in turn, and a frame more on each took a video from 24 to 18 pictures a second at 36 fps.</summary>
+    public void RetireCopied(Action free) { lock (_retire) _retire.Add((_frameNumber - 1, free)); }
     /// <summary>A texture's image and slot, kept two frames longer than other retirements: a face cache found out of date
     /// is drawn as it was for up to two frames after it was last current (RegionScene.DrawObject), naming them.</summary>
     public void RetireTexture(Action free) { lock (_retire) _retire.Add((_frameNumber + 2, free)); }
@@ -272,11 +278,18 @@ public sealed class RenderWorld : IDisposable
         Gpu.TrimTargets(g.HoldGrowth ? 2_000 : 60_000);
     }
 
-    public void Dispose()
+    /// <summary>The threads and loading loops stopped, nothing on the GPU touched (it may be lost).</summary>
+    public void StopWork()
     {
         Geometry.Stop();
+        Textures.Stop();
         Resolver?.Dispose();
         Media.Dispose();
+    }
+
+    public void Dispose()
+    {
+        StopWork();
         Gpu.Vk.WaitIdle();
         foreach (var r in _retire) r.Free();
         StaticInstances?.Dispose();

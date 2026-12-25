@@ -11,7 +11,8 @@ namespace Sojourn.Render.World;
 ///   rotation turned by its angular velocity about the parent's axes (applyAngularVelocity), in the region's time (time
 ///   dilation). The region sends nothing while an object keeps to that path (a keyframe can run for seconds), so it runs
 ///   on as long as the region is heard from; only when the region has gone quiet for 2 s does it fade out by 3 s, as the
-///   viewer's does when the circuit stops. Past the region's edge it runs on for at most a second (a crossing).
+///   viewer's does when the circuit stops, going on from there once it's heard again (a spin never stops). Past the
+///   region's edge it runs on for at most a second (a crossing).
 /// - A rotation the region didn't change keeps the spin gathered so far (llTargetOmega on a non-physical object is the
 ///   viewer's alone, so a colour change doesn't snap a wheel back); a new rotation, or a physical object's new angular
 ///   velocity, starts it afresh (LLViewerObject::processUpdateMessage's resetRot / resetRotTime).
@@ -33,12 +34,12 @@ public sealed partial class MotionSmoother
         public Vector3 Pos, Vel, Acc, Omega;
         public Quaternion Rot, RotIn;   // (RotIn as it came, to tell a new update by)
         public bool Physical;
-        public long At;
+        public double AtSpin, AtPath;                   // the region's clocks then (RegionClock)
         public Quaternion Spin0 = Quaternion.Identity;   // the spin gathered before At (kept across updates, see above)
         // what was drawn as the update came, less the update's trajectory then: decays away (critically damped)
         public Vector3 Err, ErrVel, ErrAng, ErrAngVel;   // (the rotation's as a rotation vector and its rate, parent frame)
         public long ErrAt;                               // the display time it was taken at, the first frame showing the update
-        public long OutAt;                               // when the trajectory left the region (0: inside)
+        public float OutTau = float.NaN;                 // how far along the trajectory left the region (NaN: inside)
         // this frame's answer
         public Vector3 ShownPos, ShownVel;
         public Quaternion ShownRot = Quaternion.Identity;
@@ -61,7 +62,59 @@ public sealed partial class MotionSmoother
     const float PrimSettle = 6f;
     static readonly bool PrimLog = System.Environment.GetEnvironmentVariable("SOJOURN_PRIM_LOG") == "1";
 
-    /// <summary>The region reported changes to its objects just now (the scene's change queue had some): it's alive.</summary>
+    /// <summary>
+    /// A region's time as its prims are drawn, in the region's own (dilated) seconds, carried on frame by frame as the
+    /// viewer's idleUpdate adds each frame's share. Working a prim's motion out from its whole age at this moment's
+    /// dilation instead moved it by all of that age at once whenever the dilation wavered: a sign spinning for ten minutes
+    /// jumped by a quarter turn at half a percent, and a seat's rider with it (2026-12-24). Two clocks: one for spins,
+    /// which never stop (llTargetOmega is the viewer's alone), and one for moving along a path, which pauses while the
+    /// region is quiet (LLViewerObject::interpolateLinearMotion's phase-out, from 2 s to 3 s) and goes on from there.
+    /// </summary>
+    sealed class RegionClock
+    {
+        public long At;
+        public double Spin, Path;
+        public long Heard;      // the word from the region last counted from (_heard)
+        public double Quiet;    // the frames' time since it
+        public double Rate = 1, PathRate = 1;   // how fast each runs at At, for moments a little either side of it
+
+        public double SpinAt(long at) => Spin + (at - At) / (double)Stopwatch.Frequency * Rate;
+        public double PathAt(long at) => Path + (at - At) / (double)Stopwatch.Frequency * Rate * PathRate;
+    }
+
+    readonly Dictionary<ulong, RegionClock> _clocks = new();
+
+    /// <summary>The region's clocks, brought up to this frame's display time by the first prim asked for in it. (While the
+    /// headset is off its frames stop and only the scene is kept current: then up to <paramref name="now"/>, or a prim
+    /// first seen meanwhile would be dated by a clock that later comes up short of it.)</summary>
+    RegionClock ClockOf(ulong region, float dilation, long now)
+    {
+        long to = now - _frameAt > Stopwatch.Frequency / 2 ? now : _frameAt;
+        if (!_clocks.TryGetValue(region, out var c)) _clocks[region] = c = new RegionClock { At = to };
+        if (to <= c.At) return c;
+        double dt = (to - c.At) / (double)Stopwatch.Frequency, moved = dt;
+        c.Rate = Math.Clamp(dilation <= 0 ? 1f : dilation, 0.05f, 1f);
+        c.PathRate = 1;
+        if (_heard.TryGetValue(region, out long heard))
+        {
+            if (heard != c.Heard) (c.Heard, c.Quiet) = (heard, 0);
+            // however long a frame took it's at most a quarter second of quiet: after a long one (a stall of ours) nobody
+            // has looked yet whether the region spoke meanwhile, and what's not moved now is never made up
+            double counted = Math.Min(dt, 0.25);
+            moved = (Until(c.Quiet + counted) - Until(c.Quiet)) / counted * dt;
+            c.Quiet += counted;
+            c.PathRate = DReach((float)c.Quiet);
+        }
+        c.Spin += dt * c.Rate;
+        c.Path += moved * c.Rate;
+        c.At = to;
+        return c;
+
+        // how far a path has gone this long after the region was last heard from
+        static double Until(double quiet) => quiet <= 2 ? quiet : quiet <= 3 ? quiet - (quiet - 2) * (quiet - 2) / 2 : 2.5;
+    }
+
+    /// <summary>The region was heard from just now (a packet, or changes in the scene's queue): it's alive.</summary>
     public void Heard(ulong region) { lock (_primLock) _heard[region] = Stopwatch.GetTimestamp(); }
 
     static bool HasMotion(Primitive p) => p.Velocity != LibreMetaverse.Vector3.Zero || p.Acceleration != LibreMetaverse.Vector3.Zero ||
@@ -122,6 +175,7 @@ public sealed partial class MotionSmoother
         var acc = V(p.Acceleration);
         var omega = V(p.AngularVelocity);
         bool physical = (p.Flags & PrimFlags.Physics) != 0;
+        var clock = ClockOf(region, dilation, now);
         bool fresh = t.Frame < 0 || t.Region != region;
         if (fresh || rawPos != t.Pos || rotIn != t.RotIn || vel != t.Vel || acc != t.Acc || omega != t.Omega)
         {
@@ -132,15 +186,15 @@ public sealed partial class MotionSmoother
             var shownRot = rawRot;
             if (!fresh)
             {
-                (shownPos, shownVel, shownRot) = Evaluate(t, _frameAt, dilation, regionSize);
+                (shownPos, shownVel, shownRot) = Evaluate(t, clock, _frameAt, regionSize);
                 // how fast what was drawn was turning (OpenSim's keyframed motion turns with no angular velocity given, in
                 // steps: carrying the turn on keeps the view's turning rate continuous through each)
                 long h = Stopwatch.Frequency / 100;
-                var (_, _, before) = Evaluate(t, _frameAt - h, dilation, regionSize);
+                var (_, _, before) = Evaluate(t, clock, _frameAt - h, regionSize);
                 shownOmega = Log(Quaternion.Concatenate(Quaternion.Inverse(before), shownRot)) * 100f;
                 // the spin gathered so far stays unless the region turned it (or a physical object's spin changed)
                 bool reset = rotIn != t.RotIn || (physical && omega != t.Omega);
-                t.Spin0 = reset ? Quaternion.Identity : Quaternion.Normalize(Quaternion.Concatenate(t.Spin0, Spin(t.Omega, Tau(t, now, dilation))));
+                t.Spin0 = reset ? Quaternion.Identity : Quaternion.Normalize(Quaternion.Concatenate(t.Spin0, Spin(t.Omega, clock.SpinAt(now) - t.AtSpin)));
             }
             t.Pos = rawPos;
             t.Rot = rawRot;
@@ -149,18 +203,18 @@ public sealed partial class MotionSmoother
             t.Acc = acc;
             t.Omega = omega;
             t.Physical = physical;
-            t.At = now;
-            t.OutAt = 0;
+            (t.AtSpin, t.AtPath) = (clock.SpinAt(now), clock.PathAt(now));
+            t.OutTau = float.NaN;
             t.Region = region;
             // the update's own trajectory at that display time (its spin kept)
             (t.Err, t.ErrVel, t.ErrAng, t.ErrAngVel) = (Vector3.Zero, Vector3.Zero, Vector3.Zero, Vector3.Zero);
             t.ErrAt = _frameAt;
-            var (bp, bv, br) = Evaluate(t, _frameAt, dilation, regionSize);
+            var (bp, bv, br) = Evaluate(t, clock, _frameAt, regionSize);
             if (!fresh && Vector3.Distance(shownPos, bp) <= 6f)
                 (t.Err, t.ErrVel, t.ErrAng, t.ErrAngVel) = (shownPos - bp, shownVel - bv,
-                    Log(Quaternion.Concatenate(Quaternion.Inverse(br), shownRot)), shownOmega - omega * Math.Clamp(dilation <= 0 ? 1f : dilation, 0.05f, 1f));
+                    Log(Quaternion.Concatenate(Quaternion.Inverse(br), shownRot)), shownOmega - omega * (float)clock.Rate);
         }
-        var (pos, v, rot) = Evaluate(t, _frameAt, dilation, regionSize);
+        var (pos, v, rot) = Evaluate(t, clock, _frameAt, regionSize);
         t.ShownPos = pos;
         t.ShownVel = v;
         t.ShownRot = rot;
@@ -194,25 +248,15 @@ public sealed partial class MotionSmoother
         return Avatars.SeatedOn(sp, sr, av);
     }
 
-    float Age(PrimTrack t, long at) => MathF.Max(0f, (float)((at - t.At) / (double)Stopwatch.Frequency));
     /// <summary>How long the difference has been decaying at <paramref name="at"/>.</summary>
     static float ErrAge(PrimTrack t, long at) => MathF.Max(0f, (float)((at - t.ErrAt) / (double)Stopwatch.Frequency));
 
-    /// <summary>The trajectory's own time since the update: the region's (dilated), faded out once the region has gone
-    /// quiet (LLViewerObject::interpolateLinearMotion's phase-out, from 2 s to 3 s).</summary>
-    float Tau(PrimTrack t, long at, float dilation)
-    {
-        float age = Age(t, at);
-        bool quiet = !_heard.TryGetValue(t.Region, out long heard) || (at - heard) / (double)Stopwatch.Frequency > 2.0;
-        if (quiet && _heard.ContainsKey(t.Region)) age = age <= 2f ? age : age <= 3f ? 2f + (age - 2f) - (age - 2f) * (age - 2f) / 2f : 2.5f;
-        return age * Math.Clamp(dilation <= 0 ? 1f : dilation, 0.05f, 1f);
-    }
-
-    static Quaternion Spin(Vector3 omega, float tau)
+    static Quaternion Spin(Vector3 omega, double tau)
     {
         float w = omega.Length();
-        if (w < 0.0032f) return Quaternion.Identity;   // the viewer's |omega|^2 > 0.00001
-        return Quaternion.CreateFromAxisAngle(omega / w, w * tau);
+        if (w < 0.0032f || tau <= 0) return Quaternion.Identity;   // the viewer's |omega|^2 > 0.00001
+        // (whole turns taken out in double: after hours a float's angle steps visibly)
+        return Quaternion.CreateFromAxisAngle(omega / w, (float)Math.IEEERemainder(w * tau, Math.Tau));
     }
 
     /// <summary>What was drawn has come to the update's trajectory (the difference decayed to a few thousandths).</summary>
@@ -221,20 +265,19 @@ public sealed partial class MotionSmoother
 
     /// <summary>Position, velocity and rotation drawn at <paramref name="at"/>: the update's trajectory, plus what was
     /// drawn as it came (less the trajectory then) decaying critically damped: e(t) = (e + (e' + w e) t) exp(-w t).</summary>
-    (Vector3 Pos, Vector3 Vel, Quaternion Rot) Evaluate(PrimTrack t, long at, float dilation, float regionSize)
+    (Vector3 Pos, Vector3 Vel, Quaternion Rot) Evaluate(PrimTrack t, RegionClock clock, long at, float regionSize)
     {
-        float tau = Tau(t, at, dilation);
+        float tau = (float)Math.Max(0, clock.PathAt(at) - t.AtPath);
         // a crossing: on for a second past the region's edge, then held (the viewer's sMaxRegionCrossingInterpolationTime)
         var newPos = Path(t.Pos, t.Vel, t.Acc, tau);
         if (newPos.X < 0 || newPos.Y < 0 || newPos.X > regionSize || newPos.Y > regionSize)
         {
-            if (t.OutAt == 0) t.OutAt = at;
-            float over = (float)((at - t.OutAt) / (double)Stopwatch.Frequency);
-            if (over > 1f) { tau = MathF.Max(0f, tau - (over - 1f)); newPos = Path(t.Pos, t.Vel, t.Acc, tau); }
+            if (float.IsNaN(t.OutTau)) t.OutTau = tau;
+            if (tau > t.OutTau + 1f) { tau = t.OutTau + 1f; newPos = Path(t.Pos, t.Vel, t.Acc, tau); }
         }
         newPos.Z = MathF.Min(newPos.Z, 4096f);
         var newVel = t.Vel + t.Acc * tau;
-        var newRot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Concatenate(t.Rot, t.Spin0), Spin(t.Omega, tau)));
+        var newRot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Concatenate(t.Rot, t.Spin0), Spin(t.Omega, clock.SpinAt(at) - t.AtSpin)));
         if (Settled(t, at)) return (newPos, newVel, newRot);
         float age = ErrAge(t, at), w = PrimSettle, k = MathF.Exp(-w * age);
         var c = t.ErrVel + w * t.Err;

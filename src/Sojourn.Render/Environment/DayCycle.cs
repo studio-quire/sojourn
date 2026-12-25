@@ -108,7 +108,9 @@ public sealed class DayCycle
         float start = keys[b], end = keys[a];
         float span = WrappingDistance(start, end);
         float p = position < start ? position + 1f : position;
-        float blendf = (p - start) / span;
+        // frames at both 0 and 1 are no way apart, and the day's last instant (a day of length 0, always) rounds to 1
+        // between them: 0 / 0, which the viewer's llclamp makes 0 and Math.Clamp would pass on as NaN
+        float blendf = span > 0f ? (p - start) / span : 0f;
         // initializeTarget clamps to [0, 0.999]; LLSettingsBlender::setBlendFactor then to [0, 1] as F32.
         blendf = Math.Clamp(blendf, 0f, 0.999f);
         return new TrackSample(position, start, end, blendf);
@@ -284,7 +286,7 @@ public sealed class DayCycle
                 if (entry is not OSDMap em) continue;
                 if (!SettingsReader.Present(em, "key_keyframe")) continue;
                 var kf = em["key_keyframe"];
-                if (kf.Type is not (OSDType.Real or OSDType.Integer)) continue;
+                if (kf.Type is not (OSDType.Real or OSDType.Integer) || double.IsNaN(kf.AsReal())) continue;
                 if (!SettingsReader.Present(em, "key_name") && !SettingsReader.Present(em, "key_id")) continue;
                 if (kept >= FrameMax) continue;
                 kept++;

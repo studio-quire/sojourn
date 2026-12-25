@@ -80,6 +80,7 @@ public sealed unsafe partial class Renderer
             ImageExtent = new Extent3D(1, 1, 1),
         };
         api.CmdCopyImageToBuffer(cmd, next.Handle, ImageLayout.TransferSrcOptimal, rb.Handle, 1, in copy);
+        CopiesToHost(cmd);
         next.Transition(cmd, ImageLayout.ShaderReadOnlyOptimal);
         var stats = _exposureStats;
         fr.Retire.Add(() =>

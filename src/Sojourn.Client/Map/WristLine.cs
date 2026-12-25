@@ -161,9 +161,9 @@ public sealed class WristLine
             Debug($"map line: at {centre} size {size} ray {(input.RightAimPos is { } ro ? ro.ToString() : "none")} on {RightOn} trigger {input.RightTrigger:0.0}");
         }
         _wasOn = RightOn;
-        if (!focused) { _armed = false; return false; }
+        if (!focused) { _armed = _down = false; return false; }
         if (input.RightTrigger < 0.35f) { _armed = true; if (_down && RightOn && !blocked) asked = true; _down = false; }
-        else if (input.RightTrigger > 0.6f && _armed && RightOn) { _down = true; _armed = false; }
+        else if (input.RightTrigger > 0.6f && _armed) { _down = RightOn; _armed = false; }   // (a pull counts where it began)
         return asked;
     }
 

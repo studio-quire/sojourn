@@ -320,7 +320,6 @@ public sealed partial class RegionScene
     }
 
     Dictionary<UUID, uint>? _byId;
-    long _byIdFrame = -1;
 
     /// <summary>Where an object or avatar is (region frame), by id: particle targets.</summary>
     public Vector3? FindPosition(UUID id)
@@ -333,20 +332,13 @@ public sealed partial class RegionScene
                     p = sp + Vector3.Transform(p, sr);
                 return p;
             }
-        if (_byIdFrame != _frame || _byId == null)
-        {
-            _byId ??= new Dictionary<UUID, uint>();
-            _byId.Clear();
-            foreach (var o in _objects.Values) _byId[o.Prim.ID] = o.LocalId;
-            _byIdFrame = _frame;
-        }
-        return _byId.TryGetValue(id, out uint lid) && TryWorldTransform(lid, out var pos, out _) ? pos : null;
+        return TryFindObject(id, out var pos, out _) ? pos : null;
     }
 
-    long _byIdBuiltAt = long.MinValue;
+    long _byIdBuiltAt = -1000;   // (long.MinValue: the time since overflowed, and the map was never built)
 
-    /// <summary>An object's position and rotation (region frame) by id: look-at targets, asked every frame, so the id
-    /// map is rebuilt only when an id isn't in it, at most once a second.</summary>
+    /// <summary>An object's position and rotation (region frame) by id: look-at and particle targets, asked every frame, so
+    /// the id map is rebuilt only when an id isn't in it, at most once a second.</summary>
     public bool TryFindObject(UUID id, out Vector3 pos, out Quaternion rot)
     {
         pos = default; rot = Quaternion.Identity;
@@ -358,7 +350,6 @@ public sealed partial class RegionScene
         _byId ??= new Dictionary<UUID, uint>();
         _byId.Clear();
         foreach (var x in _objects.Values) _byId[x.Prim.ID] = x.LocalId;
-        _byIdFrame = _frame;
         return _byId.TryGetValue(id, out lid) && TryWorldTransform(lid, out pos, out rot);
     }
 

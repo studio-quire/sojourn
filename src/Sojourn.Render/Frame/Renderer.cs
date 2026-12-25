@@ -536,6 +536,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _bindless.WriteShadowMap(i, ShadowMaps[i]!.View);
         }
         ShadowMapSize = width;
+        Array.Clear(_cascadeDrawn);   // nothing drawn in them yet to reuse (Renderer.Cascades.cs), whichever side changed
         _captureShadow?.Dispose();   // made again at the new size when a capture needs it
         _captureShadow = null;
         CaptureShadowVersion++;
@@ -714,8 +715,15 @@ public sealed unsafe partial class Renderer : IDisposable
         + dl.Instances.Count * sizeof(GpuInstance) + dl.Materials.Count * sizeof(GpuMaterial)
         + dl.Lights.Count * sizeof(GpuLight) + dl.Projectors.Count * sizeof(GpuProjector) + dl.TotalDraws * sizeof(DrawIndexedIndirect)
         + dl.Palettes.Count * sizeof(Matrix4x4) + 64 * 256
-        + dl.ParticleVertices.Count * sizeof(Particles.ParticleVertex) + (dl.ParticleQuads.Count > 0 ? dl.Alpha.Count * sizeof(DrawIndexedIndirect) + 256 : 0))
+        + dl.ParticleVertices.Count * sizeof(Particles.ParticleVertex)
+        // the blended faces' commands again: a face reaching across the water is in both pools, and nearest first (NearFirst)
+        + 2 * (dl.Alpha.Count * sizeof(DrawIndexedIndirect) + 256) + InterleaveArenaBytes(dl))
         + CaptureArenaBytes(dl) + FlexiArenaBytes(dl) + (ulong)(dl.ParcelLines.Count * sizeof(World.ParcelLineVertex) + 256);
+
+    /// <summary>The most <see cref="InterleaveAlpha"/> takes: the blended faces' commands in runs between the particles',
+    /// each run an allocation of its own, so rounded up to the arena's alignment.</summary>
+    static int InterleaveArenaBytes(DrawList dl) => dl.ParticleQuads.Count == 0 ? 0
+        : dl.Alpha.Count * sizeof(DrawIndexedIndirect) + Math.Min(dl.Alpha.Count, dl.ParticleQuads.Count + 1) * 256;
 
     /// <summary>Flexible prims' vertices this frame and one block of unit weights for all of them.</summary>
     static ulong FlexiArenaBytes(DrawList dl)
@@ -830,7 +838,7 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     /// <summary>The eyes' views and skies, each kind side by side (a multiview pass reads its eye's by gl_ViewIndex).</summary>
-    ViewData[] WriteViews(FrameArena arena, IReadOnlyList<Eye> eyes)
+    ViewData[] WriteViews(FrameArena arena, IReadOnlyList<Eye> eyes, FrameDraws draws)
     {
         var views = new GpuView[eyes.Count];
         var skies = new GpuSky[eyes.Count];
@@ -840,7 +848,9 @@ public sealed unsafe partial class Renderer : IDisposable
             if (LightTiles) rt.EnsureLightTiles();   // Renderer.Tiles.cs
             views[i] = MakeView(v, rt.Width, rt.Height, LightTiles ? rt : null);
             if (UsesLens(v, rt)) views[i].LensMask = (uint)rt.LensMaskSlot + 1;   // Renderer.Lens.cs
-            LayerView(ref views[i], rt);   // Renderer.Layers.cs
+            // only a frame that counts clears the records: the cap is off in one that doesn't, or its fullbright faces
+            // (never counted, but cut) would be dropped by an earlier frame's
+            if (draws.AlphaNear is { Count: > 0 }) LayerView(ref views[i], rt);   // Renderer.Layers.cs
             skies[i] = v.Sky;
         }
         ulong baseAddr = arena.Device.Address;
@@ -887,7 +897,7 @@ public sealed unsafe partial class Renderer : IDisposable
         BeginExposureFrame();
         ResolveAlpha();   // Renderer.Layers.cs
         arena.Reset();
-        arena.Reserve(ArenaBytes(dl, eyes.Count + (preview != null ? 1 : 0)) + extraArenaBytes + (mirrors != null ? MirrorArenaBytes(dl, mirrors.Count) : 0) + (previewMirror != null ? MirrorArenaBytes(dl, 1) : 0) + LensArenaBytes(eyes) + LayerArenaBytes(dl) + PersistentBytes + BeaconArenaBytes(dl));
+        arena.Reserve(ArenaBytes(dl, eyes.Count + (preview != null ? 1 : 0)) + extraArenaBytes + (mirrors != null ? MirrorArenaBytes(dl, mirrors.Count) : 0) + (previewMirror != null ? MirrorArenaBytes(dl, 1) : 0) + LensArenaBytes(eyes) + PersistentBytes + BeaconArenaBytes(dl));
         var v0 = eyes[0].View;
         var draws = Upload(arena, dl, v0.HasWater ? (v0.WaterHeight, v0.Sky.camera_under_water != 0) : null);
         UploadFlexi(arena, dl, arena.Device.Address);   // (the main list's alone: skinned once a frame, below)
@@ -895,7 +905,7 @@ public sealed unsafe partial class Renderer : IDisposable
         UploadBeacons(arena, dl, draws);   // Renderer.Beacons.cs
         prepareViews?.Invoke(arena);   // probe captures' data, and the view's probe list (into v.Sky)
         PlanCascades(eyes, previewMirror != null ? [.. mirrors ?? [], previewMirror] : mirrors, preview?.View);   // Renderer.Cascades.cs
-        var vds = WriteViews(arena, eyes);
+        var vds = WriteViews(arena, eyes, draws);
         PrepareLensMasks(arena, eyes);   // Renderer.Lens.cs
         var mvds = mirrors != null ? WriteMirrorViews(arena, dl, mirrors) : null;   // Renderer.Mirror.cs
         var pvd = preview != null ? WriteView(arena, preview.View, preview.Targets.Width, preview.Targets.Height) : default;
@@ -1402,20 +1412,21 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         var steps = new List<AlphaStep>();
         int i = 0, q = 0;
+        // (at least one taken each time round: a depth that's NaN, from an object at a NaN place, passes no comparison. A run
+        // of faces ends only where a quad goes next, so the two alternate whatever the depths: InterleaveArenaBytes counts on it)
         while (i < alpha.Count || q < quads.Count)
         {
             if (q < quads.Count && (i >= alpha.Count || quads[q].Depth >= alpha[i].Depth))
             {
                 int q0 = q;
                 float limit = i < alpha.Count ? alpha[i].Depth : float.NegativeInfinity;
-                while (q < quads.Count && quads[q].Depth >= limit) q++;
+                do q++; while (q < quads.Count && quads[q].Depth >= limit);
                 steps.Add(new AlphaStep(null, q0, q - q0));
             }
             else
             {
                 int i0 = i;
-                float limit = q < quads.Count ? quads[q].Depth : float.NegativeInfinity;
-                while (i < alpha.Count && alpha[i].Depth > limit) i++;
+                do i++; while (i < alpha.Count && !(q < quads.Count && quads[q].Depth >= alpha[i].Depth));
                 steps.Add(new AlphaStep(BuildBatches(arena, alpha.GetRange(i0, i - i0), sort: false, keepOrder: true, paths: dl), 0, 0));
             }
         }
@@ -1544,6 +1555,14 @@ public sealed unsafe partial class Renderer : IDisposable
             ImageExtent = new Extent3D(rt.Width, rt.Height, 1),
         };
         api.CmdCopyImageToBuffer(cmd, rt.Output.Handle, ImageLayout.TransferSrcOptimal, rb.Handle, 1, in copy);
+        CopiesToHost(cmd);
+        Profiler.Mark("readback");
+    }
+
+    /// <summary>What was copied into mapped buffers made readable by the CPU once the frame's fence signals (the fence
+    /// alone doesn't: Vulkan's host access needs a barrier of its own, coherent memory or not).</summary>
+    void CopiesToHost(CommandBuffer cmd)
+    {
         var hb = new MemoryBarrier2
         {
             SType = StructureType.MemoryBarrier2,
@@ -1551,8 +1570,7 @@ public sealed unsafe partial class Renderer : IDisposable
             DstStageMask = PipelineStageFlags2.HostBit, DstAccessMask = AccessFlags2.HostReadBit,
         };
         var di = new DependencyInfo { SType = StructureType.DependencyInfo, MemoryBarrierCount = 1, PMemoryBarriers = &hb };
-        api.CmdPipelineBarrier2(cmd, in di);
-        Profiler.Mark("readback");
+        _vk.Api.CmdPipelineBarrier2(cmd, in di);
     }
 
     /// <summary>LLPipeline::generateSMAABuffers + applySMAA: colour edge detection on the gamma-encoded image,

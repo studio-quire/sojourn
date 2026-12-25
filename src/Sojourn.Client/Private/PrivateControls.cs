@@ -263,7 +263,7 @@ public sealed class PrivateControls
     // --- the headset: the token on the left forearm --------------------------------------------------------------------
 
     Vector3? _wrist;   // in the room
-    bool _lit, _down, _armed = true;
+    bool _lit, _armed = true;
 
     /// <summary>This frame the right ray is on the token (the panel and the world don't get it).</summary>
     public bool RightOn => _lit;
@@ -275,15 +275,16 @@ public sealed class PrivateControls
         _lit = false;
         // past the mic, HUD, stand and notice tokens, toward the elbow
         _wrist = _s.Private.On && !blocked && focused && pilot.Watch(input, along: 0.195f) is { } t ? pilot.RegionToRoom(t) : null;
-        if (input.RightTrigger < 0.35f) { _armed = true; _down = false; }
+        // (a pull counts only where it began: one held for something else, its ray passing over this, doesn't)
+        bool pulled = _armed && focused && input.RightTrigger > 0.6f;
+        if (input.RightTrigger < 0.35f) _armed = true;
+        if (pulled || !focused) _armed = false;
         if (_wrist is not { } tk || input.RightAim is not { } q || input.RightAimPos is not { } from) return;
         var dir = Vector3.Transform(-Vector3.UnitZ, q);
         float along = Vector3.Dot(tk - from, dir);
         _lit = along > 0 && Vector3.Distance(from + dir * along, tk) < 0.025f;
-        if (_lit && _armed && !_down && input.RightTrigger > 0.6f)
+        if (_lit && pulled)
         {
-            _down = true;
-            _armed = false;
             _s.Private.Set(false, "wrist");
         }
     }

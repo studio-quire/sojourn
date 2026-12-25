@@ -244,7 +244,7 @@ private:
         p->h_ = h;
         p->scale_ = s;
         p->vis_w_ = p->vis_h_ = 0;
-        p->frame_.assign((size_t)w * h * 4, 0);
+        p->frame_.assign((size_t)w * h * 4 + 4096, 0);   // (and room for converters that write a row in whole vectors)
         return 1;
     }
     static void Cleanup(void*) {}

@@ -19,7 +19,17 @@ public sealed partial class WalkMode
     // A key is held from this far off its height (whole metres, and an older recording's within 2 m) till letting go would
     // leave it level, FlyLead on at the speed it's rising or sinking. Until either's been seen to work, from further off:
     // a vehicle that drives on the ground may change gear by them
-    const float FlyFrom = 1.2f, FlyFromUnseen = 3f, FlyTo = 0.3f, FlyLead = 0.35f;
+    // a vehicle that drives on the ground may change gear by them. FlyLead's a first guess: how long each goes on once let
+    // go of is learned (LiftCoast; her carpet about 0.8 s, 8 m past the height wanted at 10 m/s)
+    const float FlyFrom = 1.2f, FlyFromUnseen = 3f, FlyTo = 0.3f, FlyLead = 0.35f, FlyLeadMost = 1.5f;
+    // Steered on something that slides (thrust the way it faces, the way it goes following a second or two later): aimed this
+    // many seconds on rather than one, and by the way it faces and half of how far the way it goes is off that; and slower
+    // the further off the track, to half. As the ground's steering had it her carpet swung 14 m either side nine times in
+    // ten; in a model of one sliding so, this halved it or better whatever the slide and the turn
+    const float FlyReach = 2f, FlyReachLeast = 8f, FlySlip = 0.5f, FlySlowFrom = 4f, FlySlowOver = 16f;
+    // Under something, the track over it: backed out this far, twice at most, and on over it
+    const float FlyBackOut = 15f;
+    const long FlyBackOutFor = 9000;
     const float FlyAhead = 0.6f;                        // the height wanted is the track's this many seconds on
     const long FlyNoMoveFor = 4000, FlyRest = 5000;     // held this long with no half metre of it: it isn't working
     // Where the track climbs or drops steeply it's flown at the highest it is from FlyBack behind to FlyOn ahead, wherever
@@ -52,6 +62,8 @@ public sealed partial class WalkMode
         public bool End;                                // at the track's end
         public bool Rough;                              // the track's heights are rough: flown a little over them
         public bool Rose;                               // Page Up has raised it on this drive
+        public (long At, float Z, float V)? LetGo;      // a key let go at speed: how far it goes on, for LiftCoast
+        public int BackedOut;                           // times backed out from under something
         public string State = "";                       // for the log
     }
 
@@ -128,6 +140,28 @@ public sealed partial class WalkMode
         return top - on > FlySteep ? top : on;
     }
 
+    /// <summary>How long it goes on rising or sinking once the key's let go, as metres gone on over the speed it had, learned
+    /// a third at a time.</summary>
+    static void Coasted(SeatLearned l, Flight f, Body b, long now)
+    {
+        if (f.LetGo is not { } go) return;
+        bool done = b.Vel.Z * go.V <= 0 || MathF.Abs(b.Vel.Z) < 0.4f;
+        if (!done && now - go.At < 2500) return;
+        f.LetGo = null;
+        if (!done || now - go.At < 150) return;
+        float coast = Math.Clamp((b.Pos.Z - go.Z) / go.V, 0.1f, FlyLeadMost);
+        l.LiftCoast = l.LiftCoast is { } was ? was + (coast - was) / 3 : coast;
+    }
+
+    /// <summary>For steering in flight: how far round the way it's going is from the way it's driven, FlySlip of it (0 slow or
+    /// going backward).</summary>
+    static float FlySliding(Vector2 going, float drive)
+    {
+        if (going.Length() < 2) return 0;
+        float slip = Wrap(MathF.Atan2(going.Y, going.X) - drive);
+        return MathF.Abs(slip) > MathF.PI / 2 ? 0 : slip * FlySlip;
+    }
+
     /// <summary>A route's drive being flown: the road under it isn't what she's on (RoadWarnings).</summary>
     public bool RouteFlying => _convoy?.Route?.Fly != null;
 
@@ -145,13 +179,22 @@ public sealed partial class WalkMode
         if (f.DownStopped is { } at && (gap > -FlyFrom || MathF.Abs(r.Along - at) > 10)) f.DownStopped = null;
         if (atEnd && !f.End) (f.End, f.DownStopped) = (true, null);   // (its last chance to come down)
         bool noUp = now < f.NoUpUntil, noDown = f.DownStopped != null;
+        if (r.BackFar > 0)
+        {
+            // (backing out from under something: neither key, then up from there)
+            (c.Lift, f.PushAt, f.Hold, target, waiting) = (0, 0, true, 0, true);
+            f.State = $", flown, {z:0.0} m up, backing out from under something";
+            return true;
+        }
+        Coasted(l, f, b, now);
 
         // the keys: hers alone while she holds one of the two
-        float left = gap - b.Vel.Z * FlyLead, from = l.Rises || l.Sinks ? FlyFrom : FlyFromUnseen;
+        float left = gap - b.Vel.Z * (l.LiftCoast ?? FlyLead), from = l.Rises || l.Sinks ? FlyFrom : FlyFromUnseen;
         int lift = _k[(int)K.Up] || _k[(int)K.Down] ? 0
             : c.Lift > 0 && left > FlyTo || gap > from && left > FlyTo ? 1
             : c.Lift < 0 && left < -FlyTo || gap < -from && left < -FlyTo ? -1 : 0;
         if (lift > 0 && noUp || lift < 0 && noDown) lift = 0;
+        if (lift == 0 && c.Lift != 0 && MathF.Abs(b.Vel.Z) >= 2 && b.Vel.Z * c.Lift > 0 && now - c.CrossedAt > 2000) f.LetGo = (now, z, b.Vel.Z);
         c.Lift = lift;
         if (lift == 0) f.PushAt = 0;
         else if (f.PushAt == 0 || f.PushDir != lift || now - c.CrossedAt < 2000) (f.PushAt, f.PushZ, f.PushDir) = (now, z, lift);
@@ -171,6 +214,14 @@ public sealed partial class WalkMode
             ConvoyLog($"route: {(lift > 0 ? "Page Up" : "Page Down")} held {(now - f.PushAt) / 1000.0:0.0} s with its height as it was, {z:0.0} m up, the track {track:0}, {r.Along:0} m along");
             c.Lift = 0;
             f.PushAt = 0;
+            if (lift > 0 && off > FlyNear && l.Rises && f.BackedOut < 2 && r.Along > 3)
+            {
+                f.BackedOut++;
+                (r.BackFar, r.BackFrom, r.BackOffSince, r.StuckAt, r.BackOffs) = (FlyBackOut, Global(b), now, r.Along, 1);
+                Line("Something's over us here: backing out, to come over it.");
+                (target, waiting) = (0, true);
+                return true;
+            }
             if (lift > 0 && off > FlyNear)
                 return f.Rose ? FlyEnds(b, $"{seat} isn't going up any further, and the track is still {far} above you. Something may be over it. I've let go of the keys")
                     : l.Rises ? FlyEnds(b, $"Page Up raised {seat} before, but it isn't now, and the track is {far} above you, so I've let go of the keys", " It may be caught on something: if your own Page Up doesn't lift it either, stand up and rez it again.")
@@ -199,8 +250,9 @@ public sealed partial class WalkMode
             Line($"Going {(gap > 0 ? "up" : "down")} to the track first, {Bearings.Metres(d)} {(gap > 0 ? "above" : "below")} you.");
         }
         if (f.Hold || atEnd) (target, waiting) = (0, true);
-        else if (d > FlyHoldTo && !cant) target = MathF.Max(MathF.Min(target, RouteFloor), target * (1 - (d - FlyHoldTo) / (FlyHoldFrom - FlyHoldTo + 1)));
-        f.State = $", flown, {z:0.0} m up, the track {track:0}{(f.Hold ? off > 0 ? ", up to it first" : ", down to it first" : "")}{(c.Lift > 0 ? ", Page Up" : c.Lift < 0 ? ", Page Down" : "")}";
+        else target *= Math.Clamp(1 - (r.Off - FlySlowFrom) / FlySlowOver, 0.5f, 1f);
+        if (!f.Hold && !atEnd && d > FlyHoldTo && !cant) target = MathF.Max(MathF.Min(target, RouteFloor), target * (1 - (d - FlyHoldTo) / (FlyHoldFrom - FlyHoldTo + 1)));
+        f.State = $", flown, {z:0.0} m up, the track {track:0}{(f.Hold ? off > 0 ? ", up to it first" : ", down to it first" : "")}{(c.Lift > 0 ? ", Page Up" : c.Lift < 0 ? ", Page Down" : "")}, rising {b.Vel.Z:0.0}, coast {(l.LiftCoast is { } k ? $"{k:0.00} s" : "not known")}, facing {Bearings.ToSl(Compass(b.Yaw)):0}, going {MathF.Atan2(b.Vel.Y, b.Vel.X) * 180 / MathF.PI:0}";
         if (atEnd && (cant || d < from && c.Lift == 0) && MathF.Abs(b.Vel.Z) < 1) { RouteFinish(r, b, now); return false; }
         return true;
     }

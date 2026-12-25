@@ -85,6 +85,7 @@ public sealed partial class WalkMode
         public float Kick = BlindDecel * ConvoyPressFor / 1000f;   // m/s a Down press takes off, as seen after each
         public int Kicks;                             // presses seen
         public bool Rises, Sinks;                     // Page Up seen to raise it, Page Down to lower it (WalkMode.Flight.cs)
+        public float? LiftCoast;   // Page Up or Down let go: it goes on for its speed times this (WalkMode.Flight.cs)
     }
 
     SeatLearned? _seatLearned;
@@ -497,6 +498,7 @@ public sealed partial class WalkMode
         bool approach = false, waiting = false;
         var route = c.Route;
         var road = c.Road;
+        if (route?.Fly != null) reach = MathF.Max(FlyReachLeast, ground * FlyReach);
         if (route != null)
         {
             if (!RouteAim(c, route, b, now, me, ground, reach, out aim, out target, out approach, out bool routeAir, out waiting)) return;
@@ -523,7 +525,7 @@ public sealed partial class WalkMode
             l.Offset = Math.Clamp(l.Offset + 0.3f * Wrap(MathF.Atan2(b.Vel.Y, b.Vel.X) - b.Yaw - l.Offset), -ConvoyMaxOffset, ConvoyMaxOffset);
             if (++l.OffsetSeen == 10) ConvoyLog($"the way it goes forward learned: {l.Offset * 180 / MathF.PI:0} degrees from the way the seat faces");
         }
-        float err = Wrap(MathF.Atan2(aim.Y - me.Y, aim.X - me.X) - b.Yaw - l.Offset);   // positive is to the left
+        float err = Wrap(MathF.Atan2(aim.Y - me.Y, aim.X - me.X) - b.Yaw - l.Offset - (route?.Fly != null ? FlySliding(moved ?? said, b.Yaw + l.Offset) : 0));   // positive is to the left
         // how fast it goes the way it's driven, backward below 0 (speed alone read her scooter's backing as closing on him),
         // by the region's word and by its moves. One word can be far off what the seat does: on her ride of one day the
         // words 2 s apart went 6.8, 9.8, 12.3, 0.4, 7.7 m/s, and four said backward, while it went 4-6 m every 2 s (most

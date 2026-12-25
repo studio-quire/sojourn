@@ -239,8 +239,7 @@ public sealed partial class FrameRenderer : IDisposable
     LayerMirror? _layerMirror;
     LayerCut? _layerCut;
     readonly DrawList[] _drawLists;
-    readonly ConcurrentQueue<RegionSource> _addRegions = new();
-    readonly ConcurrentQueue<ulong> _removeRegions = new();
+    readonly ConcurrentQueue<(ulong Handle, RegionSource? Came)> _regionChanges = new();   // Came null: it went
     readonly ConcurrentDictionary<ulong, RegionSource> _sources = new();
     int _slot;
     float _centerAspect = 1;
@@ -381,8 +380,8 @@ public sealed partial class FrameRenderer : IDisposable
         }
     }
 
-    public void AddRegion(RegionSource source) { _sources[source.Handle] = source; _addRegions.Enqueue(source); }
-    public void RemoveRegion(ulong handle) { _sources.TryRemove(handle, out _); _removeRegions.Enqueue(handle); }
+    public void AddRegion(RegionSource source) { _sources[source.Handle] = source; _regionChanges.Enqueue((source.Handle, source)); }
+    public void RemoveRegion(ulong handle) { _sources.TryRemove(handle, out _); _regionChanges.Enqueue((handle, null)); }
     public bool HasRegion(ulong handle) => _sources.ContainsKey(handle);
 
     /// <summary>Region changes and finished uploads, without drawing (e.g. while minimised).</summary>
@@ -402,19 +401,29 @@ public sealed partial class FrameRenderer : IDisposable
         }
         _world.BeginFrame();
         Periodic();
-        // what BeginFrame staged (uploads, a shrunk texture's copy) goes to the GPU now: EndFrame counts this as a frame
-        // and frees what was retired three frames ago, so a copy left waiting for the next drawn frame could name an
-        // image already destroyed (lavapipe crashed on it, 2026-10-31; between the out-of-sight renderer's pictures
-        // only ticks run, for minutes)
-        if (_gpu.Uploader.HasPending) _gpu.Uploader.FlushNow();
+        GovernMemory();   // (else its last word stood until the next drawn frame, minutes or hours on)
+        NothingDrawn();
         _world.EndFrame();
+    }
+
+    /// <summary>A frame that submits nothing (a tick; one its target had no image for) is about to end. EndFrame counts it
+    /// all the same and frees what was retired three frames ago, so the frames drawn before it are waited for (nothing
+    /// else would), and what BeginFrame staged (uploads, a shrunk texture's copy) goes to the GPU now: a copy left waiting
+    /// for the next drawn frame could name an image already destroyed (lavapipe crashed on it, 2026-10-31: between the
+    /// out-of-sight renderer's pictures only ticks run, for minutes).</summary>
+    void NothingDrawn()
+    {
+        foreach (var f in _gpu.Frames) f.Wait();
+        if (_gpu.Uploader.HasPending) _gpu.Uploader.FlushNow();
     }
 
     void ApplyRegionChanges()
     {
-        // removes first: a region dropped and re-joined between two frames must end up present
-        while (_removeRegions.TryDequeue(out var h)) { _world.RemoveRegion(h); _probes?.RemoveRegion(h); }
-        while (_addRegions.TryDequeue(out var r)) _world.AddRegion(r);
+        // in the order they came: one dropped and joined again between two frames ends up present, one joined and dropped
+        // (minutes can pass between frames: the headset off, the window minimised) gone
+        while (_regionChanges.TryDequeue(out var c))
+            if (c.Came is { } source) _world.AddRegion(source);
+            else { _world.RemoveRegion(c.Handle); _probes?.RemoveRegion(c.Handle); }
     }
 
     void Periodic()
@@ -452,12 +461,12 @@ public sealed partial class FrameRenderer : IDisposable
             _lastAssetLine = line;
             static string Gb(ulong b) => $"{b / (double)(1UL << 30):F1}";
             var alloc = _gpu.Vk.Allocator;
-            _opt.Log?.Invoke(Governor.TakeLine($"textures {Gb(t.ResidentBytes)}, geometry {Gb(_gpu.GeometryPool.Bytes)}, targets {Gb(_gpu.TargetBytes)}, " +
+            _opt.Log?.Invoke(Governor.TakeLine($"textures {Gb(t.ResidentBytes)}, geometry {_gpu.GeometryPool.Bytes / (double)(1UL << 30):F2} in {_gpu.GeometryPool.Arenas.Count(a => !a.Released)} ({_gpu.GeometryPool.UsedBytes >> 20} MB used), targets {Gb(_gpu.TargetBytes)}, " +
                 $"probes {Gb(_probes?.Bytes ?? 0)}, ours in all {Gb(alloc.TotalUsed)} of {Gb(alloc.TotalAllocated)} allocated"));
         }
     }
 
-    /// <summary>Feed the load governor a frame: its render-thread CPU, and four times a second video memory.</summary>
+    /// <summary>Feed the load governor a frame: its render-thread CPU, and video memory.</summary>
     void Govern(FrameRequest req, double cpuMs)
     {
         var g = Governor;
@@ -474,6 +483,12 @@ public sealed partial class FrameRenderer : IDisposable
         g.Frame(cpuMs, period, req.DrawDistance);
         var lim = _world.Avatars.Limits;
         (lim.CapturesPerFrame, lim.RefreshScale, lim.ImpostorBeyond) = (g.ImpostorCaptures, g.ImpostorRefresh, g.ImpostorBeyond);
+        GovernMemory();
+    }
+
+    /// <summary>Four times a second, drawn frames or ticks: video memory now, to the load governor.</summary>
+    void GovernMemory()
+    {
         long now = Stopwatch.GetTimestamp();
         if (Stopwatch.GetElapsedTime(_memAt, now).TotalMilliseconds < 250) return;
         _memAt = now;
@@ -491,8 +506,7 @@ public sealed partial class FrameRenderer : IDisposable
             ulong held = used - Math.Min(used, TextureBytes) + _opt.IntegratedTextures + (1UL << 30);
             budget = budget == 0 ? held : Math.Min(budget, held);
         }
-        var alloc = _gpu.Vk.Allocator;
-        g.Memory(used, budget, _gpu.Vk.DeviceLocalHeapBytes, alloc.TotalAllocated > alloc.TotalUsed ? alloc.TotalAllocated - alloc.TotalUsed : 0);
+        Governor.Memory(used, budget, _gpu.Vk.DeviceLocalHeapBytes, _gpu.Vk.Allocator.DeviceLocalSlack);
     }
 
     /// <summary>Render and present one frame. Returns CPU timings; GPU pass times are in <see cref="Profiler"/>.</summary>
@@ -640,6 +654,9 @@ public sealed partial class FrameRenderer : IDisposable
             if (!split && !target.Acquire(slot, out ready, out done))
             {
                 foreach (var c in captures) _probes!.Defer(c, false);
+                hud?.ShotColor?.Dispose();
+                hud?.ShotDepth?.Dispose();
+                NothingDrawn();
                 return new FrameStats(waitMs, sceneMs, avatarMs, probeMs, 0, Stopwatch.GetElapsedTime(t0).TotalMilliseconds, dl.Instances.Count, dl.TotalDraws, pending, 0, false);
             }
 
@@ -666,7 +683,7 @@ public sealed partial class FrameRenderer : IDisposable
                     RecordCaptures(c, captures);
                     if (slice != null) RecordSlice(c, slice, sliceTo);
                 },
-                extraArenaBytes: CaptureArenaBytes(arenaCaptures, arenaLists) + (mainList?.Bytes ?? 0) * (ulong)(eyes.Length + moreViews.Length) + (hud?.Bytes ?? 0) + 128 * (ulong)eyes.Length,
+                extraArenaBytes: CaptureArenaBytes(arenaCaptures, arenaLists) + (mainList?.Bytes ?? 0) * (ulong)(eyes.Length + moreViews.Length) + (hud?.Bytes ?? 0) + 256 * (ulong)eyes.Length,
                 present: (cmd, eye, img) =>
                 {
                     // the assistant's snapshots see the world without the overlay; screenshots show the screen
@@ -750,7 +767,7 @@ public sealed partial class FrameRenderer : IDisposable
     FrameStats Clear(FrameResources fr, int slot, IFrameTarget target, double waitMs, long t0)
     {
         WorldReleased?.Invoke();
-        if (!target.Acquire(slot, out var ready, out var done)) return new FrameStats(waitMs, 0, 0, 0, 0, 0, 0, 0, 0, 0, false);
+        if (!target.Acquire(slot, out var ready, out var done)) { NothingDrawn(); return new FrameStats(waitMs, 0, 0, 0, 0, 0, 0, 0, 0, 0, false); }
         fr.BeginCommands();
         var rt = _gpu.Targets(64, 64);
         rt.Output.Transition(fr.Cmd, ImageLayout.TransferDstOptimal);
@@ -1549,7 +1566,16 @@ public sealed partial class FrameRenderer : IDisposable
 
     public void Dispose()
     {
-        WaitIdle();
+        CancelStills("the renderer is closing");
+        try { WaitIdle(); }
+        catch (VulkanException e) when (e.Result == Result.ErrorDeviceLost)
+        {
+            // a lost device: what's on it is left to the process's end, but the threads and loading loops stop (they had run
+            // on beside the next renderer's, holding everything the old one had loaded)
+            _workers?.Dispose();
+            _world.StopWork();
+            throw;
+        }
         _probes?.Dispose();
         _overlay.Dispose();
         _layerMirror?.Dispose();
@@ -1558,6 +1584,7 @@ public sealed partial class FrameRenderer : IDisposable
         DisposeVideo();
         DisposeSeen();
         DisposePreview();
+        _stillFrame?.Dispose();
         _workers?.Dispose();
         _world.Dispose();
         _gpu.Dispose();

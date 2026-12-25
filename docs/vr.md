@@ -771,7 +771,7 @@ most 72 degrees off the body, under any animation that moves the head at priorit
 ## Testing without a headset
 
 - **Meta XR Simulator** (an OpenXR runtime with a simulated Quest 3, in a window), unpacked in `local/xrsim/v207.1`
-  (873 MB, not installed; it doesn't touch the registry). `tools/client.py vr-sim` points `XR_RUNTIME_JSON` at it for
+  (873 MB, not installed). `tools/client.py vr-sim` points `XR_RUNTIME_JSON` at it for
   that process only. The programs the simulator starts beside the client stay when it ends, and its
   `synth_env_server.exe` grows (32 GB committed after an hour, 2026-12-21, which had the whole PC paging), so `tools/xrsim.py`, which every tool gets the simulator from, leaves a watch that ends them 10 s after
   the last client using it is gone, however its run ended; `python tools/xrsim.py close` does it at once, unless one is
@@ -783,6 +783,17 @@ most 72 degrees off the body, under any animation that moves the head at priorit
   `https://www.facebook.com/horizon_devcenter_download?app_id=28549923061320041&sdk_version=207` redirects to the MSI
   (the app id is in the Unity package `com.meta.xr.simulator` on npm.developer.oculus.com), then
   `msiexec /a <msi> /qn TARGETDIR=<dir>` extracts it without installing.
+- **The simulator's updater is a stand-in that does nothing** (the user agreed, 2026-12-24; Claude Opus 5.6). The
+  companion looks for an update each time it starts, puts a "Software Update" window on the person's screen, and can
+  fetch the new installer and open that too: on 2026-12-24 it did so three times and one installer went through, for the
+  whole PC (uninstalled). Its setting doesn't hold (`CheckForUpdates` under
+  `HKCU\Software\Meta\metaxrsimulator\WinSparkle` is set back at each start). So in our own copy `WinSparkle.dll`, which
+  does the looking, is `tools/winsparkle_standin.c` built, with every function of the real one, each doing nothing;
+  `xrsim.runtime()` starts no copy without it. After unpacking the simulator afresh: `python tools/xrsim.py quiet`, which
+  keeps the real one beside it as `WinSparkle.original.dll` (renamed back, all is as it was). A newer version may use
+  functions this one lacks, and then its companion won't start: compare the two files' exports. Watched for 2.5 minutes
+  the first time: no window, installer or download, and the simulator's own `LastCheckTime` there stayed as it was, which
+  is the quick way to tell.
 - **Main-grid-like lag**: the local grid answers at once; `SOJOURN_SELF_LAG_MS=150 SOJOURN_SELF_UPDATE_MS=90
   SOJOURN_SELF_NOISE_MM=10` make the own avatar's position arrive like the main grid's (a round trip late, in steps, a
   little off each time). The steps are made where the avatar is by then (OpenSim's last update carried on by its

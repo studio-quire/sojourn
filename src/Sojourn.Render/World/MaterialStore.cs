@@ -33,7 +33,6 @@ public sealed class MaterialStore
     /// left Eden Valley's PBR terrain grey for its first half minute (2026-10-28).</summary>
     public static TimeSpan RetryAfter { get; set; } = TimeSpan.FromSeconds(30);
     const long FirstRetryMs = 2000;
-    const int EmptyAnswersBeforeNone = 6;   // 2+4+8+16+30 s of asking
     /// <summary>Failures after which a material waiting for its next try no longer counts as loading (it's still
     /// tried again whenever a face using it is resolved after its wait).</summary>
     const int WaitingFailures = 8;
@@ -175,14 +174,15 @@ public sealed class MaterialStore
     {
         foreach (var m in reply.Materials) { _legacy[m.ID] = m; _failures.TryRemove(m.ID, out _); }
         // an answer's missing ids are none (as the viewer takes them); no answer (no capability yet, a region without
-        // its simulator, a network error) is asked again, a few times, before they count as none. Taken as none at
-        // once, an id lost in one region stayed none in every region for the session (the grid de-duplicates
+        // its simulator, a network error) says nothing about them: asked again after a wait, as the GLTF ones are. Taken
+        // as none at once, or (until 2026-12-24) after six of those, about 90 s of a neighbour not answering or of an
+        // outage, an id lost in one region stayed none in every region for the session (the grid de-duplicates
         // materials, so a plain "alpha mode: none" is likely one id in many places): suspected for House of Legends'
         // blended ground over its mist (2026-10-28).
         foreach (var id in ids)
         {
             if (_legacy.ContainsKey(id)) continue;
-            if (!reply.Answered && _failures.GetValueOrDefault(id) < EmptyAnswersBeforeNone) Failed(id);
+            if (!reply.Answered) Failed(id);
             else _legacy.TryAdd(id, null);
         }
         Interlocked.Increment(ref _version);

@@ -85,13 +85,12 @@ sealed class Updates
             catch (Exception) { continue; }
             try
             {
-                var psi = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true };
-                psi.ArgumentList.Add("/c");
-                psi.ArgumentList.Add("rmdir");
-                psi.ArgumentList.Add("/s");
-                psi.ArgumentList.Add("/q");
-                psi.ArgumentList.Add(gone);
-                Process.Start(psi);
+                // run from the data folder: Velopack starts this hook in current\, and a program still deleting there would
+                // keep that folder from being removed. The path always quoted: cmd would take an & in it as a command's end
+                Process.Start(new ProcessStartInfo("cmd.exe", $"/d /c rmdir /s /q \"{gone}\"")
+                {
+                    UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root,
+                });
             }
             catch (Exception) { }
         }

@@ -60,6 +60,8 @@ public sealed class RegionFeed : IDisposable
     {
         _renderer.RemoveRegion(handle);
         Sojourn.Render.Particles.ParticleSystemTracker.Shared.ForgetRegion(handle);
+        Sojourn.Render.World.RenderMaterialTracker.Shared.ForgetRegion(handle);
+        Sojourn.Render.World.ReflectionProbeTracker.Shared.ForgetRegion(handle);
     }
 
     /// <summary>Regions kept for the view that it has left (each frame, before the view's region is used).</summary>

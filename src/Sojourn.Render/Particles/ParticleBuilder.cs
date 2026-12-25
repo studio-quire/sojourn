@@ -24,7 +24,8 @@ public struct ParticleVertex
 /// plain quad facing the camera (not a ribbon or turned to its velocity), which a mirror turns to face its own.</summary>
 public readonly record struct ParticleQuad(float Depth, byte BlendSrc, byte BlendDst, bool Glow, bool Facing = false)
 {
-    public int BlendKey => BlendSrc << 4 | BlendDst;
+    /// <summary>The pair as one number, unknown factors (any byte can be sent) as the usual alpha blend's.</summary>
+    public int BlendKey => (BlendSrc > 9 ? 7 : BlendSrc) << 4 | (BlendDst > 9 ? 9 : BlendDst);
 }
 
 /// <summary>
@@ -252,6 +253,7 @@ public sealed class ParticleBuilder
             var p = parts[i];
             var d = p.Pos - cam;
             float d2 = d.LengthSquared();
+            if (!float.IsFinite(d2)) continue;   // a NaN depth would never be passed when merged with the blended faces
             float area = p.Scale.X * p.Scale.Y * (d2 > 1f ? 1f / d2 : 1f);
             if (area > maxArea) continue;
             if (d2 > 25f && area < 0.005f * 0.005f) continue;   // NEAR_PART_DIST_SQ / MIN_PART_AREA

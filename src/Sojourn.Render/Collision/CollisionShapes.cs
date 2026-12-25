@@ -378,6 +378,9 @@ public sealed class CollisionShapes
     /// <summary>A sculpt from its map, at the reduction the viewer holds it at (VolumeBuilder.SculptDiscardLevel).</summary>
     static void DecodeSculpt(CollisionShape shape, Primitive prim, byte[] j2c)
     {
+        // (here, before both decoders: OpenJpeg.Decode refuses one too big itself, which would hand it to the other)
+        if (J2c.Header(j2c, out int fw, out int fh, out int fc, out _) && J2c.TooBig(fw, fh, fc, 0))
+            throw new InvalidDataException($"a sculpt map claims {fw}x{fh} with {fc} components");
         byte[][] comps;
         int w, h;
         bool pooled = false;

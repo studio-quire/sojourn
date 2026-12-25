@@ -229,6 +229,21 @@ def main(dll):
         steps = [x["name"] for s in ao("set", name="Test").get("states") or [] if s["state"] == "Standing" for x in s["steps"]]
         check("Standing keeps its other stand (the animation itself kept)", "AO Stand B" not in steps and "AO Stand A" in steps, steps)
         ao("add", set="Test", state="Standing", item_id=items["AO Stand B"])
+        # one kept in the state's folder itself, not linked: to the Trash, not gone for good
+        def children(parent, start):
+            return [f for f, c in (api(PORT, "LLInventory", "getDirectDescendants", folder_id=parent).get("categories") or {}).items()
+                    if c["name"].split(":")[0] == start]
+        standing = next(st for t in children(fs_ao, "Test") for st in children(t, "Standing"))   # (a set can have an empty namesake)
+        name = f"AO Loose {int(time.time())}"   # (its own each run: one left in the folder would be taken for it)
+        loose = api(PORT, "TesselAgent", "upload", timeout=120, path=str(anim(name, ANIMS["AO Stand A"])), name=name,
+                    folder_id=lib, type="animation").get("item_id")
+        # (OpenSim puts an upload where it likes)
+        api(PORT, "TesselInventory", "move", id=loose, folder_id=standing)
+        wait(lambda: any(x["name"] == name for s in ao("set", name="Test").get("states") or [] for x in s["steps"]), 20)
+        r, _ = side.gated("remove", yes=True, pump="SojournAo", set="Test", state="Standing", step=name)
+        trash = api(PORT, "LLInventory", "getBasicFolderID", ft_name="trash")["id"]
+        binned = wait(lambda: in_folder(loose) == trash, 10)
+        check("an animation kept in the AO's own folder goes to the Trash when removed, and says so", binned and name in (r.get("removed") or []), r)
         r, _ = side.gated("removeSet", yes=False, pump="SojournAo", name="Test")
         check("a set's removal cancelled at the confirmation", "didn't confirm" in json.dumps(r) or "declined" in json.dumps(r) or "cancel" in json.dumps(r), r)
         check("the set is still there", any(s["name"] == "Test" for s in ao("status").get("sets") or []))
@@ -260,6 +275,18 @@ def main(dll):
         except Exception:
             proc.kill()
     print("all passed" if P.ok_all else "SOME FAILED")
+
+
+def in_folder(item):
+    """The folder the local grid itself has an item in."""
+    import grid
+    import sqlite3
+    c = sqlite3.connect(f"file:{grid.BIN / 'inventory.db'}?mode=ro", uri=True)
+    try:
+        r = c.execute("select parentFolderID from inventoryitems where inventoryID = ?", (item,)).fetchone()
+        return r and r[0]
+    finally:
+        c.close()
 
 
 def root_folder():

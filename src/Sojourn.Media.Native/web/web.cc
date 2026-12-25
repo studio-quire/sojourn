@@ -188,6 +188,7 @@ public:
         audio_channels_ = channels;
     }
     void OnAudioStreamPacket(CefRefPtr<CefBrowser>, const float** data, int frames, int64_t) override {
+        std::lock_guard<std::mutex> lk(audio_mu_);   // (its own thread: the section mustn't go while it writes)
         if (audio_) shm_.WriteAudioPlanar(data, frames, audio_channels_, audio_rate_);
     }
     void OnAudioStreamStopped(CefRefPtr<CefBrowser>) override {}
@@ -207,6 +208,8 @@ public:
         devtools_ = browser->GetHost()->AddDevToolsMessageObserver(this);
         browser->GetHost()->SetWindowlessFrameRate(fps_);
         browser->GetHost()->WasHidden(hidden_);
+        // closed (or everything quitting) before the browser was there to close: it goes now, not left running unseen
+        if (closing || g_quitting) CefPostTask(TID_UI, base::BindOnce(&CefBrowserHost::CloseBrowser, browser->GetHost(), true));
     }
     void OnBeforeClose(CefRefPtr<CefBrowser>) override;
 
@@ -400,7 +403,7 @@ private:
     CefRefPtr<CefBrowser> browser_;
     CefRefPtr<CefRegistration> devtools_;
     std::map<int, int> evals_;
-    std::mutex policy_mu_;
+    std::mutex policy_mu_, audio_mu_;
     std::vector<std::string> allow_;
     std::vector<uint8_t> view_, popup_;
     int view_w_ = 0, view_h_ = 0, popup_w_ = 0, popup_h_ = 0;
@@ -415,7 +418,10 @@ std::map<int, CefRefPtr<WebView>> g_views;   // UI thread only
 void WebView::OnBeforeClose(CefRefPtr<CefBrowser>) {
     devtools_ = nullptr;
     browser_ = nullptr;
-    shm_.Close();
+    {
+        std::lock_guard<std::mutex> lk(audio_mu_);
+        shm_.Close();
+    }
     sm::Json j = sm::Json::Object();
     j.Set("ev", "closed").Set("id", id_);
     Send(j);
@@ -490,7 +496,8 @@ void Handle(const std::string& line) {
     CefRefPtr<WebView> v = it->second;
     CefRefPtr<CefBrowser> b = v->browser();
     if (op == "close") {
-        if (b && !v->closing) { v->closing = true; b->GetHost()->CloseBrowser(true); }
+        if (b && !v->closing) b->GetHost()->CloseBrowser(true);
+        v->closing = true;   // (not there yet: OnAfterCreated closes it)
         return;
     }
     if (op == "allow") { v->SetAllow(Strings(c["allow"])); return; }

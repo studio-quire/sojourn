@@ -113,7 +113,8 @@ void main()
 
     vec3 wave_ibl = wavef * SKY.normScale;
     wave_ibl.z *= 2.0;
-    wave_ibl = transform_normal(vN, vT, vB, normalize(wave_ibl));
+    // a normal scale of 0 (allowed) leaves no direction to normalise: a flat mirror
+    wave_ibl = transform_normal(vN, vT, vB, dot(wave_ibl, wave_ibl) > 0.0 ? normalize(wave_ibl) : vec3(0, 0, 1));
 
     vec3 norm = transform_normal(vN, vT, vB, normalize(wavef));
 

@@ -63,7 +63,8 @@ public sealed partial class Avatars
     sealed class Body
     {
         public required UUID Id;
-        public long LastUsed;
+        public long LastUsed;                      // when it was last posed
+        public long Near;                          // when it was last within the draw distance, in view or not
         public required AvatarAnimator Anim;
         public required SkeletonPose Pose;
         public BodyShape? Shape;
@@ -88,6 +89,7 @@ public sealed partial class Avatars
         // its impostor (Avatars.Crowd.cs): the atlas tile, whether it holds a capture, when and from which direction and
         // distance it was taken, the box it covers (centre from the root, half axes), and whether it was one last frame
         public ImpostorTile Tile;
+        public int TileFor;                        // the size class asked for: a smaller tile is given when that one's run out
         public bool Captured, WasImpostor;
         public long CapturedAt;
         public Vector3 CapDir, BoxFromRoot, BoxX, BoxY, BoxZ;
@@ -375,10 +377,14 @@ public sealed partial class Avatars
         if (tick - _lastSweep > 10_000)
         {
             _lastSweep = tick;
-            foreach (var id in _bodies.Where(kv => tick - kv.Value.LastUsed > 60_000).Select(kv => kv.Key).ToList())
+            foreach (var (id, body) in _bodies.Where(kv => tick - kv.Value.LastUsed > 60_000).ToList())
             {
-                Release(_bodies[id]);
-                if (!_bodies[id].Tile.IsEmpty) _world.Gpu.Renderer.Atlas.Free(_bodies[id].Tile);
+                if (!body.Tile.IsEmpty) _world.Gpu.Renderer.Atlas.Free(body.Tile);
+                (body.Tile, body.Captured) = (default, false);
+                // one still near, only out of view, keeps its shape and that it was shown: let go, turning round after a
+                // minute built everyone behind at once, and made a cloud again of anyone with an attachment still missing
+                if (tick - body.Near <= 60_000) continue;
+                Release(body);
                 _bodies.Remove(id);
             }
         }

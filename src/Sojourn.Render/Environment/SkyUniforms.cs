@@ -187,7 +187,7 @@ public struct SkyUniforms
     public float StarBlendFactor;
     /// <summary>Stars "time" uniform: viewer uptime*0.5; here animation-clock seconds*0.5.</summary>
     public float StarTime;
-    /// <summary>Stars dome rotation about +Z in degrees (gFrameTimeSeconds*0.01), applied around the camera.</summary>
+    /// <summary>Stars dome rotation about +Z in degrees (gFrameTimeSeconds*0.01; ours from Unix time), applied around the camera.</summary>
     public float StarRotationDegrees;
     /// <summary>The sky's keyframe blend factor (getBlendFactor) used for the A/B texture blends.</summary>
     public float SkyBlendFactor;
@@ -275,7 +275,7 @@ public struct SkyUniforms
         u.CloudShadow = sky.CloudShadow;
         u.CloudVariance = sky.CloudVariance;
         u.Glow = sky.Glow;
-        u.MaxY = sky.MaxY;
+        u.MaxY = MathF.Max(sky.MaxY, 1e-3f);   // 0 is allowed, but the shaders scale the view ray by it and normalise that
         u.MoonBrightness = sky.MoonBrightness;
         u.MoistureLevel = sky.MoistureLevel;
         u.DropletRadius = sky.DropletRadius;
@@ -414,7 +414,7 @@ public struct SkyUniforms
         u.StarBlendFactor = PairBlend(bloom, bloomNext, sky.BlendFactor);
         double clock = animationSeconds ?? AnimationClock(snapshot.UnixSeconds);
         u.StarTime = (float)(clock * 0.5);
-        u.StarRotationDegrees = (float)(clock * 0.01 % 360.0);
+        u.StarRotationDegrees = (float)((animationSeconds ?? snapshot.UnixSeconds) * 0.01 % 360.0);   // (not the hour's clock: they'd jump back 36 degrees)
 
         // LLPipeline::tonemap / generateExposure
         bool aa = settings.AutoAdjustLegacySky;
@@ -466,9 +466,10 @@ public struct SkyUniforms
     }
 
     /// <summary>
-    /// Stand-in for the viewer's uptime clocks (water time, stars): seconds since the start of the
-    /// current UTC hour, so values stay small enough for float precision and a still at time T is
-    /// reproducible.
+    /// Stand-in for the viewer's uptime clocks (the stars' twinkle, where the waves start): seconds since the start of
+    /// the current UTC hour, so values stay small enough for float precision and a still at time T is reproducible. It
+    /// drops to 0 every hour, so only something that repeats evenly within an hour can go by it from frame to frame
+    /// (the twinkle does, 1440 times).
     /// </summary>
     public static double AnimationClock(double unixSeconds) => unixSeconds - Math.Floor(unixSeconds / 3600.0) * 3600.0;
 

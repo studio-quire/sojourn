@@ -80,6 +80,9 @@ public sealed class HudView : IHudScreen
 
     (ulong Region, uint Self)? Me => _s.Client is { Network.CurrentSim: { } sim } c ? (sim.Handle, c.Self.LocalID) : null;
 
+    /// <summary>The region whose HUDs are asked for (0: in none).</summary>
+    public ulong Region => Me?.Region ?? 0;
+
     /// <summary>The desktop's request: the HUDs over the whole view, as the viewer draws them. hidden: not this frame
     /// (a confirmation waits: nothing an object made sits beside it).</summary>
     public HudRequest? Desktop(int width, int height, bool hidden)

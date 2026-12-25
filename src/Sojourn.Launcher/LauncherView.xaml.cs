@@ -139,7 +139,7 @@ public partial class LauncherView : UserControl
         RememberSwitch.Unchecked += (_, _) =>
         {
             // as the client's login sheet: turning it off forgets a kept password at once
-            if (!_loading && _account is { Remembered: true } a) { _store.ForgetPassword(a.Id); Reload(a.Id); }
+            if (!_loading && _account is { Remembered: true } a) { Kept(() => _store.ForgetPassword(a.Id)); Reload(a.Id); }
         };
         Standing.Checked += (_, _) => { if (!_loading) _settings.Seated = false; };
         Seated.Checked += (_, _) => { if (!_loading) _settings.Seated = true; };
@@ -252,7 +252,7 @@ public partial class LauncherView : UserControl
             {
                 if (_forgetArmed == a.Id && Environment.TickCount64 - _forgetArmedAt < 4000)
                 {
-                    _store.Forget(a.Id);
+                    Kept(() => _store.Forget(a.Id));
                     _forgetArmed = null;
                     var keep = _account?.Id == a.Id ? null : _account?.Id;
                     Reload(keep);
@@ -264,6 +264,19 @@ public partial class LauncherView : UserControl
             Grid.SetColumn(forget, 1);
             row.Children.Add(forget);
             AccountList.Children.Add(row);
+        }
+    }
+
+    /// <summary>A change to the accounts or keys kept on this PC; one that can't be made is said at the foot, in the
+    /// system's own words.</summary>
+    bool Kept(Action change)
+    {
+        try { change(); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            var why = e.Message;
+            Note(() => why, null, TimeSpan.FromSeconds(12), alarm: true);
+            return false;
         }
     }
 
@@ -405,8 +418,9 @@ public partial class LauncherView : UserControl
             return;
         }
         _forgetPressedAt = -10_000;
-        ProviderKeys.Forget(kind);
+        bool gone = Kept(() => ProviderKeys.Forget(kind));
         ShowAssistant();
+        if (!gone) return;
         Note(() => Lang.F("{0} forgotten", Thing(kind)), null, TimeSpan.FromSeconds(8));
     }
 
@@ -616,6 +630,15 @@ public partial class LauncherView : UserControl
         ShowStatus(_run.Status);
     }
 
+    /// <summary>At the start: a client still running from a launcher closed meanwhile is followed (ClientRun.Rejoin).</summary>
+    internal void Rejoin()
+    {
+        if (!_run.Rejoin()) return;
+        _timer.Start();
+        ShowStatus(_run.Status);
+        ShowUpdate();
+    }
+
     void Wrong(Control field)
     {
         Mark.SetWrong(field, true);
@@ -624,15 +647,16 @@ public partial class LauncherView : UserControl
 
     void Tick()
     {
+        bool ran = _run.Running;
         if (_run.Poll()) ShowStatus(_run.Status);
-        if (!_run.Running)
+        if (ran && !_run.Running)
         {
-            _timer.Stop();
             if (_arrived) Reload(_store.LastId);   // the client keeps a login that worked
             _arrived = false;
             if (_failed != null && _account is not { Remembered: true }) Mark.SetWrong(PassBox, true);
         }
         if (DateTime.UtcNow > _noteUntil) Note(null, null);
+        if (!_run.Running && _noteUntil == DateTime.MaxValue) _timer.Stop();
     }
 
     /// <summary>The run's state where Launch was (a word, an orb), or Launch again with a note at the foot.</summary>
@@ -705,6 +729,7 @@ public partial class LauncherView : UserControl
     {
         _logPath = log;
         _noteUntil = lasts is { } t ? DateTime.UtcNow + t : DateTime.MaxValue;
+        if (lasts != null) _timer.Start();   // (it stops once nothing runs and no note is due to go)
         _note = say;
         _noteAlarm = alarm;
         ShowNote();

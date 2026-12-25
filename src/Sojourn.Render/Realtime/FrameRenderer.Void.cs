@@ -46,7 +46,7 @@ public sealed partial class FrameRenderer
         center.Proj = ViewSetup.ReverseZInfinite(center.VFov, aspect, center.Near);
         var eyes = BuildEyes(req, center);
 
-        if (!target.Acquire(slot, out var ready, out var done)) return new FrameStats(waitMs, 0, 0, 0, 0, 0, 0, 0, 0, 0, false);
+        if (!target.Acquire(slot, out var ready, out var done)) { NothingDrawn(); return new FrameStats(waitMs, 0, 0, 0, 0, 0, 0, 0, 0, 0, false); }
         fr.BeginCommands();
         var cmd = fr.Cmd;
         var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);

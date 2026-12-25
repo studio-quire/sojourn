@@ -35,7 +35,7 @@ public sealed unsafe partial class Renderer
     internal readonly record struct CaptureDraws(ImpostorTile Tile, ulong View, List<IndirectBatch> Opaque, List<IndirectBatch> TwoSided);
 
     static ulong CaptureArenaBytes(DrawList dl) =>
-        (ulong)(dl.Captures.Count * (sizeof(GpuView) + 256) + dl.Captures.Sum(c => c.Opaque.Count + c.TwoSided.Count) * sizeof(DrawIndexedIndirect));
+        (ulong)(dl.Captures.Count * (sizeof(GpuView) + 3 * 256) + dl.Captures.Sum(c => c.Opaque.Count + c.TwoSided.Count) * sizeof(DrawIndexedIndirect));
 
     List<CaptureDraws> UploadCaptures(FrameArena arena, DrawList dl)
     {

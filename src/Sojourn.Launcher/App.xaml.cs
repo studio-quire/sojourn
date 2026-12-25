@@ -65,5 +65,6 @@ public partial class App : Application
         MainWindow = window = new LauncherWindow(view);
         RealPress.Start(MainWindow);   // before the window's first message
         MainWindow.Show();
+        view.Rejoin();
     }
 }

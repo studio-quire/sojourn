@@ -24,9 +24,9 @@ public static class TextureAnimation
         }
         else fullLength = numFrames;
 
-        float frame = (float)(elapsed * a.Rate);
-        if (loop) frame %= fullLength;   // fmod
-        else frame = Math.Min(fullLength - 1f, frame);
+        // fmod, before the narrowing: hours in, elapsed * rate as a float is too coarse for a smooth scroll
+        float frame = loop ? (float)(elapsed * a.Rate % fullLength) : (float)Math.Min(fullLength - 1f, elapsed * a.Rate);
+        if (!float.IsFinite(frame) || !float.IsFinite(a.Start)) return;   // a rate, length or start that isn't a number
         if (!smooth)
         {
             frame = MathF.Floor(frame + 0.01f);

@@ -35,6 +35,13 @@ public sealed class ReflectionProbeTracker
 
     public Func<uint, ReflectionProbeParams?> For(ulong region) => id => Get(region, id);
 
+    /// <summary>A region left: its objects' params go with it.</summary>
+    public void ForgetRegion(ulong region)
+    {
+        foreach (var (key, _) in _probes)
+            if (key.Region == region) _probes.TryRemove(key, out _);
+    }
+
     void Set(ulong region, uint id, ReflectionProbeParams? p)
     {
         if (p is { } v) _probes[(region, id)] = v;

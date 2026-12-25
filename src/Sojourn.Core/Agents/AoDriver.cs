@@ -638,8 +638,8 @@ default
         return steps.Select(s => (s.Id, s.Name, s.IsGroup)).ToList();
     }
 
-    /// <summary>Removes AO links or folders for good (they're links: the animations themselves stay where they are).
-    /// The confirmation was the person's.</summary>
+    /// <summary>Removes AO links for good (the animations themselves stay where they are); folders, and an animation
+    /// that's kept in the state's folder itself rather than linked, go to the Trash. The confirmation was the person's.</summary>
     public async Task RemoveNodesAsync(List<(UUID Id, string Name, bool Folder)> nodes, CancellationToken ct)
     {
         var c = _s.Client ?? throw new NotConnected("viewer not connected");
@@ -647,10 +647,10 @@ default
         try
         {
             // (folders not by LibreMetaverse's MoveFolder: on Second Life it sends a PATCH the inventory service refuses)
-            foreach (var (id, _, folder) in nodes)
-                if (!folder) await c.Inventory.RemoveItemAsync(id, ct);
-            if (nodes.Where(n => n.Folder).Select(n => n.Id).ToList() is { Count: > 0 } folders)
-                await _s.InventoryOps.MoveToAsync(folders, trash, ct);
+            var binned = nodes.Where(n => n.Folder || _s.Inventory.Node(n.Id) is InventoryItem { AssetType: not AssetType.Link }).Select(n => n.Id).ToList();
+            foreach (var (id, _, _) in nodes)
+                if (!binned.Contains(id)) await c.Inventory.RemoveItemAsync(id, ct);
+            if (binned.Count > 0) await _s.InventoryOps.MoveToAsync(binned, trash, ct);
         }
         finally
         {

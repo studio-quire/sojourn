@@ -243,6 +243,8 @@ void CaptureFrame(const float* mono) {
         } else if (gate_now) {
             tap(slot, 160);
         }
+    } else {
+        g->preroll_count = 0;  // the pre-roll is the 300 ms just before the gate opens, never from before the tap was off
     }
     g->gate_was_open = gate_now;
 

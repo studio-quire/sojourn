@@ -328,6 +328,7 @@ public sealed class MediaInput
         }
         // a press in the world off media takes the focus away (the viewer's clearFocus)
         else if (trigger > 0.6f && _armed && spot is null && !blocked) _m.Locked(_m.ClearFocus);
+        if (trigger > 0.6f) _armed = false;   // (a pull held for something else, its ray passing over a face, isn't one on it)
         if (_swallow) LeftOnMedia = true;
         if (LeftOnMedia && hit is { } h)
         {

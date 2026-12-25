@@ -43,7 +43,6 @@ public sealed partial class LoginSheet
     float _drawnScale;
     bool _drawnLayer;
     PanelLook? _drawnLook;
-    long _imageVersion;
 
     /// <summary>The sheet's picture at a scale (raster px a logical px), redrawn on a worker when anything in it
     /// changed; the last finished one meanwhile (null until the first is).</summary>
@@ -88,7 +87,7 @@ public sealed partial class LoginSheet
             };
         }, MaxRasterWidth);
         GlassLight.Finish(pixels, look, layer);
-        return new Drawn(new OverlayImage(pixels, w, h, Interlocked.Increment(ref _imageVersion), look.Frost, look.TintOpacity), used, w / used, h / used, keys, s.Version);
+        return new Drawn(new OverlayImage(pixels, w, h, OverlayImage.NextVersion(), look.Frost, look.TintOpacity), used, w / used, h / used, keys, s.Version);
     }
 
     const float Pad = 18;

@@ -241,6 +241,7 @@ public sealed class MediaSurfaces : IDisposable
         {
             if (s.Slots.Any(x => x.State == 2)) return;   // wait for the GPU to finish with the old ones
             RetireFrame(world, s);
+            s.NeedWhole = true;   // before the worker can see a buffer to fill
             s.Frame = new GpuImage(vk, (uint)ww, (uint)wh, Format.B8G8R8A8Unorm, ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit);
             foreach (var slot in s.Slots)
             {
@@ -250,7 +251,6 @@ public sealed class MediaSurfaces : IDisposable
                 slot.State = 0;
             }
             s.FrameValid = false;
-            s.NeedWhole = true;
         }
 
         // the texture, at the content's size and scale
@@ -264,7 +264,7 @@ public sealed class MediaSurfaces : IDisposable
             {
                 var old = s.Tex;
                 int oldSlot = s.Texture.Slot;
-                world.RetireLater(() => { old.Dispose(); if (oldSlot >= 0) bindless.FreeTexture(oldSlot); });
+                world.RetireTexture(() => { old.Dispose(); if (oldSlot >= 0) bindless.FreeTexture(oldSlot); });
             }
             uint mips = (uint)Math.Floor(Math.Log2(Math.Max(tw, th))) + 1;
             var tex = new GpuImage(vk, (uint)tw, (uint)th, Format.B8G8R8A8Unorm,
@@ -318,7 +318,7 @@ public sealed class MediaSurfaces : IDisposable
                 });
                 slot.State = 2;
                 var done = slot;
-                world.RetireLater(() => done.State = 0);
+                world.RetireCopied(() => done.State = 0);
                 s.FrameValid = true;
                 s.NeedBlit = true;
                 s.FramesShown++;
@@ -446,7 +446,7 @@ public sealed class MediaSurfaces : IDisposable
         s.Texture.State = TexState.Missing;
         s.Texture.Slot = -1;
         var bindless = world.Gpu.Bindless;
-        world.RetireLater(() =>
+        world.RetireTexture(() =>   // (faces name it for up to two frames more, drawn as they were until resolved again)
         {
             tex?.Dispose();
             if (slot >= 0) bindless.FreeTexture(slot);

@@ -20,13 +20,15 @@ public sealed class LiveSnapshots : ISnapshotProvider
     /// sight on the processor: Offscreen/OffscreenRenderer.cs); null from it, the usual.</summary>
     public Func<TimeSpan?>? Patience { get; set; }
 
-    public Task<SnapshotResult> RenderAsync(SnapshotRequest request, CancellationToken ct)
+    public async Task<SnapshotResult> RenderAsync(SnapshotRequest request, CancellationToken ct)
     {
         var tcs = new TaskCompletionSource<SnapshotResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         (request.ShowUi ? _seen : _queue).Enqueue((request, tcs));
         // a picture with the menus also composites and may save a close-up on its worker
-        return tcs.Task.WaitAsync(Patience?.Invoke() ?? TimeSpan.FromSeconds(request.ShowUi ? 15 : 8), ct)
-            .ContinueWith(t => t.IsCompletedSuccessfully ? t.Result : new SnapshotResult(false, "no frame was rendered (minimised, or not in a region yet)"), ct);
+        try { return await tcs.Task.WaitAsync(Patience?.Invoke() ?? TimeSpan.FromSeconds(request.ShowUi ? 15 : 8), ct); }
+        catch (TimeoutException) { return new SnapshotResult(false, "no frame was rendered (minimised, or not in a region yet)"); }
+        // given up on: not taken, nor saved, by a frame that comes later (the headset back on, incognito on since)
+        finally { tcs.TrySetCanceled(CancellationToken.None); }
     }
 
     /// <summary>The largest picture someone is waiting for (without the menus), or null: a renderer that draws small
@@ -36,9 +38,10 @@ public sealed class LiveSnapshots : ISnapshotProvider
         get
         {
             if (_queue.IsEmpty) return null;
-            int w = 0, h = 0;
-            foreach (var (req, _) in _queue) (w, h) = (Math.Max(w, req.Width), Math.Max(h, req.Height));
-            return (w, h);
+            (int, int)? size = null;
+            foreach (var (req, done) in _queue)
+                if (!done.Task.IsCompleted) size = (Math.Max(size?.Item1 ?? 0, req.Width), Math.Max(size?.Item2 ?? 0, req.Height));
+            return size;
         }
     }
 
@@ -47,10 +50,12 @@ public sealed class LiveSnapshots : ISnapshotProvider
     {
         if (_queue.IsEmpty) return null;
         var waiting = Drain(_queue);
+        if (waiting.Count == 0) return null;
         return (rgba, w, h) =>
         {
             foreach (var (req, done) in waiting)
             {
+                if (done.Task.IsCompleted) continue;
                 try { done.TrySetResult(Save(req, rgba, w, h)); }
                 catch (Exception e) { done.TrySetResult(new SnapshotResult(false, e.Message)); }
             }
@@ -58,7 +63,7 @@ public sealed class LiveSnapshots : ISnapshotProvider
     }
 
     /// <summary>Someone is waiting for a picture with the menus (the main loop then asks <see cref="TakeSeen"/>).</summary>
-    public bool SeenWaiting => !_seen.IsEmpty;
+    public bool SeenWaiting => !_seen.IsEmpty && _seen.Any(r => !r.Done.Task.IsCompleted);
 
     /// <summary>For the frame about to render, with what it shows over its first eye: the callback for
     /// FrameRequest.SeenTo when someone is waiting for a picture with the menus.</summary>
@@ -66,11 +71,13 @@ public sealed class LiveSnapshots : ISnapshotProvider
     {
         if (_seen.IsEmpty) return null;
         var waiting = Drain(_seen);
+        if (waiting.Count == 0) return null;
         return (rgba, w, h) =>
         {
             byte[]? composed = null;
             foreach (var (req, done) in waiting)
             {
+                if (done.Task.IsCompleted) continue;
                 try
                 {
                     composed ??= view.Compose(rgba, w, h);
@@ -97,7 +104,7 @@ public sealed class LiveSnapshots : ISnapshotProvider
     static List<(SnapshotRequest Req, TaskCompletionSource<SnapshotResult> Done)> Drain(ConcurrentQueue<(SnapshotRequest Req, TaskCompletionSource<SnapshotResult> Done)> q)
     {
         var waiting = new List<(SnapshotRequest Req, TaskCompletionSource<SnapshotResult> Done)>();
-        while (q.TryDequeue(out var r)) waiting.Add(r);
+        while (q.TryDequeue(out var r)) if (!r.Done.Task.IsCompleted) waiting.Add(r);
         return waiting;
     }
 

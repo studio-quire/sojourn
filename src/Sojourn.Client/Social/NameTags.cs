@@ -363,6 +363,7 @@ public sealed class NameTags
     sealed record Built(OverlayImage Image, Dictionary<object, Place> Places, float Scale, HashSet<object> Set);
 
     readonly Dictionary<object, Pic> _pics = new();
+    float _picsScale;
     volatile Built? _atlas;
     bool _building;
     long _version;
@@ -407,7 +408,8 @@ public sealed class NameTags
         var pics = new List<(object V, Pic P)>();
         lock (_pics)
         {
-            if (_pics.Count > 256) _pics.Clear();
+            if (_pics.Count > 256 || _picsScale != scale) _pics.Clear();   // (drawn at a scale: the window's height sets it)
+            _picsScale = scale;
             foreach (var v in set)
             {
                 if (!_pics.TryGetValue(v, out var p))
@@ -421,8 +423,9 @@ public sealed class NameTags
                 pics.Add((v, p));
             }
         }
-        // shelves, tallest first
-        int width = scale > 2 ? 1024 : 512;
+        // shelves, tallest first; never narrower than the widest (a long line of floating text at up to twice its size is
+        // over 512: it wrote into its neighbours, or past the end, and then no tag or text was drawn afresh)
+        int width = Math.Max(scale > 2 ? 1024 : 512, pics.Select(p => p.P.W).DefaultIfEmpty(1).Max());
         int x = 0, y = 0, row = 0;
         var places = new Dictionary<object, Place>();
         foreach (var (v, p) in pics.OrderByDescending(p => p.P.H))

@@ -163,6 +163,15 @@ public sealed partial class FrameRenderer
             }
             job.Done.TrySetResult(new StillResult(pictures, pending, Math.Round(settled, 2), Math.Round(Stopwatch.GetElapsedTime(tr).TotalMilliseconds, 1), tiles));
         }
+        catch (VulkanException e) when (e.Result is Result.ErrorOutOfDeviceMemory or Result.ErrorOutOfHostMemory)
+        {
+            // a big picture's targets or its copy didn't fit: the picture fails, not the person's session
+            _opt.Log?.Invoke($"a picture: {e.Message}");
+            // (its frame made afresh for the next: an arena that couldn't grow has let its old buffers go)
+            _stillFrame?.Dispose();
+            _stillFrame = null;
+            job.Cancel("not enough memory for a picture this size now; a smaller one may fit");
+        }
         catch (VulkanException) { job.Cancel("the GPU was lost"); EndStill(); throw; }
         catch (Exception e) { job.Done.TrySetException(e); }
         EndStill();
@@ -174,6 +183,14 @@ public sealed partial class FrameRenderer
         && (_stillPending!.All(p => p == 0) || Stopwatch.GetElapsedTime(_stillImproved).TotalSeconds > 2);
 
     void EndStill() => (_still, _stillViews, _stillPending) = (null, null, null);
+
+    /// <summary>No frame will take them any more: whoever waits hears so now.</summary>
+    void CancelStills(string why)
+    {
+        _still?.Cancel(why);
+        EndStill();
+        while (_stills.TryDequeue(out var job)) job.Cancel(why);
+    }
 
     /// <summary>The job's cameras placed again for this frame: settling takes seconds, and a camera around the person
     /// placed when the job was taken was left where they had been, facing where they had faced (2026-10-31, selfies in

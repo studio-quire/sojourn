@@ -134,6 +134,7 @@ public static unsafe class OpenJpeg
                 opj_stream_set_user_data(stream, &src, null);
                 opj_stream_set_user_data_length(stream, (ulong)data.Length);
                 if (opj_read_header(stream, codec, &image) == 0 || image == null) return null;
+                if (J2c.TooBig((long)image->X1 - image->X0, (long)image->Y1 - image->Y0, image->NumComps, reduce)) return null;
                 if (reduce > 0 && opj_set_decoded_resolution_factor(codec, (uint)reduce) == 0) return null;
                 if (opj_decode(codec, stream, image) == 0) return null;
                 opj_end_decompress(codec, stream);
@@ -141,6 +142,7 @@ public static unsafe class OpenJpeg
                 if (n <= 0) return null;
                 var c0 = image->Comps[0];
                 int w = (int)c0.W, h = (int)c0.H;
+                if (w <= 0 || h <= 0) return null;   // (an image a pixel wide at an odd offset reduces to nothing)
                 var planes = new byte[n][];
                 for (int c = 0; c < n; c++)
                 {

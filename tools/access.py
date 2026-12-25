@@ -429,6 +429,10 @@ def package_build():
         print("missing: " + ", ".join(str(p.relative_to(ROOT)) for p in missing)
               + " (python tools/screenreader.py fetch; python tools/voice.py build; python tools/access.py fetch-lavapipe)")
         return 1
+    import voice
+    if voice.stale():   # taken as last built here: older than its source, a fix in it would be left out unsaid
+        print("the voice library is older than its source: python tools/voice.py build")
+        return 1
     head = git("rev-parse", "HEAD")   # once: another session may commit meanwhile
     version = f"0.1.0.{git('rev-list', '--count', head)}"
     commit = head[:7] + ("-dirty" if changed else "")
@@ -2190,6 +2194,7 @@ def step_list(run, nonce, tester_id, procs):
         ("turning a vehicle a step", lambda: vehicle_turn_steps(run)),
         ("recording a drive and driving it again", lambda: drive_recording(run)),
         ("recording a flight and flying it again", lambda: flight_recording(run)),
+        ("a flight on something that slides", lambda: flight_sliding(run)),
         ("recording a ride someone else drives", lambda: ride_with_someone(run)),
         ("recording a drive behind someone who stops", lambda: drive_behind_stops(run)),
         ("road lines in the log while driving", lambda: road_logging(run)),
@@ -19130,6 +19135,87 @@ def flight_recording(run):
         if deck:
             gated(run, "(the platform deleted)", "TesselBuild", "delete", 30, ids=[deck])
         delete_by_search(run, name)
+
+
+def flight_sliding(run):
+    """A flown drive on a kart that slides as the blind tester's carpet does (lift 3; her first whole flight,
+    swung up to 27 m either side of its track and 5 m up and down, and ended under a club's floor): along bends 25 m up,
+    how far off the track and its height it keeps; then begun under a platform its track passes over: backed out from
+    under it, up and over. Needs no renderer."""
+    import math
+    kart = "Sliding Carpet"
+    at = border_kart(run, visitor_x=110, row=-3, kart=kart, options="lift 3")
+    if not at:
+        return
+    y = at[0]
+    p0 = api("LLAgent", "getPosition")
+    corner = (p0["global"][0] - p0["region"][0], p0["global"][1] - p0["region"][1])
+    gz = api("TesselAgent", "ground", points=[[222, y]])["heights"][0] or 22.0
+    drives = lambda: latest_app_log().rsplit("convoy: driving the route", 1)[-1]
+    here = lambda: [c - o for c, o in zip(api("LLAgent", "getPosition")["global"], (*corner, 0))]
+    deck = None
+
+    def fly(points, secs):
+        say_in_app("//drive " + " ".join(points))
+        seen = []
+        done = wait(lambda: (seen.append(here()), re.search(r"the drive's end reached|ended driving the route: .*", drives()))[1], secs, 0.15)
+        return seen, done[0] if done else "not done: " + drives()[-300:]
+
+    try:
+        # bends of about 30 m radius either way, west from where it stands, at 12 m/s, rising and falling 4 m
+        way = [(222.0, float(y))]
+        h = math.pi
+        for turn, n in ((0, 5), (1, 9), (0, 3), (-1, 18), (0, 3), (1, 18), (0, 4), (-1, 9), (0, 5)):
+            for _ in range(n):
+                h += turn * 4 / 30
+                way.append((way[-1][0] + 4 * math.cos(h), way[-1][1] + 4 * math.sin(h)))
+        z = gz + 25
+        pts = [f"{x:.1f},{yy:.1f},{0 if i in (0, len(way) - 1) else 12},z{z + 4 * math.sin(i / 6):.0f}" for i, (x, yy) in enumerate(way)]
+        seen, end = fly(pts, 150)
+        off = [min(math.dist(s[:2], (a[0] + (b[0] - a[0]) * k / 4, a[1] + (b[1] - a[1]) * k / 4)) for a, b in zip(way, way[1:]) for k in range(5))
+               for s in seen if s[2] > z - 6 and s[0] < 215]
+        near = lambda s: min(range(len(way)), key=lambda i: math.dist(s[:2], way[i]))
+        ups = [s[2] - (z + 4 * math.sin(near(s) / 6)) for s in seen[next((i for i, s in enumerate(seen) if s[0] < 205), 0):-10]]
+        o = sorted(off) or [99]
+        print(f"     (off the track: a median {o[len(o) // 2]:.1f} m, nine in ten within {o[int(len(o) * 0.9)]:.1f}, {o[-1]:.1f} at most; "
+              f"height {min(ups, default=0):+.1f} to {max(ups, default=0):+.1f} of the track's; {len(o)} places)")
+        print("     (" + " | ".join(re.findall(r"convoy: (route: .*)", drives()))[:3500] + ")")
+        run.check("something that slides is flown along bends to its end", "end reached" in end, end)
+        run.check("nine tenths of the way within 6 m of the track", o[int(len(o) * 0.9)] <= 6, "")
+        run.check("and within 3.5 m of its height (1.5 of it is kept over a rough one)", ups and max(abs(u) for u in ups) <= 3.5, "")
+        # under a platform its track goes over
+        say_in_app("//stand")
+        time.sleep(1.5)
+        m = mark()
+        say_in_app(f"//tp {REGION}/221/{y - 2}/{gz + 1.5:.0f}")
+        wait(lambda: next((e for e in said_since(m) if re.match(r"(Arrived|Teleported)", e.get("text") or "")), None), 40, 0.3)
+        v(f"tp {REGION} 230 {y + 3} {gz + 1.5}", timeout=40)
+        time.sleep(2)
+        v(f"derez {kart}", timeout=15)
+        made = v(f"kart {kart} 222 {y} {gz + 0.4} facing 0 lift 3", timeout=60)
+        v(f"tp {COURSE_REGION} 110 {y} 22.5", timeout=40)
+        deck = api("TesselBuild", "create", 20, shape="box", pos=[228, y, gz + 12], scale=[24, 16, 0.5], name="Flight Deck")["id"]
+        time.sleep(3)
+        m = mark()
+        say_in_app(f"//sit {kart}")
+        if not run.check("(a fresh one, under a platform)", made.startswith("kart"), made) or not run.expect("(on it)", ["kart controls taken"], m, 25):
+            return
+        time.sleep(3)
+        seen, end = fly([f"212,{y},0,z{gz + 17:.0f}", f"216,{y},5,z{gz + 17:.0f}", f"248,{y},6,z{gz + 17:.0f}", f"252,{y},0,z{gz + 17:.0f}"], 90)
+        print("     (" + " | ".join(re.findall(r"convoy: (route: .*)", drives()))[:3500] + ")")
+        run.check("begun under something its track passes over: backed out from under it, and flown to its end",
+                  "end reached" in end and min(s[0] for s in seen) < 216 and "backed off" in drives(), f"{end}; west to {min(s[0] for s in seen):.0f}")
+    finally:
+        back_to_chat()
+        say_in_app("//route stop")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        try:
+            v(f"derez {kart}", timeout=15)
+        except Exception:
+            pass
+        if deck:
+            gated(run, "(the platform deleted)", "TesselBuild", "delete", 30, ids=[deck])
 
 
 def drive_faults(run, y, gz):

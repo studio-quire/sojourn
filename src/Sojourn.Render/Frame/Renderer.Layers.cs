@@ -49,8 +49,6 @@ public sealed unsafe partial class Renderer
     /// <summary>The least a counted layer spends of the 64-unit budget (N layers spend it all).</summary>
     uint LayerMin => _layers == 0 ? 0u : (uint)Math.Max(1, 64 / _layers);
 
-    ulong LayerArenaBytes(DrawList dl) => _layers > 0 ? (ulong)(dl.Alpha.Count * sizeof(DrawIndexedIndirect) + 256) : 0;
-
     /// <summary>The blended faces nearest first for the count (the list as sorted far to near for drawing), grouped by
     /// geometry arena.</summary>
     List<IndirectBatch>? NearFirst(FrameArena arena, DrawList dl)

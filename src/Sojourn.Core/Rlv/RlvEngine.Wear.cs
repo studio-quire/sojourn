@@ -124,8 +124,10 @@ public sealed partial class RlvEngine
     List<(RlvItem Item, bool Add)> Collect(RlvFolder root, bool wear, bool subtree, bool add)
     {
         var outList = new List<(RlvItem, bool)>();
+        var seen = new HashSet<UUID>();   // (folder links can lead back to a folder already visited)
         void Visit(RlvFolder f, bool adding, bool top)
         {
+            if (!seen.Add(f.Id)) return;
             if (!top && f.Name.StartsWith('+')) adding = true;
             foreach (var item in f.Items)
             {

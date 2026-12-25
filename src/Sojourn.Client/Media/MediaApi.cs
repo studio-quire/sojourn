@@ -106,9 +106,15 @@ public sealed class MediaApi : LeapApi
 
     // ---- which ----
 
+    /// <summary>The media an op's confirmation was about: the op acts on that one or none (a page's key is any page's, and
+    /// a name can come to fit another by the time they answer).</summary>
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonObject, MediaItem> _asked = new();
+
     MediaItem Find(JsonObject a) => M.Locked(() =>
     {
         var items = M.ItemsUnlocked.ToList();
+        if (_asked.TryGetValue(a, out var asked))
+            return ReferenceEquals(M.Item(asked.Key), asked) ? asked : throw new LeapError("what the person was asked about has gone: see what's there now (list), and ask again");
         if (items.Count == 0) throw new LeapError("there's no media here");
         string? which = a.Str("media")?.Trim();
         if (string.IsNullOrEmpty(which))
@@ -200,6 +206,10 @@ public sealed class MediaApi : LeapApi
             return (i.Kind, where, i.ObjectName, i.Owner, i.OpenedFrom != null);
         });
         if (seen is not var (kind, place, objectName, ownerId, popup)) return null;
+        // pinned: the op acts on the one the person is asked about (unnamed, or by words, another may be nearest by the time they answer)
+        _asked.AddOrUpdate(a, i);
+        a["media"] = i.Key;
+        a.Remove("face");
         string title = op switch
         {
             "press" when a.Str("words") is { Length: > 0 } w => Lang.F("Press \"{0}\" on {1}", Clip(w, 40), place),

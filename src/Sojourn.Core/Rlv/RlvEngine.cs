@@ -217,6 +217,8 @@ public sealed partial class RlvEngine
             foreach (var id in _holders.Keys.ToList()) Run(new RlvCommand(id, "clear"), external: false);
             _holders.Clear(); _counts.Clear(); _exceptions.Clear(); _mods.Clear(); _notify.Clear();
             _attachLocks.Clear(); _pointLocks.Clear(); _wearLocks.Clear(); _folderLocks.Clear();
+            CameraFov = null;
+            _sitSource = default;
             Bump();
         }
         Changed?.Invoke();
@@ -486,7 +488,8 @@ public sealed partial class RlvEngine
 
     float? ModFloat(RlvModifierSpec spec) => ModValue(spec) is { } v ? Convert.ToSingle(v) : null;
 
-    static bool TryFloat(string s, out float f) => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out f);
+    /// <summary>A number from a script; "nan" and "infinity", which .NET would take, aren't.</summary>
+    static bool TryFloat(string s, out float f) => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out f) && float.IsFinite(f);
 
     /// <summary>A modifier's option as its type (float, int, vector "x/y/z", vector4, a UUID), as RLVa converts them.</summary>
     static bool TryValue(string s, Type t, out object value)

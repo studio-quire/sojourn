@@ -233,6 +233,10 @@ def build():
     missing += [m for m, (p, _) in MODELS.items() if p is not None and not p.exists()]
     if whisper_tokenizer() is None:
         missing.append("Whisper small.en's tokenizer.json (its model, fetched by the assistant's first Whisper run)")
+    import media
+    import voice
+    # the natives are taken as they were last built here: older than their source, a fix in it would be left out unsaid
+    missing += [f"{what} as its source is now" for what, tool in (("the voice library", voice), ("media's helpers", media)) if tool.stale()]
     if not SIGNING_KEY.exists():
         missing.append(f"{SIGNING_KEY.relative_to(ROOT)} (python tools/package.py key)")
     if missing:

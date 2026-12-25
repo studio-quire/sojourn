@@ -155,12 +155,12 @@ public sealed class KeyframeMotion
     }
 
     /// <summary>The motion's local time at <paramref name="t"/> seconds since activation (onUpdate's looping).</summary>
-    public float LocalTime(float t)
+    public float LocalTime(double t)
     {
-        if (!Loop) return t;
+        if (!Loop) return (float)t;
         if (Duration == 0) return 0;
         if (t > LoopOut) t = LoopOut == LoopIn ? LoopOut : LoopIn + (t - LoopOut) % (LoopOut - LoopIn);
-        return t;
+        return (float)t;
     }
 
     public static Quaternion SampleRot(JointMotion jm, float t)

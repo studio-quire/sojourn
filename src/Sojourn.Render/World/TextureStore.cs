@@ -68,9 +68,18 @@ public sealed class SceneTexture
     internal int WholeLoad;        // whole loads (not the scheduler's): 1 started (or its result waiting), 2 failed
     internal int Failures;
     internal long RetryAt;
+    internal bool GaveUp;          // Missing because its fetches kept failing, not because it isn't there: tried again after RetryAt
     internal int ShrinkQueued;     // 1 while in the store's queue of textures to bring down a level or more
 
     internal SceneTexture(UUID id) => Id = id;
+
+    /// <summary>In the scheduler's list (TextureStore.Schedule), and where it goes to be put there.</summary>
+    internal int Awake;
+    internal ConcurrentQueue<SceneTexture>? Woken;
+    internal void Wake()
+    {
+        if (Volatile.Read(ref Awake) == 0 && Woken != null && Interlocked.Exchange(ref Awake, 1) == 0) Woken.Enqueue(this);
+    }
 
     /// <summary>A view used it now, covering about <paramref name="area"/> pixels of screen (infinity: wants it all).</summary>
     internal void Wanted(long now, float area = float.PositiveInfinity)
@@ -78,6 +87,7 @@ public sealed class SceneTexture
         LastUsed = now;
         // the largest area over about the last second: a texture seen near, then far, comes down only slowly
         if (area >= Area || now - AreaAt > 1000) { Area = area; AreaAt = now; }
+        Wake();
     }
 }
 
@@ -235,7 +245,7 @@ public sealed class TextureStore : IDisposable
     /// <summary>Get (and start loading if new) a texture a view shows over about <paramref name="area"/> pixels.</summary>
     public SceneTexture Request(UUID id, IAssetSource source, float area, bool keepCpu = false, bool keepAux = false)
     {
-        var tex = _textures.GetOrAdd(id, i => new SceneTexture(i));
+        var tex = _textures.GetOrAdd(id, i => new SceneTexture(i) { Woken = _woken });
         tex.Wanted(System.Environment.TickCount64, area);
         if (keepAux && !tex.KeepAux)
         {
@@ -264,6 +274,14 @@ public sealed class TextureStore : IDisposable
                 }
             }
         }
+        // a whole load that didn't come, its wait over (it stays Missing until it does); from the source asking now if that's
+        // a bake's own (a bakes-on-mesh face may have asked first, through the grid's, which doesn't have them)
+        if (Volatile.Read(ref tex.WholeLoad) == 2 && tex.State == TexState.Missing && System.Environment.TickCount64 >= tex.RetryAt
+            && tex.Source != null && !Ranged(tex) && Interlocked.CompareExchange(ref tex.WholeLoad, 1, 2) == 2)
+        {
+            if (source is not IRangedAssetSource) tex.Source = source;
+            LoadWhole(tex);
+        }
         if (tex.Source == null)
         {
             lock (tex)
@@ -291,7 +309,7 @@ public sealed class TextureStore : IDisposable
     {
         var bytes = textureId.GetBytes();
         bytes[0] ^= 0xB5; bytes[15] ^= (byte)(0x40 | code);   // a key no grid asset will have
-        var tex = _textures.GetOrAdd(new UUID(bytes, 0), i => new SceneTexture(i) { SourceId = textureId, BumpCode = code });
+        var tex = _textures.GetOrAdd(new UUID(bytes, 0), i => new SceneTexture(i) { SourceId = textureId, BumpCode = code, Woken = _woken });
         // as wanted as the face's own texture (it was asked for just before); a preset's: middling
         tex.Wanted(System.Environment.TickCount64, code <= 2 && _textures.TryGetValue(textureId, out var diffuse) ? diffuse.Area : 1e5f);
         if (tex.Source == null)
@@ -327,8 +345,20 @@ public sealed class TextureStore : IDisposable
         {
             try
             {
-                var data = await tex.Source!.GetTextureAsync(tex.BumpCode != 0 ? tex.SourceId : tex.Id, _cts.Token).ConfigureAwait(false);
-                if (data == null) { tex.State = TexState.Missing; Volatile.Write(ref tex.WholeLoad, 2); return; }
+                byte[]? data = null;
+                // (a fetch that throws, a timeout's cancellation among them, is one that didn't come, not a texture that's no good)
+                try { data = await tex.Source!.GetTextureAsync(tex.BumpCode != 0 ? tex.SourceId : tex.Id, _cts.Token).ConfigureAwait(false); }
+                catch (Exception e) when (!_cts.IsCancellationRequested) { Log?.Invoke($"texture {tex.Id}: {e.GetType().Name}: {e.Message}"); }
+                if (data == null)
+                {
+                    // not had now, or not there (nothing says which): asked for again in 10 s, doubling to 5 minutes. A body
+                    // bake that failed once kept its wearer a cloud for as long as they stayed
+                    tex.RetryAt = System.Environment.TickCount64 + Math.Min(GaveUpMs, 10_000L << Math.Min(tex.Failures++, 5));
+                    tex.State = TexState.Missing;
+                    Volatile.Write(ref tex.WholeLoad, 2);
+                    return;
+                }
+                tex.Failures = 0;
                 await EnterDecode().ConfigureAwait(false);
                 await _work.Yield();
                 try { Decode(tex, data, 0, -1); }
@@ -339,6 +369,7 @@ public sealed class TextureStore : IDisposable
             catch (Exception e)
             {
                 Log?.Invoke($"texture {tex.Id}: {e.GetType().Name}: {e.Message}");
+                tex.RetryAt = long.MaxValue;   // had, and unreadable: that won't change
                 tex.State = TexState.Missing;
                 Volatile.Write(ref tex.WholeLoad, 2);
             }
@@ -427,10 +458,13 @@ public sealed class TextureStore : IDisposable
         return e;
     }
 
+    /// <summary>A texture whose fetches kept failing is asked for again after this.</summary>
+    const long GaveUpMs = 5 * 60_000;
+
     // (not while a decode waits for its upload, unless video memory now wants it smaller: the scheduler decoded those
     // again every pass until the upload came, under lag several times over, each pass a file read and a decode)
     bool NeedsWork(SceneTexture t, long now) =>
-        t.Busy == 0 && t.Source != null && t.State != TexState.Missing && now - t.LastUsed < 3000 && now >= t.RetryAt && Ranged(t)
+        t.Busy == 0 && t.Source != null && (t.State != TexState.Missing || t.GaveUp) && now - t.LastUsed < 3000 && now >= t.RetryAt && Ranged(t)
         && (!_dataOnly || t.KeepCpu) && !Held(t, now)
         && (t.Pending == null || Want(t, now) > t.PendingDiscard)
         && (t.Discard < 0 || (!HoldGrowth && Want(t, now) < t.Discard) || (t.KeepCpu && t.Rgba == null));
@@ -458,10 +492,16 @@ public sealed class TextureStore : IDisposable
         _decodeGate.Release();
     }
 
-    /// <summary>Every 20 ms: the textures views want more of, most screen first, a fetch each while slots are free.</summary>
+    /// <summary>Textures wanted again (or uploaded) after leaving the scheduler's list, or new.</summary>
+    readonly ConcurrentQueue<SceneTexture> _woken = new();
+
+    /// <summary>Every 20 ms: the textures views want more of, most screen first, a fetch each while slots are free. It
+    /// looks only at those wanted lately or resident: every texture seen all session was looked at each time (15,000
+    /// after ten minutes in Second Life; 100,000 took a fifth of a core, 2026-12-24).</summary>
     async Task Schedule()
     {
         var picks = new List<(SceneTexture T, float Score)>();
+        var awake = new List<SceneTexture>();
         while (!_cts.IsCancellationRequested)
         {
             await _work.Delay(20);
@@ -471,11 +511,20 @@ public sealed class TextureStore : IDisposable
                 long now = System.Environment.TickCount64;
                 picks.Clear();
                 int waiting = 0;
-                // the dictionary's own enumerator: Values copies all of them under every lock, 50 times a second
                 bool shedding = HoldGrowth || Pressure > 0;
-                foreach (var kv in _textures)
+                while (_woken.TryDequeue(out var w)) awake.Add(w);
+                for (int i = awake.Count - 1; i >= 0; i--)
                 {
-                    var t = kv.Value;
+                    var t = awake[i];
+                    if (t.Image == null && now - t.LastUsed > 3000 && t.Busy == 0)
+                    {
+                        awake[i] = awake[^1];
+                        awake.RemoveAt(awake.Count - 1);
+                        Interlocked.Exchange(ref t.Awake, 0);   // (whoever wants it next wakes it)
+                        // wanted, or uploaded, while it was being let go: whoever did saw it still in the list
+                        if (now - Volatile.Read(ref t.LastUsed) <= 3000 || Volatile.Read(ref t.Image) != null) t.Wake();
+                        continue;
+                    }
                     if (shedding && t.ShrinkQueued == 0 && Shrinkable(t, now) && Interlocked.CompareExchange(ref t.ShrinkQueued, 1, 0) == 0)
                         _shrink.Enqueue(t);
                     if (!NeedsWork(t, now)) continue;
@@ -508,6 +557,13 @@ public sealed class TextureStore : IDisposable
         }
     }
 
+    /// <summary>Missing for good.</summary>
+    static void NotThere(SceneTexture t)
+    {
+        t.GaveUp = false;
+        t.State = TexState.Missing;
+    }
+
     /// <summary>One step for a streamed texture: what's on disk, then the bytes its wanted level needs, then a decode
     /// at that level (or as near it as the bytes allow).</summary>
     async Task Stream(SceneTexture t)
@@ -519,7 +575,11 @@ public sealed class TextureStore : IDisposable
             var file = t.BumpCode != 0 ? t.SourceId : t.Id;   // a bump map is made from its source's file, at the level its face wants (the viewer's from the diffuse as loaded)
             var (data, complete) = src.CachedTexture(file);
             data ??= Array.Empty<byte>();
-            if (complete) t.Complete = true;
+            // whole only while it's on disk now: the cache folder is pruned as a session goes on, and a texture come back to
+            // after its file went was taken for an empty asset, missing for good. A file that isn't a codestream (zeros,
+            // after a power cut) is fetched again too
+            if (data.Length < 2 || data[0] != 0xFF || data[1] != 0x4F) (data, complete) = (Array.Empty<byte>(), false);
+            t.Complete = complete;
             if (t.Levels < 0 && J2c.Header(data, out int w0, out int h0, out _, out int l0)) (t.FullWidth, t.FullHeight, t.Levels) = (w0, h0, l0);
 
             int want = StreamLevel(t, System.Environment.TickCount64);
@@ -536,14 +596,22 @@ public sealed class TextureStore : IDisposable
                     switch (r.Status)
                     {
                         case FetchStatus.NotFound:
-                            t.State = TexState.Missing;
+                            NotThere(t);
                             return;
                         case FetchStatus.Unavailable:
                             t.RetryAt = System.Environment.TickCount64 + 1000;
                             return;
                         case FetchStatus.Retry:
                             Interlocked.Increment(ref Failures);
-                            if (++t.Failures > 8) { t.State = TexState.Missing; Log?.Invoke($"texture {t.Id}: gave up after {t.Failures} failed fetches"); return; }
+                            if (++t.Failures > 8)
+                            {
+                                // missing for now: an outage's textures come back, one try each time this passes
+                                if (t.State != TexState.Missing) Log?.Invoke($"texture {t.Id}: gave up after {t.Failures} failed fetches (tried again every {GaveUpMs / 60_000} minutes)");
+                                t.RetryAt = System.Environment.TickCount64 + GaveUpMs;
+                                t.GaveUp = true;
+                                if (t.Image == null) t.State = TexState.Missing;
+                                return;
+                            }
                             t.RetryAt = System.Environment.TickCount64 + (long)Math.Max(r.RetryAfter.TotalMilliseconds, Math.Min(60_000, 500 << Math.Min(t.Failures, 7)));
                             return;
                     }
@@ -566,7 +634,7 @@ public sealed class TextureStore : IDisposable
             if (t.Levels < 0 || data.Length == 0)
             {
                 // not even a header: a corrupt or empty asset
-                t.State = TexState.Missing;
+                NotThere(t);
                 return;
             }
             want = StreamLevel(t, System.Environment.TickCount64);
@@ -597,7 +665,7 @@ public sealed class TextureStore : IDisposable
         {
             Interlocked.Increment(ref Failures);
             Log?.Invoke($"texture {t.Id}: {e.GetType().Name}: {e.Message}");
-            if (++t.Failures > 3) t.State = TexState.Missing;
+            if (++t.Failures > 3) NotThere(t);
             else t.RetryAt = System.Environment.TickCount64 + 2000;
         }
         finally
@@ -613,6 +681,8 @@ public sealed class TextureStore : IDisposable
     {
         // OpenJPEG when it's there (fast, little garbage); CoreJ2K otherwise, or for what OpenJPEG won't take
         int reduce = levels >= 0 && discard > 0 ? Math.Min(discard, levels) : 0;
+        if (J2c.Header(data, out int fw, out int fh, out int fc, out _) && J2c.TooBig(fw, fh, fc, reduce))
+            throw new InvalidDataException($"claims {fw}x{fh} with {fc} components");
         byte[][] comps;
         int w, h, nc;
         bool pooledComps = false;
@@ -635,10 +705,14 @@ public sealed class TextureStore : IDisposable
                 img.ToComponentBytes(c, comps[c]);
             }
         }
+        if (w <= 0 || h <= 0 || nc <= 0) throw new InvalidDataException("no pixels");
         // stored bottom-up like the viewer's decoders: row 0 is the bottom of the picture, so SL UV (0,0) is the
         // image's bottom-left and v needs no flipping anywhere downstream
         // the pixels go to the GPU and are dropped: rented, unless they're kept (sculpt maps) or made into a bump map
-        bool pooled = !tex.KeepCpu && tex.BumpCode == 0;
+        // (asked once: a sculpt can ask for the pixels while this runs, and must not be handed an array that goes back to
+        // the pool; the scheduler decodes it again for that)
+        bool keep = tex.KeepCpu;
+        bool pooled = !keep && tex.BumpCode == 0;
         var rgba = pooled ? System.Buffers.ArrayPool<byte>.Shared.Rent(w * h * 4) : new byte[w * h * 4];
         for (int i = 0; i < w * h; i++)
         {
@@ -689,7 +763,7 @@ public sealed class TextureStore : IDisposable
         // a face with such a texture renders opaque with depth, not blended (meshes exported as RGBA showed their own
         // back faces through their front, sorted per face without depth)
         tex.IsAlphaMask = tex.BumpCode == 0 && (nc == 2 || nc >= 4) && (!hasAlpha || AnalyzeAlphaMask(rgba, w, h));
-        tex.PendingDiscard = discard + extra;
+        tex.PendingDiscard = reduce + extra;   // (as made: a texture with too few levels to reduce was counted a level coarser than it was, and decoded again for ever)
         // what goes up to be drawn (the pixels kept for the processor stay as they are)
         var up = rgba;
         int uw = w, uh = h;
@@ -704,7 +778,7 @@ public sealed class TextureStore : IDisposable
         {
             if (pooled) System.Buffers.ArrayPool<byte>.Shared.Return(rgba);
             pooled = false;
-            if (!tex.KeepCpu) rgba = null!;
+            if (!keep) rgba = null!;
         }
         // handed over under the texture's lock: a decode can finish again before the render thread took the last one
         lock (tex)
@@ -715,7 +789,7 @@ public sealed class TextureStore : IDisposable
             tex.Pending = up;
             Interlocked.Add(ref _pendingBytes, (long)uw * uh * 4);
         }
-        if (tex.KeepCpu) tex.Rgba = rgba;
+        if (keep) tex.Rgba = rgba;
     }
 
     /// <summary>Under the texture's lock: its decoded pixels taken off it (null if none), out of the waiting count.</summary>
@@ -920,6 +994,7 @@ public sealed class TextureStore : IDisposable
             tex.Discard = tex.PendingDiscard;
             ResidentBytes += img.Bytes;
             tex.State = TexState.Ready;
+            tex.Wake();   // (it may have waited for this long enough to leave the scheduler's list)
             bytes += w * h * 4;
             n++;
         }
@@ -1120,9 +1195,12 @@ public sealed class TextureStore : IDisposable
         return n;
     }
 
+    /// <summary>The renderer is gone (a lost GPU, or the end): scheduling, fetches and decodes stop.</summary>
+    public void Stop() => _cts.Cancel();
+
     public void Dispose()
     {
-        _cts.Cancel();
+        Stop();
         foreach (var t in _textures.Values) t.Image?.Dispose();
     }
 }

@@ -59,24 +59,37 @@ public sealed class WorldMap
         };
     }
 
-    /// <summary>The map is up and shows this rectangle of global metres: ask for what it lacks there. Any thread.</summary>
-    public void Want(double west, double south, double east, double north, bool people)
+    static long BlockKey(int bx, int by) => ((long)bx << 32) | (uint)by;
+
+    /// <summary>A board is up and shows this rectangle of global metres: ask for what it lacks there. Any thread.
+    /// namesAsked: when this board last had its turn at the names (each paces its own: with one turn between them, the
+    /// mini-map, asking first every frame, took them all and the world map's never came).</summary>
+    public void Want(double west, double south, double east, double north, bool people, ref DateTime namesAsked)
     {
         if (C is not { } c) return;
         Hook(c);
         var now = DateTime.UtcNow;
-        // regions' names: MapBlocks in 16-region squares, each asked at most every five minutes
+        // regions' names: MapBlocks in 16-region squares, each asked at most every five minutes (an hour in a view of
+        // the whole grid, thousands of squares), a few at a time and nearest the middle first: all at once, zooming right
+        // out sent the grid thousands of requests in one frame
         int gx0 = (int)Math.Floor(west / 256), gy0 = (int)Math.Floor(south / 256), gx1 = (int)Math.Floor(east / 256), gy1 = (int)Math.Floor(north / 256);
-        for (int bx = gx0 >> 4; bx <= gx1 >> 4; bx++)
-            for (int by = gy0 >> 4; by <= gy1 >> 4; by++)
+        if (now - namesAsked >= TimeSpan.FromMilliseconds(100))
+        {
+            namesAsked = now;
+            int bx0 = Math.Max(0, gx0 >> 4), by0 = Math.Max(0, gy0 >> 4), bx1 = gx1 >> 4, by1 = gy1 >> 4;
+            var fresh = (bx1 - bx0 + 1) * (by1 - by0 + 1) <= 64 ? TimeSpan.FromMinutes(5) : TimeSpan.FromHours(1);
+            var due = new List<(int X, int Y)>();
+            for (int bx = bx0; bx <= bx1; bx++)
+                for (int by = by0; by <= by1; by++)
+                    if (!_blocksAsked.TryGetValue(BlockKey(bx, by), out var at) || now - at >= fresh) due.Add((bx, by));
+            double mx = (west + east) / 2 / 4096 - 0.5, my = (south + north) / 2 / 4096 - 0.5;
+            foreach (var (bx, by) in due.OrderBy(b => (b.X - mx) * (b.X - mx) + (b.Y - my) * (b.Y - my)).Take(6))
             {
-                long key = ((long)bx << 32) | (uint)by;
-                if (_blocksAsked.TryGetValue(key, out var at) && now - at < TimeSpan.FromMinutes(5)) continue;
-                if (bx < 0 || by < 0) continue;
-                _blocksAsked[key] = now;
+                _blocksAsked[BlockKey(bx, by)] = now;
                 try { c.Grid.RequestMapBlocks(GridLayerType.Objects, (ushort)(bx << 4), (ushort)(by << 4), (ushort)((bx << 4) + 15), (ushort)((by << 4) + 15), false); }
                 catch { }
             }
+        }
         // land for sale, events, telehubs: grid-wide
         if (now - _itemsAsked > TimeSpan.FromMinutes(5) && Interlocked.Exchange(ref _itemsBusy, 1) == 0)
         {
@@ -138,7 +151,10 @@ public sealed class WorldMap
         try
         {
             var got = await _s.LandMap.ItemsAsync(GridItemType.AgentLocations, handle, CancellationToken.None);
-            _people[handle] = got.OfType<MapAgentLocation>().Where(a => a.AvatarCount > 0)
+            // (a reply doesn't say whose question it answers: with several regions asked at once, another's come here too)
+            bool Another(MapAgentLocation a) => C is { } c
+                && Utils.UIntsToLong((uint)(Math.Floor(a.GlobalX / 256.0) * 256), (uint)(Math.Floor(a.GlobalY / 256.0) * 256)) is var h && h != handle && TryRegion(c, h, out _);
+            _people[handle] = got.OfType<MapAgentLocation>().Where(a => a.AvatarCount > 0 && !Another(a))
                 .Select(a => new MapMark(MarkKind.Crowd, a.GlobalX, a.GlobalY, Count: a.AvatarCount)).ToList();
             Changed?.Invoke();
         }

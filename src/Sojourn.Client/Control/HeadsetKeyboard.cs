@@ -123,10 +123,25 @@ public sealed class HeadsetKeyboard
     long _flashUntil;
     List<Key> _keys = new();
 
+    readonly bool[] _held = new bool[2];   // a trigger pulled on the keyboard, and not let go yet
+
     /// <summary>Each headset frame, before every other board and the panel: places the keyboard, types with the rays
     /// that are on it, and hands back the input without them (a ray on the keyboard is the keyboard's). hidden: a
     /// confirmation waits or the menu is up.</summary>
     public XrControllers Frame(XrControllers input, Vector3 head, Quaternion headRot, bool hidden, bool focused, float dt)
+    {
+        var (left, right) = (input.LeftTrigger, input.RightTrigger);
+        var rest = Hands(input, head, headRot, hidden, focused, dt);
+        // a pull that began on it is its own until it's let go, even once it has gone (its × or a request's Enter) or the
+        // ray has slid off: whatever is behind would take it for a fresh press
+        _held[0] = left >= 0.35f && (_held[0] || _owned[0] && left > 0.6f);
+        _held[1] = right >= 0.35f && (_held[1] || _owned[1] && right > 0.6f);
+        if (_held[0]) rest.LeftTrigger = 0;
+        if (_held[1]) rest.RightTrigger = 0;
+        return rest;
+    }
+
+    XrControllers Hands(XrControllers input, Vector3 head, Quaternion headRot, bool hidden, bool focused, float dt)
     {
         (_rightFrom, _leftFrom) = (input.RightAimPos, input.LeftAimPos);
         bool wasOn = _right.On || _left.On || _dragHand >= 0;

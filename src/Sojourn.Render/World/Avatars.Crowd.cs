@@ -187,7 +187,8 @@ public sealed partial class Avatars
             e.Drawn = "impostor";
             float px = 2.2f / MathF.Max(e.Dist, 0.5f) * focal;
             int cls = ImpostorAtlas.ClassFor(px);
-            if (!body.Captured || body.Tile.IsEmpty || body.Tile.Class > cls || body.Tile.Class < cls - 1)
+            // (by the class asked for: by the tile's own, those given a smaller one took every frame's captures for good)
+            if (!body.Captured || body.Tile.IsEmpty || body.TileFor > cls || body.TileFor < cls - 1)
                 e.Score = 1000 - e.Dist;   // no capture, or one at the wrong size: first, nearest first
             else
             {
@@ -221,6 +222,7 @@ public sealed partial class Avatars
                 if (!atlas.Allocate(cls, out var tile)) { e.How = Draw.Full; e.Drawn = "full"; continue; }
                 body.Tile = tile;
             }
+            body.TileFor = cls;
             e.How = Draw.Capture;
             _captures[e] = dl.AddCapture(body.Tile);
             _captured++;
@@ -390,6 +392,7 @@ public sealed partial class Avatars
             body = new Body { Id = av.ID, Anim = Animator(av.ID, Now), Pose = new SkeletonPose(_cd.Skeleton) };
             _bodies[av.ID] = body;
         }
+        body.Near = tick;
         int key = WornKeyCost(scene, av);
         if (key == body.CostKey && (body.CostKnown || tick - body.CostAt < 500)) return (body.Cost, body.CostKnown, body.CostArea);
         body.CostKey = key;

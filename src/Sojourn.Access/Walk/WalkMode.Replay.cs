@@ -80,6 +80,7 @@ public sealed partial class WalkMode
         public int BackOffs;
         public Vector2 BackFrom;
         public long BackOffSince;             // backing off since (0: not)
+        public float BackFar;                 // ... this far, in flight from under something (0: as on the ground)
         public Flight? Fly;                   // flown: its heights followed by Page Up and Page Down (WalkMode.Flight.cs)
         readonly float[] _v;                  // each point's pace, a jump's run-up as fast as it was before (below)
         public readonly TaskCompletionSource<RouteDriveEnd> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -519,13 +520,13 @@ public sealed partial class WalkMode
             ConvoyLog($"route: not moving with Up held for {RouteStuckFor / 1000.0:0.0} s at {r.Along:0} m along: backing off ({r.BackOffs} of 2)");
             if (r.BackOffs == 1) Line("Stuck: backing off a little.");
         }
-        float gone = Vector2.Distance(me, r.BackFrom), far = RouteBackOff * (r.BackOffs == 2 ? 1.5f : 1);
+        float gone = Vector2.Distance(me, r.BackFrom), far = r.BackFar > 0 ? r.BackFar : RouteBackOff * (r.BackOffs == 2 ? 1.5f : 1);
         float back = -MathF.Min(fwdSaid, fwdMoved ?? fwdSaid);
         c.Fwd = c.Left = c.Right = false;
-        if (gone >= far || now - r.BackOffSince > RouteBackFor)
+        if (gone >= far || now - r.BackOffSince > (r.BackFar > 0 ? FlyBackOutFor : RouteBackFor))
         {
             ConvoyLog($"route: backed off {gone:0.0} m in {now - r.BackOffSince} ms, at {MathF.Max(0, back):0.0} m/s: on again");
-            r.BackOffSince = 0;
+            (r.BackOffSince, r.BackFar) = (0, 0);
             return false;
         }
         // (in presses, each let go by its own thread: a vehicle's Down can be a strong reverse)

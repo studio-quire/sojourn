@@ -70,9 +70,10 @@ public sealed class GpuContext : IDisposable
         rt.Dispose();
     }
 
-    /// <summary>Free target sets unused for idleMs (waits for the GPU first).</summary>
+    /// <summary>Free target sets unused for idleMs, and geometry arenas empty that long (waits for the GPU first).</summary>
     public void TrimTargets(long idleMs)
     {
+        GeometryPool.Trim(idleMs, () => { foreach (var f in Frames) f.Wait(); });
         long now = System.Environment.TickCount64;
         var stale = _targets.Where(kv => now - kv.Value.LastUsedTicks > idleMs).ToList();
         if (stale.Count == 0) return;

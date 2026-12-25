@@ -77,7 +77,7 @@ public sealed unsafe partial class Renderer
     /// <summary>The arena the mirror's blended faces need (their indirect commands, sorted again) and its views.</summary>
     public static ulong MirrorArenaBytes(DrawList dl, int views) =>
         (ulong)(dl.Alpha.Count * sizeof(DrawIndexedIndirect) + views * (sizeof(GpuView) + sizeof(GpuSky) + 1024) + 1024
-                + (dl.ParticleQuads.Count > 0 ? dl.ParticleVertices.Count * sizeof(Particles.ParticleVertex) + dl.Alpha.Count * sizeof(DrawIndexedIndirect) + 512 : 0));
+                + dl.ParticleVertices.Count * sizeof(Particles.ParticleVertex) + InterleaveArenaBytes(dl));
 
     /// <summary>The mirror views' data in the frame arena (by eye; empty where an eye has none), and the mirror's
     /// draw order.</summary>

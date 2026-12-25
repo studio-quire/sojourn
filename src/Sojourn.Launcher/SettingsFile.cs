@@ -23,23 +23,33 @@ sealed class SettingsFile
 
     JsonObject Read()
     {
-        try { return File.Exists(_path) ? JsonNode.Parse(File.ReadAllText(_path)) as JsonObject ?? new() : new(); }
+        try { return ReadToChange(); }
         catch (Exception) { return new(); }
+    }
+
+    /// <summary>The file as it stands (one that isn't settings at all counts as none); one that can't be read throws.</summary>
+    JsonObject ReadToChange()
+    {
+        try { return File.Exists(_path) ? JsonNode.Parse(File.ReadAllText(_path)) as JsonObject ?? new() : new(); }
+        catch (JsonException) { return new(); }
     }
 
     void Change(Action<JsonObject> change)
     {
         // (a file the client or a virus scan holds for a moment is waited for, half a second at most: written back from
-        // nothing, it would lose every other setting)
-        for (int i = 0; i < 10 && File.Exists(_path); i++)
-            try { using var _ = File.OpenRead(_path); break; }
+        // nothing, it would lose every other setting; one that still can't be read or written keeps what it had)
+        for (int i = 0; ; i++)
+            try
+            {
+                var o = ReadToChange();
+                change(o);
+                Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+                var tmp = _path + ".launcher.tmp";
+                File.WriteAllText(tmp, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(tmp, _path, overwrite: true);
+                return;
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (i == 9) return; Thread.Sleep(50); }
-        var o = Read();
-        change(o);
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        var tmp = _path + ".launcher.tmp";
-        File.WriteAllText(tmp, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(tmp, _path, overwrite: true);
     }
 
     // ---- crash reports (CrashReport.cs): ask, always or never, as the menu's about section sets it ----

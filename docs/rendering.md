@@ -558,7 +558,7 @@ Read from the viewer's develop branch and Firestorm master (copies in `local/ref
   drawn. The viewer stops them only when the avatar is also over its render time; here the doll is the guard against a
   crasher, so its particles go too.
 - Tests: `tools/avatarfx check` (no grid: the solver, the editing motion, the stands' feet, lip sync's amplitudes, the
-  64 m fixup) and `tools/avatars.py` on the local grid (a second account sending PointAt, beams, lip sync, resets).
+  64 m fixup, loops and moving prims that must go on evenly for hours and while dilation wavers) and `tools/avatars.py` on the local grid (a second account sending PointAt, beams, lip sync, resets).
   Open on SL: real voice levels driving mouths, the editing arm against the official viewer's, foot IK on real slopes.
 
 ## Water: exclusion surfaces and under water
@@ -618,6 +618,10 @@ updateCloudScroll) and `llviewermenu.cpp`.
   Tried and dropped: a slate void (read teal), our own dawn and late-morning skies, SL's Midday as the stand-in.
 - **Clouds** scroll by the time of day (exact across sessions; the viewer's accumulate while it runs), continuous across
   changes of what's shown, held while paused (the `clouds` setting, not kept, as the viewer's).
+- **The water's ripples** are summed frame by frame (`WaveTravel`, 2026-12-24), where the viewer multiplies the waves'
+  directions by its uptime: a change of direction (a cross-fade into another parcel's water, a day cycle's) doesn't sweep
+  them along, and nothing jumps at the hour, when the clock that stands in for the uptime starts over. The stars turn by
+  Unix time for the same reason.
 - **No dynamic exposure or tone map in the live view** (`ViewerRenderSettings.SnapshotNoPost`, Multitude's snapshot
   look): right for legacy skies, but the viewer applies both to every non-legacy sky, so ours are brighter and flatter
   on most modern skies (seen at a skybox whose owner's sky washes it white, 2026-10-28). The user: not worth matching

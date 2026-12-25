@@ -78,13 +78,7 @@ public sealed unsafe partial class ShaderCompiler : IDisposable
 
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stage + "\n" + source)))[..24];
         var cachePath = Path.Combine(_cacheDir, $"{Path.GetFileNameWithoutExtension(file)}-{stage}-{hash}.spv");
-        byte[] spv;
-        if (File.Exists(cachePath)) spv = File.ReadAllBytes(cachePath);
-        else
-        {
-            spv = Compile(source, file, stage);
-            File.WriteAllBytes(cachePath, spv);
-        }
+        if (Cached(cachePath) is not { } spv) Keep(cachePath, spv = Compile(source, file, stage));
         fixed (byte* p = spv)
         {
             var ci = new ShaderModuleCreateInfo { SType = StructureType.ShaderModuleCreateInfo, CodeSize = (nuint)spv.Length, PCode = (uint*)p };
@@ -92,6 +86,34 @@ public sealed unsafe partial class ShaderCompiler : IDisposable
         }
         _modules[key] = mod;
         return mod;
+    }
+
+    /// <summary>A shader kept from an earlier run; null if there's none, or what's there isn't whole SPIR-V.</summary>
+    static byte[]? Cached(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var spv = File.ReadAllBytes(path);
+            return spv.Length > 20 && spv.Length % 4 == 0 && BitConverter.ToUInt32(spv) == 0x07230203 ? spv : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Kept for the next run, under its name only once it's whole: a write cut short (a crash, a full disk) was
+    /// taken for the shader at every start after. Not being able to keep it costs only compiling it again.</summary>
+    static void Keep(string path, byte[] spv)
+    {
+        var part = $"{path}.{System.Environment.ProcessId}.part";
+        try
+        {
+            File.WriteAllBytes(part, spv);
+            File.Move(part, path, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(part); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     byte[] Compile(string source, string name, ShaderStage stage)

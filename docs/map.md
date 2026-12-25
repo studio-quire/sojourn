@@ -90,7 +90,8 @@ turns with you by default; not here). Each keeps its own view; the layers (land 
   raster, a coarser tile's part while a finer one comes, four fetches at a time, nearest the middle first, 192 kept in
   memory; a missing tile (no region) is water for 10 minutes. OpenSim serves every level.
 - **What's on them** (`WorldMap`): regions' names and edges from MapBlocks (16-region squares around what's in view,
-  each at most every 5 minutes; names drawn from 96 px a region, as the viewer); land for sale, events and telehubs
+  each at most every 5 minutes, or an hour with more than 64 of them in view, six every 0.1 s from the middle out;
+  names drawn from 96 px a region, as the viewer); land for sale, events and telehubs
   grid-wide (`LandMap.ItemsAsync`, docs/land.md; on opening and every 5 minutes while up); people counted per region in view at
   most once a minute each (the viewer's `AGENTS_UPDATE_TIMER`, while 8 m a pixel or closer); close up (2 m a pixel or
   closer) everyone around by their coarse positions instead; friends who let you see them on the map (FindAgent every

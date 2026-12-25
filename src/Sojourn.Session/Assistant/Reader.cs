@@ -244,7 +244,6 @@ public sealed class Reader
 
     public SKRect CloseKey => CloseAt(BaseWidth * Wide);
     static SKRect CloseAt(float w) => new(w - 12 - 36, 8, w - 12, 44);
-    long _imageVersion;
 
     /// <summary>Draws what's in view now (null when it's closed). closeLit: the pointer's on ×.</summary>
     public Raster? Draw(float scale, bool closeLit, bool? layer = null)
@@ -314,7 +313,7 @@ public sealed class Reader
             return height;
         }, MaxRasterWidth);
         GlassLight.Finish(pixels, reading, layer ?? GlassLight.Layers);
-        return new Raster(new OverlayImage(pixels, w, h, Interlocked.Increment(ref _imageVersion), reading.Frost, reading.TintOpacity), used, CloseAt(Width), version);
+        return new Raster(new OverlayImage(pixels, w, h, OverlayImage.NextVersion(), reading.Frost, reading.TintOpacity), used, CloseAt(Width), version);
     }
 
     // --- what the person's hand does (the headset's ReaderView and the desktop share it) ----------------------------------

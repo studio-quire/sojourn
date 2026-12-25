@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Batch B3b's avatars: `check` runs the logic without a grid (the viewer's IK solver, the editing motion a PointAt
-       starts, the default stands' foot IK, lip sync's amplitudes, animesh's 64 m fixup); `send` logs in to the local
+       starts, the default stands' foot IK, lip sync's amplitudes, animesh's 64 m fixup, loops, spins and rides
+       going on evenly); `send` logs in to the local
        grid as another person and sends viewer effects (PointAt, beams, a spiral, ResetSkeleton), for tools/avatars.py.
          dotnet run, the project tools/avatarfx -p:SojournOut=(a client build output dir), then check or send ...
        (the default SojournOut is the client's bin\Release). Exit code: the number of failed checks. -->

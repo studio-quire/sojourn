@@ -183,7 +183,8 @@ timeout.
 
 ### Video memory
 
-Always on: it's what keeps the driver from paging. Four times a second, VK_EXT_memory_budget: the process's
+Always on: it's what keeps the driver from paging. Four times a second (between drawn frames too: `FrameRenderer.Tick`),
+VK_EXT_memory_budget: the process's
 device-local use against what Windows budgets it, less the free space inside our own allocator's blocks. The budget
 moves with other processes' use of the card (before a reset on 2026-10-28 it dipped 10.9 -> 8.7-9.0 GB for minutes),
 so the target follows it: the budget less 1 GB or 10% (the headset's compositor and Link's encoder are other

@@ -108,7 +108,10 @@ public sealed unsafe class GpuImage : IDisposable
         VulkanContext.Check(vk.Api.BindImageMemory(vk.Device, Handle, Alloc.Memory, Alloc.Offset), "vkBindImageMemory");
         var viewType = cube ? (layers > 6 ? ImageViewType.TypeCubeArray : ImageViewType.TypeCube)
                             : layers > 1 ? ImageViewType.Type2DArray : ImageViewType.Type2D;
-        View = CreateView(viewType, 0, mips, 0, layers);
+        // (one that's only copied from and to, as media's frames are, can't have a view, and needs none)
+        const ImageUsageFlags viewable = ImageUsageFlags.SampledBit | ImageUsageFlags.StorageBit | ImageUsageFlags.ColorAttachmentBit
+            | ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.InputAttachmentBit;
+        if ((usage & viewable) != 0) View = CreateView(viewType, 0, mips, 0, layers);
     }
 
     public ImageView CreateView(ImageViewType type, uint baseMip, uint mipCount, uint baseLayer, uint layerCount)

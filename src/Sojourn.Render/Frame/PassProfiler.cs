@@ -76,7 +76,7 @@ public sealed unsafe class PassProfiler : IDisposable
     public void Begin(FrameResources fr, CommandBuffer cmd)
     {
         _cmd = default;
-        if (!Enabled) return;
+        if (!Enabled || _vk.TimestampBits == 0) return;
         if (!_frames.TryGetValue(fr, out var f))
         {
             var ci = new QueryPoolCreateInfo { SType = StructureType.QueryPoolCreateInfo, QueryType = QueryType.Timestamp, QueryCount = MaxMarks };
@@ -127,7 +127,10 @@ public sealed unsafe class PassProfiler : IDisposable
         Mark(Idle);
     }
 
-    long _lastEnd;
+    /// <summary>Ticks from one timestamp to a later one, the clock having come round between them or not.</summary>
+    ulong Ticks(ulong from, ulong to) => (to - from) & (_vk.TimestampBits >= 64 ? ulong.MaxValue : (1UL << (int)_vk.TimestampBits) - 1);
+
+    ulong _lastEnd;
     double _windowIdleSum;
     int _windowIdles;
 
@@ -154,16 +157,16 @@ public sealed unsafe class PassProfiler : IDisposable
             for (int i = 1; i < n; i++)
             {
                 var name = f.Marks[i];
-                double ms = (ticks[i] - ticks[i - 1]) * period;
+                double ms = Ticks(ticks[i - 1], ticks[i]) * period;
                 if (name == Idle) { idle += ms; continue; }
                 if (!_frameSums.TryAdd(name, ms)) _frameSums[name] += ms;
             }
-            if (_lastEnd != 0 && ticks[0] > (ulong)_lastEnd)
+            if (_lastEnd != 0)
             {
-                double gap = (ticks[0] - (ulong)_lastEnd) * period;
+                double gap = Ticks(_lastEnd, ticks[0]) * period;   // (one that began before the last ended: huge, left out)
                 if (gap < 50) { _windowIdleSum += gap; _windowIdles++; }
             }
-            _lastEnd = (long)ticks[n - 1];
+            _lastEnd = ticks[n - 1];
             foreach (var (name, ms) in _frameSums)
             {
                 if (!_totals.TryGetValue(name, out var t)) _order.Add(name);
@@ -172,7 +175,7 @@ public sealed unsafe class PassProfiler : IDisposable
                 _window[name] = (w.Sum + ms, w.Count + 1);
                 if (Median) { if (!_samples.TryGetValue(name, out var s)) _samples[name] = s = new(); s.Add(ms); }
             }
-            double frameMs = (ticks[n - 1] - ticks[0]) * period - idle;
+            double frameMs = Ticks(ticks[0], ticks[n - 1]) * period - idle;
             _windowFrameSum += frameMs;
             _windowFrames++;
             if (frameMs > OverMs) _windowOver++;

@@ -332,7 +332,8 @@ public sealed partial class RlvEngine
         if (Free) return null;
         lock (_gate)
         {
-            bool can = (hud || Count("touchall") == 0) && !(Count("touchthis") > 0 || _exceptions.Any(e => e.Key == "touchthis" && e.Value.Equals(root)));
+            // (@touchthis names the object it stops: held for one, everything else stays touchable)
+            bool can = (hud || Count("touchall") == 0) && !_exceptions.Any(e => e.Key == "touchthis" && e.Value.Equals(root));
             string key = Count("touchall") > 0 && !hud ? "touchall" : "touchthis";
             bool Far() => Count("fartouch") > 0 && at is { } p && ModFloat(RlvDictionary.FarTouchDist) is { } ft && Vector3d.Distance(_host.Position, p) > ft;
             if (can)

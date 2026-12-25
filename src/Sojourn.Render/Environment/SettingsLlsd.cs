@@ -35,7 +35,8 @@ public static class SettingsLlsd
 
     private sealed class NotationReader(string s, int pos)
     {
-        private int _p = pos;
+        private const int MaxDepth = 64;   // settings nest about five deep; an asset made to nest without end would overflow the stack
+        private int _p = pos, _depth;
 
         public OSD ReadDocument()
         {
@@ -63,8 +64,13 @@ public static class SettingsLlsd
             char c = Next();
             switch (c)
             {
-                case '{': return ReadMap();
-                case '[': return ReadArray();
+                case '{': case '[':
+                {
+                    if (++_depth > MaxDepth) throw new FormatException("LLSD notation: nested too deep");
+                    OSD v = c == '{' ? ReadMap() : ReadArray();
+                    _depth--;
+                    return v;
+                }
                 case '!': return new OSD();
                 case '\'':
                 case '"': return OSD.FromString(ReadQuoted(c));

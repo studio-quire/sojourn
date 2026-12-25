@@ -94,11 +94,13 @@ public sealed class BuildUndo
 
     /// <summary>A move by the person's hand (Session/Building/HandMove.cs): the root's placement as it is now; the
     /// action returned records it as one undo step once the move has happened (a grab let go where it began records
-    /// nothing), so the hands and the assistant share one history.</summary>
-    public Action<string> BeforeHandMove(Primitive root)
+    /// nothing), so the hands and the assistant share one history. at: where it is, when the region's word is behind.</summary>
+    public Action<string> BeforeHandMove(Primitive root, (Vector3 Pos, Quaternion Rot)? at = null)
     {
         if (_s.Region is not { } w) return _ => { };
-        var ps = new PrimState(root.ID, w.Handle, new HashSet<string> { "place" }, Capture(w, root));
+        var was = Capture(w, root);
+        if (at is { } a) was = was with { Pos = a.Pos, Rot = a.Rot };
+        var ps = new PrimState(root.ID, w.Handle, new HashSet<string> { "place" }, was);
         return what =>
         {
             var e = new Entry { What = what, Kind = Kind.Edit };
@@ -269,10 +271,12 @@ public sealed class BuildUndo
         var done = new JsonArray();
         var failed = new JsonArray();
         Restoring.Value = true;
+        int at = 0;
         try
         {
-            foreach (var e in picked)
+            for (; at < picked.Count; at++)
             {
+                var e = picked[at];
                 try
                 {
                     var back = await PutBackAsync(e, ct);
@@ -285,12 +289,16 @@ public sealed class BuildUndo
                 catch (LeapError x)
                 {
                     failed.Add(new JsonObject { ["what"] = e.What, ["error"] = x.Message });
-                    lock (_lock) (redo ? _redo : _undo).Add(e);
                     break;
                 }
             }
         }
-        finally { Restoring.Value = false; }
+        finally
+        {
+            Restoring.Value = false;
+            // what wasn't put back (the one that failed, and those after it) stays in the history
+            lock (_lock) (redo ? _redo : _undo).AddRange(picked.Skip(at).Reverse());
+        }
         var r = new JsonObject { [redo ? "redone" : "undone"] = done };
         if (failed.Count > 0) r["failed"] = failed;
         return r;

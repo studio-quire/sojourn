@@ -8,7 +8,14 @@ namespace Sojourn.Render.Realtime;
 
 /// <summary>An RGBA8 image (premultiplied, gamma-encoded) for the overlay; a new <see cref="Version"/> re-uploads it.
 /// Frost (0-1): the world behind it blurred, where its alpha reaches Edge (glass panels).</summary>
-public sealed record OverlayImage(byte[] Rgba, int Width, int Height, long Version, float Frost = 0, float Edge = 1);
+public sealed record OverlayImage(byte[] Rgba, int Width, int Height, long Version, float Frost = 0, float Edge = 1)
+{
+    static long _next;
+    /// <summary>A version no other picture has had: for pictures that take turns in one place (the panel, the settings menu,
+    /// the login sheet and the desktop's reader share the overlay's panel and the headset's panel layer). Each numbering its
+    /// own, one that came to the number last shown there wasn't uploaded, and the other's picture stayed under its keys.</summary>
+    public static long NextVersion() => Interlocked.Increment(ref _next);
+}
 
 /// <summary>A beam between two points of the frame's region (a pointer ray), its width in metres.</summary>
 public readonly record struct OverlayBeam(Vector3 From, Vector3 To, float Width, Vector4 Color);
