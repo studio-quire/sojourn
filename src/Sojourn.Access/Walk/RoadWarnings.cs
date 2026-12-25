@@ -89,7 +89,8 @@ public sealed class RoadWarnings
 
     void Pass(long now)
     {
-        if (_set.WalkMode("road") == "off") { Reset(); return; }
+        // (flying a route the road's far below, or not on the way: "Off the road: it's 3 metres to your right", 40 m up)
+        if (_set.WalkMode("road") == "off" || _walk.RouteFlying) { Reset(); return; }
         if (Now(now) is not var (snap, p, vel, b))
         {
             if (_walk.Seated is not { Driving: true }) Reset();

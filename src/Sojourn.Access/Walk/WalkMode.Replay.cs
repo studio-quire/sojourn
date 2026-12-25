@@ -275,12 +275,13 @@ public sealed partial class WalkMode
         var run = new RouteRun(played) { Fly = fly ? new Flight { Rough = !track.Flown } : null, Flown = flown };
         var me = Global(b);
         float? z = fly ? null : b.Pos.Z;
+        float within = fly ? FlyStartWithin : RouteStartWithin;
         // from the ground at her level: within its first 60 m (resumed, 40 m either side of where it got to), else where
         // it passes her (not simply the nearest anywhere: on a track that laps, that was any lap's pass by here, the last
         // as likely as the first)
         var at = from is { } f ? run.ProjectOn(me, z, f - 40, f + 40) : run.ProjectOn(me, z, 0, 60);
-        if (at is not { Off: <= RouteStartWithin }) at = run.PassNear(me, z, from ?? 0, RouteStartWithin) ?? at;
-        if (at is not { Off: <= RouteStartWithin } start)
+        if (at == null || at.Value.Off > within) at = run.PassNear(me, z, from ?? 0, within) ?? at;
+        if (at is not { } start || start.Off > within)
         {
             // none: the track on the ground nearest her, where that's within reach but over or under her, else how far
             var ground = run.ProjectOn(me, null, 0, played.Length) ?? run.Project(me, 0, played.Length);
@@ -297,7 +298,7 @@ public sealed partial class WalkMode
             }
             var first = run.P[0] - me;
             why = $"You're {Bearings.Metres(ground.Off)} from the drive's track; it starts {Bearings.Relative(first.X, first.Y, 0, Compass(b.Yaw))}. "
-                + "Within 25 metres of it, //route resume drives it.";
+                + $"Within {Bearings.Metres(within)} of it, //route resume drives it.";
             return null;
         }
         if (start.Along >= played.Length - RouteEndWithin) return Task.FromResult(new RouteDriveEnd(null, played.Length, true));
@@ -352,7 +353,8 @@ public sealed partial class WalkMode
         // there and RouteWideRoom more, till it's back within RouteWide (her two resumes 16 and 17 m off at a deck's end
         // each let go 2 s on, the second already turning onto the track)
         if (off <= RouteWide) r.StartOff = 0;
-        float wide = MathF.Max(RouteWide, r.StartOff + RouteWideRoom), wideNow = MathF.Max(RouteWideNow, r.StartOff + RouteWideRoom);
+        float wide = MathF.Max(r.Fly != null ? FlyWide : RouteWide, r.StartOff + RouteWideRoom),
+            wideNow = MathF.Max(r.Fly != null ? FlyWideNow : RouteWideNow, r.StartOff + RouteWideRoom);
         if (off > wide) { if (r.OffSince == 0) r.OffSince = now; }
         else r.OffSince = 0;
         if (off > wideNow || r.OffSince != 0 && now - r.OffSince > RouteWideFor)

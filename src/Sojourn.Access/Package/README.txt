@@ -24,7 +24,7 @@ The first time you log in or teleport, Windows Firewall may ask whether Sojourn 
 
 Logging in
 
-The login window has: Grid (Second Life is chosen), Username, Password, Show password, Start at, and the Log in button. Your username is your Second Life username. Your password isn't saved; you type it each time. The login's progress is spoken as it goes. If Second Life asks you to agree to its Terms of Service or for a code from your authenticator, a small window asks you.
+The login window has: Grid (Second Life is chosen), Username, Password, Show password, Start at, and the Log in button. Your username is your Second Life username. Check Remember password, Alt+M, to keep your password on this computer; otherwise you type it each time. The login's progress is spoken as it goes. If Second Life asks you to agree to its Terms of Service or for a code from your authenticator, a small window asks you.
 
 When you've arrived, the cursor is in the Say box, as in Radegast.
 
@@ -111,7 +111,7 @@ Privacy
 
 Sojourn Access has no analytics or tracking, and sends no crash reports. Nothing reaches Studio Quire unless you send it.
 
-Second Life: it connects as any viewer does, for your login, the regions you visit, their assets, search, the map and voice chat. Your username and password go only to Linden Lab, and the password isn't saved. Like every viewer, it sends Linden Lab viewer statistics: how long it has run, its memory, the regions visited, how many avatars are around, and your computer's operating system, processor and memory.
+Second Life: it connects as any viewer does, for your login, the regions you visit, their assets, search, the map and voice chat. Your username and password go only to Linden Lab. The password is saved on this computer only if you check Remember password, encrypted by Windows for your account, until you uncheck it. Like every viewer, it sends Linden Lab viewer statistics: how long it has run, its memory, the regions visited, how many avatars are around, and your computer's operating system, processor and memory.
 
 Music: if a parcel plays music and music is on, that stream's server sees your IP address, as with any viewer.
 

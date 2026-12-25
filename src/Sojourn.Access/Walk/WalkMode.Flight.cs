@@ -22,6 +22,14 @@ public sealed partial class WalkMode
     const float FlyFrom = 1.2f, FlyFromUnseen = 3f, FlyTo = 0.3f, FlyLead = 0.35f;
     const float FlyAhead = 0.6f;                        // the height wanted is the track's this many seconds on
     const long FlyNoMoveFor = 4000, FlyRest = 5000;     // held this long with no half metre of it: it isn't working
+    // Where the track climbs or drops steeply it's flown at the highest it is from FlyBack behind to FlyOn ahead, wherever
+    // that's over the height wanted by more than FlySteep: up before it goes along, along before it goes down. A flight
+    // begun straight up has its whole climb within a metre or two of track, so a look ahead by its speed wanted 50 m more
+    // the moment it drifted off and 50 less as it slowed: her carpet went up, down and up, drifting 17 m off,
+    // and was at last brought down onto the road, where it didn't rise or turn again
+    const float FlyOn = 8f, FlyBack = 3f, FlySteep = 2f;
+    // Wide of the track for a flight (RouteWide, RouteWideNow, RouteStartWithin on the ground): up there is room to come back
+    const float FlyWide = 25f, FlyWideNow = 40f, FlyStartWithin = 60f;
     const float FlyTell = 8f;                           // a climb or descent this long is said, once it's under way
     const float FlyNear = 3f;                           // stopped short by something this near its height: near enough
     const float FlownLook = 60f, FlownEvery = 3f;       // an older recording: its track looked under this near her, each this far
@@ -111,13 +119,25 @@ public sealed partial class WalkMode
         catch (Exception) { return false; }   // (a region left meanwhile)
     }
 
+    /// <summary>The height wanted along a flown track: the track's a moment on, or by a steep climb or drop its top.</summary>
+    static float? FlyHeight(RouteRun r, float ground)
+    {
+        if (r.Z(r.Along + ground * FlyAhead) is not { } on) return null;
+        float lo = r.Along - FlyBack, hi = r.Along + FlyOn, top = MathF.Max(r.Z(lo) ?? on, r.Z(hi) ?? on);
+        for (int i = r.SegmentAt(lo) + 1; i < r.S.Length && r.S[i] < hi; i++) top = MathF.Max(top, r.Track.Points[i].Z ?? on);
+        return top - on > FlySteep ? top : on;
+    }
+
+    /// <summary>A route's drive being flown: the road under it isn't what she's on (RoadWarnings).</summary>
+    public bool RouteFlying => _convoy?.Route?.Fly != null;
+
     /// <summary>A flown route's height, each decision: Page Up or Page Down held or let go, and the pace asked for, 0 (and
     /// waiting) while it goes up or down first and at the end till it's level. False when it ended.</summary>
     bool FlyTick(Convoy c, RouteRun r, Flight f, Body b, long now, float ground, bool atEnd, ref float target, ref bool waiting)
     {
         var l = c.Learned;
         float z = b.Pos.Z;
-        float track = (atEnd ? r.Track.Points[^1].Z : r.Z(r.Along + ground * FlyAhead)) ?? z;
+        float track = (atEnd ? r.Track.Points[^1].Z : FlyHeight(r, ground)) ?? z;
         if (f.Rough && !atEnd) track += FlyRoughOver;
         float off = track - z;   // over 0: the track is above
         // (stuck here just before: over whatever it met)
@@ -153,6 +173,7 @@ public sealed partial class WalkMode
             f.PushAt = 0;
             if (lift > 0 && off > FlyNear)
                 return f.Rose ? FlyEnds(b, $"{seat} isn't going up any further, and the track is still {far} above you. Something may be over it. I've let go of the keys")
+                    : l.Rises ? FlyEnds(b, $"Page Up raised {seat} before, but it isn't now, and the track is {far} above you, so I've let go of the keys", " It may be caught on something: if your own Page Up doesn't lift it either, stand up and rez it again.")
                     : FlyEnds(b, $"Page Up isn't raising {seat}, and the track is {far} above you, so I've let go of the keys", " It may need starting first, or something may be over it.");
             if (lift < 0 && off < -FlyNear && (!l.Sinks || atEnd))
                 return FlyEnds(b, l.Sinks

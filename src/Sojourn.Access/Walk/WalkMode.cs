@@ -325,6 +325,7 @@ public sealed partial class WalkMode
         SeatKeysTick(b, now);
         BeaconTick(b, now);
         SwitchTick(b, now);
+        PutTick(b, now);
         AfterTick(now);
         Recorder?.Tick(Reported(b), now);
         Ride?.Tick(b, now);

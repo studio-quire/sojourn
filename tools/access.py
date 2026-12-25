@@ -17529,6 +17529,15 @@ def rail_track(run, y1):
     run.expect("and puts a beacon on them instead", ["Beacon on " + VNAME], m, 8)
     say_in_app("//beacon off")
     time.sleep(0.5)
+    # put on another stretch facing the other way by its own script, as her train's rerail did (Walk/WalkMode.PutElsewhere.cs)
+    kart_still(20)
+    m = mark()
+    v(f"chan 7134 put 45 {y2} 180")
+    run.expect("a train its script puts elsewhere, turned round, says so, with which way it faces", ["Walk Kart has been moved", "now faces west; it faced"], m, 8)
+    time.sleep(1.5)
+    m = mark()
+    v(f"chan 7134 put 45 {y2} 0")
+    run.expect("and one flipped where it stands", ["Walk Kart now faces east."], m, 8)
     rails_follow_late(run, y2, ground, LAG)
     logs = sorted((OUT / "app" / "logs").glob("*.log"), key=lambda p_: p_.stat().st_mtime)
     log = logs[-1].read_text(encoding="utf-8", errors="replace") if logs else ""
@@ -18937,11 +18946,6 @@ def flight_recording(run):
         Page Up raise: what it learns of a seat goes by its name."""
         say_in_app("//stand")
         time.sleep(1.5)
-        for old in (CARPET, CARPET + "2", CARPET + "3"):
-            try:
-                v(f"derez {old}", timeout=15)
-            except Exception:
-                pass
         m = mark()
         say_in_app(f"//tp {REGION}/221/{y - 2}/{gz + 1.5:.0f}")   # (from Atelier East, after a flight)
         there = wait(lambda: next((e for e in said_since(m) if re.match(r"(Arrived|Teleported)", e.get("text") or "")), None), 40, 0.3)
@@ -18950,6 +18954,12 @@ def flight_recording(run):
         time.sleep(1.5)
         v(f"tp {REGION} 230 {y + 3} {gz + 1.5}", timeout=40)
         time.sleep(2)
+        # (from here: asked from the next region, one left in the air stayed, and the next climbed into it, 2026-12-24)
+        for old in (CARPET, CARPET + "2", CARPET + "3"):
+            try:
+                v(f"derez {old}", timeout=15)
+            except Exception:
+                pass
         made = v(f"kart {seat} 222 {y} {gz + 0.4} facing 0 {options}", timeout=60)
         v(f"tp {COURSE_REGION} 110 {y} 22.5", timeout=40)
         if not run.check(f"(a fresh carpet, {what})", made.startswith("kart"), made):
@@ -19054,6 +19064,18 @@ def flight_recording(run):
             run.check("and it stops going up", abs(gpos()[2] - z1) < 0.5 and z1 < gz + 24, f"{z1:.1f} then {gpos()[2]:.1f}")
             key("esc")
             wait_focus(lambda d: d["id"] == "chatInput", 5)
+        # her own older recording's shape: behind the carpet as it was rezzed, two stops, straight up 45 m within
+        # two metres of track, then down again to 8 m within the next ten and along low
+        if carpet("a climb within two metres, behind it", seat=CARPET + "2"):
+            high = []
+            say_in_app(f"//drive 219,{y},0,z{gz + 1:.0f},w3 218,{y},1,w2 217,{y},1,z{gz + 45:.0f} 214,{y},3,z{gz + 45:.0f} 208,{y},3,z{gz + 8:.0f} 185,{y},5 183,{y},0")
+            done = wait(lambda: (high.append(gpos()), re.search(r"the drive's end reached|ended driving the route: .*", drives()))[1], 90, 0.2)
+            top = next((i for i, g in enumerate(high) if g[2] > gz + 40), None)
+            print("     (" + " | ".join(re.findall(r"convoy: (route: .*)", drives()))[:3000] + ")")
+            run.check("a climb within two metres of track, behind it, is flown to its end", done and "end reached" in done[0], done[0] if done else drives()[-300:])
+            run.check("up it goes in one, not down again before its top, nor off to the side",
+                      top is not None and all(high[i + 1][2] > high[i][2] - 1 for i in range(top)) and all(math.dist(g[:2], high[0][:2]) < 12 for g in high[:top]),
+                      f"{[tuple(round(c - o, 1) for c, o in zip(g, (*corner, gz))) for g in high[:(top or 60) + 1:3]]}")
         if carpet("one whose Page Up does nothing", "lift 2"):
             # (typed, its words are the log's; a route playing it says them)
             say_in_app(old)

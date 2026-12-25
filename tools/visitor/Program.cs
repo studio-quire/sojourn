@@ -1324,6 +1324,9 @@ static class Program
             + "else if (msg == \"take\" && llAvatarOnSitTarget() != NULL_KEY) llRequestPermissions(llAvatarOnSitTarget(), PERMISSION_TAKE_CONTROLS); "
             + "else if (msg == \"unsit\" && llAvatarOnSitTarget() != NULL_KEY) llUnSit(llAvatarOnSitTarget()); "
             // "turn moving": it turns only while moving, as most vehicles do (the blind tester's motorbike)
+            // "put X Y DEG": put there standing, facing DEG, as a train's rerail and flip do
+            + "else if (llGetSubString(msg, 0, 3) == \"put \") { list w = llParseString2List(msg, [\" \"], []); vector at = llGetPos(); at.x = (float)llList2String(w, 1); at.y = (float)llList2String(w, 2); "
+            + "llSetStatus(STATUS_PHYSICS, FALSE); llSetRegionPos(at); llSetRot(llEuler2Rot(<0, 0, (float)llList2String(w, 3) * DEG_TO_RAD>)); llSetStatus(STATUS_PHYSICS, TRUE); } "
             + "else if (msg == \"turn moving\") STILL_NO_TURN = TRUE; else if (msg == \"turn still\") STILL_NO_TURN = FALSE; "
             // "go SECS": it drives itself straight on at 10 m/s for that long, whoever's keys it has (a ride its script or
             // someone else drives, for a route recorded riding it)
