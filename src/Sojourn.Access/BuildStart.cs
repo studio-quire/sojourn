@@ -81,8 +81,8 @@ sealed class BuildStart : Form
         ActiveControl = _words;
     }
 
-    /// <summary>Whether it started: its login window came up, or it ended as it should before that. Not up after
-    /// PatienceMs, it's ended (_hung).</summary>
+    /// <summary>Whether it started: its login window came up. Ended before that it didn't, whatever it ended with
+    /// (a program that quits as if all were well leaves her with nothing); not up after PatienceMs, it's ended (_hung).</summary>
     bool Go()
     {
         var name = $"Local\\SojournAccessUp-{Guid.NewGuid():N}";
@@ -100,7 +100,7 @@ sealed class BuildStart : Form
         while (!_fresh && since.ElapsedMilliseconds < 2500)
         {
             if (up.WaitOne(50)) return true;
-            if (p.HasExited) return p.ExitCode == 0;
+            if (p.HasExited) return up.WaitOne(0);
         }
         bool? went = null;
         using var nvda = NvdaVoice.Load(new[] { AppContext.BaseDirectory });
@@ -109,7 +109,7 @@ sealed class BuildStart : Form
         _tick.Tick += (_, _) =>
         {
             if (up.WaitOne(0)) went = true;
-            else if (p.HasExited) went = p.ExitCode == 0;
+            else if (p.HasExited) went = up.WaitOne(0);
             else if (since.ElapsedMilliseconds > PatienceMs)
             {
                 (_hung, went) = (true, false);

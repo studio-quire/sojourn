@@ -403,6 +403,7 @@ def in_the_app(work, dll, old, new, grid_up, busy=False):
     for d in (data, temp):
         d.mkdir(parents=True)
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("DOTNET_", "SOJOURN_", "ACCESS_"))}
+    env["SOJOURN_TEST_START_PATIENCE"] = "45000"   # a start that hangs is ended after this, not five minutes
     env.update(TEMP=str(temp), TMP=str(temp), LOCALAPPDATA=str(data.parent), SOJOURN_TEST_INPUT="keys", SOJOURN_TEST_NO_CLIPBOARD="1", SOJOURN_TEST_NO_NVDA="1",
                SOJOURN_VOICE_OUT_FILE=str(work / "heard.wav"), SOJOURN_VOICE_MIC_FILE="none", SOJOURN_UPDATE_FEED=f"{feed.url}/latest")
     common = ["--local", "--user", " ".join(access.CHECK_ACCOUNT), "--reader", "on", "--no-voice", "--base", data, "--port", access.CHECK_API_PORT]
@@ -548,7 +549,8 @@ def in_the_app(work, dll, old, new, grid_up, busy=False):
         whole = exe.read_bytes()
         for what, bytes_ in (("cut short", whole[:len(whole) // 2]), ("not a program", b"no" * 5000),
                              ("a program that ends with an error at once", Path(r"C:\Windows\System32\where.exe").read_bytes()),
-                             ("one that hangs", Path(r"C:\Windows\System32\charmap.exe").read_bytes())):
+                             ("one that quits as if all were well", Path(r"C:\Windows\System32\winver.exe").read_bytes()),
+                             ("one that hangs", Path(r"C:\Windows\System32\cmd.exe").read_bytes())):
             exe.write_bytes(bytes_)
             m = mark()
             u("watch 0")
@@ -577,7 +579,6 @@ def in_the_app(work, dll, old, new, grid_up, busy=False):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    os.environ["SOJOURN_TEST_START_PATIENCE"] = "45000"   # a start that hangs is ended after this, not five minutes
     zips = [Path(a).resolve() for a in sys.argv[1:] if a.endswith(".zip")]
     if access.dotnet_build(ROOT / "tools" / "updatecheck" / "updatecheck.csproj"):
         return 1
