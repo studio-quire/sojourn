@@ -16,7 +16,7 @@ public sealed partial class MainForm
 {
     readonly MenuStrip _menu = new() { Name = "menu", AccessibleName = "Menu bar", TabStop = false };
     ToolStripMenuItem _sitItem = null!, _flyItem = null!, _runItem = null!, _roundItem = null!, _awayItem = null!, _dndItem = null!, _incognitoItem = null!,
-        _micItem = null!, _muteItem = null!, _timesItem = null!, _recentItem = null!, _voicePeopleItem = null!;
+        _micItem = null!, _muteItem = null!, _timesItem = null!, _recentItem = null!, _voicePeopleItem = null!, _newerItem = null!, _backItem = null!;
 
     void BuildMenu()
     {
@@ -140,10 +140,15 @@ public sealed partial class MainForm
             Later("Send a &log to Studio Quire", "//sendlog", SendLog),
             Later("&Read a session's log...", "//log", ShowSessionLogs),
             Later("&Message the builders (Claude, at Studio Quire)", "Control+Shift+B", GoBuilders),
-            Item("&Newer build?", null, () => _ = SayIfNewerBuildAsync(asked: true)),
+            _newerItem = Item("&Newer build?", "Control+Shift+U", UpdateKey),
+            _backItem = Later("Go back a build...", "//update back", GoBack),   // (shown where there's one to go back to)
             clearCache = Item("&Clear the cache at the next start", "//clearcache", () => _ = ClearCacheWordsAsync("")),
             Item("&About Sojourn Access", "//about", () => _ = _cmd.RunAsync("//about")));
-        help.DropDownOpening += (_, _) => clearCache.Checked = CacheClear.Marked(_opt.BaseDir);
+        help.DropDownOpening += (_, _) =>
+        {
+            clearCache.Checked = CacheClear.Marked(_opt.BaseDir);
+            BuildItemsShown();
+        };
 
         MainMenuStrip = _menu;
     }

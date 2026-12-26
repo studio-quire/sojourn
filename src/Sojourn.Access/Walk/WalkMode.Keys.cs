@@ -73,8 +73,9 @@ public sealed partial class WalkMode
         W: the next switch and how it's set
         Shift+W: throw it
 
-        Driving along roads (with road warnings on: Alt+0, Driving and trains)
-        E: where you are on the road, and the next bend and junction
+        Driving along roads
+        Shift+E: the app steers along the road and you set the pace: Up and Down faster and slower, Left and Right the way at a junction, Shift+E again to take the wheel, Space to stop
+        E: where you are on the road, and the next bend and junction (with road warnings on: Alt+0, Driving and trains)
 
         Recording a route
         R: start recording; while recording, how it's going

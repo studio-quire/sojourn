@@ -52,7 +52,10 @@ public sealed class LoginForm : Form
     public event Action<LoginChoice>? Chosen;
     public LoginChoice? Last { get; private set; }
 
-    public LoginForm(AccessOptions opt, AccessSettings settings)
+    /// <summary>Go back to the build before was pressed, and Builds names that one now.</summary>
+    public event Action? WentBack;
+
+    public LoginForm(AccessOptions opt, AccessSettings settings, Builds? builds = null)
     {
         Name = "login";
         Text = "Sojourn Access: log in";
@@ -106,6 +109,13 @@ public sealed class LoginForm : Form
         Row(Named("&Start at"), _start);
         Row(_placeLabel, _place);
         Row(new Label { AutoSize = true }, _login);
+        // (here too, not only in Help: a build that stops working as it logs in would leave no other way back)
+        if (builds?.BackTo is { } before)
+        {
+            var back = new Button { Name = "goBack", Text = $"Go back to Sojourn Access {before.Version}", AutoSize = true, UseMnemonic = false };
+            back.Click += (_, _) => { builds.GoBack(); Say($"Going back to {before.Version}."); WentBack?.Invoke(); };
+            Row(new Label { AutoSize = true }, back);
+        }
         Row(new Label { AutoSize = true }, _status);
         // the version on the login screen (TPV policy 1.g), not in the title, which the screen reader says at every start
         _status.Text = $"Sojourn Access {AppInfo.Version}";
@@ -130,7 +140,11 @@ public sealed class LoginForm : Form
         _login.Click += (_, _) => Choose();
         // the first focus where the person types next, so the screen reader doesn't start on Grid and then move
         ActiveControl = _user.Text.Length == 0 ? _user : _password.Text.Length == 0 ? _password : _login;
-        Shown += (_, _) => { if (opt.AutoLogin) BeginInvoke(Choose); };
+        Shown += (_, _) =>
+        {
+            if (opt.AutoLogin) BeginInvoke(Choose);
+            else if (builds?.Read().Failed is { } failed) BeginInvoke(() => Say($"Sojourn Access {failed} didn't start on this PC, so this is {AppInfo.Version}. Log in as usual."));
+        };
     }
 
     static string Picked(ComboBox c) => (c.SelectedItem as Choice)?.Value ?? "";

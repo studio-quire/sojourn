@@ -75,7 +75,7 @@ LAUNCHER = ROOT / "src" / "Sojourn.Launcher" / "Sojourn.Launcher.csproj"
 CLIENT = ROOT / "src" / "Sojourn.Client" / "Sojourn.Client.csproj"
 VOICE_DLL = ROOT / "local" / "voice" / "build" / "Release" / "sojourn_voice.dll"
 MEDIA = ROOT / "local" / "media"
-SIGNING_KEY = ROOT / "local" / "secrets" / "studio" / "update-signing.key"
+SIGNING_KEY = access.LOCAL / "secrets" / "studio" / "update-signing.key"
 VENV_PY = access.VENV_PY
 CREATE_NO_WINDOW, BELOW_NORMAL = 0x08000000, 0x00004000
 

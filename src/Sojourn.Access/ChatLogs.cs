@@ -54,6 +54,9 @@ public sealed class ChatLogs(string dir)
     }
 
     /// <summary>A log with a name of its own rather than a conversation's.</summary>
+    /// <summary>Whether a log's file is the conversation's whose session has this id.</summary>
+    public static bool IsOf(string file, string session) => Path.GetFileNameWithoutExtension(file).EndsWith($" - {Suffix(session)}", StringComparison.Ordinal);
+
     static string? Fixed(string key) => key switch { NearbyKey => "Nearby chat.txt", AssistantKey => "Assistant.txt", _ => null };
 
     static string SafeName(string title)
@@ -233,9 +236,16 @@ public sealed class ChatLogApi : LeapApi
         {
             var file = a.Str("file") ?? throw new LeapError("need file");
             if (!logs.Delete(file)) throw new LeapError("no such log");
+            // the session's own records of the same words go with it (they'd stayed, unsaid, until 2026-12-25)
+            S.State.ForgetIms(id => ChatLogs.IsOf(file, id));
+            S.Events.ForgetFile();
             return new JsonObject();
         });
         Op("deleteAll", "{count}: every log deleted for good (count: how many she was told of) -> {deleted}", _ =>
-            new JsonObject { ["deleted"] = logs.DeleteAll() });
+        {
+            S.State.ForgetIms();
+            S.Events.ForgetFile();
+            return new JsonObject { ["deleted"] = logs.DeleteAll() };
+        });
     }
 }

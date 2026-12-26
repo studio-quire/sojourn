@@ -20,6 +20,21 @@ static class Program
         // the road model run again over a drive's scene from a log (tools/roadreplay.py): no window, no session
         if (args.Length > 0 && args[0] == Walk.RoadReplay.Arg) return Walk.RoadReplay.Run(args);
         var opt = AccessOptions.Parse(args);
+        ApplicationConfiguration.Initialize();
+        AppIcon.Apply();
+        // an exception escaping on the window's thread: into the session log and said, the app going on, rather than
+        // WinForms' own dialog, which takes the focus and waits on a button nobody was told about
+        // (before any window, BuildStart's among them: it can't be set after)
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) =>
+        {
+            Console.Error.WriteLine($"access: unhandled on the window's thread: {e.Exception}");
+            MainForm.Oops?.Invoke(e.Exception);
+        };
+        // a newer build an update made, or the one she went back to, runs instead of this one, whichever she opened
+        var builds = AccessOptions.Packaged ? new Builds(opt.BaseDir, new Build(AppInfo.Version, AppContext.BaseDirectory)) : null;
+        if (builds != null && BuildStart.HandedOver(builds, args)) return 0;
+        opt = Relogin.Taken(opt);
         // WebView2's sound left held quiet by an app that ended without putting it back (a power cut mid-film)
         Screen.ScreenRestore.AtStart(opt.BaseDir);
         // the cache cleared when asked last time (Help > Clear the cache at the next start), before anything uses it
@@ -29,21 +44,30 @@ static class Program
         Sojourn.Session.Assistant.ProviderKeys.RelayOffered = true;
         // its assistant's problem reports labelled and filed as Sojourn Access's own, not the VR client's
         Sojourn.Session.Release.ProblemReport.UseAccess();
-        ApplicationConfiguration.Initialize();
-        AppIcon.Apply();
         Application.AddMessageFilter(RealInput.Filter);
         RealInput.Start();
-        // an exception escaping on the window's thread: into the session log and said, the app going on, rather than
-        // WinForms' own dialog, which takes the focus and waits on a button nobody was told about
-        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-        Application.ThreadException += (_, e) =>
-        {
-            Console.Error.WriteLine($"access: unhandled on the window's thread: {e.Exception}");
-            MainForm.Oops?.Invoke(e.Exception);
-        };
-        var app = new AccessApp(opt, args);
+        var app = new AccessApp(opt, args, builds);
         Application.Run(app);
         return 0;
+    }
+}
+
+/// <summary>
+/// The login handed to this program started again for another build: the password, which only this Windows user can read,
+/// in the environment (a command line can be seen by any program), taken out of it at once so nothing this program starts
+/// has it.
+/// </summary>
+static class Relogin
+{
+    const string Variable = "SOJOURN_LOGIN_AGAIN";
+
+    public static void Give(ProcessStartInfo to, string password) => to.Environment[Variable] = LoginStore.Protect(password);
+
+    public static AccessOptions Taken(AccessOptions opt)
+    {
+        if (Environment.GetEnvironmentVariable(Variable) is not { Length: > 0 } sealed_) return opt;
+        Environment.SetEnvironmentVariable(Variable, null);
+        return LoginStore.Unprotect(sealed_) is { Length: > 0 } password ? opt with { Password = password, AutoLogin = true } : opt;
     }
 }
 
@@ -69,12 +93,23 @@ sealed class AccessApp : ApplicationContext
     bool _askedTerms, _shown, _clearingWait;
     int _mfaAsked;
 
-    public AccessApp(AccessOptions opt, string[] args)
+    readonly Builds? _builds;
+
+    public AccessApp(AccessOptions opt, string[] args, Builds? builds)
     {
         _opt = opt;
+        _builds = builds;
         _args = args;
         _settings = AccessSettings.Load(opt.BaseDir);
-        _login = new LoginForm(opt, _settings);
+        _login = new LoginForm(opt, _settings, builds);
+        _login.WentBack += () => Restart(null);
+        // (once its message loop turns over: this build starts)
+        _login.Shown += (_, _) => _login.BeginInvoke(() =>
+        {
+            BuildStart.SayUp();   // (first: it's up, whether or not that can be written down)
+            try { builds?.Up(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.Error.WriteLine($"access: the build that runs not noted: {e.Message}"); }
+        });
         _login.Chosen += OnChosen;
         _login.FormClosed += (_, _) => { if (!_shown) _ = QuitAsync(); };
         _watch.Tick += (_, _) => Watch();
@@ -159,6 +194,7 @@ sealed class AccessApp : ApplicationContext
                 _askedTerms = false;
                 _mfaAsked = 0;
                 _toldFailure = null;
+                _sessionFor = choice;   // (the password that works, for a restart that logs in again)
                 _main.Retry(choice);
                 _watch.Start();
                 return;
@@ -174,9 +210,10 @@ sealed class AccessApp : ApplicationContext
             await clearing;
         }
         _sessionFor = choice;
-        _main = new MainForm(_opt, _settings, _args);
+        _main = new MainForm(_opt, _settings, _args, _builds);
         _main.FormClosed += (_, _) => ExitThread();
         _main.LogOutAsked += () => { if (_sessionFor is { } account) Restart(account); };
+        _main.RestartAsked += () => { if (_sessionFor is { } account) Restart(account with { Start = "last" }, login: true); };
         _main.NeedsLogin += words =>
         {
             // after arrival the session gave up logging in again by itself: the login window takes over, as at the start
@@ -255,14 +292,16 @@ sealed class AccessApp : ApplicationContext
         }
     }
 
-    void Restart(LoginChoice choice)
+    /// <param name="login">logged in again at once, with the password this session has</param>
+    void Restart(LoginChoice? choice, bool login = false)
     {
         try
         {
             var again = StartInfo(choice);
+            if (login && choice != null) Relogin.Give(again, choice.Password);
             _ = QuitAsync(then: () => Process.Start(again));
         }
-        catch (Exception e) { _login.Failed($"Couldn't start again for that account: {e.Message}"); }
+        catch (Exception e) { _login.Failed($"Couldn't start again: {e.Message}"); }
     }
 
     /// <summary>This program again, at the login window, the form filled in for that account if there's one.</summary>
@@ -287,7 +326,13 @@ sealed class AccessApp : ApplicationContext
     {
         _watch.Stop();
         if (_main != null) await _main.EndSessionAsync();
-        then?.Invoke();
+        try { then?.Invoke(); }
+        catch (Exception e)
+        {
+            // (logged out by now, and nothing else left to say it)
+            Console.Error.WriteLine($"access: couldn't start again: {e}");
+            MessageBox.Show($"You're logged out, but Sojourn Access couldn't be started again: {e.Message}\n\nOpen it yourself, as you usually do.", "Sojourn Access");
+        }
         ExitThread();
     }
 }

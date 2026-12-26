@@ -278,9 +278,10 @@ public sealed class PersonOps
     /// <summary>As ObjectsAsync, for the list itself: scan looks through everything in range for a query, not the nearest
     /// 200; others: only what other people wear; wornBy: only what that person wears.</summary>
     public async Task<Nearby> NearbyAsync(double within, int limit, string? query = null, double? renew = null, bool scan = false, bool others = false,
-        UUID? wornBy = null)
+        UUID? wornBy = null, double wait = 3, bool touchFirst = false)
     {
-        var args = new JsonObject { ["dist"] = within, ["limit"] = limit, ["timeout"] = 3 };
+        var args = new JsonObject { ["dist"] = within, ["limit"] = limit, ["timeout"] = wait };
+        if (touchFirst) args["touch_first"] = true;
         if (!string.IsNullOrWhiteSpace(query)) args["query"] = query.Trim();
         if (renew is { } secs) args["renew"] = secs;
         if (scan) args["scan"] = true;

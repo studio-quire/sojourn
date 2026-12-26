@@ -382,8 +382,8 @@ public sealed partial class MainForm
             if (pressed) return;
             // further off, as a click reaches whatever's in view: a hunt's snowflakes were gone before the blind tester could
             // be within 10 m of them, and what she was told of was the HUD she wore with the word in its name
-            var (far, within, unnamed) = await _cmd.NamedThingsAsync(w, 40);
-            var called = far.Where(t => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase)).ToList();
+            var (far, within, unnamed) = await _cmd.NamedThingsAsync(w, 40, touch: true);
+            var called = far.Where(t => Sojourn.Core.NameWords.Fit(t.Name, w) != null).ToList();
             if (called.FirstOrDefault(t => t.Touch || t.PartTouch) is { } t)
             {
                 found = PartCalled([t], w);
@@ -441,7 +441,7 @@ public sealed partial class MainForm
             if (lw.StartsWith(tn + " ") && parts.FirstOrDefault(p => p.Named && p.Name.Contains(words[(tn.Length + 1)..], StringComparison.OrdinalIgnoreCase)) is { } named)
                 return named;
             if (parts.Skip(1).FirstOrDefault(p => p.Named && p.Name.Contains(words, StringComparison.OrdinalIgnoreCase)) is { } child) return child;
-            if (tn.Contains(lw))
+            if (Sojourn.Core.NameWords.Fit(t.Name, words) is 0 or 1)
                 // the object by name: the one part that takes touches when only a child does (the sunken city's chests)
                 return parts[0].Touch || parts.Count(p => p.Touch) != 1 ? parts[0] : parts.First(p => p.Touch);
         }

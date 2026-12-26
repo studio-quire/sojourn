@@ -44,11 +44,12 @@ public sealed partial class MainForm : Form
     /// <summary>The session was ended (logged out, or the app quit), perhaps while it was still starting.</summary>
     public bool SessionEnded => _ended;
 
-    public MainForm(AccessOptions opt, AccessSettings set, string[] args)
+    public MainForm(AccessOptions opt, AccessSettings set, string[] args, Builds? builds = null)
     {
         _opt = opt;
         _set = set;
         _args = args;
+        _builds = builds;
         Name = "main";
         Text = "Sojourn Access";
         Size = new Size(900, 640);
@@ -177,6 +178,7 @@ public sealed partial class MainForm : Form
         _cmd.SendLog = () => BeginInvoke(() => RealInput.Ours(SendLog));
         _cmd.ChatLog = words => BeginInvoke(() => RealInput.Ours(() => ShowChatLogs(words)));
         _cmd.JoinGroup = () => BeginInvoke(JoinLastGroup);
+        _cmd.Update = words => (Task)Invoke(() => { UpdateWords(words); return Task.CompletedTask; });
         _cmd.LogOut = () => BeginInvoke(() => RealInput.Ours(AskLogOut));
         _cmd.Touch = words => (Task)Invoke(() => TouchWordsAsync(words));
         _cmd.Block = words => (Task)Invoke(() => BlockWordsAsync(words));
@@ -299,7 +301,7 @@ public sealed partial class MainForm : Form
         if (Reader is { } r) r.Greeting = "Sojourn Access. F1 for keys.";
         _arrived = true;
         _ = ReadFavoritesAfterLoadingAsync();
-        _ = SayIfNewerBuildAsync();
+        _ = SayBuildsAsync();
         _ = SayChatLogsOnceAsync();
         FillAssistantEarlier();
         _ = SayCacheClearedAsync();
@@ -462,6 +464,7 @@ public sealed partial class MainForm : Form
         _ended = true;
         _tick.Stop();
         _slow.Stop();
+        _updating?.Cancel();   // (what it has fetched stays for the next time)
         _eventsStop.Cancel();
         // the session's steps run off the window's thread at login: they finish before it's stopped, never beside it
         if (_starting is { IsCompleted: false } starting)
@@ -886,6 +889,7 @@ public sealed partial class MainForm : Form
         //audience: at a show, teleports to someone up on a stage, and their teleport offers, set you down among the audience; or beside them again
         //profile: your own profile, to read and change, and your picture; //profile NAME: anyone's
         //notes NAME: your own notes on someone
+        Control+Shift+U: a newer build of Sojourn Access: whether there's one, then get it and start it; //update does the same
         //about: which version this is
         //logout: back to the login window, after you say so
         //log: read a session's log; //clearcache: clear the cache at the next start; //newwindow: another account
@@ -1017,6 +1021,7 @@ public sealed partial class MainForm : Form
             case Keys.Control | Keys.Shift | Keys.I: ToggleIncognito(); return true;
             case Keys.Control | Keys.Shift | Keys.V: SayVoice(); return true;
             case Keys.Control | Keys.Shift | Keys.B: GoBuilders(); return true;
+            case Keys.Control | Keys.Shift | Keys.U: UpdateKey(); return true;   // a newer build (MainForm.Updates.cs)
             case Keys.Control | Keys.Shift | Keys.P: GoPointed(); return true;   // what a friend pointed at (MainForm.Pointing.cs)
             case Keys.Escape when _walkPad.Focused: ToggleWalk(); return true;
             case Keys.Escape when _areas.SelectedTab == _buildPage && _buildPage.ContainsFocus: BuildBack(); return true;

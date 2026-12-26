@@ -504,10 +504,14 @@ def package_build():
         print("not in the package: " + ", ".join(absent))
         return 1
 
-    zip_stage(stage, zip_path, name, _bundle_zips.get(stage))
+    parts = zip_stage(stage, zip_path, name, _bundle_zips.get(stage))
     unpacked = sum(f.stat().st_size for f in stage.rglob("*") if f.is_file())
     print(f"{shown(zip_path)}: {zip_path.stat().st_size / 1e6:.0f} MB ({unpacked / 1e6:.0f} MB unpacked, "
           f"{sum(1 for f in stage.rglob('*') if f.is_file())} files); the folder: {shown(stage)}")
+    if not lean:   # (a lean build updated would become a whole one)
+        import package as sojourn_package   # the studio's update key, which the VR app's feed is signed with too
+        listed = update_list(zip_path, version, parts, sojourn_package.sign)
+        print(f"{shown(listed)}: the signed list of its files, which goes on the release beside the zip ({listed.stat().st_size / 1e3:.0f} KB)")
     # the release notes name the public commit (tools/publish/access/RELEASES.md), the one made from this HEAD
     public = None if changed else public_commit(head)
     print(f"its source for the release notes: studio-quire/sojourn {public[:7]}" if public else
@@ -518,10 +522,27 @@ def package_build():
 def zip_stage(stage, zip_path, top, python=None):
     """The stage folder zipped under one folder named top. python: the python folder's zip made with it (python_bundle),
     whose members go in as they are, compressed when it was made: more than half of a package's bytes, the same in
-    every one."""
+    every one. SojournAccess.exe goes in piece by piece (pieces), each readable from its own first byte, so an update can
+    fetch the few that changed; to anything that unzips it's an ordinary file. Returns {its path in the stage: [(packed
+    bytes, bytes, sha256), ...]}."""
     import copy
+    import hashlib
     import zipfile
+    import zlib
     zip_path.unlink(missing_ok=True)
+    zip_path.with_suffix(".update").unlink(missing_ok=True)   # (the list of the zip that was here)
+    cut = {}
+
+    def put(z, info, blocks):
+        """A member's deflated bytes written as they are, its sizes and CRC known already."""
+        info.header_offset = z.start_dir
+        z.fp.seek(z.start_dir)
+        z.fp.write(info.FileHeader(False))
+        for b in blocks:
+            z.fp.write(b)
+        z.start_dir, z._didModify = z.fp.tell(), True
+        z.filelist.append(info)
+        z.NameToInfo[info.filename] = info
     base = zipfile.ZipFile(python) if python else None
     made = {i.filename: i for i in base.infolist()} if base else {}
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -530,6 +551,20 @@ def zip_stage(stage, zip_path, top, python=None):
                 continue
             rel = f.relative_to(stage).as_posix()
             was = made.pop(rel, None)
+            if rel == "SojournAccess.exe":
+                data = f.read_bytes()
+                squeeze = zlib.compressobj(9, zlib.DEFLATED, -15)
+                packed, cut[rel] = [], []
+                for piece in pieces(data):
+                    # (a full flush: what follows neither needs the bits before it nor looks back past here)
+                    packed.append(squeeze.compress(piece) + squeeze.flush(zlib.Z_FULL_FLUSH))
+                    cut[rel].append((len(packed[-1]), len(piece), hashlib.sha256(piece).hexdigest()))
+                packed.append(squeeze.flush())
+                info = zipfile.ZipInfo.from_file(f, f"{top}/{rel}")
+                info.compress_type, info.CRC, info.file_size = zipfile.ZIP_DEFLATED, zlib.crc32(data), len(data)
+                info.compress_size = sum(map(len, packed))
+                put(z, info, packed)
+                continue
             if was is None:
                 z.write(f, f"{top}/{rel}")
                 continue
@@ -539,21 +574,57 @@ def zip_stage(stage, zip_path, top, python=None):
             base.fp.seek(sum(struct.unpack("<HH", base.fp.read(4))), 1)   # (its name and extra field, before its bytes)
             info = copy.copy(was)
             info.filename = info.orig_filename = f"{top}/{rel}"
-            info.header_offset, info.extra, info.flag_bits = z.start_dir, b"", was.flag_bits & ~0x08
-            z.fp.seek(z.start_dir)
-            z.fp.write(info.FileHeader(False))
-            left = was.compress_size
-            while left:
-                b = base.fp.read(min(left, 1 << 20))
-                z.fp.write(b)
-                left -= len(b)
-            z.start_dir, z._didModify = z.fp.tell(), True
-            z.filelist.append(info)
-            z.NameToInfo[info.filename] = info
+            info.extra, info.flag_bits = b"", was.flag_bits & ~0x08
+            put(z, info, (base.fp.read(min(was.compress_size - at, 1 << 20)) for at in range(0, was.compress_size, 1 << 20)))
     if base:
         base.close()
     if made:
         raise RuntimeError(f"in {python} and not in the stage: {', '.join(list(made)[:5])}")
+    return cut
+
+
+def pieces(data):
+    """SojournAccess.exe cut as Updater.Pieces in src/Sojourn.Access cuts the one that's running: before each program or library in it (the
+    eight bytes each begins with), and after a mebibyte where none begins sooner."""
+    at = 0
+    while at < len(data):
+        most = min(at + (1 << 20), len(data))
+        found = data.find(b"MZ\x90\0\x03\0\0\0", at + 1, at + (1 << 20) + 8)
+        end = found if 0 < found < most else most
+        yield data[at:end]
+        at = end
+
+
+def update_list(zip_path, version, cut, sign):
+    """The list an update reads (src/Sojourn.Access/Updater.cs): every file of the zip with its size, its SHA-256, where in
+    the zip its deflated bytes begin, and how many they are (for a file cut in pieces, each piece's: cut, from zip_stage).
+    Gzipped JSON after a line of base64: the signature over it by sign (tools/package.py's). Read back from the finished zip, so it says
+    what's in the zip and not what was meant to be. Beside the zip, named .update."""
+    import gzip
+    import hashlib
+    import zipfile
+    files = []
+    with zipfile.ZipFile(zip_path) as z, open(zip_path, "rb") as raw:
+        for i in z.infolist():
+            if i.is_dir():
+                continue
+            raw.seek(i.header_offset + 26)
+            at = raw.tell() + 4 + sum(struct.unpack("<HH", raw.read(4)))
+            with z.open(i) as f:
+                sha = hashlib.file_digest(f, "sha256").hexdigest()
+            if i.compress_type != zipfile.ZIP_DEFLATED:
+                raise RuntimeError(f"{i.filename} isn't deflated")
+            rel = i.filename.split("/", 1)[1]
+            files.append([rel, i.file_size, sha, at, cut.get(rel) or [(i.compress_size, i.file_size)]])
+    body = gzip.compress(json.dumps({"app": "SojournAccess", "version": version, "zip": zip_path.name, "files": files},
+                                    separators=(",", ":")).encode(), 9, mtime=0)
+    out = zip_path.with_suffix(".update")
+    out.write_bytes(body)
+    sign(out)
+    sig = Path(f"{out}.sig")
+    out.write_bytes(sig.read_bytes().strip() + b"\n" + body)
+    sig.unlink()
+    return out
 
 
 BUNDLES = DIST / "python-bundles"   # python_bundle's: KEY/python and KEY.zip, the newest few
@@ -1868,6 +1939,7 @@ def session(run, procs):
                SOJOURN_TEST_AWAY_BY_ITSELF="1",   # //awaybyitself: away as five minutes without her sets it (the menu bar's step)
                SOJOURN_TEST_UNSEEN="1",   # SojournCollision unseen: things the model leaves out, the region keeping them (steps it hasn't got)
                SOJOURN_VOICE_OUT_FILE=str(HEARD), SOJOURN_WALK_LOG=str(OUT / "walk.log"),   # world audio to a file (local grid only), never the speakers
+               SOJOURN_TEST_SHORT_PILOT="1",   # //shortpilot METRES: the region's autopilot stopping short of its points, as Second Life's does
                SOJOURN_TEST_GROUPS_PAGE="1",   # a page of groups so short that any search has a further one
                SOJOURN_LOGINS=str(OUT / "logins"),   # remembered passwords in the run's own folder, not the repo's saved logins
                SOJOURN_TEST_NAMES="1",   # SojournTestNames: a display name set by the names step (the local grid has none)
@@ -2183,6 +2255,7 @@ def step_list(run, nonce, tester_id, procs):
         ("walking between floors", lambda: walk_floors(run)),
         ("walking and following up steps the model hasn't got", lambda: walk_unseen_steps(run)),
         ("walking up steps too tall for the planner", lambda: walk_stair_top(run)),
+        ("walking on where the region stops short of a corner", lambda: walk_short_pilot(run)),
         ("distance walked", lambda: distance_walked(run)),
         ("rail switches", lambda: rail_switches(run)),
         ("stopping a vehicle", lambda: vehicle_stop(run)),
@@ -2220,6 +2293,7 @@ def step_list(run, nonce, tester_id, procs):
         ("a route kept from before the app closed", lambda: route_from_before(run, procs)),
         ("remembering the password at login", lambda: remember_password(run, procs)),
         ("nearby chat muted, said at login", lambda: muted_at_login(run, procs)),
+        ("chat logs turned off, what was kept gone at the next start", lambda: logs_off_at_start(run, nonce, tester_id, procs)),
         ("favorite landmarks at login", lambda: favorite_starts(run, nonce, procs)),
         ("logging out, back to the login window", lambda: log_out(run, procs)),
     ]
@@ -6404,6 +6478,31 @@ def my_profile(run, nonce, tester_id):
         back_to_chat()
 
 
+def session_records():
+    """What the session keeps of its own on the PC beside the chat logs: ims.jsonl and events.jsonl in the account's state."""
+    return "".join(p.read_text(encoding="utf-8", errors="replace") for n in ("ims.jsonl", "events.jsonl") for p in (OUT / "app" / "state").rglob(n))
+
+
+def logs_off_at_start(run, nonce, tester_id, procs):
+    """IMs turned off in Chat logs: what the session had kept of them goes as the app next starts (the second tester asked for no
+    IMs kept one day and was told so, while the session's own records kept them, and kept the old ones until lately)."""
+    words = f"Before they were off {nonce}"
+    v(f"im {tester_id} {words}")
+    if not run.check("(an IM kept in the session's records)", wait(lambda: words in session_records(), 8), ""):
+        return
+    api("SojournSettings", "set", access_chat_logs="nearby")
+    run.check("turned off, still there till the app starts again", words in session_records(), "")
+    try:
+        if relaunch(run, procs) is None:
+            return
+        key("enter")
+        run.check("logged in again", wait(lambda: online(*TESTER), 60, 1), "")
+        time.sleep(3)
+        run.check("gone from the session's records", words not in session_records(), "")
+    finally:
+        wait(lambda: api("SojournSettings", "set", access_chat_logs="all") is not None, 20, 2)
+
+
 def chat_logs(run, nonce, tester_id):
     """Chat logs (MainForm.ChatLogs.cs): what's said in nearby chat and an IM lands in files with the date's line; a tab
     closed and opened again starts with its earlier lines; a spell of incognito is in neither; conversations only and off;
@@ -6545,6 +6644,21 @@ def chat_logs(run, nonce, tester_id):
         key("enter")
         run.expect("confirmed: said", [f"Deleted the chat log of {VNAME}"], m, 8)
         run.check("gone from the folder", im_file not in logs(), str(list(logs()))[:200])
+        run.check("and from the session's own records on the PC", not any(w in session_records() for w in (first, after)), "")
+        # ---- all of them
+        kept_im = f"Kept till Delete all {nonce}"
+        im_and_open(kept_im)
+        run.check("(an IM in the session's own records again)", wait(lambda: kept_im in session_records(), 5), "")
+        back_to_chat()
+        say_in_app("//chatlog")
+        if wait_focus(lambda e: e["id"] == "chatLogsList", 5):
+            key("alt+a")
+            wait_focus(lambda e: e["id"] == "notices" or e["type"] == "ListItem", 6)
+            time.sleep(1.2)
+            m = mark()
+            key("enter")
+            run.expect("Delete all, confirmed: said", ["Deleted", "chat log"], m, 8)
+            run.check("no log left with it, nor the session's own records", not logged(kept_im) and kept_im not in session_records(), "")
     # ---- what the assistant's file tools are told
     text = (ROOT / "assistant" / "harness.py").read_text(encoding="utf-8")
     run.check("the assistant's rules name chat logs: file tools and shell", 'chat-logs/**' in text and 'r"chat-logs|' in text, "")
@@ -11086,6 +11200,25 @@ def parts(run):
             run.expect("nothing by the name: how far it looked", ["No object called no such thing here within 96 metres"], m, 20)
         v(f"derez {far}")
         v(f"derez {dull}")
+        # by each of its words, a number whole (the blind tester's advent calendar: "#24" found nothing beside No 24 Advent Box)
+        box, booth = "No 24 Advent Box", "Booth 240"
+        got = re.search(r" id ", v(f"treasure {box} {x + 12:.1f} {y + 4:.1f} {z:.1f}", timeout=60)) and v(f"rez {booth} {x + 5:.1f} {y - 4:.1f} {z:.1f}", timeout=30)
+        if run.check("(an advent box 12 m off and a booth nearer are out)", got and " id " in got, str(got)):
+            wait(lambda: len(api("TesselObjects", "nearby", dist=20, query="24").get("objects") or []) >= 2, 10)
+            for words in ("#24", "24", "advent box 24", "number 24"):
+                n = visitor_n()
+                m = mark()
+                say_in_app(f"//touch {words}")
+                run.expect(f"//touch {words}: the advent box, not the nearer booth", [f"Touched part 2 of {box}", "metres"], m, 15)
+                run.heard_by_visitor("(its script says so)", lambda d: "chest lid touched" in d["msg"], n, 10, "chest lid touched")
+            m = mark()
+            say_in_app("//find #24")
+            run.expect("//find #24 the same", [f"{box} is "], m, 10)
+            m = mark()
+            say_in_app("//touch #25")
+            run.expect("a number nothing has: so said", ["No object called #25 within"], m, 20)
+        v(f"derez {box}")
+        v(f"derez {booth}")
         if not VIEWLESS:
             # past the GPU loss the run fakes 15 s in (alone, this step reaches here about then: the view restarting
             # knows no faces)
@@ -16655,6 +16788,61 @@ def walk_stair_top(run):
         clear_course(tester_id)
 
 
+def walk_short_pilot(run):
+    """Second Life's autopilot ends a walk anywhere up to a metre or so from its point, so at a corner (there at 0.5 m) she
+    stood two seconds, and the spot in front of her was marked as a wall and planned round (the blind tester's logs through
+    one day). Staged by //shortpilot 0.8 (each point sent that far short), on a platform over nothing with a wall across
+    it: walked round to its other side, sent on along the stretch at a corner she stopped short of (`go: stopped N m short
+    of stretch`), nothing marked as stuck. Then back round without it: never sent on, so the first was the short stop's
+    doing. Needs no renderer."""
+    hx, hy = HOUSE
+    tester_id = api("LLAgent", "getID")["id"]
+    back_to_chat()
+    m = mark()
+    say_in_app(f"//tp {COURSE_REGION}/{hx + 3}/{hy - 6}/30")
+    if not run.expect("(to Atelier East for the wall)", ["Arrived", COURSE_REGION], m, 40):
+        return
+    time.sleep(1.5)
+    xs, ys = [hx + i for i in range(-2, 13, 2)], [hy + j for j in range(-4, 13, 2)]
+    hs = api("TesselAgent", "ground", points=[[x, y] for y in ys for x in xs])["heights"]
+    if not run.check("(ground under the platform)", hs and all(h is not None for h in hs), json.dumps(hs)):
+        return
+    P = max(hs) + 3
+    if n := clear_course(tester_id):
+        print(f"     (cleared {n} object(s) a run before left in {COURSE_REGION})")
+    parts = [dict(pos=[hx + 5, hy + 4, P - 0.1], scale=[14, 14, 0.2], name="Corner Platform"),
+             dict(pos=[hx + 4, hy + 4, P + 1.25], scale=[9, 0.4, 2.5], name="Corner Wall")]
+    try:
+        made = [api("TesselBuild", "create", timeout=20, shape="box", material="wood", **p).get("id") for p in parts]
+        ray = lambda frm, d, mx: api("SojournCollision", "collide", **{"from": frm, "dir": d, "max": mx})
+        if not run.check("a platform with a wall across it, in the model", all(made) and wait(
+                lambda: ray([hx + 4, hy + 1, P + 1], [0, 0, -1], 3).get("hit") and ray([hx + 4, hy + 1, P + 1], [0, 1, 0], 5).get("hit"), 20, 1), json.dumps(made)):
+            return
+        say_in_app(f"//tp {COURSE_REGION}/{hx + 4}/{hy + 1}/{P + 1:.1f}")
+        if not run.check("(the tester south of the wall)", wait(lambda: math.dist(tester_where()[:2], (hx + 4, hy + 1)) < 1.5
+                         and abs(tester_where()[2] - P - 1) < 1.5, 25, 0.5), str(tester_where())):
+            return
+        time.sleep(2.5)
+        for short, to in ((0.8, (hx + 4, hy + 7)), (0, (hx + 4, hy + 1))):
+            say_in_app(f"//shortpilot {short}")
+            time.sleep(0.5)
+            log_at, m, t0 = len(latest_app_log()), mark(), time.time()
+            say_in_app(f"//go xyz {to[0]:.1f},{to[1]:.1f},{P + 0.9:.1f}")
+            done = run.expect(f"stopping {short} m short: walked round the wall", ["Finished walking"], m, 60)
+            took = time.time() - t0
+            time.sleep(1)
+            x, y, z = walk_pos()
+            lines = [l for l in latest_app_log()[log_at:].splitlines() if "go: " in l]
+            on, stuck = ([l for l in lines if w in l] for w in ("short of stretch", "go: stuck"))
+            run.check(f"stopping {short} m short: at the point, nothing marked as stuck", done and not stuck and math.dist((x, y), to) < 2 and z > P,
+                      f"{math.dist((x, y), to):.1f} m from it, {took:.0f} s; " + " | ".join(l[-300:] for l in stuck))
+            run.check("sent on at each corner she stopped short of" if short else "never sent on without the short stops",
+                      bool(on) == bool(short), " | ".join(l[l.find("go: "):] for l in on) or " | ".join(l[l.find("go: "):][:300] for l in lines))
+    finally:
+        say_in_app("//shortpilot 0")
+        clear_course(tester_id)
+
+
 def route_as_walked(run):
     """A recorded route walked as it was walked (Walk/RouteWay.cs, Commands.Recorded.cs; the blind tester's club route on
     Second Life: a point 3.2 m off, up a few steps that the model has too tall for the planner, went by 58 m
@@ -20088,7 +20276,7 @@ def road_warnings_drive(run, start):
 
 def road_steering(run):
     """Steering along the road (Walk/WalkMode.RoadDrive.cs; docs/access-roads.md > Mode 1) on the test road (`test_road`).
-    Off by default: Shift+E in walk mode says so; walk_road_steer on for the step. Shift+E from standing, Up three times
+    Turned off, Shift+E in walk mode says so; on, as it is by default, for the step. Shift+E from standing, Up three times
     (6 m/s), and Space a few metres on: stopped, no longer steering. Shift+E and Up three times again: along Route Nine
     over the border, through both bends and down the short stretch to the T (its ways left and right, none straight on),
     nothing picked: stopped at its mouth and said; Right, then Left (round its two ways to the left), and east along the
@@ -20098,7 +20286,7 @@ def road_steering(run):
     stopping, and once out of it the lane moved 14 m to the right (the test's //roadtest lane): off the road, stopped and
     let go. Measured from where the kart was every 0.15 s or so: how far from the lane (2 m right of the middle on the 8 m
     road) and from the middle away from the bends and the T, the speeds through the bends and the T, where each stop
-    came. walk_road_steer off again after. Needs no renderer."""
+    came. Needs no renderer."""
     test_road(run, lambda start: road_steering_drive(run, start))
 
 
@@ -20177,9 +20365,10 @@ def road_steering_drive(run, start):
     key("f3")
     if not run.check("(walk mode)", wait_focus(lambda d: d["id"] == "walkPad", 5), focus_label()):
         return
+    api("SojournSettings", "set", walk_road_steer="off")
     m = mark()
     key("shift+e")
-    run.expect("off by default: Shift+E says so", ["Steering along roads is off"], m, 5)
+    run.expect("turned off: Shift+E says so, and where", ["Steering along roads is turned off", "Driving and trains"], m, 5)
     api("SojournSettings", "set", walk_road_steer="on")
     try:
         # --- Space a few metres on ---
@@ -20314,7 +20503,7 @@ def road_steering_drive(run, start):
                   and any("road: at the junction" in l for l in lines) and any("road's end reached" in l for l in lines)
                   and any("off the road for" in l for l in lines), f"{len(states)} state lines, {len(lines)} others")
     finally:
-        api("SojournSettings", "set", walk_road_steer="off")
+        api("SojournSettings", "set", walk_road_steer="on")
         try:
             say_in_app("//roadtest lane 0")
             v(f"derez {ROAD_BOX}", timeout=15)

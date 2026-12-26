@@ -118,6 +118,10 @@ public sealed partial class Commands
                     // (the scripted test's: steering along the road, its lane moved that far right, to run off the road)
                     WalkMode?.RoadTestLane(float.Parse(rest[1], System.Globalization.CultureInfo.InvariantCulture));
                     return true;
+                case "shortpilot" when Environment.GetEnvironmentVariable("SOJOURN_TEST_SHORT_PILOT") == "1":
+                    // (the scripted test's: the region's autopilot stopping that far short of its points, as Second Life's does)
+                    _shortPilot = float.Parse(rest[0], System.Globalization.CultureInfo.InvariantCulture);
+                    return true;
                 case "awaybyitself" when Environment.GetEnvironmentVariable("SOJOURN_TEST_AWAY_BY_ITSELF") == "1":
                     // (the scripted test's: away as five minutes without her sets it, which its posted keys can't wait for)
                     _s.Presence.SetAway(true, auto: true);
@@ -130,8 +134,6 @@ public sealed partial class Commands
                 case "sit": await SitAsync(rest); return true;
                 case "stand" or "unsit": await StandAsync(); return true;
                 case "follow": await FollowAsync(rest); return true;
-                // (steering along the road, Shift+E in walk mode: behind walk_road_steer, off by default, and not in //help's
-                // list until it reaches testers, docs/access-roads.md)
                 case "road": if (WalkMode is { } roadWalk) roadWalk.RoadCommand(string.Join(" ", rest).ToLowerInvariant()); else _say("Not in a region yet."); return true;
                 case "tp": return await TeleportAsync(rest);
                 case "status": await StatusAsync(rest); return true;
@@ -179,6 +181,7 @@ public sealed partial class Commands
                 case "clearcache": ClearCache?.Invoke(string.Join(" ", rest)); return true;
                 case "newwindow": NewWindow?.Invoke(); return true;
                 case "logout": LogOut?.Invoke(); return true;
+                case "update": if (Update != null) await Update(string.Join(" ", rest)); return true;
                 default:
                 {
                     var guess = Typos.Closest(verb, CommandWords);
@@ -275,6 +278,8 @@ public sealed partial class Commands
             "play a route: a notecard's (or the clipboard's) // lines one at a time, each walk finished before the next, other lines read as notes; back plays it backwards, from its end to its start, the way back; where a step doesn't get there the route pauses, resume tries that step again and skip goes on without it (skip while it plays leaves out the step it's on; while a drive waits at one of its stops, only the wait)"),
         ("record", "//record | //record note WORDS | //record wait SECONDS | //record undo | //record pause | //record resume | //record drive | //record ride | //record save [NAME] | //record discard",
             "record a route by walking it (R in walk mode): start, or while recording how it's going; a note here; a wait here, where the played route stands still that long; take back the last point, note or wait; pause recording, and go on (going on where you paused, the route waits there as long as you were paused); record the ride you're on (or the last) as a drive for you to drive yourself on your own vehicle, or as a ride the route sits on and waits for (a ride someone else drives is a drive unless you say); save it as a notecard in Routes; or throw it away"),
+        ("road", "//road | //road off",
+            "have the app steer what you drive along the road, while you set the pace and pick the way at junctions (walk mode's Shift+E); while it steers, how it's going; off gives you the wheel"),
         ("drive", "//drive POINTS",
             "drive the vehicle you're on along a recorded drive's track, at the pace it went: a route recorded while you drive writes this line, and //route plays it; an arrow key or Space takes the wheel"),
         ("pause", "//pause [SECONDS]", "wait (in a route: before its next line; 1 second unless said); while recording a route, //record wait SECONDS puts one in it"),
@@ -342,6 +347,7 @@ public sealed partial class Commands
         ("join", "//join", "join the group whose link you last opened, as its details said"),
         ("logout", "//logout", "log out and go back to the login window, after you say so"),
         ("about", "//about", "which version of Sojourn Access this is, and where your settings and logs are"),
+        ("update", "//update | //update stop | //update back", "a newer build of Sojourn Access, as Control+Shift+U: whether there's one, then get it and start it, or how far it is; stop getting it; or go back to the build before"),
         ("sendlog", "//sendlog", "send a session's log to Studio Quire, with a note on what happened; other people's words are left out"),
         ("log", "//log", "read a session's log, as Send a log would send it: what happened, other people's words left out"),
         ("clearcache", "//clearcache | //clearcache cancel", "clear the cache when Sojourn Access next starts: what Second Life sent, which comes again as it's needed; or take that back"),
@@ -639,6 +645,9 @@ public sealed partial class Commands
     /// review of one day).</summary>
     readonly object _pilotLock = new();
 
+    /// <summary>A test's (//shortpilot METRES): the autopilot sent that far short of each point.</summary>
+    volatile float _shortPilot;
+
     void SendAutoPilot(GridClient c, double x, double y, double z)
     {
         _aim = new Aim(x, y, z);
@@ -649,6 +658,12 @@ public sealed partial class Commands
             if (lx >= 0 && ly >= 0 && lx < w.SizeX && ly < w.SizeY && w.TerrainHeight(lx, ly) is { } ground) z = Math.Min(z, ground + 2);
         }
         else if (!c.Self.Movement.Fly && OnSecondLife && _ops.Me() is { } me) z = Level(me.Pos.Z, z);
+        if (_shortPilot > 0 && c.Network.CurrentSim is { } shortIn && _ops.Me() is { } from)
+        {
+            Utils.LongToUInts(shortIn.Handle, out var sx, out var sy);
+            double dx = x - sx - from.Pos.X, dy = y - sy - from.Pos.Y, by = Math.Min(1, _shortPilot / Math.Max(0.01, Math.Sqrt(dx * dx + dy * dy)));
+            (x, y) = (x - dx * by, y - dy * by);
+        }
         _sent = (x, y, z);
         _sentAt = Environment.TickCount64;
         FaceWay(c, x, y);
@@ -942,13 +957,14 @@ public sealed partial class Commands
         int replans = 0, dodges = 0, lifts = 0;
         bool trustedGoal = false;   // (the region trusted with the goal itself: once a walk, and again after a lift, Lifts)
         bool shutIn = false;   // (a stuck spot that left no way taken back and the region trusted: once a walk)
+        int sentOn = -1;   // (the stretch she was sent on along after stopping just short of its corner: once each)
         for (int i = 0; i < legs.Count; i++)
         {
             System.Numerics.Vector2? marked = null;   // (the stuck spot marked at this stretch, if one was)
             if (ct.IsCancellationRequested || _ops.Me() is not { } here) return false;
             bool last = i == legs.Count - 1;
             var leg = last ? End() : new Vector3(legs[i].X, legs[i].Y, target.Z);
-            if (i > 0 && !quiet)
+            if (i > 0 && !quiet && sentOn != i)
             {
                 var d = new Vector2(leg.X - here.Pos.X, leg.Y - here.Pos.Y);
                 _say($"{i + 1} of {legs.Count}: {Bearings.Metres(d.Length())} to the {Bearings.Point(Bearings.Compass(0, 0, d.X, d.Y))}.");
@@ -976,7 +992,8 @@ public sealed partial class Commands
                 got = people.Met != null ? Leg.Met : Leg.Stalled;
             }
             else got = await LegAsync(leg, reach, ct, origin, dodging ? people : null,
-                last && r.InWay != null ? 1.2 : 0, r.Narrow && r.Of is { } of && i < of.Lows.Count ? of.Lows[i] - FellBy : null);
+                last && r.InWay != null ? 1.2 : 0, r.Narrow && r.Of is { } of && i < of.Lows.Count ? of.Lows[i] - FellBy : null,
+                stopsShort: !last && sentOn != i);
             if (got == Leg.Cancelled)
             {
                 if (!ct.IsCancellationRequested) CancelAutoPilot();   // (her place gone 5 s, not a stop: nothing else ends it)
@@ -1028,6 +1045,17 @@ public sealed partial class Commands
                 // up against someone: it ends here and says who. No spot marked (they'll move), no pushing on at them
                 // again, and never the teleport a way that keeps sticking ends in
                 if (Against(people, stuck.Pos, leg) is { } person) return await EndInWayAsync(person, target, letGo: false);
+                // stood just short of a corner: most likely the region's autopilot counting her there. Second Life's ends a
+                // walk anywhere up to a metre or so from its point (nearest over 0.5 m in 131 of 711 of her walks through
+                // one day), so of her stuck spots with nothing of the model's ahead most were 0.5 to 1 m short of a
+                // corner, each marked as a wall there and the way planned round it. Sent on along the stretch (AimFor's
+                // 1.4 m, which walked her on in 105 of 111) before anything is marked, once a stretch
+                if (!last && !r.Straight && sentOn != i && MeIn(origin) is { } at && Flat(at, leg) is var shortBy && shortBy < AimShort)
+                {
+                    WalkNote(string.Create(CultureInfo.InvariantCulture, $"go: stopped {shortBy:0.00} m short of stretch {i + 1} of {legs.Count}'s corner: sent on"));
+                    sentOn = i--;
+                    continue;
+                }
                 // stuck on a recorded stretch off its line (a corner cut, a rail's end): back onto it and on from there, once
                 if (r.Straight && recorded != null)
                 {
@@ -1037,7 +1065,7 @@ public sealed partial class Commands
                         if (ct.IsCancellationRequested) return false;
                         if (backOn == Leg.Cancelled) { CancelAutoPilot(); return false; }   // (her place gone 5 s)
                         if (backOn == Leg.Fell) return await FellAsync(_legTop, target, what, origin);
-                        i = -1;
+                        i = sentOn = -1;
                         continue;
                     }
                     if (ct.IsCancellationRequested) return false;
@@ -1131,7 +1159,7 @@ public sealed partial class Commands
                     WalkNote("go: no short way round them on a recorded stretch: straight on");
                     r = new Route(new List<System.Numerics.Vector2> { new(target.X, target.Y) }, false) { Straight = true };
                     legs = r.Legs;
-                    i = -1;
+                    i = sentOn = -1;
                     continue;
                 }
                 if (tooFar) return await NoWay(Length(from.Pos, back.Legs));
@@ -1201,7 +1229,7 @@ public sealed partial class Commands
             else if (who is not { } stepped) _say($"Something's in the way; going round{far}: {stretches}.");
             else if (quiet) _say($"{Cap(await NameOfAsync(stepped))} is in the way; going round.");
             else if (again != null) _say($"{Cap(await NameOfAsync(stepped))} is in the way; going round{far}: {stretches}.");
-            i = -1;
+            i = sentOn = -1;
         }
         return false;
     }
@@ -1652,11 +1680,14 @@ public sealed partial class Commands
     /// anywhere for two seconds, or (with <paramref name="people"/>) someone has stepped into it (Met, people.Met who).
     /// <paramref name="lead"/>: how much sooner it counts as there for each metre a second she's going over a walk's
     /// 3.2 (a stretch ending short of someone, where she's let go and has to have stopped before them).
-    /// <paramref name="fallUnder"/>: her feet under this height, she's come off the way (Fell; a narrow way's).</summary>
+    /// <paramref name="fallUnder"/>: her feet under this height, she's come off the way (Fell; a narrow way's).
+    /// <paramref name="stopsShort"/>: having walked and come to a stand within AimShort of the end, it's stalled after 0.7 s
+    /// rather than two (she's sent on from there, RouteAsync).</summary>
     async Task<Leg> LegAsync(Vector3 to, double within, CancellationToken ct, ulong origin, Bystanders? people = null, double lead = 0,
-        float? fallUnder = null)
+        float? fallUnder = null, bool stopsShort = false)
     {
         long start = Environment.TickCount64, progressAt = start;
+        bool walked = false;
         double best = double.MaxValue;
         _legTop = MeIn(origin)?.Z ?? to.Z;
         while (!ct.IsCancellationRequested)
@@ -1683,6 +1714,9 @@ public sealed partial class Commands
             }
             long now = Environment.TickCount64;
             if (off < best - 0.1) { best = off; progressAt = now; }
+            bool going = _ops.Client?.Self.Velocity.Length() > 0.15f;
+            walked |= going;
+            if (stopsShort && walked && !going && off < AimShort && now - progressAt > 700) return Leg.Stalled;
             if (now - progressAt > 2000 || now - start > 60_000) return Leg.Stalled;
         }
         return Leg.Cancelled;
@@ -2097,18 +2131,23 @@ public sealed partial class Commands
 
     /// <summary>Things by words in their name, for a command that names one (//go, //beacon, //face, //find): among the
     /// nearest within 96 m first, which answers at once; none there, everything as far as Objects nearby lists (96 m at
-    /// least), names asked for up to 3 s as the list's filter does. With what it found: how far it looked, and how
+    /// least), names asked for up to 8 s, with "Looking for ..." said, those that take touches first for a touch. With what it found, the best fitting first (NameWords): how far it looked, and how
     /// many things in range had no name yet. It looked only within 96 m, among the nearest 200, whatever the list was
     /// set to: the blind tester, her list at 512 m at a fair with 8,000 things in reach, was told there was no Ferris
     /// wheel nearby.</summary>
-    internal async Task<(List<PersonOps.Thing> Things, int Within, int Unnamed)> NamedThingsAsync(string name, int limit)
+    internal async Task<(List<PersonOps.Thing> Things, int Within, int Unnamed)> NamedThingsAsync(string name, int limit, bool touch = false)
     {
         name = Typed.Name(name);
-        var near = await _ops.ObjectsAsync(96, limit, name);
-        if (near.Count > 0) return (near, 96, 0);
+        List<PersonOps.Thing> Best(List<PersonOps.Thing> found) => found.OrderBy(t => Sojourn.Core.NameWords.Fit(t.Name, name) ?? 1).ToList();
+        var near = Best(await _ops.ObjectsAsync(96, limit, name));
+        // (a number that's only part of a nearer thing's own, 24 for "Booth 240": looked for further first)
+        if (near.Count > 0 && Sojourn.Core.NameWords.Fit(near[0].Name, name) != 2) return (near, 96, 0);
         int far = Math.Max(96, ObjectsRange());
-        var wide = await _ops.NearbyAsync(far, limit, name, scan: true);
-        return (wide.Things, far, wide.Things.Count > 0 ? 0 : wide.Unnamed);
+        var looking = _ops.NearbyAsync(far, limit, name, scan: true, wait: 8, touchFirst: touch);
+        if (await Task.WhenAny(looking, Task.Delay(1500)) != looking) _say($"Looking for {name}.");
+        var wide = await looking;
+        var things = wide.Things.Count > 0 ? Best(wide.Things) : near;
+        return (things, far, things.Count > 0 ? 0 : wide.Unnamed);
     }
 
     /// <summary>"No object called X within 512 metres.", and when things in range have no name yet, that it may be
@@ -2831,6 +2870,8 @@ public sealed partial class Commands
     /// <summary>//join: the group whose link she last opened (MainForm.JoinLastGroup).</summary>
     public Action? JoinGroup { get; set; }
     public Action? LogOut { get; set; }
+    /// <summary>`//update`'s words (MainForm.Updates.cs).</summary>
+    public Func<string, Task>? Update { get; set; }
     public Func<string, string, Task>? Self { get; set; }
     public Func<string, Task>? Friend { get; set; }
     public Func<string, Task>? Unblock { get; set; }

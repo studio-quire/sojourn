@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Sojourn Access's updates without its window or a grid: src/Sojourn.Access's Builds.cs and Updater.cs as a console
+       program, for tools/updatecheck.py, which makes builds, lists and a stand-in for GitHub and drives it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Sojourn.Access\Builds.cs" Link="Builds.cs" />
+    <Compile Include="..\..\src\Sojourn.Access\Updater.cs" Link="Updater.cs" />
+  </ItemGroup>
+</Project>

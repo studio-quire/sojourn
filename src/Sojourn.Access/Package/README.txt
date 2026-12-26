@@ -81,6 +81,20 @@ Without the assistant
 Sojourn Access can work with an AI assistant that describes what's around you and does things for you, but this build doesn't include it. Describing (Control+D) needs the assistant, so here it tells you what Sojourn Access knows from its lists instead. Nothing else needs it.
 
 [/lean]
+Newer builds
+
+After you log in, Sojourn Access tells you when a newer build is out. Press Control+Shift+U and it gets it while you carry on; only what changed is downloaded. You hear how far it is. When it's ready, it logs you out, starts the new build and logs you back in where you were. If you're in the middle of something, such as typing or a call, it waits and tells you; press Control+Shift+U when you're ready.
+
+Keep this folder, and go on opening SojournAccess.exe in it. The folder's name keeps its old number, but it always starts the newest build you have.
+
+Control+Shift+U while it's downloading says how far it is. Typing //update stop in the Say box stops it.
+
+Windows Firewall may ask its question again after your first two updates. As before, either answer is fine.
+
+If a new build doesn't start, the one before it starts instead and tells you. If you don't like a new build: Help, then Go back. The login window has a button for it too.
+
+Nothing is downloaded or installed until you press the key.
+
 Quitting
 
 Alt+F4 in the main window. It asks "Log out and quit?": Enter quits, Escape stays.
@@ -115,7 +129,7 @@ Second Life: it connects as any viewer does, for your login, the regions you vis
 
 Music: if a parcel plays music and music is on, that stream's server sees your IP address, as with any viewer.
 
-GitHub: once after you log in, and when you choose Help, then Newer build?, it asks GitHub for the newest build's number, to tell you if yours is older. Nothing of yours goes with it.
+GitHub: once after you log in, and when you choose Help, then Newer build?, it asks GitHub for the newest build's number, to tell you if yours is older. If you then press Control+Shift+U to get it, it's downloaded from GitHub. Nothing of yours goes with either.
 
 [assistant]
 The assistant: only once you switch it on and ask it something, to the provider you chose, as The assistant, above, says.
@@ -129,7 +143,7 @@ The full privacy policy is at https://github.com/studio-quire/sojourn-access#pri
 
 Removing it
 
-Quit it, then delete this folder, and delete the Sojourn Access folder in AppData Local described above.[assistant] If you put in a token or key for the assistant, delete the Sojourn folder there too.[/assistant] That's everything, except that if Windows Firewall asked about it, Windows keeps your answer in its own settings, which does no harm.
+Quit it, then delete this folder, and delete the Sojourn Access folder in AppData Local described above, which also holds any newer builds it got.[assistant] If you put in a token or key for the assistant, delete the Sojourn folder there too.[/assistant] That's everything, except that if Windows Firewall asked about it, Windows keeps your answer in its own settings, which does no harm.
 
 Who made it
 

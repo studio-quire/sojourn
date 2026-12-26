@@ -17,8 +17,7 @@ namespace Sojourn.Access.Walk;
 /// switch, or for the next one before it's known (left, straight on, right); with nothing picked and no way straight on
 /// it stops at the junction and waits. The road ending ahead (as far as the model can tell) it stops there and gives her
 /// the wheel; off the road by more than 3 m for 1.5 s it stops and lets go. Space stops; Shift+E (or //road off) gives
-/// her the wheel. Off by default and not in Alt+0 (walk_road_steer), until the model has read more of her real roads
-/// right. Written by Claude Opus 5.5, for the blind tester's ask to drive along roads on her own.
+/// her the wheel. Written by Claude Opus 5.5, for the blind tester's ask to drive along roads on her own.
 /// </summary>
 public sealed partial class WalkMode
 {
@@ -170,7 +169,7 @@ public sealed partial class WalkMode
     public void SteerRoad(bool fromWalk)
     {
         if (_convoy is { Road: not null }) { EndConvoy("The wheel's yours: no longer steering along the road.", "she took the wheel"); return; }
-        if (!_set.WalkRoadSteer) { Line("Steering along roads is off: it's still being tried.", history: false); return; }
+        if (!_set.WalkRoadSteer) { Line("Steering along roads is turned off, in Alt+0 under Driving and trains.", history: false); return; }
         if (Me() is not { Sitting: true } b) { Line("You're not seated: steering along the road needs you at the wheel.", history: false); return; }
         string seat = b.SeatName ?? "your seat";
         string? why = !KeysKept ? $"{seat} hasn't taken your keys, so you're riding it, not driving it"

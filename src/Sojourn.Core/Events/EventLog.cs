@@ -20,7 +20,7 @@ public sealed class EventLog : IDisposable
     readonly List<(long Seq, string Json)> _events = new();  // serialized: a JsonObject per event costs ~5x the memory
     readonly List<(long Seq, string Kind, int Spell)> _meta = new();   // beside _events, for /events' private filter
     readonly string? _path;
-    readonly StreamWriter? _writer;
+    StreamWriter? _writer;
     TaskCompletionSource _changed = NewTcs();
     long _seq;
 
@@ -30,8 +30,28 @@ public sealed class EventLog : IDisposable
         if (path is null) return;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         _seq = ReadLastSeq(path);
-        var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-        _writer = new StreamWriter(fs, new UTF8Encoding(false)) { AutoFlush = true };
+        _writer = Open(path, FileMode.Append);
+    }
+
+    static StreamWriter Open(string path, FileMode mode) =>
+        new(new FileStream(path, mode, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete), new UTF8Encoding(false)) { AutoFlush = true };
+
+    /// <summary>Everything in the file gone but the number it had come to, which the next start counts on from. Throws where
+    /// the file can't be emptied; what's in memory goes with the session.</summary>
+    public void ForgetFile()
+    {
+        if (_path is null) return;
+        lock (_lock)
+        {
+            _writer?.Dispose();
+            _writer = null;
+            try
+            {
+                using var emptied = Open(_path, FileMode.Create);
+                emptied.WriteLine(new JsonObject { ["seq"] = _seq, ["t"] = Json.UnixNow(), ["kind"] = "bridge", ["data"] = new JsonObject { ["event"] = "emptied" } }.ToJsonString(Json.Compact));
+            }
+            finally { try { _writer = Open(_path, FileMode.Append); } catch (IOException) { } }
+        }
     }
 
     public long Seq { get { lock (_lock) return _seq; } }

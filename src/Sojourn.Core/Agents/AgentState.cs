@@ -83,11 +83,34 @@ public sealed class AgentState : IDisposable
 
     Task _imWrites = Task.CompletedTask;
 
+    /// <summary>The IMs kept on disk and those in memory gone: all of them, or the conversations
+    /// <paramref name="which"/> picks by their session's id. Throws where the file can't be changed.</summary>
+    public void ForgetIms(Func<string, bool>? which = null)
+    {
+        foreach (var s in Ims.Values.Where(s => which?.Invoke(s.Id.ToString()) ?? true)) lock (s.Lines) s.Lines.Clear();
+        Task done;
+        lock (_imFileLock)
+            _imWrites = done = _imWrites.ContinueWith(_ =>
+            {
+                if (!File.Exists(ImFile)) return;
+                if (which == null) { File.Delete(ImFile); return; }
+                static string? Of(string line)
+                {
+                    try { return (System.Text.Json.Nodes.JsonNode.Parse(line) as System.Text.Json.Nodes.JsonObject)?.Str("session_id"); }
+                    catch (System.Text.Json.JsonException) { return null; }
+                }
+                File.WriteAllLines(ImFile + ".new", File.ReadLines(ImFile).Where(l => Of(l) is { } id && !which(id)));
+                File.Move(ImFile + ".new", ImFile, overwrite: true);
+            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        done.GetAwaiter().GetResult();
+    }
+
     void LoadIms()
     {
         try
         {
             if (!File.Exists(ImFile)) return;
+            if (_s.Config.KeepsWords?.Invoke("ims") == false) { File.Delete(ImFile); return; }   // (turned off since: AgentSession)
             var lines = File.ReadAllLines(ImFile);
             foreach (var l in lines.Skip(Math.Max(0, lines.Length - 20000)))
             {

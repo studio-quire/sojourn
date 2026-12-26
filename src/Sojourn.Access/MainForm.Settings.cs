@@ -126,6 +126,8 @@ public sealed partial class MainForm
             // (driving along roads, the blind tester's ask)
             ("walk_road", "Road warnings while driving: its edge, off it, bends and junctions (walk mode, E)"),
             ("walk_road_volume", "Road warnings' volume"),
+            ("walk_road_steer", "Steering along roads for you (walk mode, Shift+E)"),
+            ("walk_road_keep", "Side of a wide road that steering keeps to"),
         }),
         new("People and offers", "how names are said, who can reach you, what's turned away or kept, auto responses, arrivals and departures", new (string, string?)[]
         {
@@ -247,9 +249,6 @@ public sealed partial class MainForm
         "access_im_sounds", "access_muted_sources", "access_view_size", "away", "do_not_disturb", "alert_sound", "ao_lock_folders",
         "ao_lockmeister", "ao_opencollar", "chat_bubbles", "crash_reports", "hover_tips", "hover_tip_delay", "lip_sync", "selection_beams",
         "stats_hardware_ids", "tag_friend_colour", "tag_group_titles", "tags_through_walls", "walk_track_end_phrases",
-        // (steering along roads, off and kept out of Alt+0 until it reaches testers: rows in Driving and trains then,
-        // docs/access-roads.md)
-        "walk_road_steer", "walk_road_keep",
     };
 
     void BuildSettings()

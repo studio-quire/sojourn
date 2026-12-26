@@ -280,6 +280,13 @@ public sealed class TesselObjects : SessionApi
             .OrderBy(x => x.d)
             .ToList();
         var cands = scan ? inRange : inRange.Take(query is null ? limit : Math.Max(limit, 200)).ToList();
+        // touch_first: names asked of what takes touches before the rest (20 a second: a shop's 1,300 things take a minute)
+        if (a.Bool("touch_first", false))
+        {
+            bool Takes(RegionWorld rw, Primitive p) => (S.State.PrimFlagsOf(p) & PrimFlags.Touch) != 0;
+            var byPart = cands.Select(x => x.w).Distinct().SelectMany(rw => rw.Prims.Values.Where(p => p.ParentID != 0 && Takes(rw, p)).Select(p => (rw.Handle, p.ParentID))).ToHashSet();
+            cands = cands.OrderBy(x => Takes(x.w, x.p) || byPart.Contains((x.w.Handle, x.p.LocalID)) ? 0 : 1).ToList();
+        }
         // renew: scripted objects' names older than this many seconds asked again and waited for (a script renames its
         // object, and the region tells only those who have it selected); 0 renews every scripted one (a list's F5)
         double? renew = a["renew"] is null ? null : a.Num("renew", 0);
@@ -303,6 +310,7 @@ public sealed class TesselObjects : SessionApi
         var objs = new JsonArray();
         var missing = new JsonArray();
         int more = query is null ? inRange.Count - cands.Count : 0, unnamed = 0;
+        var byWords = new List<JsonObject>();   // (named by each of the query's words, where none holds it as it is: NameWords)
         foreach (var (pw, p, _) in cands)
         {
             if (!pw.Prims.ContainsKey(p.LocalID)) { missing.Add(p.ID.ToString()); continue; }
@@ -311,10 +319,19 @@ public sealed class TesselObjects : SessionApi
             if (query is not null)
             {
                 var hay = $"{d.Str("name")}\n{d.Str("desc")}\n{d.Str("text")}".ToLowerInvariant();
-                if (!hay.Contains(query)) continue;
+                if (!hay.Contains(query))
+                {
+                    if (NameWords.Says(d.Str("name") ?? "", query)) byWords.Add(d);
+                    continue;
+                }
                 if (objs.Count >= limit) { more++; continue; }
             }
             objs.Add(d);
+        }
+        if (objs.Count == 0)
+        {
+            foreach (var d in byWords.Take(limit)) objs.Add(d);
+            more = query is null ? more : Math.Max(0, byWords.Count - limit);
         }
         var r = new JsonObject { ["objects"] = objs, ["more"] = more, ["unnamed"] = unnamed };
         if (missing.Count > 0) r["missing"] = missing;

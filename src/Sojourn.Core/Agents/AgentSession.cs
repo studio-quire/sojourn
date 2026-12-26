@@ -87,6 +87,11 @@ public sealed partial class AgentSession : IAsyncDisposable
         Directory.CreateDirectory(StateDir);
         Log = logs.CreateLogger($"agent.{config.Name}");
         Events = new EventLog(Path.Combine(StateDir, "events.jsonl")) { Spell = () => Private.Spell, Sees = () => Private.Sees, PrivateKinds = PrivateMode.OwnKinds, Keeps = KeepsEvent };
+        // words kept before their kind was turned off go as the session starts (AgentState's IMs the same). The records had gone
+        // on keeping IMs for someone who'd turned them off, until 2026-12-21, and what they held stayed after that
+        if (config.KeepsWords is { } keeps && !(keeps("nearby") && keeps("ims")))
+            try { Events.ForgetFile(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.LogWarning("events.jsonl couldn't be emptied: {Error}", e.Message); }
         Api = new Leap.LeapDispatcher(this);
         State = new AgentState(this);
         Scripts = new Scripts.ScriptEditor(this);

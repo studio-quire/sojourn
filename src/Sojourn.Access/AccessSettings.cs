@@ -271,9 +271,9 @@ public sealed class AccessSettings
     /// a short press of its turn, as before (the blind tester's yes, #688).</summary>
     public double WalkDriveTurnStep => Walk.TryGetValue("drive_turn_step", out var v)
         ? (v == "off" ? 0 : double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)) : 22.5;
-    /// <summary>Steering along the road (Walk/WalkMode.RoadDrive.cs, Shift+E in walk mode, //road): off by default and
-    /// not in Alt+0 until the road model has read more of her real roads right (docs/access-roads.md > Dependencies).</summary>
-    public bool WalkRoadSteer => Walk.TryGetValue("road_steer", out var v) && v == "on";
+    /// <summary>Steering along the road (Walk/WalkMode.RoadDrive.cs, Shift+E in walk mode, //road). It was off and out of sight for
+    /// ten days, "until the road model has read more of her real roads right", which only her driving them can show.</summary>
+    public bool WalkRoadSteer => !Walk.TryGetValue("road_steer", out var v) || v == "on";
     /// <summary>Where on the road it steers: right (the default: keep right on roads 7 m wide or more, the middle on
     /// narrower), middle, or left (the same, mirrored). The blind tester's to choose once it reaches her.</summary>
     public string WalkRoadKeep => Walk.TryGetValue("road_keep", out var v) && v is "middle" or "left" ? v : "right";
@@ -534,7 +534,7 @@ public sealed class AccessSettings
             SettingsApi.Choice("walk_drive_turn_step", driveSteps, i => { Walk["drive_turn_step"] = driveSteps[i]; Save(); changed(); })));
         api.Add("walk_road_steer", new SettingsApi.Setting("access", "Sojourn Access walk mode: steering along roads (Shift+E, or "
             + "//road): the app steers what you drive along the road while you set the pace with Up and Down, Left and Right picking "
-            + "the way at a junction; Shift+E again gives you the wheel. Still being tried on a test road: off", "on, off", () => WalkRoadSteer,
+            + "the way at a junction; Shift+E again gives you the wheel. off: Shift+E doesn't start it", "on, off", () => WalkRoadSteer,
             SettingsApi.Switch("walk_road_steer", on => { Walk["road_steer"] = on ? "on" : "off"; Save(); changed(); })));
         string[] roadKeeps = { "right", "middle", "left" };
         api.Add("walk_road_keep", new SettingsApi.Setting("access", "Sojourn Access walk mode: steering along roads, where on the "

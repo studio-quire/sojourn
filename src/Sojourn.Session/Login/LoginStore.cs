@@ -306,14 +306,15 @@ public sealed class LoginStore
 
     static readonly byte[] Entropy = Encoding.UTF8.GetBytes("Sojourn saved login");
 
-    static string Protect(string plain)
+    /// <summary>Text only this Windows user can read back (base64).</summary>
+    public static string Protect(string plain)
     {
         var data = Encoding.UTF8.GetBytes(plain);
         try { return Convert.ToBase64String(Dpapi(data, protect: true)); }
         finally { Array.Clear(data); }
     }
 
-    static string? Unprotect(string protectedB64)
+    public static string? Unprotect(string protectedB64)
     {
         try
         {
