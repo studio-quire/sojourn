@@ -366,7 +366,7 @@ public sealed partial class InventoryOps
         if (a.Uuid("id") is { } one && !ids.Contains(one)) ids.Add(one);
         if (ids.Count == 0) throw new LeapError("need id or ids");
         var purge = a.Bool("purge", false);
-        var trash = _s.Inventory.FolderFor(FolderType.Trash);
+        var trash = purge ? UUID.Zero : _s.Inventory.TrashToUse();
         // every refusal before anything changes (taking off included)
         foreach (var id in ids)
         {
@@ -414,7 +414,58 @@ public sealed partial class InventoryOps
             throw new LeapError($"Second Life's inventory service didn't delete {n.Name}; it's still in the Trash" + Before(before, "deleted"));
     }
 
-    public Task<JsonObject> EmptyTrashAsync(CancellationToken ct) => EmptySystemFolderAsync(FolderType.Trash, "Trash", "the Trash", ct);
+    /// <summary>The Trash emptied, and any other folder of the Trash's type at the top taken away with what's in it: Second Life
+    /// lets an account come to have many (another tester's has 369, made by no code of ours; a viewer only ever uses one), and its
+    /// inventory service deletes them as any folder (tried on our own account). They go on after the answer, which
+    /// says how many (extra), and ExtraTrashGone says how it ended.</summary>
+    public async Task<JsonObject> EmptyTrashAsync(CancellationToken ct)
+    {
+        var extra = ExtraTrash();
+        if (_s.Inventory.FolderFor(FolderType.Trash) == UUID.Zero) return new JsonObject { ["extra"] = 0 };   // (none, so nothing in it)
+        var r = await EmptySystemFolderAsync(FolderType.Trash, "Trash", "the Trash", ct);
+        r["extra"] = extra.Count;
+        if (extra.Count > 0 && Interlocked.Exchange(ref _extraGoing, 1) == 0) _ = Task.Run(() => RemoveExtraTrashAsync(extra), CancellationToken.None);
+        return r;
+    }
+
+    int _extraGoing;
+    /// <summary>The other Trash folders have been taken away: how many went, and how many wouldn't.</summary>
+    public event Action<int, int>? ExtraTrashGone;
+
+    /// <summary>The folders of the Trash's type at the top that aren't the one in use. One holding something of the system's or
+    /// protected isn't among them.</summary>
+    public List<InventoryFolder> ExtraTrash()
+    {
+        var used = _s.Inventory.FolderFor(FolderType.Trash);
+        var guarded = ProtectedFolders().ToList();
+        if (_s.Ao.Folder != UUID.Zero) guarded.Add(_s.Ao.Folder);
+        if (_s.Inventory.FolderFor(FolderType.CurrentOutfit) is var worn && worn != UUID.Zero) guarded.Add(worn);
+        return _s.Inventory.OfType(FolderType.Trash).Where(f => f.UUID != used && f.UUID != UUID.Zero && !guarded.Any(g => g == f.UUID || IsUnder(g, f.UUID))).ToList();
+    }
+
+    async Task RemoveExtraTrashAsync(List<InventoryFolder> extra)
+    {
+        int gone = 0;
+        long start = Environment.TickCount64;
+        try
+        {
+            var c = C;
+            await Parallel.ForEachAsync(extra, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (f, ct) =>
+            {
+                try
+                {
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+                    await c.Inventory.RemoveFolderAsync(f.UUID, cts.Token);
+                    if (c.Inventory.Store?.Contains(f.UUID) == false) Interlocked.Increment(ref gone);
+                }
+                catch (Exception e) { _s.Log.LogInformation("inventory: an extra Trash folder {Id} not removed: {Why}", f.UUID, e.Message); }
+            });
+        }
+        catch (Exception e) { _s.Log.LogWarning(e, "extra Trash folders"); }
+        finally { Interlocked.Exchange(ref _extraGoing, 0); }
+        _s.Log.LogInformation("inventory: {Gone} of {All} extra Trash folders removed in {Ms} ms", gone, extra.Count, Environment.TickCount64 - start);
+        ExtraTrashGone?.Invoke(gone, extra.Count - gone);
+    }
 
     /// <summary>Lost and Found emptied for good, as the viewer's Empty Lost and Found (what's returned from the world lands
     /// there).</summary>

@@ -756,6 +756,9 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
     var q = plain?.Points ?? [];
     Check("22. a cruise's plain card: a point a line, in the region's metres", q.Count == 4 && q.All(x => !x.Global) && q[0] is { Region: "Atelier", X: 36, Y: 222, Z: 21 } && q[1].Region == "Bay City" && q[3].Z == null, string.Join(" | ", q));
     if (q.Count == 4) Check("22. its words and its metres, each left out or not", q[1] is { Words: "Mind the crane, it swings!", Within: 20 } && q[2] is { Words: "Weir.", Within: 25 } && q[0].Words == "", string.Join(" | ", q));
+    Check("22. points run together on one line, as pasted into a one-line box", WaypointCard.Parse("Atelier/36/222/21 Atelier/40/180/21 Bay City/216/119/21 Route 9 Rez/1/2/3 Atelier/30/220/21,end of the walk")?.Points
+        is [{ Region: "Atelier", X: 36 }, _, { Region: "Bay City", Y: 119 }, { Region: "Route 9 Rez" }, { X: 30, Words: "end of the walk." }], "");
+    Check("22. two places in a sentence aren't a card", WaypointCard.Parse("Meet at Atelier/12/12/20 or at Region 28/1/2/3 at six") == null, "");
     Check("22. a route, a note or one place isn't a card", WaypointCard.Parse("//go xyz 1,2\n//go xyz 3,4") == null && WaypointCard.Parse("Meet at Atelier/12/12/20") == null && WaypointCard.Parse("Atelier/12/12/20") == null, "");
 }
 

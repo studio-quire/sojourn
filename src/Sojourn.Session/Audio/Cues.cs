@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using System.Collections.Concurrent;
 using LibreMetaverse;
 using Sojourn.Core.Agents;
@@ -76,6 +77,7 @@ public sealed class Cues
         // region may bring only its finish)
         c.Self.TeleportProgress += (_, e) =>
         {
+            if (TeleportOrder.Late(c, e)) return;
             bool first = !_teleporting;
             _teleporting = e.Status is TeleportStatus.Start or TeleportStatus.Progress;
             if (first) Ui(TeleportOut);

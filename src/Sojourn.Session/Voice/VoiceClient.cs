@@ -330,12 +330,13 @@ public sealed class VoiceClient : IDisposable
         });
         c.Self.TeleportProgress += (_, e) =>
         {
+            if (TeleportOrder.Late(c, e)) return;
             switch (e.Status)
             {
                 case TeleportStatus.Start:
                 case TeleportStatus.Progress:
                     _hidden = true;
-                    _unhideAt = DateTime.MaxValue;
+                    _unhideAt = DateTime.UtcNow + TeleportOrder.Longest;
                     Poke();
                     break;
                 case TeleportStatus.Finished:

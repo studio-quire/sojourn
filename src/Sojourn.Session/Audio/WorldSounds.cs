@@ -227,12 +227,13 @@ public sealed class WorldSounds : IDisposable
         };
         c.Self.TeleportProgress += (_, e) => _events.Enqueue(() =>
         {
+            if (TeleportOrder.Late(c, e)) return;
             switch (e.Status)
             {
                 case TeleportStatus.Start:
                 case TeleportStatus.Progress:
                     _teleporting = true;
-                    _unmuteAt = DateTime.MaxValue;
+                    _unmuteAt = DateTime.UtcNow + TeleportOrder.Longest;
                     break;
                 case TeleportStatus.Finished:
                 case TeleportStatus.Failed:

@@ -127,7 +127,7 @@ public sealed class WaypointCard
         public void Read(string text)
         {
             bool skipping = false;
-            foreach (var line in Lines(text))
+            foreach (var line in Lines(text).SelectMany(Apart))
             {
                 var plain = ChatBefore.Replace(line, "", 1).Trim();
                 if (plain.Equals("start", StringComparison.OrdinalIgnoreCase)) { skipping = false; continue; }
@@ -264,6 +264,13 @@ public sealed class WaypointCard
         }
         if (held.Length > 0) yield return held.ToString();
     }
+
+    /// <summary>A line of a plain card's points run together, as a box of one line leaves them when they're pasted into it: a point
+    /// each. Only where the whole line is points with nothing but spaces between them (the last may have its words).</summary>
+    static IEnumerable<string> Apart(string line) => RunOn.Match(line) is { Success: true } m
+        ? m.Groups["one"].Captures.Select(c => c.Value).Append(m.Groups["last"].Value) : [line];
+    const string OnePoint = @"[A-Za-z][^/,;<>:=\d]*(?:\d+[^/,;<>:=\d]+)*/\d{1,3}/\d{1,3}/\d{1,4}";
+    static readonly Regex RunOn = new($@"^\s*(?:(?<one>{OnePoint})\s+)+(?<last>{OnePoint}\s*(?:,.*)?)$", RegexOptions.CultureInvariant);
 
     /// <summary>A plain card's words after the place, and the metres it ends in.</summary>
     static (string Words, float? Near) Annotated(string rest)

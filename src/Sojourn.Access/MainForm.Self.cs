@@ -208,9 +208,29 @@ public sealed partial class MainForm
     /// <summary>Everything in the Trash gone for good, behind her confirmation.</summary>
     async Task EmptyTrashAsync()
     {
-        if (await ConfirmedAsync("TesselInventory", "emptyTrash", new JsonObject()) is not { } r) return;
+        // (listened for from before it's asked: taking one folder away can end before the answer's back)
+        var ops = _ops.Session.InventoryOps;
+        void Gone(int gone, int left)
+        {
+            ops.ExtraTrashGone -= Gone;
+            BeginInvoke(() =>
+            {
+                Answer((gone, left) switch
+                {
+                    (_, 0) => gone == 1 ? "The extra Trash folder is gone." : $"All {gone:N0} extra Trash folders are gone.",
+                    (0, _) => "None of the extra Trash folders could be taken away. Second Life may be busy: //emptytrash tries again.",
+                    _ => $"{gone:N0} extra Trash folders are gone, and {left:N0} couldn't be taken away. //emptytrash tries those again.",
+                });
+                RefreshInventory(_ops.Session.Inventory.FolderFor(FolderType.Root));
+            });
+        }
+        ops.ExtraTrashGone += Gone;
+        var r = await ConfirmedAsync("TesselInventory", "emptyTrash", new JsonObject());
+        int extra = r?.Int("extra", 0) ?? 0;
+        if (extra == 0) ops.ExtraTrashGone -= Gone;
+        if (r == null) return;
         if (PersonOps.Error(r) is { } e) { Answer($"Not emptied: {e}"); return; }
-        Answer("The Trash is empty.");
+        Answer(extra == 0 ? "The Trash is empty." : $"The Trash is empty. Taking away {(extra == 1 ? "the extra Trash folder" : $"the {extra:N0} extra Trash folders")} now; I'll say when that's done.");
         await Task.Delay(500);
         RefreshInventory(_ops.Session.Inventory.FolderFor(FolderType.Trash));
     }

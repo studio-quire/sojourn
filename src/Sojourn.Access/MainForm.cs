@@ -215,7 +215,7 @@ public sealed partial class MainForm : Form
         _walkPad.Walk = _walk;
         _cmd.WalkMode = _walk;
         _walk.Walking = () => _cmd.Heading;
-        _walk.WalkTo = (at, what) => _cmd.WalkForAsync(new LibreMetaverse.Vector3(at.X, at.Y, at.Z), what);
+        _walk.WalkTo = (at, what, level) => _cmd.WalkForAsync(new LibreMetaverse.Vector3(at.X, at.Y, at.Z), what, level);
         _walk.Quote = text => Answer(text, LineFrom.People);
         _walk.InTurn = text => Announce(text, LineFrom.People);
         StartRouteRecording(rays);

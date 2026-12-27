@@ -381,7 +381,12 @@ public sealed partial class Confirmations
                 return a.Bool("purge", false) ? (Lang.F("Delete for good: {0}", names), Join(Lang.T("Purged items can't be recovered."), worn)) : (Lang.F("Move to Trash: {0}", names), worn);
             }
             case ("TesselInventory", "emptyTrash"):
-                return (Lang.T("Empty your Trash"), Lang.T("Everything in it is deleted for good."));
+            {
+                int extra = _s.InventoryOps.ExtraTrash().Count;
+                return (Lang.T("Empty your Trash"), extra == 0 ? Lang.T("Everything in it is deleted for good.")
+                    : extra == 1 ? "Everything in it is deleted for good. You have 1 more folder called Trash: it's deleted too, with everything in it."
+                    : $"Everything in it is deleted for good. You have {extra:N0} more folders called Trash: they're deleted too, with everything in them.");
+            }
             case ("TesselInventory", "emptyLostAndFound"):
                 return (Lang.T("Empty your Lost and Found"), Lang.T("Everything in it is deleted for good, not moved to the Trash."));
             case ("TesselAgent", "parcelReturn"):

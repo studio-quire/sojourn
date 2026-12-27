@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LibreMetaverse;
@@ -68,6 +69,7 @@ public sealed partial class MainForm
         }
         c.Self.TeleportProgress += (_, e) =>
         {
+            if (TeleportOrder.Late(c, e)) return;
             switch (e.Status)
             {
                 case TeleportStatus.Start or TeleportStatus.Progress:

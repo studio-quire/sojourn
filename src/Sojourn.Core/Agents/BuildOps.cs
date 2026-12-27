@@ -1202,7 +1202,7 @@ public sealed class BuildOps
         if (dest is DeRezDestination.AgentInventoryTake or DeRezDestination.AgentInventoryCopy)
             folder = a.Uuid("folder_id") ?? _s.Inventory.FolderFor(FolderType.Object);
         else if (dest == DeRezDestination.TrashFolder)
-            folder = _s.Inventory.FolderFor(FolderType.Trash);
+            folder = _s.Inventory.TrashToUse();
         if (dest == DeRezDestination.TaskInventory)
         {
             // the viewer's Save Object Back to Object Contents: only for objects rezzed from an object's contents

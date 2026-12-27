@@ -112,7 +112,7 @@ public sealed partial class AgentSession
         WireScriptControls(c);
         c.Self.LoadURL += (_, e) => Guard("loadurl", () => OnLoadUrl(e));
         c.Self.AlertMessage += (_, e) => Guard("alert", () => OnAlert(c, e));
-        c.Self.TeleportProgress += (_, e) => Guard("teleport", () => OnTeleport(e));
+        c.Self.TeleportProgress += (_, e) => Guard("teleport", () => { if (!TeleportOrder.Late(c, e)) OnTeleport(e); });
         c.Self.MoneyBalanceReply += (_, e) => Guard("money", () => OnMoney(c, e));
         c.Self.MoneyBalance += (_, e) => Guard("balance", () => _balanceKnown = true);
         c.Self.AvatarSitResponse += (_, e) => Guard("sit", () => OnSitResponse(c, e));
@@ -949,8 +949,14 @@ public sealed partial class AgentSession
         }
     }
 
+    /// <summary>When she came into the region she's in, by login, teleport or crossing (Environment.TickCount64): what's in
+    /// it goes on arriving for a while after.</summary>
+    public long RegionSince => Interlocked.Read(ref _regionSince);
+    long _regionSince = long.MinValue / 2;
+
     void OnRegionChanged(GridClient c, SimChangedEventArgs e)
     {
+        Interlocked.Exchange(ref _regionSince, Environment.TickCount64);
         Ears.Arrived();
         Log.LogInformation("now in {Region}", c.Network.CurrentSim?.Name);
         if (c.Network.CurrentSim is { } sim) Camera.ResetFor(sim);

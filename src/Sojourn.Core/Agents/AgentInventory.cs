@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using LibreMetaverse;
+using Sojourn.Core.Leap;
 using LibreMetaverse.Packets;
 using LibreMetaverse.StructuredData;
 using Microsoft.Extensions.Logging;
@@ -78,7 +79,31 @@ public sealed class AgentInventory
     {
         var c = C;
         if (t == FolderType.Root) return c.Inventory.Store?.RootFolder?.UUID ?? UUID.Zero;
-        return c.Inventory.FindFolderForType(t);
+        // the one of its type at the top with the lowest id, as the viewer picks where there are more (an account of 369
+        // Trash folders, 2026-12-26: whichever came first in the store could be another at the next login)
+        UUID found = UUID.Zero;
+        foreach (var f in OfType(t)) if (found == UUID.Zero || f.UUID.CompareTo(found) < 0) found = f.UUID;
+        if (found != UUID.Zero) return found;
+        // (LibreMetaverse answers the root where there's none; for the Trash that had everything she has counted as in it)
+        return t == FolderType.Trash ? UUID.Zero : c.Inventory.FindFolderForType(t);
+    }
+
+    /// <summary>The folders of a system type at the top of the inventory: one, as a rule.</summary>
+    public List<InventoryFolder> OfType(FolderType t)
+    {
+        if (C.Inventory.Store is not { RootFolder: { } root } store) return new();
+        try { return store.GetContents(root.UUID).OfType<InventoryFolder>().Where(f => f.PreferredType == t).ToList(); }
+        catch (InventoryException) { return new(); }
+    }
+
+    /// <summary>The Trash, made where the account has none: Second Life makes the system folders only as a viewer asks for
+    /// them, and an account that has only ever used this app has no Trash (ours, 2026-12-26).</summary>
+    public UUID TrashToUse()
+    {
+        if (FolderFor(FolderType.Trash) is var id && id != UUID.Zero) return id;
+        if (C.Inventory.Store?.RootFolder is not { } root) throw new LeapError("the inventory isn't loaded yet");
+        _s.Log.LogInformation("inventory: no Trash on this account: made");
+        return C.Inventory.CreateFolder(root.UUID, "Trash", FolderType.Trash);
     }
 
     // ---------- loading ----------

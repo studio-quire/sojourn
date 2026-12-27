@@ -27,6 +27,8 @@ public sealed partial class Commands
         public bool WentBack;
         /// <summary>How the straight walk ended, where it didn't get there: stuck well short, or off an edge.</summary>
         public bool Stuck, Fell;
+        /// <summary>A drop on it has been waited on once already, for a floor that hadn't loaded (LoadedAsync).</summary>
+        public bool Waited;
         /// <summary>Her middle under this, she's off the way: FellBy under the lower end, as the recorder keeps a point
         /// where the walk goes half a metre over or under the line. An end whose line gives no height is within a metre of
         /// the one before.</summary>
@@ -119,7 +121,9 @@ public sealed partial class Commands
             }
             if (Math.Max(hers.Deep, recorded.Deep) > OnFromDrop)
             {
-                WalkNote($"go: the way as recorded has {(recorded.Deep > hers.Deep ? recorded : hers).Said} in the model: planned");
+                var drop = recorded.Deep > hers.Deep ? recorded : hers;
+                if (await LoadedAsync(way, her, drop, ct, origin) && MeIn(origin) is { } now) return way.Fell ? Set.Straight : await SetOutAsync(way, now, people, ct, origin);
+                WalkNote($"go: the way as recorded has {drop.Said} in the model: planned");
                 return Set.Planned;
             }
         }
@@ -127,14 +131,76 @@ public sealed partial class Commands
         return Set.Straight;
     }
 
-    /// <summary>The deepest drop the model has under the straight line between two heights of her middle, and its words;
-    /// 0 where there's no model to ask.</summary>
-    async Task<(float Deep, string Said)> DropAsync(Vector3 from, Vector3 to)
+    /// <summary>A high drop on a recorded stretch that may only be a bridge not come yet: she came into the region under
+    /// JustIn ago, or it's further off than what a region sends first (FarOff). Up to DropShy short of it, looking again as
+    /// she goes, and a wait there of up to LoadWait; true once the model has a floor there (or she came down off the way).
+    /// False where it's a drop still, or nothing says it might not be. The blind tester's trail: 3 s over a
+    /// border the ground under a trestle bridge had come and the bridge 60 m on hadn't, so it was planned round, no way
+    /// was found, and a teleport she hadn't asked for was tried. Walked straight at that same moment it would have held:
+    /// the region has its bridge whether we've been sent it or not; the wait is for the drops that are real, flown or
+    /// jumped when they were recorded.</summary>
+    async Task<bool> LoadedAsync(Recorded way, Vector3 her, (float Deep, string Said, Vector3 First) drop, CancellationToken ct, ulong origin)
     {
-        if (WalkMode is not { } walk) return (0, "");
+        long InFor() => Environment.TickCount64 - _s.RegionSince;
+        if (way.Waited || _ops.Client is not { } c || InFor() > JustIn && Flat(her, drop.First) < FarOff) return false;
+        way.Waited = true;
+        way.SetsOut(her);
+        long start = Environment.TickCount64, movedAt = start;
+        var (last, first) = (her, drop.First);
+        Vector3? sent = null;
+        WalkNote(string.Create(CultureInfo.InvariantCulture, $"go: the way as recorded has {drop.Said} in the model, the first {Flat(her, first):0} m on, {InFor() / 1000.0:0} s into the region: maybe not loaded, so up to it, looking again"));
+        _say("A drop ahead, or something that hasn't loaded yet: going up to it to see.");
+        while (true)
+        {
+            if (ct.IsCancellationRequested) return false;
+            if (MeIn(origin) is { } at)
+            {
+                long now = Environment.TickCount64;
+                if (Flat(at, last) > 0.3f) (last, movedAt) = (at, now);
+                if (at.Z < way.Low) { way.Fell = true; CancelAutoPilot(); return true; }
+                var look = await DropAsync(at, way.To);
+                if (ct.IsCancellationRequested) return false;
+                if (look.Deep <= OnFromDrop)
+                {
+                    WalkNote(string.Create(CultureInfo.InvariantCulture, $"go: no drop there any more after {(now - start) / 1000.0:0.0} s, {InFor() / 1000.0:0} s into the region, from {at.X:0.0},{at.Y:0.0}"));
+                    return true;
+                }
+                first = look.First;
+                float left = Flat(at, first), room = left - DropShy;
+                if (room > 1)
+                {
+                    var to = at + (first - at) * (room / left);
+                    if (sent is not { } was || Flat(was, to) > 2)
+                    {
+                        sent = to;
+                        var g = GlobalIn(to, origin);
+                        AutoPilotTo(c, g.X, g.Y, at.Z, ct);
+                    }
+                }
+                else if (sent != null) { sent = null; CancelAutoPilot(); }
+                if (now - movedAt > LoadWait) break;
+            }
+            else if (Environment.TickCount64 - movedAt > LoadWait) break;
+            await Task.Delay(300, CancellationToken.None);
+        }
+        CancelAutoPilot();
+        WalkNote(string.Create(CultureInfo.InvariantCulture, $"go: a drop there still, {Flat(last, first):0} m ahead, {(Environment.TickCount64 - start) / 1000.0:0} s on"));
+        return false;
+    }
+
+    /// <summary>LoadedAsync: how long after coming into a region its things may still be coming (ms); how far off they may
+    /// not have come however long she's been in it; how far short of a drop she stands; how long she stands there (ms).</summary>
+    const int JustIn = 45_000, LoadWait = 12_000;
+    const float FarOff = 40f, DropShy = 4f;
+
+    /// <summary>The deepest drop the model has under the straight line between two heights of her middle, and its words;
+    /// 0 where there's no model to ask. First: where the way first goes over one of more than OnFromDrop.</summary>
+    async Task<(float Deep, string Said, Vector3 First)> DropAsync(Vector3 from, Vector3 to)
+    {
+        if (WalkMode is not { } walk) return (0, "", to);
         float half = FeetZ?.Invoke() is { } feet && _ops.Me() is { } me ? Math.Clamp(me.Pos.Z - feet, 0.5f, 1.5f) : 0.95f;
-        var got = await walk.DeepestOnWayAsync(new(from.X, from.Y, from.Z - half), new(to.X, to.Y, to.Z - half));
-        return got is { } d ? (d.Deep, string.Create(CultureInfo.InvariantCulture, $"a drop of {d.Deep:0.0} m at {d.At.X:0.0},{d.At.Y:0.0}")) : (0, "");
+        var got = await walk.DeepestOnWayAsync(new(from.X, from.Y, from.Z - half), new(to.X, to.Y, to.Z - half), OnFromDrop);
+        return got is { } d ? (d.Deep, string.Create(CultureInfo.InvariantCulture, $"a drop of {d.Deep:0.0} m at {d.At.X:0.0},{d.At.Y:0.0}"), new(d.First.X, d.First.Y, d.First.Z)) : (0, "", to);
     }
 
     /// <summary>By the region's autopilot to a point of the recorded line a couple of metres off at most.</summary>

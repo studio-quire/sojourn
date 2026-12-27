@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Sojourn.Session.Assistant;
@@ -81,7 +82,9 @@ public sealed class AudioWiring : IDisposable
             a.Sounds.Hook(c);
             a._cues.Hook(c);
             c.Self.TeleportProgress += (_, e) =>
-                a.Music.Ducked = e.Status is LibreMetaverse.TeleportStatus.Start or LibreMetaverse.TeleportStatus.Progress;
+            {
+                if (!TeleportOrder.Late(c, e)) a.Music.Ducked = e.Status is LibreMetaverse.TeleportStatus.Start or LibreMetaverse.TeleportStatus.Progress;
+            };
         }
         lock (AgentSession.ClientHooks) AgentSession.ClientHooks.Add(Hook);
         if (session.Client is { } now) Hook(now);

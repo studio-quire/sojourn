@@ -345,6 +345,7 @@ public sealed partial class MainForm
             var said = await SaveRouteCardAsync(string.Join("\n", lines), lines.Count(Commands.IsCommand), rec.StartRegion, name);
             rec.Discard();
             DeleteRouteFile();
+            said += TeleportsIn(lines);
             Answer(left == 0 ? said
                 : $"{said} Its drive leaves out the {(left == 1 ? "stop" : $"{left} stops")} where you waited behind {behind ?? "the one you drove after"}.");
         }
@@ -354,6 +355,18 @@ public sealed partial class MainForm
             Answer($"Couldn't save the route: {ex.Message}. Still recording; Shift+R tries again.");
         }
         finally { _routeSavingSince = 0; }
+    }
+
+    /// <summary>The steps that teleport her within a region, said as it's saved: played, they do it out of nowhere, where she may only
+    /// have been catching up with whoever she followed (the blind tester's trail: she wondered who had moved her).</summary>
+    static string TeleportsIn(IReadOnlyList<string> lines)
+    {
+        var at = lines.Where(Commands.IsCommand).Select((l, i) => (Line: l, Step: i + 1))
+            .Where(x => x.Line.TrimStart().StartsWith("//go tp ", StringComparison.OrdinalIgnoreCase)).Select(x => x.Step).ToList();
+        if (at.Count == 0) return "";
+        const int named = 5;
+        var steps = at.Count == 1 ? $"Step {at[0]} is a teleport" : at.Count <= named ? $"Steps {string.Join(", ", at.SkipLast(1))} and {at[^1]} are teleports" : $"{at.Count} of its steps are teleports, the first step {at[0]}";
+        return $" {steps}, as you teleported there: to be walked there instead, take the tp out of {(at.Count == 1 ? "that line" : "those lines")} in the notecard, so //go tp xyz is //go xyz.";
     }
 
     /// <summary>The route from before saved, said; failing, said, and it's still kept.</summary>

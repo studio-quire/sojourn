@@ -27,6 +27,7 @@ public sealed partial class WalkMode
     // one point's, the rest of a point's line doesn't wait, and its words are only said if the HUD hasn't in LegHudLate
     const long LegHudWait = 2500, LegHudLate = 5000, LegHeardBefore = 8000, LegHoldFor = 8000;
     // Further from the point than the nearest it's been by this, or by how near counts: said once
+    const float LegStartBy = 40f;   // this near the first point she's at the start
     const float LegAway = 60f;
     // The track laid again from where she is: off it by LegWide for LegWideFor, or gone by the point without its counting;
     // LegRelays times for one point, then let go of
@@ -93,7 +94,7 @@ public sealed partial class WalkMode
 
     /// <summary>Walks her to a spot (this region's metres) as //go does, round what's in the way and said as it goes: whether
     /// she got there, or null when she, or something else, ended it (Commands.WalkForAsync).</summary>
-    public Func<Vector3, string, Task<bool?>>? WalkTo { get; set; }
+    public Func<Vector3, string, bool, Task<bool?>>? WalkTo { get; set; }
 
     static string Theirs(string words) => Sojourn.Core.Access.LineSources.Theirs(words);
     static string LegDistance(float m) => DriveTrack.LengthWords(m);
@@ -116,8 +117,11 @@ public sealed partial class WalkMode
         if (Me() is not { } b) { Line("Not in a region yet."); return; }
         var l = _leg = new LegRun { Name = name, Points = card.Points, To = card.To, NextCard = card.NextCard };
         // begun part of the way along (joining late, back after a crash): from the point she's by, unless that's the first
-        int near = Enumerable.Range(0, l.Points.Count).MinBy(i => LegOff(l.Points[i], b));
-        bool part = near > 0 && LegOff(l.Points[near], b) <= MathF.Max(l.Points[near].Within, LegAway) && LegOff(l.Points[0], b) > l.Points[0].Within;
+        // (the first of those about as near: a trail out and back passes its places twice. And by the first is at the start,
+        // though the last is nearer: most riding trails end where they begin, and one walked by us was over as it started)
+        float nearest = l.Points.Min(p => LegOff(p, b));
+        int near = Enumerable.Range(0, l.Points.Count).First(i => LegOff(l.Points[i], b) <= nearest + 10);
+        bool part = near > 0 && nearest <= MathF.Max(l.Points[near].Within, LegAway) && LegOff(l.Points[0], b) > MathF.Max(l.Points[0].Within, LegStartBy);
         if (part) l.Next = near;
         float length = 0;
         for (int i = 1; i < l.Points.Count; i++) length += Vector2.Distance(At(l.Points[i - 1]), At(l.Points[i]));
@@ -234,12 +238,14 @@ public sealed partial class WalkMode
         string? why = null;
         try
         {
-            while (_leg == l && l.Point is { } p && Me() is { Sitting: false } b)
+            // (each point in turn, though ones close together count, the last too and so the leg's end, from the one before: gone
+            // by the next that hadn't counted, corners were cut and the end never walked to)
+            for (int i = l.Next; i < l.Points.Count && (_leg == l || l.Next >= l.Points.Count) && Me() is { Sitting: false } b; i++)
             {
-                int i = l.Next;
+                var p = l.Points[i];
                 Utils.LongToUInts(b.Region, out var gx, out var gy);
-                var got = await walk(new Vector3((float)(p.X - gx), (float)(p.Y - gy), p.Z ?? b.Pos.Z), i == l.Points.Count - 1 ? "the last point" : "the next point");
-                if (got == null && l.Rewalk) { l.Rewalk = false; continue; }
+                var got = await walk(new Vector3((float)(p.X - gx), (float)(p.Y - gy), p.Z ?? b.Pos.Z), i == l.Points.Count - 1 ? "the last point" : "the next point", p.Z != null);
+                if (got == null && l.Rewalk) { l.Rewalk = false; i = l.Next - 1; continue; }
                 if (got != true) { why = got == null ? "ended" : "not got to"; break; }
                 // (the tick counts it at two looks; one that wants more than being there, its height or its region, may not)
                 for (int k = 0; k < 10 && _leg == l && l.Next == i; k++) await Task.Delay(200);

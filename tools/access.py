@@ -2272,6 +2272,7 @@ def step_list(run, nonce, tester_id, procs):
         ("a drive's waypoints, flown", lambda: waypoints_flown(run)),
         ("a region slow to take a driven vehicle", lambda: slow_border(run)),
         ("a drive's waypoints on foot", lambda: waypoints_on_foot(run)),
+        ("a trail card's point over a border, a wall in the way", lambda: waypoints_over_border(run)),
         ("a drive's waypoints on the water", lambda: waypoints_water(run)),
         ("a drive's waypoints along a road", lambda: waypoints_road(run)),
         ("recording a ride someone else drives", lambda: ride_with_someone(run)),
@@ -17233,6 +17234,8 @@ def route_as_walked(run):
       where she stopped;
     - set out 1.4 m beside a line that goes on out along a walkway 1.4 m wide over nothing: onto the line first, and along
       it to the end, never off its side;
+    - just come into the region, a high drop on the line where a bridge should be: up to short of it, and a wait; there in
+      6 s, on over it; never there, as near as the way goes;
     - on over where a floor was, a ledge 3 m under it now: let go as she falls, said as coming down off an edge, paused;
     - the visitor standing on the line: walked round, not into.
     Needs no renderer."""
@@ -17378,6 +17381,29 @@ def route_as_walked(run):
         track, said, log, took = play("along the walkway", [(-8.5, -10), (-18.5, -10)])
         run.check("her own way there goes over an edge the recorded line keeps clear of: onto the line first, and never off it",
                   ended(track, -18.5, -10) and min(t[2] for t in track) > 0.4 and any("onto it first" in l for l in log), words(track, said))
+
+        # just come into the region, a bridge on the line not there: up to short of it and waited for, not planned round
+        def afresh(what):
+            m = mark()
+            say_in_app(f"//tp {REGION}/68/38/25")
+            run.expect(f"(away to {REGION}, to come in afresh)", ["Arrived"], m, 40)
+            return place(-6, -3, what)
+
+        bridge = [(-6, -3), (-18.5, -3, P + 0.9)]
+        afresh("just come in, before a bridge that isn't there")
+        track, said, log, took = play("a bridge that never comes", bridge, until=lambda s: any("the way round is" in l or "No way to walk" in l for l in s))
+        say_in_app("//route stop")
+        run.check("a high drop just after coming in: up to short of it, waited at some 12 s, and only then planned, never off the edge",
+                  any("maybe not loaded" in l for l in log) and any("a drop there still" in l for l in log) and took > 11
+                  and -10 < min(t[0] for t in track) < -6 and min(t[2] for t in track) > 0.4, f"{took:.0f} s; " + words(track, said))
+        afresh("just come in again, the bridge to come")
+        come = threading.Timer(6, lambda: rez(**box(-20, -3.7, P - 0.2, -10, -2.3, P, name="Way Bridge")))
+        come.start()
+        track, said, log, took = play("a bridge that comes while she waits", bridge)
+        come.join()
+        run.check("the bridge come: straight on over it by itself, no teleport",
+                  ended(track, -18.5, -3) and min(t[2] for t in track) > 0.4 and any("no drop there any more" in l for l in log)
+                  and any(s.startswith("Route finished") for s in said) and not any("eleport" in s or "round" in s for s in said), words(track, said))
 
         place(0, -12.5, "north of a floor that isn't there any more, a ledge 3 m under it")
         track, said, log, took = play("off an edge", [(0, -12.5), (0, -19, P + 0.9)])
@@ -20609,6 +20635,83 @@ def waypoints_on_foot(run):
         say_in_app("//stop")
         if leg():
             say_in_app("//route stop")
+        delete_by_search(run, name)
+
+
+def waypoints_over_border(run):
+    """A trail's plain card on foot, its second point over a border with a wall across the straight line just before it
+    (Commands.CrossingAsync; the blind tester's trail: held between a wall and a street lamp, 3 m short of the next
+    region): walked to a clear spot beside the wall, straight over, and on to the point, no key pressed after Shift+E. Its lines run
+    together, as a one-line box leaves them. Needs no renderer."""
+    back_to_chat()
+    tester_id = api("LLAgent", "getID")["id"]
+    x0 = 236
+    m = mark()
+    say_in_app(f"//tp {COURSE_REGION}/{x0}/226/25")
+    if not run.expect("(to Atelier East's north edge)", ["Arrived", COURSE_REGION], m, 40):
+        return
+    time.sleep(2)
+    clear_course(tester_id)
+    p0 = api("LLAgent", "getPosition")
+    cx, cy = p0["global"][0] - p0["region"][0], p0["global"][1] - p0["region"][1]
+    name = f"Trail {uuid.uuid4().hex[:6]}"
+    root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
+    try:
+        g = api("TesselAgent", "ground", points=[[x0, 250]])["heights"][0] or 21
+        wall = api("TesselBuild", "create", timeout=20, shape="box", pos=[x0 + 1, 252, g + 1.5], scale=[9, 1, 3], material="wood", name="Border Wall").get("id")
+        wait(lambda: (api("SojournCollision", "collide", **{"from": [x0, 246, g + 1], "dir": [0, 1, 0], "max": 8}).get("distance") or 99) < 6, 20, 0.5)
+        if not run.check("(a wall across the way, 4 m short of the border)", wall, str(wall)):
+            return
+        far = "Atelier Northeast"
+        api("TesselInventory", "createNotecard", name=name, folder_id=root, text=f"{COURSE_REGION}/{x0}/232/22 {far}/{x0}/30/22 {far}/{x0 - 6}/40/22,end of trail")
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("played, its lines run together", [f"{name}: 3 points"], m, 15)
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        m = mark()
+        key("shift+e")
+        ride = waypoint_ride(lambda ss: ss[-1]["leg"] is None, 90)
+        # (the last point counts, and the leg ends, from the one before it: she's still walked up to it)
+        wait(lambda: math.hypot(api("LLAgent", "getPosition")["global"][0] - cx - x0 + 6, api("LLAgent", "getPosition")["global"][1] - cy - 296) < 1.5, 20, 0.5)
+        at = api("LLAgent", "getPosition")["global"]
+        said = " | ".join(waypoint_texts(m))
+        run.check("round the wall, over the border and to the end by itself", math.hypot(at[0] - cx - x0 + 6, at[1] - cy - 256 - 40) < 3, f"at {at[0] - cx:.1f}, {at[1] - cy:.1f}; {said}")
+        run.check("no teleport, and not left at the border", "eleport" not in said and "didn't cross" not in said and "to the border" in said, said)
+        # and from a deck 4 m up whose plank only hangs over the border: no footing past it, as a region has only its own things'
+        # shapes (she fell so in this step). A bridge of the next region's own can't be staged: nothing may be built there
+        m = mark()
+        say_in_app(f"//tp {COURSE_REGION}/{x0}/226/25")
+        run.expect("(back to Atelier East)", ["Arrived", COURSE_REGION], m, 40)
+        time.sleep(2)
+        clear_course(tester_id)
+        top = g + 4
+        made = [api("TesselBuild", "create", timeout=20, shape="box", pos=q, scale=z, material="wood", name="Border Deck").get("id")
+                for q, z in (([x0, 246, top - 0.25], [16, 18, 0.5]), ([x0 + 1, 255, top - 0.25], [2, 14, 0.5]))]
+        down = lambda x, y: api("SojournCollision", "collide", **{"from": [x, y, top + 2], "dir": [0, 0, -1], "max": 8}).get("distance") or 99
+        if not run.check("(a deck, its plank over the border)", all(made) and wait(lambda: down(x0 - 4, 245) < 2.2 and down(x0 + 1, 260) < 2.2, 20, 0.5), str(made)):
+            return
+        delete_by_search(run, name)
+        back_to_chat()
+        api("TesselInventory", "createNotecard", name=name, folder_id=root, text=f"{COURSE_REGION}/{x0}/247/{top + 1:.0f}\n{far}/{x0 + 2}/22/{top + 1:.0f}")
+        m = mark()
+        say_in_app(f"//tp {COURSE_REGION}/{x0}/240/{top + 1.2:.1f}")
+        run.expect("(to the deck)", ["Arrived"], m, 30)
+        time.sleep(3)
+        log_at = len(latest_app_log())
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("played on the deck", [f"{name}: 2 points"], m, 15)
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        key("shift+e")
+        run.check("a plank that only hangs over isn't taken for footing past the border", wait(lambda: "no clear spot at the border" in latest_app_log()[log_at:], 40, 0.5),
+                  " | ".join(l[-200:] for l in latest_app_log()[log_at:].splitlines() if "] go: " in l))
+    finally:
+        back_to_chat()
+        say_in_app("//stop")
+        say_in_app("//route stop")
+        clear_course(tester_id)
         delete_by_search(run, name)
 
 

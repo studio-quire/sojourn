@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using LibreMetaverse;
+using Sojourn.Core.World;
 using Microsoft.Extensions.Logging;
 
 namespace Sojourn.Core.Agents;
@@ -21,8 +22,17 @@ public sealed partial class AgentSession
         var from = c.Network.CurrentSim;
         try
         {
+            if (TeleportOrder.Unstick(c)) Log.LogInformation("teleport: the last one's progress came after its end, so LibreMetaverse thought it still going: put right");
+            else if (TeleportOrder.Going(c)) return (false, "another teleport is still on its way");
             if (await c.Self.TeleportAsync(region, pos))
             {
+                await ArrivedAsync(c, from);
+                return (true, "");
+            }
+            // (its progress handled just after its end has it answer false for one that worked)
+            if (!ReferenceEquals(c.Network.CurrentSim, from) && string.Equals(c.Network.CurrentSim?.Name, region, StringComparison.OrdinalIgnoreCase))
+            {
+                Log.LogInformation("teleport to {Region} reported failed ({Msg}) but arrived there", region, c.Self.TeleportMessage);
                 await ArrivedAsync(c, from);
                 return (true, "");
             }

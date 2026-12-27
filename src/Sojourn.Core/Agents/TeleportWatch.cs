@@ -41,11 +41,14 @@ public sealed class TeleportWatch
     /// <summary>(test) SOJOURN_ARRIVAL_DELAY_MS: every arrival reply held back that long, for whatever listens (WireReply).</summary>
     public static readonly int ArrivalDelayMs = int.TryParse(Environment.GetEnvironmentVariable("SOJOURN_ARRIVAL_DELAY_MS"), out int ms) ? ms : 0;
 
+    /// <summary>(test) SOJOURN_TELEPORT_LATE_MS: every start and progress handled that late, as on a busy PC (WireInTurn).</summary>
+    static readonly int LateMs = int.TryParse(Environment.GetEnvironmentVariable("SOJOURN_TELEPORT_LATE_MS"), out int late) ? late : 0;
+
     readonly AgentSession _s;
     readonly object _lock = new();
     DateTime _startedAt, _failedAt, _cancelledAt, _localAt, _finishAt;
     string? _failWhy, _lastProgress;
-    ulong _finishHandle;
+    ulong _finishHandle, _leftHandle;   // (where the last TeleportFinish sent us, and the region it came in)
     IPEndPoint? _finishEp;
     bool _arrivalPending;
     // the arrival reply (AgentMovementComplete): for which region and when, and whether the last TeleportFinish's
@@ -67,9 +70,6 @@ public sealed class TeleportWatch
             _completeHandle = 0;
         }
         WireInTurn(c);   // (before our own below, so LibreMetaverse's handler still runs ahead of them for each message)
-        c.Network.RegisterCallback(PacketType.TeleportStart, (_, _) => Started(), false);
-        c.Network.RegisterCallback(PacketType.TeleportProgress, (_, e) =>
-            Progress(Utils.BytesToString(((TeleportProgressPacket)e.Packet).Info.Message)), false);
         c.Network.RegisterCallback(PacketType.TeleportFailed, (_, e) =>
         {
             var p = (TeleportFailedPacket)e.Packet;
@@ -106,13 +106,23 @@ public sealed class TeleportWatch
     /// </summary>
     void WireInTurn(GridClient c)
     {
-        if (LmvTeleport == null) return;
+        void Word(Packet p)
+        {
+            if (p is TeleportProgressPacket on) Progress(Utils.BytesToString(on.Info.Message));
+            else if (p is TeleportStartPacket) Started();
+        }
+        if (LmvTeleport == null)
+        {
+            foreach (var type in new[] { PacketType.TeleportStart, PacketType.TeleportProgress }) c.Network.RegisterCallback(type, (_, e) => Word(e.Packet), false);
+            return;
+        }
         var lmv = (EventHandler<PacketReceivedEventArgs>)Delegate.CreateDelegate(typeof(EventHandler<PacketReceivedEventArgs>), c.Self, LmvTeleport);
         var gate = new object();
         Simulator? endSim = null;
         uint endSeq = 0;
         void InTurn(object? sender, PacketReceivedEventArgs e)
         {
+            if (LateMs > 0 && e.Packet.Type is (PacketType.TeleportStart or PacketType.TeleportProgress)) Thread.Sleep(LateMs);
             lock (gate)
             {
                 uint seq = e.Packet.Header.Sequence;
@@ -123,10 +133,21 @@ public sealed class TeleportWatch
                         _s.Log.LogInformation("teleport: a {Type} that came after its end, left out", e.Packet.Type);
                         return;
                     }
+                    // (to another region the end comes by the event queue, outside these packets' order: held up on a busy PC,
+                    // the region left had its own handled a second after it, and LibreMetaverse took the teleport to be going
+                    // on still and refused the next ones: the blind tester's trail)
+                    bool left;
+                    lock (_lock) left = _leftHandle != 0 && e.Simulator?.Handle == _leftHandle && DateTime.UtcNow - _finishAt < TimeSpan.FromSeconds(30);
+                    if (left)
+                    {
+                        _s.Log.LogInformation("teleport: a {Type} of the region left, handled after the grid sent us on, left out", e.Packet.Type);
+                        return;
+                    }
                 }
                 else (endSim, endSeq) = (e.Simulator, seq);
                 lmv(sender, e);
             }
+            Word(e.Packet);   // (ours too only for one not left out: a late start ended a walk set out on since)
         }
         foreach (var type in new[] { PacketType.TeleportStart, PacketType.TeleportProgress, PacketType.TeleportFailed, PacketType.TeleportCancel, PacketType.TeleportLocal })
         {
@@ -244,7 +265,8 @@ public sealed class TeleportWatch
 
     void Finish(GridClient c, ulong handle, IPEndPoint ep)
     {
-        lock (_lock) { _finishAt = DateTime.UtcNow; _finishHandle = handle; _finishEp = ep; _arrivalPending = true; _finishArrived = false; }
+        ulong here = c.Network.CurrentSim?.Handle ?? 0;
+        lock (_lock) { _leftHandle = here != handle ? here : 0; _finishAt = DateTime.UtcNow; _finishHandle = handle; _finishEp = ep; _arrivalPending = true; _finishArrived = false; }
         Utils.LongToUInts(handle, out var x, out var y);
         _s.Log.LogInformation("teleport: the grid sent us to {Region} ({Ep})", NameOf(c, handle) ?? $"{x / 256},{y / 256}", ep);
     }

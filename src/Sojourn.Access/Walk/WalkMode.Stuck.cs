@@ -272,8 +272,9 @@ public sealed partial class WalkMode
     /// between two heights of her feet, and where: under a point each metre or so, looked down from a metre over the line,
     /// as a recorded route's stretch strays half a metre from it (Commands.SetOutAsync). Against the line's own slope, so a
     /// walk down a hill isn't a drop. A point the model knows nothing under (the ground not come yet, just over a border)
-    /// is passed over; null when it couldn't be asked.</summary>
-    public async Task<(float Deep, Vector3 At)?> DeepestOnWayAsync(Vector3 from, Vector3 to)
+    /// is passed over; null when it couldn't be asked. First: the first point on the way that's over
+    /// <paramref name="first"/> deep, else the end.</summary>
+    public async Task<(float Deep, Vector3 At, Vector3 First)?> DeepestOnWayAsync(Vector3 from, Vector3 to, float first)
     {
         float dist = new Vector2(to.X - from.X, to.Y - from.Y).Length();
         int n = Math.Clamp((int)MathF.Ceiling(dist / LiftedStep), 1, DeepestPoints);
@@ -281,13 +282,76 @@ public sealed partial class WalkMode
         const float over = 1f, reach = 30f;
         if (await _rays.CollideManyAsync(line.Select(p => (p + new Vector3(0, 0, over), -Vector3.UnitZ, reach)).ToList()) is not { } got) return null;
         (float Deep, Vector3 At) most = (0, from);
+        Vector3? firstAt = null;
         for (int i = 0; i < n; i++)
         {
             float? floor = got.Hits[i] is { Avatar: false } h ? line[i].Z + over - h.Distance : null;
             if (GroundAt(line[i].X, line[i].Y) is { } g && (floor is not { } f || g > f)) floor = g;
-            if (floor is { } below && line[i].Z - below > most.Deep) most = (line[i].Z - below, line[i]);
+            if (floor is not { } below) continue;
+            if (line[i].Z - below > most.Deep) most = (line[i].Z - below, line[i]);
+            if (line[i].Z - below > first) firstAt ??= line[i];
         }
-        return most;
+        return (most.Deep, most.At, firstAt ?? to);
+    }
+
+    /// <summary>What's over the border from a spot by it (the height of someone's middle there, about), for 5 m the way
+    /// <paramref name="dir"/> points: No, something in front (at the knee, the waist or the chest, in the middle or at either side),
+    /// no floor at the spot, or a drop past the border; Perhaps, no floor known there; Yes.</summary>
+    public enum Over { No, Perhaps, Yes }
+    public async Task<Over> ClearOverAsync(Vector3 at, Vector3 dir)
+    {
+        const float up = 3f, wide = 0.35f, far = 5f;
+        if (await _rays.CollideManyAsync([(at + new Vector3(0, 0, up), -Vector3.UnitZ, 8f)]) is not { } down) return Over.No;
+        float? floor = down.Hits[0] is { Avatar: false } h ? at.Z + up - h.Distance : null;
+        if (GroundAt(at.X, at.Y) is { } g && (floor is not { } f || g > f)) floor = g;
+        if (floor is not { } z || MathF.Abs(z - (at.Z - 0.95f)) > 2) return Over.No;
+        var side = new Vector3(-dir.Y, dir.X, 0) * wide;
+        var rays = (from o in new[] { Vector3.Zero, side, -side } from up2 in new[] { 0.5f, 1f, 1.5f } select (new Vector3(at.X, at.Y, z + up2) + o, dir, far)).ToList();
+        if (await _rays.CollideManyAsync(rays) is not { } got || got.Hits.Any(x => x is { Avatar: false })) return Over.No;
+        // (the blind tester's trail: over the border straight on from its point there was only water, the bridge being further along)
+        const float drop = 1.5f, look = 6f;
+        var past = Enumerable.Range(1, (int)far).Select(i => new Vector3(at.X, at.Y, z + 1) + dir * i).ToList();
+        ulong next = RegionPast(past[^1]) ?? 0;
+        bool known = true;
+        for (int i = 0; i < past.Count; i++)
+        {
+            // (only what's that region's own: a bridge that only hangs over from this one holds nobody up there, as each region
+            // has the shapes of its own things alone)
+            float? below = null;
+            float top = z + 1;
+            for (int k = 0; k < 6 && below == null && top > z + 1 - look; k++)
+            {
+                if (await _rays.CollideManyAsync([(new Vector3(past[i].X, past[i].Y, top), -Vector3.UnitZ, top - (z + 1 - look))]) is not { } under) return Over.No;
+                if (under.Hits[0] is not { Avatar: false } u) break;
+                top -= u.Distance;
+                if (u.Region == next) below = top;
+                top -= 0.05f;
+            }
+            if (GroundPast(past[i].X, past[i].Y) is { } gp && (below is not { } b || gp > b)) below = gp;
+            if (below is { } fl && fl < z - drop) return Over.No;
+            known &= below != null;
+        }
+        return known ? Over.Yes : Over.Perhaps;
+    }
+
+    /// <summary>The ground at a point of this region's metres that may be over its edge, in the region next to it; null where that
+    /// isn't in view.</summary>
+    float? GroundPast(float x, float y)
+    {
+        if (GroundAt(x, y) is { } here) return here;
+        if (S.Client?.Network.CurrentSim is not { } sim || RegionPast(new(x, y, 0)) is not { } past || S.World.Region(S.GridKey, past) is not { } w) return null;
+        Utils.LongToUInts(sim.Handle, out var gx, out var gy);
+        Utils.LongToUInts(past, out var rx, out var ry);
+        return w.TerrainHeight((float)((double)gx + x - rx), (float)((double)gy + y - ry));
+    }
+
+    /// <summary>The handle of the region a point of this one's metres is in, over its edge or not.</summary>
+    ulong? RegionPast(Vector3 at)
+    {
+        if (S.Client?.Network.CurrentSim is not { } sim) return null;
+        Utils.LongToUInts(sim.Handle, out var gx, out var gy);
+        double wx = gx + (double)at.X, wy = gy + (double)at.Y;
+        return wx < 0 || wy < 0 ? null : Utils.UIntsToLong((uint)wx / 256 * 256, (uint)wy / 256 * 256);
     }
 
     /// <summary>DeepestOnWayAsync's points, at most (a recorded stretch can be a hundred metres).</summary>
