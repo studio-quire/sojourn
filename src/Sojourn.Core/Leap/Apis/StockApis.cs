@@ -101,7 +101,7 @@ public sealed class LLAgent : SessionApi
     JsonNode? GetPosition(JsonObject a)
     {
         var c = C;
-        var q = c.Self.SittingOn != 0 ? c.Self.SimRotation : c.Self.Movement.BodyRotation;
+        var q = c.Self.SittingOn != 0 ? c.Self.Turned(c) : c.Self.Movement.BodyRotation;
         q.GetEulerAngles(out var roll, out var pitch, out var yaw);
         return new JsonObject
         {

@@ -50,7 +50,7 @@ public sealed partial class WalkMode
     const float RoadDoubt = 10f;
     // the model not made for RoadLost (the road log's thread stalled, or nothing it's made for): stopped and let go; no
     // lane for RoadNoLane: let go
-    const long RoadLost = 8000, RoadNoLane = 3000, RoadHoldFor = 20_000, RoadToldFor = 60_000;
+    const long RoadStartWait = 6000, RoadUntoldFor = 12_000, RoadLost = 8000, RoadNoLane = 3000, RoadHoldFor = 20_000, RoadToldFor = 60_000;
 
     /// <summary>The road model (RoadLog's), for steering along the road; null before MainForm hands it over.</summary>
     public RoadModel? Road { get; set; }
@@ -58,6 +58,7 @@ public sealed partial class WalkMode
     /// <summary>Steering along the road is under way (RoadWarnings leaves its own words to it meanwhile).</summary>
     public bool RoadSteering => _convoy?.Road != null;
 
+    long _roadLooking;     // till when the road is being looked for, for an ask to steer along it (SteerRoad)
     float _roadTestLane;   // the scripted test's (//roadtest lane METRES): the lane moved that far right, to run off the road
 
     // low things in the road, by rays along the lane at bumper height (RoadLowRays): where the nearest was met (global),
@@ -70,6 +71,7 @@ public sealed partial class WalkMode
 
     sealed class RoadRun
     {
+        public LegRun? Leg;                    // to a leg's waypoints (WalkMode.Leg.cs): they pick the ways and where it stops
         public int Pace;                       // hers, an index into RoadPaces
         public float PaceMs => RoadPaces[Pace];
         public int Wish;                       // the next junction, before it's known: -1 left, 0 straight on, 1 right
@@ -79,7 +81,7 @@ public sealed partial class WalkMode
         public RoadSnapshot? PathSnap;         // the model the lane is from
         public RoadJunction? PathJunction;     // ... and its junction that's Next, if it had it
         public bool Held;                      // a junction's turn under way: the lane held till she's on the way out
-        public long HeldSince;
+        public long HeldSince, JoiningSince, UntoldSince;
         public (Vector2 J, Vector2 Dir, float Out)? Through;   // the junction last gone through: a model made before she was out of it isn't taken
         public float S, Lateral, Remaining, Target, Driven, Off, ObstacleAt = float.PositiveInfinity;
         public string Limit = "your pace";
@@ -87,7 +89,7 @@ public sealed partial class WalkMode
         public long OffSince, NoLaneSince, StartedAt;
         public bool Hinted, StopTold, Fresh;
         public long Doubted;                   // the model held back as saying the road ends much sooner (its At), 0 none
-        public bool Stopping => Limit is "the junction" or "something in the road" or "the road's end" or "the open area";
+        public bool Stopping => Limit is "the stop" or "the junction" or "something in the road" or "the road's end" or "the open area";
         public readonly Dictionary<(char, long, long), long> Told = new();
     }
 
@@ -112,6 +114,7 @@ public sealed partial class WalkMode
         public string End = "";
         public bool RealEnd, AtJunction;
         public Vector2? J, WayDir;
+        public float Joins;                    // how far along it she's on the road, from a place beside it (0: on it already)
         public float MouthIn, MouthOut, TurnFrom = float.NaN, TurnTo = float.NaN;
         public float Length => S.Length > 0 ? S[^1] : 0;
 
@@ -166,8 +169,28 @@ public sealed partial class WalkMode
     // --- starting and ending -----------------------------------------------------------------------------------------
 
     /// <summary>Shift+E in walk mode, //road: starts steering along the road, or gives her the wheel if it's under way.</summary>
-    public void SteerRoad(bool fromWalk)
+    public void SteerRoad(bool fromWalk) => SteerRoad(fromWalk, 0);
+
+    /// <summary>until: when it gives up waiting for the road to be known (0: only just asked). Asked as she sat down, the
+    /// model isn't made yet, or was before the land and the names round her came: on Route 6 "The road isn't known here
+    /// yet" at 3 s and the whole road at 7. So it's looked at again for a few seconds before saying why not.</summary>
+    void SteerRoad(bool fromWalk, long until)
     {
+        void NotYet(string why)
+        {
+            long at = Environment.TickCount64;
+            if (until == 0) { Line("Looking for the road.", history: false); until = at + RoadStartWait; }
+            if (at >= until) { Line(why, history: false); return; }
+            _roadLooking = until;
+            _ = Later();
+            async Task Later()
+            {
+                await Task.Delay(500);
+                // (she asked again, sat down elsewhere or something else has the wheel meanwhile: that stands)
+                if (_roadLooking == until && _convoy == null && Me() is { Sitting: true }) SteerRoad(fromWalk, until);
+            }
+        }
+
         if (_convoy is { Road: not null }) { EndConvoy("The wheel's yours: no longer steering along the road.", "she took the wheel"); return; }
         if (!_set.WalkRoadSteer) { Line("Steering along roads is turned off, in Alt+0 under Driving and trains.", history: false); return; }
         if (Me() is not { Sitting: true } b) { Line("You're not seated: steering along the road needs you at the wheel.", history: false); return; }
@@ -177,31 +200,57 @@ public sealed partial class WalkMode
         if (why != null) { Line($"I can't steer along the road: {why}.", history: false); return; }
         long now = Environment.TickCount64;
         var snap = Road?.Current;
-        if (snap == null || now - snap.At > 3000) { Line("The road isn't known here yet. Try again in a moment.", history: false); return; }
+        if (snap == null || now - snap.At > 3000) { NotYet("The road isn't known here yet. Try again in a moment."); return; }
         if (snap.Position is { On: false } off)
         {
-            if (off.OffBy is not { } by) { Line("There's no road within 10 metres.", history: false); return; }
-            if (by > RoadOffBy) { Line($"You're not on a road: the nearest is {Bearings.Metres(by)} to your {off.OffSide}.", history: false); return; }
+            if (off.OffBy is not { } by) { NotYet("There's no road within 10 metres."); return; }
+            if (by > RoadOffBy) { NotYet($"You're not on a road: the nearest is {Bearings.Metres(by)} to your {off.OffSide}."); return; }
         }
-        if (snap.Line.Count == 0) { Line("I can't tell which way the road goes here.", history: false); return; }
+        if (snap.Line.Count == 0) { NotYet("I can't tell which way the road goes here."); return; }
+        _roadLooking = 0;
         if (_convoy is { } was) EndConvoy($"No longer {was.Doing}: steering along the road instead.");
+        var run = RoadStart(b, snap, null);
+        string keys = $"{(fromWalk ? "" : "In walk mode, ")}{(run.Pace == 0 ? "Up sets off: " : "")}Up and Down set the pace, Left and Right pick the way at a junction, "
+            + "Shift+E gives you the wheel, Space stops.";
+        // which way: she can't see it, and from beside a road it could be either
+        // (by the first stretch it goes along, 10 m of it: one point's own direction leans a little, and further on is the next bend)
+        var from = snap.Line.First(x => x.Along >= snap.Joins - 0.1f || x == snap.Line[^1]);
+        var to = snap.Line.Last(x => x.Along <= from.Along + 10);
+        var on = to.Along > from.Along ? to.At - from.At : from.Dir;
+        double going = Bearings.Compass(0, 0, on.X, on.Y);
+        string which = $", going {Bearings.Point(going)}";
+        string beside = "";
+        if (snap.Joins > 0)
+        {
+            var there = from.At - snap.Car;
+            bool right = MathF.Cos(b.Yaw) * there.Y - MathF.Sin(b.Yaw) * there.X < 0;
+            beside = $" You're beside it: it's to your {(right ? "right" : "left")}, and I'll take you onto it. To go the other way, Shift+E and //face back first.";
+            ConvoyLog(Inv($"road: from beside it, onto it in {snap.Joins:0} m, going {going:0}"));
+        }
+        Line(run.Pace == 0 ? $"Steering along the road{which}.{beside} {keys}" : $"Steering along the road{which}, at {SpeedWords(run.PaceMs)}.{beside} {keys}");
+    }
+
+    /// <summary>The steering begun, on the road she's on as the model has it: at the pace step nearest how fast she's going;
+    /// to a leg's waypoints, at the leg's.</summary>
+    RoadRun RoadStart(Body b, RoadSnapshot snap, LegRun? leg)
+    {
+        string seat = b.SeatName ?? "your seat";
         CancelStop(quiet: true);
         ReleaseAll();
         if (_seatLearned?.Seat != b.SeatName) _seatLearned = new SeatLearned(b.SeatName);
         float speed = SeatSpeed(1000) ?? Speed(b);
-        var run = new RoadRun { StartedAt = now };
-        if (speed > 1f) run.Pace = Array.IndexOf(RoadPaces, RoadPaces.Skip(1).MinBy(p => MathF.Abs(p - speed)));
+        var run = new RoadRun { StartedAt = Environment.TickCount64, Leg = leg, Pace = leg?.Pace ?? 0 };
+        if (leg == null && speed > 1f) run.Pace = Array.IndexOf(RoadPaces, RoadPaces.Skip(1).MinBy(p => MathF.Abs(p - speed)));
         var c = _convoy = new Convoy("the road", UUID.Zero, ConvoyGap, _seatLearned!) { Road = run };
         string where = snap.Position is { On: true } p
             ? Inv($"on the road, {MathF.Abs(p.Offset):0.0} m {(p.Offset >= 0 ? "right" : "left")} of its middle, {p.Width:0.0} m wide")
             : Inv($"{snap.Position?.OffBy ?? 0:0.0} m off the road");
+        if (leg != null) ConvoyLog($"driving to the waypoints along the road, from point {leg.Next + 1} to {leg.End + 1} of {leg.Points.Count}");
         ConvoyLog(Inv($"steering along the road from {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0} heading {Compass(b.Yaw):0}: {where}; her pace {run.PaceMs:0} m/s; ")
             + $"keeping {_set.WalkRoadKeep}{(_set.WalkRoadKeep == "middle" ? "" : $" on roads {RoadKeepFrom:0} m wide or more")}");
         ConvoyLog($"the seat driven: {seat}");
-        string keys = $"{(fromWalk ? "" : "In walk mode, ")}{(run.Pace == 0 ? "Up sets off: " : "")}Up and Down set the pace, Left and Right pick the way at a junction, "
-            + "Shift+E gives you the wheel, Space stops.";
-        Line(run.Pace == 0 ? $"Steering along the road. {keys}" : $"Steering along the road at {SpeedWords(run.PaceMs)}. {keys}");
         new Thread(() => ConvoyPresses(c)) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "convoy presses" }.Start();
+        return run;
     }
 
     /// <summary>//road: with nothing after it, starts steering, or says how it's going; off or stop gives her the wheel.</summary>
@@ -235,6 +284,7 @@ public sealed partial class WalkMode
         {
             int was = r.Pace;
             r.Pace = Math.Clamp(r.Pace + (key == K.Fwd ? 1 : -1), 0, RoadPaces.Length - 1);
+            if (r.Leg != null) r.Leg.Pace = r.Pace;
             ConvoyLog(Inv($"road: her pace {r.PaceMs:0} m/s ({(key == K.Fwd ? "Up" : "Down")})"));
             Line(r.Pace == 0 ? (was == 0 ? "Standing. Up sets off." : "Stopping. Up sets off again.")
                 : r.Pace == was ? $"{SpeedWords(r.PaceMs)}, the most."
@@ -304,7 +354,27 @@ public sealed partial class WalkMode
         // (a turn under way 20 s without getting out: the model taken again; waiting at the junction for her pick, no limit)
         if (r.Held && r.Path?.WayDir != null && ground > 0.5f && now - r.HeldSince > RoadHoldFor) { r.Held = false; ConvoyLog("road: held through the junction 20 s: taking the model again"); }
         if (r.Held && ground <= 0.5f) r.HeldSince = now;
-        if (!r.Held && snap.At != r.PathSnap?.At && !MadeInJunction(r, snap)) RoadRebuild(r, snap, me, new Vector2(MathF.Cos(b.Yaw), MathF.Sin(b.Yaw)), now);
+        // (off a place beside the road, the lane onto it kept till she's there: a model made partway across has the two as
+        // one wide place, its middle anywhere)
+        bool joining = r.Path is { Joins: > 0 } onto && r.S > 1.5f && r.S < onto.Joins + 1;
+        if (!joining || ground <= 0.5f) r.JoiningSince = now;
+        if (joining && now - r.JoiningSince > RoadHoldFor) { joining = false; ConvoyLog("road: 20 s getting onto the road: taking the model again"); }
+        // a model going the other way along the road she's on: made as she bounced back off something (left out), or she's been
+        // turned round. Spun by what it hit on Route 6, the car was steered all the way back where it came from without a word
+        bool backward = false;
+        if (!r.Held && !joining && snap.At != r.PathSnap?.At && r.Path is { P.Length: > 1 } was && snap.Line.Count > 0 && MathF.Abs(r.Lateral) < 8
+            && was.Dir(r.S) is var lane && Vector2.Dot(lane, snap.Line[0].Dir) < -0.2f)
+        {
+            backward = true;
+            if (MathF.Cos(b.Yaw) * lane.X + MathF.Sin(b.Yaw) * lane.Y < -0.2f)
+            {
+                double goes = Bearings.Compass(0, 0, lane.X, lane.Y);
+                ConvoyLog(Inv($"road: turned round, heading {Compass(b.Yaw):0} where the lane goes {goes:0}, {r.Driven:0} m driven: letting go"));
+                return RoadEnd(b, $"{b.SeatName ?? "Your seat"} has been turned round, to face the way you came, so I've let go of the keys", "turned round",
+                    then: $" The road goes on to the {Bearings.Point(goes)}. Once it's still, //face {Bearings.Point(goes)} turns it, if it's yours; then Shift+E.");
+            }
+        }
+        if (!r.Held && !joining && !backward && snap.At != r.PathSnap?.At && !MadeInJunction(r, snap)) RoadRebuild(r, snap, me, new Vector2(MathF.Cos(b.Yaw), MathF.Sin(b.Yaw)), now);
         if (r.Path is not { } p || p.P.Length < 2)
         {
             if (r.NoLaneSince == 0) r.NoLaneSince = now;
@@ -360,6 +430,17 @@ public sealed partial class WalkMode
         }
         r.Remaining = p.Length - s;
         target = RoadTarget(r, p, s, ground, out r.Limit);
+        if (r.Leg is { } leg && LegRoadStop(leg, p, s, me) is { } on)
+        {
+            if (on < 4 && ground < 0.5f)
+            {
+                int at = leg.Stop >= 0 ? leg.Stop : leg.Next >= leg.Points.Count ? leg.Points.Count - 1 : leg.End;
+                EndConvoy(null, "at the point it was to stop at");
+                LegArrived(leg, at);
+                return false;
+            }
+            if (MathF.Sqrt(2 * RoadStopBraking * MathF.Max(0, on - 1 - ground * 0.3f)) is var stopping && stopping < target) (target, r.Limit) = (stopping, "the stop");
+        }
         // (and the turn it's making toward where it aims: the radius that reaches it from here, so a car turned from its lane
         // swings back onto it slowly, never hard at speed: the test's kart spun when the lane jumped 14 m aside at 8 m/s)
         var toAim = p.At(s + reach) - me;
@@ -371,12 +452,28 @@ public sealed partial class WalkMode
         // (on the road: off it, that's said by its own rule; the lane's end came first running off the test road's east arm)
         if (p.RealEnd && r.Off < 1 && r.Remaining - RoadEndMargin <= RoadEndWithin)
         {
+            // (only just begun, not moved: what's round her can still be coming, its names among it, and a road that short
+            // is no road's end she drove to)
+            if (r.Driven < 2 && ground < 0.5f)
+            {
+                if (now - r.StartedAt < RoadStartWait) { waiting = true; aim = p.At(s + reach); return true; }
+                ConvoyLog(Inv($"road: only {p.Length:0} m of it known from where she began ({p.End}), in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0}"));
+                return RoadEnd(b, "I can't make out a road that goes on from here. Drive onto it a little way, then start again with Shift+E", "no road from where she began");
+            }
             ConvoyLog(Inv($"road: the road's end reached ({p.End}), {r.Driven:0} m driven, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0}"));
             string end = p.End == "an open area" ? "An open area starts here" : "The road ends here, as far as I can tell";
             return RoadEnd(b, end, "the road's end", wheel: true);
         }
         // (stopped for a junction, what's in the road or her pace 0: the wheel left straight; still rolling, it steers on)
         waiting = target < 0.3f && ground < 0.5f;
+        // (stopped where what's ahead hasn't told its name: a few seconds for it, then it's as good as the end)
+        if (!waiting || p.End != RoadModel.NotToldYet || r.Limit != "what's known of the road" || r.Pace == 0) r.UntoldSince = 0;
+        else if (r.UntoldSince == 0) r.UntoldSince = now;
+        else if (now - r.UntoldSince > RoadUntoldFor)
+        {
+            ConvoyLog(Inv($"road: what's ahead not named in {RoadUntoldFor / 1000} s, {r.Driven:0} m driven, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0}"));
+            return RoadEnd(b, "I can't tell whether the road goes on ahead", "what's ahead not named", wheel: true);
+        }
         RoadSay(r, p, b, ground, now);
         aim = p.At(s + reach);
         return true;
@@ -451,19 +548,23 @@ public sealed partial class WalkMode
             else
             {
                 var next = r.Next = new RoadNext { J = J, Ways = ways };
-                int k = RoadResolve(ways, r.Wish);
+                string toward = "";
+                bool byPoints = r.Leg != null && !r.Wished;
+                int k = byPoints ? LegPick(r.Leg!, ways, J, me, out toward) : RoadResolve(ways, r.Wish);
                 bool missing = r.Wished && r.Wish != 0 && k < 0;
                 if (k < 0 && r.Wish != 0) k = RoadResolve(ways, 0);
                 (next.Picked, next.ByHer) = (k, r.Wished && !missing);
                 float d = Vector2.Distance(J, me);
                 ConvoyLog(Inv($"road: junction {d:0} m ahead at {jn.At.X:0},{jn.At.Y:0} ({snap.RegionName}): {RoadWays(ways)}; ")
-                    + (k >= 0 ? $"{RoadModel.WayWord(ways[k].Turn)}, {(next.ByHer ? "as she picked" : "as it comes")}" : "nothing picked, no way straight on: stopping before it")
+                    + (k >= 0 ? $"{RoadModel.WayWord(ways[k].Turn)}, {(next.ByHer ? "as she picked" : byPoints ? "toward the points" : "as it comes")}" : byPoints ? "none plainly toward the points: stopping before it" : "nothing picked, no way straight on: stopping before it")
                     + (missing ? $" (she'd asked for {(r.Wish < 0 ? "left" : "right")}, which it hasn't)" : ""));
                 if (RoadTold('j', J, now))
                 {
                     string head = $"Junction in {RoadWarnings.Metres(d, true)}: {RoadWays(ways)}.";
                     string side = r.Wish < 0 ? "left" : "right";
-                    string tail = k >= 0
+                    string tail = byPoints && k >= 0 ? $" {RoadGoing(ways[k].Turn)}, toward {Theirs(toward)}."
+                        : byPoints ? $" I can't tell which goes to the next point{(r.Leg!.Point is { } p && Me() is { } b ? $", {Theirs(p.Region)}, {LegWhere(p, b)}" : "")}. Left or Right picks the way, or I'll stop there."
+                        : k >= 0
                         ? next.ByHer ? $" {RoadGoing(ways[k].Turn)}, as you picked." : $" {RoadGoing(ways[k].Turn)}{(r.Hinted ? "." : "; Left or Right picks another way.")}"
                         : (missing ? $" There's no way {side}." : "") + (r.Hinted ? " Nothing picked: I'll stop there." : " Left or Right picks the way, or I'll stop there.");
                     r.Hinted = true;
@@ -515,12 +616,13 @@ public sealed partial class WalkMode
         float mouthIn = jn != null ? jn.Ways.Max(x => x.Width) / 2 + RoadMouth : 0;
         float keep = jn == null || through ? float.MinValue : mouthIn + (way == null ? RoadStopShort : 0);
         var raw = new List<(Vector2 P, float O)>();
+        var offs = RoadClearOffsets(snap, o);
         int lastIn = 0;
         for (int i = 0; i < line.Count; i++)
         {
             if (jn != null && Ahead(line[i]) < keep && raw.Count > 0) break;
             var right = new Vector2(line[i].Dir.Y, -line[i].Dir.X);
-            raw.Add((corner + line[i].At + right * o, o));
+            raw.Add((corner + line[i].At + right * offs[i], offs[i]));
             lastIn = i;
         }
         // (on to just where the lane stops or turns: the traced points are 2 m apart)
@@ -562,6 +664,7 @@ public sealed partial class WalkMode
         }
         // (stopped at a junction's mouth the trace has one middle before it: a lane half a metre long, on its way)
         if (raw.Count == 1) raw.Add((raw[0].P + line[0].Dir * 0.5f, o));
+        path.Joins = snap.Joins;
         Resample(path, raw, turnFrom, turnTo);
         if (through && path.J is { } jt)
         {
@@ -570,6 +673,46 @@ public sealed partial class WalkMode
         }
         r.Fresh = true;
         return path;
+    }
+
+    /// <summary>How far right of the middle the lane is at each traced point: where it keeps to (keep), or as far toward the
+    /// middle and past it as clears what stands at the road's side (plants beside a mainland road had our test car stop at them,
+    /// then hit them, 2026-12-26), eased over a few metres. Where nothing clears it, it's left, and stopped short of.</summary>
+    static float[] RoadClearOffsets(RoadSnapshot snap, float keep)
+    {
+        var line = snap.Line;
+        var offs = new float[line.Count];
+        const float half = RoadCarHalf + 0.6f, ease = 0.3f;
+        bool Clear(int i, float at)
+        {
+            var right = new Vector2(line[i].Dir.Y, -line[i].Dir.X);
+            for (float along = -1; along <= 1.01f; along += 0.5f)
+                for (float k = -half; k <= half + 0.01f; k += 0.5f)
+                    if (snap.CellAt(line[i].At + line[i].Dir * along + right * (at + k)) is var cell and >= 0 && snap.Labels[cell] == RoadModel.InTheWay) return false;
+            return true;
+        }
+        for (int i = 0; i < line.Count; i++)
+        {
+            offs[i] = keep;
+            if (Clear(i, keep)) continue;
+            // (nearest to where it keeps first, either way, never nearer an edge than the car's half)
+            float most = MathF.Max(0, MathF.Min(line[i].Left, line[i].Right) - RoadCarHalf - 0.3f);
+            for (float by = 0.5f; by <= 2 * most; by += 0.5f)
+            {
+                float toward = keep >= 0 ? keep - by : keep + by, away = keep >= 0 ? keep + by : keep - by;
+                if (MathF.Abs(toward) <= most && Clear(i, toward)) { offs[i] = toward; break; }
+                if (MathF.Abs(away) <= most && Clear(i, away)) { offs[i] = away; break; }
+            }
+        }
+        // eased: what's been moved pulls its neighbours along, so the lane slants round it
+        for (int pass = 0; pass < 2; pass++)
+            for (int n = 1; n < offs.Length; n++)
+            {
+                int i = pass == 0 ? n : offs.Length - 1 - n, near = pass == 0 ? i - 1 : i + 1;
+                float room = ease * MathF.Max(0.1f, Vector2.Distance(line[i].At, line[near].At));
+                if (MathF.Abs(offs[near] - keep) > MathF.Abs(offs[i] - keep)) offs[i] = Math.Clamp(offs[i], offs[near] - room, offs[near] + room);
+            }
+        return offs;
     }
 
     /// <summary>The lane every metre from its raw points, smoothed across (2 m each way: the traced middle wanders a
@@ -802,14 +945,14 @@ public sealed partial class WalkMode
     }
 
     /// <summary>Ends steering along the road: the vehicle stopped by its controls where it's moving, the line said.</summary>
-    bool RoadEnd(Body b, string line, string why, bool wheel = false)
+    bool RoadEnd(Body b, string line, string why, bool wheel = false, string then = "")
     {
         bool moving = Moving(b);
         string? not = moving ? StartVehicleStop(b, why, heldUp: true) : null;
         string tail = wheel
             ? !moving ? ", so I've stopped. The wheel's yours." : not == null ? ": stopping, and the wheel's yours." : $". The wheel's yours. {not}"
             : !moving ? "." : not == null ? " and I'm stopping." : $". {not}";
-        EndConvoy(line + tail, why);
+        EndConvoy(line + tail + then, why);
         return false;
     }
 

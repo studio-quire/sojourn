@@ -34,6 +34,7 @@ public sealed partial class MainForm : Form
     readonly Sojourn.Access.Walk.WalkPad _walkPad = new();
     Sojourn.Access.Walk.WalkMode? _walk;
     Sojourn.Access.Walk.RoadLog? _roadLog;
+    Sojourn.Access.Walk.HudLog? _hudLog;
     Sojourn.Access.Walk.RoadWarnings? _roadWarnings;
     Sojourn.Access.Sound.Earcons? _earcons;
     Control? _beforeWalk;
@@ -168,6 +169,7 @@ public sealed partial class MainForm : Form
         _walk.ForHistory += line => { if (InvokeRequired) BeginInvoke(() => AppendChat(line)); else AppendChat(line); };
         // the road under a vehicle in the session log, on a thread of its own (Walk/RoadLog.cs)
         _roadLog ??= new Sojourn.Access.Walk.RoadLog(host.Session, _walk, rays);
+        _hudLog ??= new Sojourn.Access.Walk.HudLog(host.Session);
         _cmd.FeetZ = () => _walk.Me()?.Feet;
         _cmd.ObjectsRange = () => _set.ObjectsRange;
         _walk.SatDown = () => _ = _cmd.SatDownAsync();
@@ -176,12 +178,14 @@ public sealed partial class MainForm : Form
         _cmd.About = () => AppInfo.About(_opt.BaseDir);
         _cmd.Quote = text => Answer(text, LineFrom.People);
         _cmd.SendLog = () => BeginInvoke(() => RealInput.Ours(SendLog));
+        _cmd.DeleteIms = () => BeginInvoke(DeleteAllIms);
         _cmd.ChatLog = words => BeginInvoke(() => RealInput.Ours(() => ShowChatLogs(words)));
         _cmd.JoinGroup = () => BeginInvoke(JoinLastGroup);
         _cmd.Update = words => (Task)Invoke(() => { UpdateWords(words); return Task.CompletedTask; });
         _cmd.LogOut = () => BeginInvoke(() => RealInput.Ours(AskLogOut));
         _cmd.Touch = words => (Task)Invoke(() => TouchWordsAsync(words));
         _cmd.Block = words => (Task)Invoke(() => BlockWordsAsync(words));
+        _cmd.Report = words => (Task)Invoke(() => ReportWordsAsync(words));
         _cmd.Profile = words => (Task)Invoke(() => ProfileWordsAsync(words));
         _cmd.Notes = words => (Task)Invoke(() => NotesWordsAsync(words));
         _cmd.Friend = words => (Task)Invoke(() => FriendWordsAsync(words));
@@ -211,6 +215,9 @@ public sealed partial class MainForm : Form
         _walkPad.Walk = _walk;
         _cmd.WalkMode = _walk;
         _walk.Walking = () => _cmd.Heading;
+        _walk.WalkTo = (at, what) => _cmd.WalkForAsync(new LibreMetaverse.Vector3(at.X, at.Y, at.Z), what);
+        _walk.Quote = text => Answer(text, LineFrom.People);
+        _walk.InTurn = text => Announce(text, LineFrom.People);
         StartRouteRecording(rays);
         StartAutoSit();
         StartMedia(host);
@@ -778,6 +785,7 @@ public sealed partial class MainForm : Form
         Control+Shift+L: copy the assistant's last answer, whole
         Control+Shift+K: the links seen in chat, IMs and notices; Enter opens one
         Read-out menu, Chat logs, or //chatlog: what's been said, kept on this PC; //chatlog NAME: that conversation's
+        //deleteims: every IM and group chat kept on this PC deleted, once you confirm
         Control+Shift+Y: what you've blocked; Enter or Delete unblocks one
         Enter on a line with a link in a history: opens it
         Control+Shift+T: times in the histories

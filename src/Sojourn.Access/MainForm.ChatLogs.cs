@@ -147,7 +147,11 @@ public sealed partial class MainForm
         var folder = new Button { Name = "chatLogsFolder", Text = "Open the &folder", AutoSize = true };
         var delete = new Button { Name = "chatLogsDelete", Text = "&Delete...", AutoSize = true };
         var deleteAll = new Button { Name = "chatLogsDeleteAll", Text = "Delete &all...", AutoSize = true };
+        var ims = all.Count(l => ChatLogs.IsConversation(l.Path));
+        var deleteIms = new Button { Name = "chatLogsDeleteIms", Text = "Delete all &IMs...", AutoSize = true, Enabled = ims > 0 };
         ChatLogs.Log? toDelete = null;
+        var imsToDelete = false;
+        deleteIms.Click += (_, _) => { imsToDelete = true; form.DialogResult = DialogResult.Abort; };
         var allToDelete = false;
         deleteAll.Click += (_, _) => { allToDelete = true; form.DialogResult = DialogResult.Abort; };
         void AskDelete()
@@ -169,12 +173,13 @@ public sealed partial class MainForm
         form.CancelButton = close;
         var row = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Bottom };
         // (Delete last, past Close: it asks in Notices all the same)
-        row.Controls.AddRange(new Control[] { open, close, folder, delete, deleteAll });
+        row.Controls.AddRange(new Control[] { open, close, folder, delete, deleteIms, deleteAll });
         form.Controls.Add(list);
         form.Controls.Add(row);
         form.ActiveControl = list;
         var said = form.ShowDialog(this);
         if (said == DialogResult.OK && list.SelectedIndex >= 0) OpenChatLog(all[list.SelectedIndex]);
+        else if (said == DialogResult.Abort && imsToDelete) DeleteAllIms();
         else if (said == DialogResult.Abort && allToDelete) _ = DeleteAllChatLogsAsync(all.Count);
         else if (said == DialogResult.Abort && toDelete is { } gone) _ = DeleteChatLogAsync(gone);
     }
@@ -222,6 +227,25 @@ public sealed partial class MainForm
         var args = new JsonObject { ["file"] = Path.GetFileName(log.Path), ["title"] = log.Title };
         if (await ConfirmedAsync("SojournChatLogs", "delete", args) is not { } r) return;
         Answer(PersonOps.Error(r) is { } e ? $"Still there: {e}" : $"Deleted the chat log of {log.Title}.");
+    }
+
+    /// <summary>Delete all IMs..., //deleteims: the IMs' and group chats' logs, nearby chat's and the assistant's kept (asked for
+    /// more than once: Delete all took the rest too, and was a list and a key away).</summary>
+    void DeleteAllIms()
+    {
+        if (_logs == null) { Answer("Not in world yet."); return; }
+        _logs.AllThen(all => BeginInvoke(() =>
+        {
+            // (asked for by any name filter, it's still all of them)
+            int n = all.Count(l => ChatLogs.IsConversation(l.Path));
+            if (n == 0) Answer(_set.ChatLogs is "off" or "nearby" ? "No IMs are kept on this PC: Alt+0's Chat group has them turned off." : "No IMs are kept on this PC.");
+            else RealInput.Ours(() => _ = Ask(n));
+        }));
+        async Task Ask(int count)
+        {
+            if (await ConfirmedAsync("SojournChatLogs", "deleteIms", new JsonObject { ["count"] = count }) is not { } r) return;
+            Answer(PersonOps.Error(r) is { } e ? $"Not deleted: {e}" : "Deleted all your IMs. Nearby chat's log and the assistant's are still there.");
+        }
     }
 
     /// <summary>Delete all... (another tester's ask): every log at once, through her confirmation as one is.</summary>

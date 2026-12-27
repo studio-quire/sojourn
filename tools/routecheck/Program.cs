@@ -1,8 +1,8 @@
 // tools/routecheck: a route played backwards (src/Sojourn.Access/Walk/RouteReverse.cs), and one too long for a notecard cut
 // into parts (Walk/RouteParts.cs, sections 18-19), and what a recorded route says of the way between its points
-// (Walk/RouteWay.cs, section 20), over routes the recorder writes
+// (Walk/RouteWay.cs, section 20), and a drive's card of waypoints read (Walk/WaypointCard.cs, section 22), over routes the recorder writes
 // (RouteRecorder.LinesOf) and a few written by hand. Exit code: the number of failed checks. With a path: that route
-// printed backwards. Written by Claude Opus 5.5, 2026-12-16.
+// printed backwards, or a card's points as they're read. Written by Claude Opus 5.5, 2026-12-16.
 using System.Globalization;
 using LibreMetaverse;
 using Sojourn.Access.Walk;
@@ -22,6 +22,13 @@ RouteReverse.RegionNamer namer = (r, e, n) => Task.FromResult(regions.TryGetValu
 
 if (args.Length > 0)
 {
+    if (WaypointCard.Parse(File.ReadAllText(args[0])) is { } own)
+    {
+        foreach (var (p, i) in own.Points.Select((p, i) => (p, i + 1)))
+            Console.WriteLine($"{i}. {p.Region} {p.X:0.0},{p.Y:0.0},{p.Z:0.0}{(p.Global ? "" : " in the region")}, {p.Within:0} m counts{(p.SameRegion ? " inside it" : "")}{(p.Caution ? ", caution" : "")}{(p.Stop is { } st ? $", a stop ({st})" : "")}: {p.Words}");
+        Console.WriteLine($"to {own.To ?? "(not said)"}; {own.Unread} not read; not known: {string.Join(", ", own.Unknown)}");
+        return 0;
+    }
     var r = await RouteReverse.ReverseAsync(File.ReadAllLines(args[0]).Where(l => l.Trim().Length > 0).ToList(), (_, _, _) => Task.FromResult<string?>(null));
     Console.WriteLine(r.Lines != null ? string.Join("\n", r.Lines) : $"Can't be played backwards: {r.Why}");
     return 0;
@@ -703,6 +710,53 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
     Check("21. a raised track with jumps isn't a flight", !raised.Flown && !raised.Line(A).Contains(",f") && raised.Points.Any(p => p.Air), "");
     On(500, 12, u => 22 + 5 * u, _ => null);
     Check("21. nor one with no floor known", !Take().Flown, "");
+}
+
+// --- 22. a drive's card of waypoints (Walk/WaypointCard.cs), both forms, made up -------------------------------------------
+{
+    var hud = WaypointCard.Parse(string.Join("\r\n",
+        "// how the drive begins", "leg-info=1|false|*Leg 2", "fuzziness=80", "endpoint=Fern Quay",
+        "[10:01:02] Drive HUD: !!:!@waypoint=Atelier;<256100.00000, 256100.00000, 60.50000>;checkpoint;sound=$ding;text=Up and over the trees",
+        "[10:01:30] Drive HUD: !!:!@waypoint=Atelier East;<256300.50000, 256100.00000, 80.0>;caution ;fuzziness=15;text=$narrow_gap;forcesameregion",
+        "[10:02:00] Drive HUD: !!:!@waypoint=Atelier East;<256400.00000, 256200.00000, 80.0>;text=The long way **",
+        "[10:02:00] Drive HUD: round",
+        "waypoint=Atelier East;<256400.0, 256240.0, 22.0>;action=[draw=<256401.0, 256240.0, 22.0>|2;stilltime=5;pose=!sitting;tell=Once there was a mole, who dug];newendpoint=Moss Pier",
+        "waypoint=Atelier Northeast;<256400.0, 256300.0, 22.0>;text=Press Page Down once everyone is aboard",
+        "waypoint=Atelier Northeast;<256400.0, 256400.0, 22.0>;wobble=3;action=[draw=<1.0, 2.0, 3.0>]",
+        "waypoint=Atelier Northeast;<broken, 1, 2>;checkpoint",
+        "//waypoint=Atelier;<1, 2, 3>", "skip", "waypoint=Atelier;<1, 2, 3>", "start", "stop", "waypoint=Atelier;<1, 2, 3>"));
+    var p = hud?.Points ?? [];
+    Check("22. a HUD's card: its points, and one it can't read counted", p.Count == 6 && hud!.Unread == 1, $"{p.Count} points, {hud?.Unread} not read");
+    if (p.Count == 6)
+    {
+        Check("22. where each is, in the grid's metres", p.All(x => x.Global) && p[0] is { X: 256100, Y: 256100, Z: 60.5f, Region: "Atelier" } && p[1].X == 256300.5, $"{p[0]}");
+        Check("22. how near counts, the card's or its own", p[0].Within == 80 && p[1].Within == 15 && p[2].Within == 80, "");
+        Check("22. its flags", p[1] is { Caution: true, SameRegion: true } && p[0] is { Caution: false, SameRegion: false }, "");
+        Check("22. its words, a shorthand it doesn't know without its marks, a line gone on in the next", p[0].Words == "Up and over the trees." && p[1].Words == "narrow gap." && p[2].Words == "The long way round.", $"{p[0].Words} | {p[1].Words} | {p[2].Words}");
+        Check("22. an action: a stop, its story said once there, its settings not", p[3].Stop == "getting off your seat" && p[3].There == "Once there was a mole, who dug." && p[3].Words == "", $"{p[3].Stop}: {p[3].There}");
+        Check("22. words that ask for a key are a stop; a marker or a flag it doesn't know isn't", p[4].Stop == "" && p[5].Stop == null && p[0].Stop == null && hud!.Unknown.SequenceEqual(["action tell", "wobble="]), $"{p[4].Stop}, {p[5].Stop}; {string.Join(",", hud!.Unknown)}");
+        Check("22. where it ends, and the next leg's card", hud!.To == "Moss Pier" && hud.NextCard == "*Leg 2" && hud.NearSaid, hud.To ?? "");
+    }
+    WaypointCard One(string options, string? defaults = null, string? wearer = null) => WaypointCard.Parse($"waypoint=A;<1, 2, 3>\nwaypoint=B%20C;<4, 5, 6>;{options}\nwaypoint=D;<7, 8, 9>", defaults, wearer)!;
+    string Asks(string words) => string.Concat(One("text=" + words).Points.Select(x => x.Stop != null ? "s" : "-"));
+    Check("22. told to moor there is a stop there, told to get off a stop at the point before; a park they pass is none",
+          Asks("Moor at the jetty ahead") == "-s-" && Asks("Slow down, then park by the shed") == "-s-" && Asks("Exit and remove your boat") == "s--" && Asks("Walk down the hill") == "s--"
+          && Asks("Bear left past the park") == "---" && Asks("Exit the harbour, keep right") == "---", string.Join(" ", Asks("Moor at the jetty ahead"), Asks("Exit and remove your boat"), Asks("Bear left past the park")));
+    Check("22. a region's own metres, its name with a code in it", One("checkpoint").Points[1] is { Global: false, Region: "B C", X: 4 } && !One("checkpoint").NearSaid && One("checkpoint").Points[1].Within == 20, "");
+    var set = One("altfuzziness=0;fuel;rezarea;nosmartskip", "fuzziness=33\naltitude-fuzziness=7\nforce-same-region=true\nautopilot=never");
+    Check("22. the drive's *defaults are read first", set.NearSaid && set.NoAutopilot && set.Points[0] is { Within: 33, AltWithin: 7, SameRegion: true } && set.Points[1] is { Within: 33, AltWithin: 0, Fuel: true, RezArea: true, NoSkip: true }, $"{set.Points[0]}");
+    var quoted = One("text=\"Easy; she said \\\"slow\\\"\";caution").Points[1];
+    Check("22. words in quotes keep their semicolons", quoted.Words == "Easy; she said \"slow\"." && quoted.Caution, quoted.Words);
+    var named = One("text=Well done, \\d1! Off you go, \\b:Mr:Ms:. \\p9, and mind the ducks", wearer: "Wren of Fern Quay").Points[1];
+    Check("22. her name put in, the code for her body left out", named.Words == "Well done, Wren! Off you go, Quay, and mind the ducks." && named.Heard.SequenceEqual(["welldone", "offyougo", "andmindtheducks"]), $"{named.Words} [{string.Join(", ", named.Heard)}]");
+    Check("22. a shorthand it knows, in words", One("text=$banleft").Points[1] is { Words: "Ban lines on the left: keep right.", Heard: ["ban"] }, One("text=$banleft").Points[1].Words);
+    Check("22. a card of map links", WaypointCard.Parse("fuzziness=15\nhttp://maps.secondlife.com/secondlife/Bay%20City/1/2/3;caution\nhttp://maps.secondlife.com/secondlife/Region 28/4/5/6")?.Points is [{ Region: "Bay City", X: 1, Caution: true, Global: false }, { Region: "Region 28", Within: 15 }], "");
+    Check("22. a linked place is its name", WaypointCard.Parse("waypoint=A;<1, 2, 3>;text=See [secondlife://Atelier/1/2/3 the old mill] on your left\nwaypoint=A;<4, 5, 6>")!.Points[0].Words == "See the old mill on your left.", "");
+    var plain = WaypointCard.Parse("My cruise\n[12:43] WP Recorder: Atelier/36/222/21\nBay City/216/119/21,Mind the crane, it swings!\nBay City/93.5/178/21, Weir, 25m\nConcinna/12/40\nhttp://maps.secondlife.com/secondlife/Region 28/1/2/3\nPlaces/like/this");
+    var q = plain?.Points ?? [];
+    Check("22. a cruise's plain card: a point a line, in the region's metres", q.Count == 4 && q.All(x => !x.Global) && q[0] is { Region: "Atelier", X: 36, Y: 222, Z: 21 } && q[1].Region == "Bay City" && q[3].Z == null, string.Join(" | ", q));
+    if (q.Count == 4) Check("22. its words and its metres, each left out or not", q[1] is { Words: "Mind the crane, it swings!", Within: 20 } && q[2] is { Words: "Weir.", Within: 25 } && q[0].Words == "", string.Join(" | ", q));
+    Check("22. a route, a note or one place isn't a card", WaypointCard.Parse("//go xyz 1,2\n//go xyz 3,4") == null && WaypointCard.Parse("Meet at Atelier/12/12/20") == null && WaypointCard.Parse("Atelier/12/12/20") == null, "");
 }
 
 Console.WriteLine(failed == 0 ? "all passed" : $"{failed} failed");

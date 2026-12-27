@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using System.Text.Json.Nodes;
 using LibreMetaverse;
 using LibreMetaverse.Assets;
@@ -488,7 +489,7 @@ public sealed class Backups
             remap[id] = r.AssetID;
         }
         UUID Map(UUID t) => remap.TryGetValue(t, out var n) ? n : t;
-        var at = a.Vec3("pos") ?? (c.Self.SimPosition + Vector3.UnitX * c.Self.SimRotation * 2);
+        var at = a.Vec3("pos") ?? (c.Self.SimPosition + Vector3.UnitX * c.Self.Turned(c) * 2);
         var made = new JsonArray();
         using (_s.Undo.Batch("restored a backup"))
             foreach (var set in sets)
@@ -505,7 +506,7 @@ public sealed class Backups
                     var rootRot = rootData["rotation"].AsQuaternion();
                     // a child's place is its root's frame; the region's for the root
                     var pos = i == 0 ? at : at + local * rootRot;
-                    var rr = i == 0 ? rot : rot * rootRot;
+                    var rr = i == 0 ? rot : rot.In(rootRot);
                     if (i == 0) rootPos = at;
                     var made1 = await _s.Build.CreateAsync(new JsonObject { ["pos"] = Json.Arr(pos), ["scale"] = Json.Arr(pd["scale"].AsVector3()), ["rot"] = Json.Arr(rr) }, ct);
                     var id = made1.Uuid("id")!.Value;

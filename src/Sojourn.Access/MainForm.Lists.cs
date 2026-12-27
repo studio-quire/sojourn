@@ -130,6 +130,7 @@ public sealed partial class MainForm
         Item("E&xport to a file...", t => BeginInvoke(() => RealInput.Ours(() => _ = GuardedAsync(() => ExportThingAsync(t.Id, t.Name), "export"))));
         var exportItem = _objectMenu.Items[^1];
         Item("Bl&ock", t => _ = BlockAsync(t.Id, t.Name, "object"));
+        Item("Report abuse...", t => _ = ReportAsync(null, t.Id, t.Name));
         var blockItem = _objectMenu.Items[^1];
         var sortItem = new ToolStripMenuItem("Sort A to &Z", null, (_, _) =>
         {

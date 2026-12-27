@@ -299,11 +299,13 @@ public sealed partial class MainForm
         if (keyHeld) args["until_key_up"] = true;
         else if (holdFor > 0) args["hold"] = holdFor;
         var screen = TouchedScreen(p.Id, p.Root);
+        var answer = AnswerListener(p);
         var r = await _ops.DoAsync("LLAgent", "requestTouch", args);
         var what = face is { } ff ? $"{PartName(p)}, {Linkset.FaceWords(ff, Eye()).Split(", face")[0].ToLowerInvariant()}" : PartName(p);
         if (where != null) what += $", {where}";
         var error = PersonOps.Error(r);
         Answer(error is { } e ? $"Didn't touch {what}: {e}" : Touched(what, r) + after + screen);
+        _ = answer(error is null);
         return error is null;
     }
 

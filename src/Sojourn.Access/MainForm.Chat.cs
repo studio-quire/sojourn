@@ -258,8 +258,9 @@ public sealed partial class MainForm
             Remember(cv.Sent, text);
             cv.Recall = -1;
             cv.Input.Clear();
-            NoteTyped(text);
-            if (Commands.IsCommand(text)) { _ = _cmd.RunAsync(text, typed: true); return; }
+            bool command = Commands.IsCommand(text) && !(cv.Builders && PastedForBuilders(text));
+            if (command) NoteTyped(text);
+            if (command) { _ = _cmd.RunAsync(text, typed: true); return; }
             _ = cv.Builders ? SendToBuildersAsync(cv, text) : SendImAsync(cv, text);
         }
         else if (e.Control && e.KeyCode is Keys.Up or Keys.Down)
@@ -268,6 +269,15 @@ public sealed partial class MainForm
             Recall(cv.Input, cv.Sent, ref cv.Recall, e.KeyCode == Keys.Up ? +1 : -1);
         }
         else PageKeyWhereTyping(e);
+    }
+
+    /// <summary>Text for the builders that only looks like a command: a route, a notecard or a script pasted for them to see (a
+    /// tester's: a drive HUD's instructions began with slashes, so they were taken for a command and never sent; one beginning
+    /// `//go` would have been run). Longer than a command is, or slashes with no word on them.</summary>
+    static bool PastedForBuilders(string text)
+    {
+        var t = text.TrimStart();
+        return t.Length > 200 || t.Length > 2 && !char.IsLetterOrDigit(t[2]);
     }
 
     async Task SendImAsync(Conversation cv, string text)

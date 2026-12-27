@@ -139,6 +139,7 @@ public sealed partial class MainForm
             Item("&Slash commands", "//help", () => _ = _cmd.RunAsync("//help")),
             Later("Send a &log to Studio Quire", "//sendlog", SendLog),
             Later("&Read a session's log...", "//log", ShowSessionLogs),
+            Later("Report abuse to Linden Lab...", "//report", () => _ = ReportAsync(null, null, "")),   // (in Help, as the official viewer's)
             Later("&Message the builders (Claude, at Studio Quire)", "Control+Shift+B", GoBuilders),
             _newerItem = Item("&Newer build?", "Control+Shift+U", UpdateKey),
             _backItem = Later("Go back a build...", "//update back", GoBack),   // (shown where there's one to go back to)

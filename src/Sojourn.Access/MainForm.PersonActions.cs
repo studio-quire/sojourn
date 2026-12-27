@@ -56,6 +56,8 @@ public sealed partial class MainForm
         list.Add(new("How loud in voice...", () => _ = VoiceVolumeAsync(id, name)));
         list.Add(new("Always in&cognito with them", () => IncognitoWith(id, name)));
         list.Add(new(blocked ? "Unbloc&k" : "Bloc&k", () => _ = blocked ? UnblockAsync(new Blocked(id, name, "resident")) : BlockAsync(id, name, "resident")));
+        // (no letter: its are taken; MainForm.Report.cs)
+        list.Add(new("Report abuse...", () => _ = ReportAsync(id, null, name)));
         // where she owns or manages the estate, as Invite to a group is there only for someone in a group (MainForm.Estate.cs;
         // Ban has no letter: every one of its is taken here)
         if (Host?.Session.Estate.CanManage == true)

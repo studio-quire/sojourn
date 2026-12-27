@@ -23,6 +23,8 @@
 //   chest NAME X Y Z                                      a linked set with a touch script in a part "Latch"
 //   treasure [NAME] X Y Z                                 a chest (default "Treasure Chest") whose root does nothing on a
 //                                                         touch; only its unnamed lid answers ("chest lid touched by ...")
+//   nearbox NAME X Y Z                                    a box that answers a touch only from within 5 m ("NAME gives NAME a
+//                                                         present"), and says nothing to one from further
 //   tipjar [NAME] X Y Z                                   a 0.4 m box (default "Access Tip Jar") that takes money: pay buttons
 //                                                         L$10 and L$50 or any amount, left click set to pay, and says "paid N by NAME"
 //   forsale NAME X Y Z PRICE                              a 0.4 m box for sale as a copy at that price; everyone may copy it
@@ -417,6 +419,7 @@ static class Program
             case "whoops": return await Whoops(rest);
             case "chest": return await Chest(rest);
             case "treasure": return await Treasure(rest);
+            case "nearbox": return await NearBox(rest);
             case "tipjar": return await TipJar(rest);
             case "forsale": return await ForSale(rest);
             case "fixture": return await Fixture(rest);
@@ -1015,6 +1018,19 @@ static class Program
         await Task.Delay(1500);
         client.Objects.DeselectObjects(sim, new[] { root.LocalID, plain.LocalID, latch.LocalID });
         return $"chest {name}: root local {root.LocalID}, plain {plain.LocalID}, latch {latch.LocalID}";
+    }
+
+    static async Task<string> NearBox(string rest)
+    {
+        if (NameAndPos(rest, null) is not var (name, pos)) return "ERR nearbox NAME X Y Z";
+        if (await RezBox(pos, new Vector3(0.5f, 0.5f, 0.5f)) is not { } box) return "ERR it didn't come back";
+        Named(box.LocalID, name);
+        var item = await UploadScript("Near touch",
+            "default { touch_start(integer n) { if (llVecDist(llDetectedPos(0), llGetPos()) < 5.0) llSay(0, llGetObjectName() + \" gives \" + llDetectedName(0) + \" a present\"); } }");
+        client.Inventory.CopyScriptToTask(box.LocalID, item, true);
+        await Task.Delay(3000);
+        client.Objects.DeselectObjects(client.Network.CurrentSim, new[] { box.LocalID });
+        return $"nearbox {name} local {box.LocalID} id {box.ID}";
     }
 
     /// <summary>The Linden sunken city's Treasure Chest 6 as a blind tester met it: a chest whose root does

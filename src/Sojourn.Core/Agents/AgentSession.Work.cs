@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using LibreMetaverse;
 using Microsoft.Extensions.Logging;
 
@@ -79,8 +80,8 @@ public sealed partial class AgentSession
         _ = Task.Run(async () =>
         {
             await Task.Delay(1500);
-            if (_client == c && c.Self.Movement.BodyRotation == Quaternion.Identity && c.Self.SimRotation != Quaternion.Identity)
-                c.Self.Movement.BodyRotation = c.Self.Movement.HeadRotation = c.Self.SimRotation;
+            if (_client == c && c.Self.Movement.BodyRotation == Quaternion.Identity && c.Self.Turned(c) != Quaternion.Identity)
+                c.Self.Movement.BodyRotation = c.Self.Movement.HeadRotation = c.Self.Turned(c);
         });
         // what was sent while the person was away (IMs, offers, group notices): the viewer asks for it once after login
         // (LLIMProcessing::requestOfflineMessages), through the region's ReadOfflineMsgs capability (LibreMetaverse falls

@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using LibreMetaverse;
 using Silk.NET.Input;
 using Sojourn.Core.Agents;
@@ -83,10 +84,10 @@ public sealed class Pilot
         var c = _session.Client;
         if (c is null || !c.Network.Connected || c.Network.CurrentSim is not { } sim) return null;
         var mv = c.Self.Movement;
-        if (_yawFromBody && c.Self.SimRotation != LQuaternion.Identity)
+        if (_yawFromBody && c.Self.Turned(c) != LQuaternion.Identity)
         {
             // start facing where the region put us
-            Yaw = YawOf(c.Self.SimRotation);
+            Yaw = YawOf(c.Self.Turned(c));
             _yawFromBody = false;
         }
 

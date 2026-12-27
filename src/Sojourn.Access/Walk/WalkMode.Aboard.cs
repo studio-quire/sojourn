@@ -41,6 +41,9 @@ public sealed partial class WalkMode
 
     /// <summary>What she's seated on runs on rails or shows a throttle: a ride, whoever drives it (a route's drive can't
     /// drive either).</summary>
+    /// <summary>The app has the wheel: a drive, driving after someone, steering along a road.</summary>
+    public bool SteersNow => _convoy != null;
+
     public bool SeatRunsItsOwnWay => _railTrack != null || Throttle != null;
 
     /// <summary>Driving after someone in sight within the gap it keeps and 15 m more: their name (a stop she makes now is

@@ -55,7 +55,7 @@ public sealed partial class WalkMode
         public bool Hold, Told;                         // standing while it goes up or down; that said
         public float HoldZ;                             // how high it was as that began
         public long PushAt;                             // the key held since, or since it last got half a metre on (0: none)
-        public float PushZ;
+        public float PushZ, PushV;                      // ... its height as that began, and how fast it was going along
         public int PushDir;
         public long NoUpUntil;                          // something over it, nearly at the track's height: Page Up left alone
         public float? DownStopped;                      // something under it here along the track: Page Down left alone
@@ -210,7 +210,7 @@ public sealed partial class WalkMode
         }
         else if (now - f.PushAt > FlyNoMoveFor)
         {
-            string seat = b.SeatName ?? "The vehicle", far = Bearings.Metres(MathF.Abs(off));
+            string seat = b.SeatName ?? "The vehicle", its = r.Leg != null ? "way" : "track", far = Bearings.Metres(MathF.Abs(off));
             ConvoyLog($"route: {(lift > 0 ? "Page Up" : "Page Down")} held {(now - f.PushAt) / 1000.0:0.0} s with its height as it was, {z:0.0} m up, the track {track:0}, {r.Along:0} m along");
             c.Lift = 0;
             f.PushAt = 0;
@@ -223,13 +223,13 @@ public sealed partial class WalkMode
                 return true;
             }
             if (lift > 0 && off > FlyNear)
-                return f.Rose ? FlyEnds(b, $"{seat} isn't going up any further, and the track is still {far} above you. Something may be over it. I've let go of the keys")
-                    : l.Rises ? FlyEnds(b, $"Page Up raised {seat} before, but it isn't now, and the track is {far} above you, so I've let go of the keys", " It may be caught on something: if your own Page Up doesn't lift it either, stand up and rez it again.")
-                    : FlyEnds(b, $"Page Up isn't raising {seat}, and the track is {far} above you, so I've let go of the keys", " It may need starting first, or something may be over it.");
+                return f.Rose ? FlyEnds(b, $"{seat} isn't going up any further, and the {its} is still {far} above you. Something may be over it. I've let go of the keys")
+                    : l.Rises ? FlyEnds(b, $"Page Up raised {seat} before, but it isn't now, and the {its} is {far} above you, so I've let go of the keys", " It may be caught on something: if your own Page Up doesn't lift it either, stand up and rez it again.")
+                    : FlyEnds(b, $"Page Up isn't raising {seat}, and the {its} is {far} above you, so I've let go of the keys", " It may need starting first, or something may be over it.");
             if (lift < 0 && off < -FlyNear && (!l.Sinks || atEnd))
                 return FlyEnds(b, l.Sinks
-                    ? $"This is the end of the drive, but {far} above it, and {seat} isn't going down any further. Something may be under it. I've let go of the keys"
-                    : $"Page Down isn't lowering {seat}, and the track is {far} below you, so I've let go of the keys");
+                    ? $"This is the {(r.Leg != null ? "point" : "end of the drive")}, but {far} above it, and {seat} isn't going down any further. Something may be under it. I've let go of the keys"
+                    : $"Page Down isn't lowering {seat}, and the {its} is {far} below you, so I've let go of the keys");
             if (lift > 0) (f.NoUpUntil, noUp) = (now + FlyRest, true); else (f.DownStopped, noDown) = (r.Along, true);
         }
 
@@ -241,13 +241,14 @@ public sealed partial class WalkMode
             r.GotOnAt = now;
             ConvoyLog($"route: {(f.Hold ? $"the track {off:+0;-0} m from here: {(off > 0 ? "up" : "down")} to it first" : "about level with the track: going on")}, {z:0.0} m up, {r.Along:0} m along");
             if (f.Hold) (f.HoldZ, f.Told) = (z, false);
-            else if (f.Told && !atEnd) Line("At the track's height; going on.");
+            else if (f.Told && !atEnd) Line(r.Leg != null ? "At the point's height; going on." : "At the track's height; going on.");
         }
         // (at its start after the route's own words on the step are heard out: this would cut them off)
         if (f.Hold && !f.Told && d >= FlyTell && MathF.Abs(z - f.HoldZ) >= 1 && now - f.Began > 3500)
         {
             f.Told = true;
-            Line($"Going {(gap > 0 ? "up" : "down")} to the track first, {Bearings.Metres(d)} {(gap > 0 ? "above" : "below")} you.");
+            Line(r.Leg != null ? $"Going {(gap > 0 ? "up" : "down")} first, {Bearings.Metres(d)}, to the point's height."
+                : $"Going {(gap > 0 ? "up" : "down")} to the track first, {Bearings.Metres(d)} {(gap > 0 ? "above" : "below")} you.");
         }
         if (f.Hold || atEnd) (target, waiting) = (0, true);
         else target *= Math.Clamp(1 - (r.Off - FlySlowFrom) / FlySlowOver, 0.5f, 1f);

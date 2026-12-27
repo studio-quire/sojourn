@@ -666,8 +666,8 @@ public sealed partial class MainForm
     {
         var tn = new InvNode(n, path) { Name = n.UUID.ToString(), Tag = n };
         tn.Text = Label(p, tn, worn);
-        // (a favourites list's folders open onto their contents, as the viewer's Favorites tab)
-        if (n is InventoryFolder && (path == null || p.Mode == "favorites")) tn.Nodes.Add(Placeholder());
+        // (a folder opens onto its contents in a flat list too, as in the tree: only the favourites' did until 2026-12-26)
+        if (n is InventoryFolder) tn.Nodes.Add(Placeholder());
         return tn;
     }
 
@@ -1017,6 +1017,8 @@ public sealed partial class MainForm
         if (one && target!.AssetType == AssetType.Object && !worn.Ids.Contains(target.UUID))
         {
             list.Add(new("&Rez on the ground", () => _ = RezAsync(target)));
+            // (no letter: every letter of its words is taken here)
+            list.Add(new("Rez facing the way you face", () => _ = RezAsync(target, _ops.Me()?.Heading)));
             list.Add(new("Rez where you &say...", () => _ = RezAtAsync(target)));
             list.Add(new("Attach t&o...", () => _ = AttachToAsync(p, target)));   // (H is Copy to's, with the second pane open)
             list.Add(new("&Unbox", () => _ = UnboxAsync(target)));
@@ -1042,6 +1044,7 @@ public sealed partial class MainForm
         if (one) list.Add(new("Re&name", () => Rename(p), "F2"));
         if (one) list.Add(new("Propert&ies...", () => _ = PropertiesAsync(items[0])));
         if (p.Mode == "") list.Add(SortAction());
+        else if (one) list.Add(new("Show it in its folder", () => ShowInTree(p, items[0])));
         if (one) list.Add(new("D&etails", () => _ = DetailsAsync(items[0])));
         if (one) list.Add(new("Descri&be", () => DescribeKey(me: false), "Control+D"));
         list.Add(new("&Delete", () => _ = DeleteAsync(p), "Delete"));
@@ -1085,6 +1088,7 @@ public sealed partial class MainForm
             if (node.IsExpanded) list.Add(new("C&ollapse all in it", () => CollapseAll(p, node)));
         }
         if (p.Mode == "") list.Add(SortAction());
+        else list.Add(new("Show it in its folder", () => ShowInTree(p, f)));
         list.Add(new("&Back up to disk...", () => _ = BackupAsync(f)));
         // the whole inventory, from any folder at its top (the tree has no node for My Inventory itself)
         if (f.ParentUUID == Store?.RootFolder?.UUID) list.Add(new("Back up all your inventory to disk...", () => _ = BackupAsync(null)));
@@ -1143,6 +1147,21 @@ public sealed partial class MainForm
         finally { tree.EndUpdate(); }
         tree.SelectedNode = node;
         Reader?.Answer(folders == 1 ? $"Opened {node.Text}: {Count(items, "item")} in it." : $"Opened {node.Text} and the {Count(folders - 1, "folder")} in it: {Count(items, "item")} in all.", keep: false);
+    }
+
+    /// <summary>Something in a flat list (a search's, Recent) shown where it is in the tree, the folders down to it opened.</summary>
+    void ShowInTree(InvPane p, InventoryBase n)
+    {
+        if (Store is not { RootFolder: { } root } store) return;
+        for (var id = n.ParentUUID; id != UUID.Zero && id != root.UUID && store.TryGetValue<InventoryFolder>(id, out var up); id = up.ParentUUID)
+            if (!p.Open.Add(id.ToString()) && p.Open.Count > 5000) break;
+        p.Search.Clear();
+        if (p.Show.SelectedIndex != 0) p.Show.SelectedIndex = 0;
+        p.SearchTimer.Stop();
+        ShowInventory(p, said: false, focus: true);
+        if (p.Tree.Nodes.Find(n.UUID.ToString(), true).FirstOrDefault() is not { } node) { Reader?.Answer($"{n.Name} isn't in the tree.", keep: false); return; }
+        p.Tree.SelectedNode = node;
+        node.EnsureVisible();
     }
 
     /// <summary>Radegast's Collapse: a folder and every folder under it closed, so they don't open again by themselves.</summary>
@@ -1238,12 +1257,12 @@ public sealed partial class MainForm
     /// or null (said). Its bottom is its lowest part's: by its root's own height alone, until lately, a thing whose other
     /// parts hang below its root went into the ground (the blind tester's flying carpet, 2.1 m into the road: it turned under
     /// her keys and couldn't move off).</summary>
-    async Task<(UUID Id, string On)?> RezOnGroundAsync(InventoryItem item, bool unboxing = false)
+    async Task<(UUID Id, string On)?> RezOnGroundAsync(InventoryItem item, bool unboxing = false, double? facing = null)
     {
         if (await SpotAsync(PlaceWords.TwoAhead, null) is not { } at) { Answer("Not in a region yet."); return null; }
         var r = await _ops.DoAsync("TesselBuild", "rez", new JsonObject { ["item_id"] = item.UUID.ToString(), ["pos"] = Xyz(at.X, at.Y, at.Z + 0.5) });
         if (PersonOps.Error(r) is { } e || !UUID.TryParse(r.Str("id"), out var id)) { Answer(RezRefused(item, PersonOps.Error(r), unboxing)); return null; }
-        await SetDownAsync(id, at, 0);
+        await SetDownAsync(id, at, 0, facing);
         return (id, OnWhat(at));
     }
 
@@ -1264,10 +1283,10 @@ public sealed partial class MainForm
     /// <summary>A position for an op (as doubles: the ops read a float JsonValue as nothing, which put a rez at 0, 0, 0).</summary>
     static JsonArray Xyz(double x, double y, double z) => new(x, y, z);
 
-    async Task RezAsync(InventoryItem item)
+    async Task RezAsync(InventoryItem item, double? facing = null)
     {
-        if (await RezOnGroundAsync(item) is not { } rezzed) return;
-        Answer($"Rezzed {item.Name}, 2 metres ahead{(rezzed.On.Length > 0 ? rezzed.On : ", on the ground")}.");
+        if (await RezOnGroundAsync(item, facing: facing) is not { } rezzed) return;
+        Answer($"Rezzed {item.Name}, 2 metres ahead{(rezzed.On.Length > 0 ? rezzed.On : ", on the ground")}{FacingWords(facing)}.");
         RefreshInventory(item.ParentUUID);
     }
 
@@ -1363,7 +1382,7 @@ public sealed partial class MainForm
         var r = await _ops.ReadAsync("TesselInventory", "readNotecard", new JsonObject { ["item_id"] = card.UUID.ToString() });
         if (PersonOps.Error(r) is { } e) { Answer($"Couldn't read {card.Name}: {e}"); return; }
         if (backwards) await _cmd.PlayRouteBackAsync(card.Name, r.Str("text") ?? "");
-        else await _cmd.PlayRouteAsync(card.Name, r.Str("text") ?? "");
+        else await _cmd.PlayRouteAsync(card.Name, r.Str("text") ?? "", card: card.UUID);
     }
 
     async Task GiveAsync(InvPane p, List<InventoryBase> chosen)

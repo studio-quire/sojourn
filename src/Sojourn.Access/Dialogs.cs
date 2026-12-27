@@ -208,6 +208,54 @@ public static class Dialogs
         public override string ToString() => P.Where.Length > 0 ? $"{P.Name}, {P.Where}" : P.Name;
     }
 
+    /// <summary>An abuse report as she fills it in: a line that sums it up, which kind (its place in the list), what happened, and whether a
+    /// picture goes with it.</summary>
+    public sealed record Report(string Summary, int Kind, string Details, bool Picture);
+
+    /// <summary>The report's window, with what was in it before where it came back; null when cancelled. OK goes on only with a kind picked
+    /// and a line written, the focus on what's missing, which its description says.</summary>
+    public static Report? AskReport(IWin32Window owner, string about, IReadOnlyList<string> kinds, Report was)
+    {
+        using var f = Frame(about.Length > 0 ? $"Report {about} to Linden Lab" : "Report abuse to Linden Lab");
+        f.Name = "report";
+        var kind = new ComboBox { Name = "reportKind", AccessibleName = "What kind of abuse", DropDownStyle = ComboBoxStyle.DropDownList, Width = 420 };
+        kind.Items.Add("(choose one)");
+        foreach (var k in kinds) kind.Items.Add(k);
+        kind.SelectedIndex = was.Summary.Length > 0 ? was.Kind + 1 : 0;
+        var line = new LineBox { Name = "reportSummary", AccessibleName = "In one line", AccessibleDescription = "up to 100 characters", Text = was.Summary, Width = 420, MaxLength = 100 };
+        var details = new LineBox
+        {
+            Name = "reportDetails", AccessibleName = "What happened", AccessibleDescription = about.Length > 0 ? "up to 280 characters" : "up to 280 characters; say who or what it's about",
+            Text = was.Details.ReplaceLineEndings("\r\n"), Width = 420, Height = 90, Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, MaxLength = 280,
+        };
+        var picture = new CheckBox { Name = "reportPicture", Text = "Send a &picture of what's around you now", AutoSize = true, Checked = was.Picture };
+        var t = Table(f, 6);
+        void Row(int i, string label, Control c)
+        {
+            t.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Top }, 0, i);
+            t.Controls.Add(c, 1, i);
+        }
+        Row(0, "&What kind of abuse", kind);
+        Row(1, "In one &line", line);
+        Row(2, "What &happened", details);
+        t.Controls.Add(picture, 1, 3);
+        t.Controls.Add(new Label { Text = "Nothing is sent yet: OK shows you the whole report in Notices first.", AutoSize = true }, 1, 4);
+        var row = Buttons(f);
+        t.Controls.Add(row, 1, 5);
+        var ok = (Button)f.Tag!;
+        ok.AccessibleDescription = "shows you the whole report in Notices; nothing is sent until you confirm it there";
+        ok.DialogResult = DialogResult.None;
+        ok.Click += (_, _) =>
+        {
+            if (kind.SelectedIndex < 1) kind.Focus();
+            else if (line.Text.Trim().Length == 0) line.Focus();
+            else f.DialogResult = DialogResult.OK;
+        };
+        f.ActiveControl = kind;
+        return f.ShowDialog(owner) == DialogResult.OK
+            ? new Report(line.Text.Trim(), kind.SelectedIndex - 1, details.Text.ReplaceLineEndings("\n").Trim(), picture.Checked) : null;
+    }
+
     static Form Frame(string title) => new()
     {
         Text = title, AccessibleName = title, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,

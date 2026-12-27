@@ -103,7 +103,7 @@ public sealed partial class WalkMode
         public RouteRun? Route;                       // a route's drive: the track in place of someone ahead (WalkMode.Replay.cs)
         public RoadRun? Road;                         // steering along the road: a lane along it in place of someone ahead (WalkMode.RoadDrive.cs)
         /// <summary>"driving after Kestrel", "driving the route", "steering along the road": what it's doing, for its words.</summary>
-        public string Doing => Route != null ? "driving the route" : Road != null ? "steering along the road" : $"driving after {Name}";
+        public string Doing => Route?.Leg != null || Road?.Leg != null ? "driving to the waypoints" : Route != null ? "driving the route" : Road != null ? "steering along the road" : $"driving after {Name}";
         public readonly Queue<Vector2> Way = new();   // where they went, in the grid's metres, so a crossing moves nothing
         public int Guesses;                           // the last this many of Way are the way on guessed while they're lost
         public Vector2? Last, PaceFrom;
@@ -147,6 +147,10 @@ public sealed partial class WalkMode
         public Vector2 Heading;
         public float LastPace, MapPace, MapPaceErr;
         public bool MapTold;
+        public Vector2 EdgeAt;           // where she was when she last moved, and since when (HeldAtEdge)
+        public string? EdgeIn;
+        public long EdgeSince;
+        public bool EdgeTold, EdgeSaid;
         public long LastMeAt, DoubtSince, MapAt, MapFromAt, MapPressedFor, MapOffAt, MapPaceAt, TestDoubtUntil;
     }
 
@@ -199,6 +203,27 @@ public sealed partial class WalkMode
     /// <summary>The scripted test's (//doubtconvoy): at the next crossing the seat counts as not sent for that many seconds,
     /// as into Region 25 on 2026-11-11.</summary>
     public void DoubtConvoy(double secs) => _testDoubt = (long)(secs * 1000);
+
+    /// <summary>The scripted test's (//slowborder SECONDS): the next time a drive comes within 2 m of its region's edge, where she is
+    /// stays as it was there for that long, the rest as the region says it: a region slow to hand her over.</summary>
+    public void SlowBorderFor(double secs) => _testBorder = (long)(secs * 1000);
+    long _testBorder, _testBorderTill;
+    Body? _testBorderAt;
+
+    Body SlowBorder(Body b, long now)
+    {
+        if (_testBorder > 0 && S.World.Region(S.GridKey, b.Region) is { } w && Speed(b) > 2
+            && (b.Pos.X < 1.5f || b.Pos.Y < 1.5f || b.Pos.X > w.SizeX - 1.5f || b.Pos.Y > w.SizeY - 1.5f))
+        {
+            (_testBorderAt, _testBorderTill, _testBorder) = (b, now + _testBorder, 0);
+            ConvoyLog("test: a slow border begins");
+        }
+        if (_testBorderAt is not { } held) return b;
+        if (now < _testBorderTill) return held;
+        _testBorderAt = null;
+        ConvoyLog("test: the slow border ends");
+        return b;
+    }
 
     Convoy? _convoy;
 
@@ -391,15 +416,46 @@ public sealed partial class WalkMode
         _convoy = null;
         _convoyEndedAt = Environment.TickCount64;
         ConvoyLog($"ended {c.Doing}: {line ?? "quietly"}{(why != null ? $" ({why})" : "")}{(c.Road is { } rr ? Inv($", {rr.Driven:0} m driven") : "")}");
-        if (c.Route is { } r) r.Done.TrySetResult(new RouteDriveEnd(line, r.Along, false));
+        if (c.Route?.Leg != null || c.Road?.Leg != null) LegLetGo(line);
+        else if (c.Route is { } r) r.Done.TrySetResult(new RouteDriveEnd(line, r.Along, false));
         else if (line != null) Line(line);
     }
 
     static float Wrap(float a) => MathF.Atan2(MathF.Sin(a), MathF.Cos(a));
 
+    // On the region's edge and going out over it, where she is stands still while the region still says she's moving: it's handing
+    // her over, and says no more till that's done. Taken for standing against something, the vehicle was braked and backed, twice, on the
+    // line itself (a card's flight on the local grid, some 20 s there; Second Life takes a second or several often enough).
+    // Till she's over, as after a crossing with the seat not sent: Up as it was, nothing else. EdgeMost, and it's looked at as anything is.
+    const float EdgeWithin = 1.5f, EdgePace = 1f;
+    const long EdgeAfter = 500, EdgeSayAfter = 6000, EdgeMost = 30_000;
+
+    bool HeldAtEdge(Convoy c, Body b, long now)
+    {
+        var at = new Vector2(b.Pos.X, b.Pos.Y);
+        if (Vector2.Distance(at, c.EdgeAt) > 0.05f || b.RegionName != c.EdgeIn) { (c.EdgeAt, c.EdgeIn, c.EdgeSince, c.EdgeTold, c.EdgeSaid) = (at, b.RegionName, now, false, false); return false; }
+        if (now - c.EdgeSince is < EdgeAfter or > EdgeMost || Speed(b) < EdgePace || S.World.Region(S.GridKey, b.Region) is not { } w) return false;
+        var h = c.Heading;
+        bool over = at.X <= EdgeWithin && h.X < -0.3f || at.X >= w.SizeX - EdgeWithin && h.X > 0.3f
+            || at.Y <= EdgeWithin && h.Y < -0.3f || at.Y >= w.SizeY - EdgeWithin && h.Y > 0.3f;
+        if (!over) return false;
+        if (!c.EdgeTold)
+        {
+            c.EdgeTold = true;
+            ConvoyLog(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"on the edge of {b.RegionName} at {at.X:0.0},{at.Y:0.0}, said to go {Speed(b):0.0} m/s and not moving: being handed over"));
+        }
+        if (!c.EdgeSaid && now - c.EdgeSince > EdgeSayAfter)
+        {
+            c.EdgeSaid = true;
+            Line("At the border, waiting for the next region to take you.");
+        }
+        return true;
+    }
+
     void ConvoyTick(Body b, long now)
     {
         if (_convoy is not { } c || now < c.DecideAt) return;
+        b = SlowBorder(b, now);
         long gap = c.DecideAt == 0 ? 0 : now - (c.DecideAt - ConvoyEvery);
         c.DecideAt = now + ConvoyEvery;
         if (gap >= ConvoyGuardAfter || Interlocked.Read(ref c.LetGoAt) != 0) ConvoyResumed(c, gap, now);
@@ -414,7 +470,7 @@ public sealed partial class WalkMode
             if (_testDoubt > 0) { c.TestDoubtUntil = now + _testDoubt; _testDoubt = 0; }
         }
         c.Region = b.RegionName;
-        doubt |= now < c.TestDoubtUntil;
+        doubt |= now < c.TestDoubtUntil || HeldAtEdge(c, b, now);
         bool crossing = doubt || now - c.CrossedAt < ConvoyCrossingGrace;
         // 0.1.0.996 ended at the first tick of a crossing that read the keys untaken (her scooter into Region 6), and with the old region's word and the new one's crossing on the way, a moment of that is expected
         if (!KeysKept)
@@ -498,6 +554,7 @@ public sealed partial class WalkMode
         bool approach = false, waiting = false;
         var route = c.Route;
         var road = c.Road;
+        if (route?.Leg != null && !LegKeep(c, ref route, b, me, now, ground)) return;
         if (route?.Fly != null) reach = MathF.Max(FlyReachLeast, ground * FlyReach);
         if (route != null)
         {
@@ -578,7 +635,7 @@ public sealed partial class WalkMode
         // after someone, closing on them within the room to slow. Either, over a turn's pace by 2
         bool mayBrake = !backing && !air && !climbing && fwdLow > ConvoyBrakeFloor && now - c.BackedAt > ConvoyAfterBacking;
         bool slower = mayBrake && (paced
-            ? !approach && (fwd > target + (road is { Stopping: true } ? 0.8f : 1.5f) || fwd > most + 2f)
+            ? !approach && (fwd > target + (road is { Stopping: true } || route is { Blocked: true } ? 0.8f : 1.5f) || fwd > most + 2f)
             : closing > 1f && dist < c.Gap + room * 0.6f || fwd > most + 2f);
         // a press, then a wait for its news: longer the slower it goes. A Down only once the last one's effect is in, and only
         // as long as what one takes off leaves a margin (held back: it coasts with Up let go)
@@ -594,7 +651,7 @@ public sealed partial class WalkMode
         // overshoot doesn't cost the jump its speed; by RouteClimbOverPace climbing steeply, which slows it by itself), not
         // waiting out a stop; driving after someone, while further than the gap and the room to slow
         c.Fwd = air ? c.Fwd && !backing
-            : paced ? !backing && !waiting && (road == null || target >= 0.3f) && fwd < target + (approach ? 1.5f : climbing ? RouteClimbOverPace : 0.3f) && fwdHigh < most
+            : paced ? !backing && !waiting && (road == null && route?.Leg == null || target >= 0.3f) && fwd < target + (approach ? 1.5f : climbing ? RouteClimbOverPace : 0.3f) && fwdHigh < most
             : !backing && dist > c.Gap + roomUp && fwdHigh < most;
         if (c.Back) ConvoyBrake(c, now, fwdSaid, fwdQuick);
         else if (backing && press) ConvoyPress(c, up: true, now);

@@ -1559,7 +1559,7 @@ OverlayScene? HeadsetAssistant(XrSession hs, XrFrame xf, float dt)
 {
     if (session.Client is not { Network.CurrentSim: { } sim } c || sim.Handle != region) return null;
     var p = c.Self.SimPosition;
-    var fwdL = LibreMetaverse.Vector3.UnitX * c.Self.SimRotation;
+    var fwdL = LibreMetaverse.Vector3.UnitX * c.Self.Turned(c);
     float yaw = MathF.Atan2(fwdL.Y, fwdL.X);
     var fwd = new System.Numerics.Vector3(MathF.Cos(yaw), MathF.Sin(yaw), 0);
     var left = new System.Numerics.Vector3(-fwd.Y, fwd.X, 0);

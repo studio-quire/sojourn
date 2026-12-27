@@ -95,13 +95,13 @@ public sealed partial class WalkMode
     Target? _beaconWas;
 
     /// <summary>The target the beacon sounds on now: the app's walk or follow, else the assistant's walk (the session's
-    /// autopilot), else one the person put on someone or something.</summary>
+    /// autopilot), else one the person put on someone or something, else a card's next waypoint.</summary>
     public Target? BeaconTarget()
     {
         if (Walking?.Invoke() is { } w) return w;
         if (S.Motion.Destination is { } d && S.Client?.Network.CurrentSim?.Handle == d.Region)
             return new Target("where the assistant is walking you", () => V(d.Target), false);
-        return _hand;
+        return _hand ?? LegBeacon();
     }
 
     /// <summary>A beacon on someone or something, to walk to by hand (walk mode) or by //go; it stays until reached,
@@ -117,6 +117,12 @@ public sealed partial class WalkMode
 
     public void BeaconOff()
     {
+        if (_hand == null && _leg is { } leg)
+        {
+            leg.BeaconOff = !leg.BeaconOff;
+            Line(leg.BeaconOff ? "No beacon on the waypoints now. B still says where the next is." : "The beacon's on the next waypoint again.");
+            return;
+        }
         if (_hand == null) { Line("No beacon to take off."); return; }
         _hand = null;
         Line("Beacon off.");
@@ -136,6 +142,7 @@ public sealed partial class WalkMode
     void BeaconTick(Body b, long now)
     {
         var t = BeaconTarget();
+        if (t != null && t == _leg?.Beacon && LegBeaconQuiet(b)) t = null;
         Duck(t != null && _set.WalkSound("beacon") && t.Where() != null, now);
         if (t != _beaconWas) { _beaconWas = t; _beaconAt = 0; }
         if (t == null) return;

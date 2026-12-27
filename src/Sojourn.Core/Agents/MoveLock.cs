@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using LibreMetaverse;
 using Microsoft.Extensions.Logging;
 
@@ -84,7 +85,7 @@ public sealed class MoveLock
         if ((sim.Flags & RegionFlags.AllowDirectTeleport) == 0) return;
         _lastTeleport = now;
         _s.Log.LogInformation("keep in place: teleporting back to the view {Off:F1} m", off);
-        var fwd = Vector3.UnitX * c.Self.SimRotation;
+        var fwd = Vector3.UnitX * c.Self.Turned(c);
         var to = new Vector3(view.Pos.X, view.Pos.Y, pos.Z);
         c.Self.RequestTeleport(sim.Handle, to, to + fwd);
     }
@@ -133,7 +134,7 @@ public sealed class MoveLock
         _lastTeleport = now;
         _tries = 0;
         _s.Log.LogInformation("keep in place: teleporting back {Off:F1} m", off);
-        var fwd = Vector3.UnitX * c.Self.SimRotation;
+        var fwd = Vector3.UnitX * c.Self.Turned(c);
         c.Self.RequestTeleport(sim.Handle, anchor, anchor + fwd);
     }
 }

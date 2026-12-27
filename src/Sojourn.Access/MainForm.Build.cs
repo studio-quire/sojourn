@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using LibreMetaverse;
@@ -344,7 +345,7 @@ public sealed partial class MainForm
     /// <summary>A worn prim's place from where it's worn, as the official editor shows an attachment's (the viewer's
     /// getPositionEdit and getRotationEdit): the root's own offset from its attachment point, a part's through its root.</summary>
     static (LibreMetaverse.Vector3 Pos, LibreMetaverse.Quaternion Rot) FromPoint(Primitive p, Primitive root) =>
-        p.LocalID == root.LocalID ? (root.Position, root.Rotation) : (root.Position + p.Position * root.Rotation, p.Rotation * root.Rotation);
+        p.LocalID == root.LocalID ? (root.Position, root.Rotation) : (root.Position + p.Position * root.Rotation, p.Rotation.In(root.Rotation));
 
     /// <summary>Whether what's being edited is something she wears.</summary>
     bool EditingWorn => BuildPrim() is { } p && Host?.Session is { Region: { } w } s && WornPoint(s.Objects.RootOf(w, p)) != null;
@@ -882,7 +883,7 @@ public sealed partial class MainForm
             q = Sojourn.Core.Agents.BuildOps.FromDegrees(ea[0], ea[1], ea[2]);
         if (q is { } rq)
         {
-            var local = LibreMetaverse.Quaternion.Normalize(isRoot ? rq : rq * LibreMetaverse.Quaternion.Conjugate(root.Rotation));
+            var local = LibreMetaverse.Quaternion.Normalize(isRoot ? rq : rq.From(root.Rotation));
             a.Remove("rot");
             a.Remove("rot_euler");
             a["local_rot"] = new JsonArray((double)local.X, (double)local.Y, (double)local.Z, (double)local.W);
@@ -1289,7 +1290,7 @@ public sealed partial class MainForm
         double deg = nums[0] * (w.Contains("right") || w.Contains("clockwise") && !w.Contains("counter") && !w.Contains("anti") ? -1 : 1);
         var axis = w.Contains("around x") || w.Contains("about x") ? LibreMetaverse.Vector3.UnitX
             : w.Contains("around y") || w.Contains("about y") ? LibreMetaverse.Vector3.UnitY : LibreMetaverse.Vector3.UnitZ;
-        var q = l.Rot * LibreMetaverse.Quaternion.CreateFromAxisAngle(axis, (float)(deg * Math.PI / 180));
+        var q = l.Rot.In(LibreMetaverse.Quaternion.CreateFromAxisAngle(axis, (float)(deg * Math.PI / 180)));
         q = LibreMetaverse.Quaternion.Normalize(q);
         await ChangedAsync(new JsonObject { ["rot"] = new JsonArray((double)q.X, (double)q.Y, (double)q.Z, (double)q.W) }, "Turn");
     }

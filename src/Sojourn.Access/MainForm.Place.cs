@@ -10,36 +10,103 @@ namespace Sojourn.Access;
 /// my left", "here", "2 m ahead and half a metre up"), and one of theirs in the world moved the same way, or by an
 /// amount from where it is ("by 20 cm to the left"). It rests with its bottom on what's under that spot: the surface the
 /// renderer out of sight knows there (a table, a floor), else the ground or the floor the person stands on; up and down
-/// raise or lower it from there. PlaceWords.cs reads the words.
+/// raise or lower it from there; "facing west" turns it. PlaceWords.cs reads the words.
 /// </summary>
 public sealed partial class MainForm
 {
-    const string PlaceExample = "For example: a metre to my left, 2 metres ahead, here, by 20 cm up";
-
     /// <summary>An inventory object rezzed where the person says.</summary>
     async Task RezAtAsync(InventoryItem item)
     {
         var words = Dialogs.Ask(this, $"Rez {item.Name} where?", "Where", "2 metres ahead");
         if (words == null) { Reader?.Answer("Not rezzed.", keep: false); return; }
-        var (spot, error) = PlaceWords.Parse(words);
+        var (rest, facing, unknown) = PlaceWords.TakeFacing(words, _ops.Me()?.Heading ?? 0);
+        if (unknown != null) { Answer(unknown); return; }
+        var (spot, error) = rest.Length == 0 && facing != null ? (PlaceWords.TwoAhead, null) : PlaceWords.Parse(rest);
         if (spot == null) { Answer(error!); return; }
         if (spot.Relative) { Answer("By is for moving something already out; for rezzing, say where from you: 2 metres ahead."); return; }
         if (!spot.Horizontal) spot = spot with { Ahead = 2 };
         if (await SpotAsync(spot, null) is not { } at) { Answer("Not in a region yet."); return; }
         var r = await _ops.DoAsync("TesselBuild", "rez", new JsonObject { ["item_id"] = item.UUID.ToString(), ["pos"] = Xyz(at.X, at.Y, at.Z + 0.5) });
         if (PersonOps.Error(r) is { } e || !UUID.TryParse(r.Str("id"), out var id)) { Answer($"Couldn't rez {item.Name}: {PersonOps.Error(r) ?? "no object came"}"); return; }
-        await SetDownAsync(id, at, spot.Up);
-        Answer($"Rezzed {item.Name}, {PlaceWords.Say(spot)}{OnWhat(at)}.");
+        await SetDownAsync(id, at, spot.Up, facing);
+        Answer($"Rezzed {item.Name}, {PlaceWords.Say(spot)}{OnWhat(at)}{FacingWords(facing)}.");
         RefreshInventory(item.ParentUUID);
     }
 
-    /// <summary>A thing just rezzed set with its lowest part on the surface at a spot, or this far over it.</summary>
-    async Task SetDownAsync(UUID id, SpotPoint at, double up)
+    /// <summary>//rez NAME, //rez NAME facing WAY: an object in the inventory by its name, 2 metres ahead, facing the way the
+    /// person does unless they say another: the blind tester turned to the west before she rezzed her scooter a second time,
+    /// and then typed //rez. The menu's Rez on the ground leaves a thing as it was taken, as the viewer's does.</summary>
+    async Task RezWordsAsync(string words)
+    {
+        words = words.Trim();
+        if (words.Length == 0) { Answer("Rez what? //rez and the name of something in your inventory, and which way it faces if not yours: //rez red car facing west."); return; }
+        if (_ops.Me() is not { } me || Store is not { RootFolder: { } root } store) { Answer("Not in a region yet."); return; }
+        double facing = me.Heading;
+        var found = await Named(words);
+        if (found.Count == 0 && PlaceWords.TakeFacing(words, me.Heading) is { Compass: not null } or { Error: not null })
+        {
+            var (name, way, unknown) = PlaceWords.TakeFacing(words, me.Heading);
+            if (unknown != null) { Answer(unknown); return; }
+            (words, facing) = (name, way!.Value);
+            found = await Named(words);
+        }
+        if (found.Count == 0) { Answer($"No object called {words} in your inventory."); return; }
+        var names = found.Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (names.Count > 1)
+        {
+            Answer($"{names.Count} things are called something like that: {string.Join(", ", names.Take(5))}{(names.Count > 5 ? " and more" : "")}. Say more of its name.");
+            return;
+        }
+        var worn = Worn();
+        if (found.FirstOrDefault(i => !worn.Ids.Contains(i.UUID)) is not { } item) { Answer($"You're wearing {found[0].Name}: take it off first."); return; }
+        await RezAsync(item, facing);
+
+        // the whole name, else what starts with the words, else what has them; the Trash left out
+        async Task<List<InventoryItem>> Named(string w)
+        {
+            if (w.Length == 0) return new();
+            var trash = _ops.Session.Inventory.FolderFor(FolderType.Trash);
+            var objects = await Task.Run(() =>
+            {
+                var all = new List<InventoryItem>();
+                Walk(store, root.UUID, "", trash, CancellationToken.None, (n, _) =>
+                {
+                    if (n is InventoryItem { AssetType: AssetType.Object } i && i.Name.Contains(w, StringComparison.OrdinalIgnoreCase)) all.Add(i);
+                    return true;
+                });
+                return all;
+            });
+            var whole = objects.Where(i => i.Name.Trim().Equals(w, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (whole.Count > 0) return whole;
+            var starts = objects.Where(i => i.Name.StartsWith(w, StringComparison.OrdinalIgnoreCase)).ToList();
+            return starts.Count > 0 ? starts : objects;
+        }
+    }
+
+    /// <summary>A thing just rezzed set with its lowest part on the surface at a spot, or this far over it, turned to face a
+    /// way if one's given.</summary>
+    async Task SetDownAsync(UUID id, SpotPoint at, double up, double? facing = null)
     {
         await Task.Delay(300);   // (its other parts come after its root)
         var bottom = await BottomAsync(id);
-        await _ops.DoAsync("TesselBuild", "modify", new JsonObject { ["id"] = id.ToString(), ["pos"] = Xyz(at.X, at.Y, at.Z + up + bottom) });
+        var args = new JsonObject { ["id"] = id.ToString(), ["pos"] = Xyz(at.X, at.Y, at.Z + up + bottom) };
+        if (facing is { } way && Turned(id, way) is { } rot) args["rot"] = rot;
+        await _ops.DoAsync("TesselBuild", "modify", args);
     }
+
+    /// <summary>A thing's rotation once it's turned about the vertical to face a way, its tilt kept (so its lowest part stays
+    /// as low). Its front is taken as its own X, as Second Life's vehicles have it: something rezzes as it was when it was
+    /// taken, always the same way (the blind tester's scooter always faced east). One whose driver faces
+    /// another way is put right from its seat by //face (Commands.FaceSeat.cs), which goes by the seat.</summary>
+    JsonArray? Turned(UUID id, double compass)
+    {
+        if (Host?.Session.Region is not { } w || w.PrimById(id) is not { } prim) return null;
+        var q = w.RegionRotation(prim);
+        var front = Vector3.UnitX * q;
+        return Commands.TurnedBy(q, Bearings.Compass(0, 0, front.X, front.Y) - compass);
+    }
+
+    static string FacingWords(double? compass) => compass is { } c ? $", facing {Bearings.Point(c)}" : "";
 
     /// <summary>One of the person's things in the world moved where they say (the objects list's Move...).</summary>
     async Task MoveByWordsAsync(PersonOps.Thing t)
@@ -49,7 +116,16 @@ public sealed partial class MainForm
         if ((flags & (PrimFlags.ObjectMove | PrimFlags.ObjectYouOwner)) == 0) { Answer($"{t.Name} isn't yours to move."); return; }
         var words = Dialogs.Ask(this, $"Move {t.Name} where?", "Where", "");
         if (words == null) { Reader?.Answer("Not moved.", keep: false); return; }
-        var (spot, error) = PlaceWords.Parse(words);
+        var (rest, facing, unknown) = PlaceWords.TakeFacing(words, _ops.Me()?.Heading ?? 0);
+        if (unknown != null) { Answer(unknown); return; }
+        var rot = facing is { } way ? Turned(prim.ID, way) : null;
+        if (rest.Length == 0 && rot != null)
+        {
+            var turned = await _ops.DoAsync("TesselBuild", "modify", new JsonObject { ["id"] = t.Id.ToString(), ["rot"] = rot });
+            Answer(PersonOps.Error(turned) is { } te ? $"Not turned: {te}" : $"{t.Name} turned{FacingWords(facing)}.");
+            return;
+        }
+        var (spot, error) = PlaceWords.Parse(rest);
         if (spot == null) { Answer(error!); return; }
         var now = w.RegionPosition(prim);
         double x, y, z;
@@ -69,8 +145,10 @@ public sealed partial class MainForm
             (x, y, z) = (at.X, at.Y, at.Z + spot.Up + bottom);
             said = $"{t.Name} moved {PlaceWords.Say(spot)}{OnWhat(at)}";
         }
-        var r = await _ops.DoAsync("TesselBuild", "modify", new JsonObject { ["id"] = t.Id.ToString(), ["pos"] = Xyz(x, y, z) });
-        Answer(PersonOps.Error(r) is { } e ? $"Not moved: {e}" : said + ".");
+        var args = new JsonObject { ["id"] = t.Id.ToString(), ["pos"] = Xyz(x, y, z) };
+        if (rot != null) args["rot"] = rot;
+        var r = await _ops.DoAsync("TesselBuild", "modify", args);
+        Answer(PersonOps.Error(r) is { } e ? $"Not moved: {e}" : $"{said}{FacingWords(facing)}.");
     }
 
     /// <summary>A point on the surface under the spot the words give (region frame), and what it's on.</summary>

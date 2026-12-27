@@ -356,8 +356,8 @@ public sealed class RegionWorld
         var cur = p;
         for (var depth = 0; cur.ParentID != 0 && depth < 8; depth++)
         {
-            if (Prims.TryGetValue(cur.ParentID, out var parent)) { rot = rot * parent.Rotation; cur = parent; }
-            else if (Avatars.TryGetValue(cur.ParentID, out var av)) { rot = rot * av.Rotation; cur = av; }
+            if (Prims.TryGetValue(cur.ParentID, out var parent)) { rot = rot.In(parent.Rotation); cur = parent; }
+            else if (Avatars.TryGetValue(cur.ParentID, out var av)) { rot = rot.In(av.Rotation); cur = av; }
             else break;
         }
         return rot;

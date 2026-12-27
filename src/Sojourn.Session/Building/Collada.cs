@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using System.Globalization;
 using System.Security;
 using System.Text;
@@ -75,7 +76,7 @@ public static class Collada
             if (faces.Length == 0) continue;
 
             // in the root's frame, turned as in the world: a child's place and turn are its root's
-            var rot = i == 0 ? p.Rotation : p.Rotation * root.Rotation;
+            var rot = i == 0 ? p.Rotation : p.Rotation.In(root.Rotation);
             var offset = i == 0 ? Vector3.Zero : p.Position * root.Rotation;
             var pos = new List<Vector3>();
             var nrm = new List<Vector3>();

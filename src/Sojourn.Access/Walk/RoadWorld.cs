@@ -51,6 +51,9 @@ internal sealed class SessionRoadWorld(AgentSession s, LocalCollision rays, Road
 {
     const int NameAsks = 4, SpareUnder = 8;
     readonly Dictionary<(ulong, uint), long> _askedAt = new();
+    // names heard, by the part's id: a region that sends a part afresh sends it without its name, and a piece of road ahead
+    // stopped being one for the seconds till it was asked for again (our test drive on a mainland road: "the road ends here")
+    readonly Dictionary<UUID, string> _named = new();
 
     public float? Down(ulong region, Vector3 from, float max, IReadOnlySet<uint>? car)
     {
@@ -84,7 +87,7 @@ internal sealed class SessionRoadWorld(AgentSession s, LocalCollision rays, Road
     {
         if (s.World.Region(s.GridKey, region) is not { } w || !w.Prims.TryGetValue(local, out var p)) return null;
         var root = s.Objects.RootOf(w, p);
-        string? own = Named(p) ? p.Properties!.Name ?? "" : null, its = Named(root) ? root.Properties!.Name ?? "" : null;
+        string? own = NameOf(p), its = NameOf(root);
         w.TryRegionPosition(p, out var at);
         w.TryRegionPosition(root, out var rootAt);
         return new RoadPart(own, its, root.LocalID == p.LocalID, RoadLog.Texture(p, w.RegionRotation(p)), new Vector2(at.X, at.Y), new Vector2(rootAt.X, rootAt.Y));
@@ -117,6 +120,13 @@ internal sealed class SessionRoadWorld(AgentSession s, LocalCollision rays, Road
             });
         }
         if (_askedAt.Count > 4000) _askedAt.Clear();
+    }
+
+    string? NameOf(Primitive p)
+    {
+        if (!Named(p)) return _named.GetValueOrDefault(p.ID);
+        if (_named.Count > 20_000) _named.Clear();
+        return _named[p.ID] = p.Properties!.Name ?? "";
     }
 
     static bool Named(Primitive p) => p.Properties is { } props && props.ObjectID == p.ID;

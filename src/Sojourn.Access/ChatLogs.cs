@@ -202,14 +202,17 @@ public sealed class ChatLogs(string dir)
         lock (_lock) return DeleteLocked(file);
     }
 
-    /// <summary>Every log deleted (the assistant's among them); how many were.</summary>
-    public int DeleteAll()
+    /// <summary>Whether a log is a conversation's (an IM's, a group's, a conference's), not nearby chat's or the assistant's.</summary>
+    public static bool IsConversation(string file) => Path.GetFileName(file) is var n && n != Fixed(NearbyKey) && n != Fixed(AssistantKey);
+
+    /// <summary>Every log deleted (the assistant's among them), or only the conversations'; how many were.</summary>
+    public int DeleteAll(bool conversations = false)
     {
         Settle();
         lock (_lock)
         {
             if (!Directory.Exists(dir)) return 0;
-            return Directory.EnumerateFiles(dir, "*.txt").ToList().Count(DeleteLocked);
+            return Directory.EnumerateFiles(dir, "*.txt").Where(f => !conversations || IsConversation(f)).ToList().Count(DeleteLocked);
         }
     }
 
@@ -246,6 +249,12 @@ public sealed class ChatLogApi : LeapApi
             S.State.ForgetIms();
             S.Events.ForgetFile();
             return new JsonObject { ["deleted"] = logs.DeleteAll() };
+        });
+        Op("deleteIms", "{count}: every IM's and group chat's log deleted for good, nearby chat's and the assistant's kept (count: how many she was told of) -> {deleted}", _ =>
+        {
+            S.State.ForgetIms();
+            S.Events.ForgetFile();   // (its lines aren't told apart, and what's said nearby is in its own log)
+            return new JsonObject { ["deleted"] = logs.DeleteAll(conversations: true) };
         });
     }
 }

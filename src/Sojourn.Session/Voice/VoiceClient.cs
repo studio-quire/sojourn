@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using System.Collections.Concurrent;
 using System.Net;
 using LibreMetaverse;
@@ -655,7 +656,7 @@ public sealed class VoiceClient : IDisposable
         var c = _session.Client;
         if (c == null || c.Network.CurrentSim == null) return;
         var speaker = c.Self.GlobalPosition + new Vector3d(0, 0, 1);   // the viewer raises it to head height
-        var speakerRot = c.Self.SimRotation;
+        var speakerRot = c.Self.Turned(c);
         Vector3d listener;
         Quaternion listenerRot;
         lock (_poseLock)

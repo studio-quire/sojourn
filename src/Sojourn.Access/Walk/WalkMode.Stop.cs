@@ -110,7 +110,9 @@ public sealed partial class WalkMode
     void StopKey(Body? b)
     {
         // (steering along the road: the stop's own line says it's no longer steering)
-        bool road = _convoy is { Road: not null };
+        bool road = _convoy is { Road: not null } or { Route.Leg: not null };
+        string doing = _convoy?.Doing ?? "";
+        string again = road && _leg is { } leg ? LegOnAgain(leg) : "";
         if (_convoy is { } convoy) EndConvoy(road ? null : $"The wheel's yours: no longer {convoy.Doing}.", road ? "Space or //stop" : null);
         // in a seated crossing's first moments the new region hasn't sent her seat yet: asked again each tick until it has,
         // 5 s at most (read as standing, Space would only stop walks and say "Stopped." with the vehicle going on)
@@ -131,10 +133,10 @@ public sealed partial class WalkMode
             StopOthers?.Invoke();
             ReleaseAll();
             if (_vstop != null) { Line("Still stopping."); return; }
-            Line(StartVehicleStop(seated, "manual", heldUp) ?? (road ? "Stopping; no longer steering along the road." : "Stopping."));
+            Line(StartVehicleStop(seated, "manual", heldUp) ?? (road ? $"Stopping; no longer {doing}.{again}" : "Stopping."));
             return;
         }
-        StopAll(road ? "Stopped; no longer steering along the road." : "Stopped.");
+        StopAll(road ? $"Stopped; no longer {doing}.{again}" : "Stopped.");
     }
 
     // moving enough to stop by its controls: a train at its lowest throttle creeps at 0.5 m/s
@@ -777,6 +779,7 @@ public sealed partial class WalkMode
         }
         c.Self.ChatFromSimulator += (_, e) =>
         {
+            if (e.SourceType == ChatSourceType.Object && e.OwnerID == c.Self.AgentID && e.Type is not (ChatType.StartTyping or ChatType.StopTyping or ChatType.Debug)) LegHear(e.Message);
             if (e.SourceType != ChatSourceType.Object || e.Type is ChatType.StartTyping or ChatType.StopTyping or ChatType.Debug) return;
             if (ThrottleIn(e.Message) is { } thr) _thrLinesHeard.Enqueue((e.SourceID, e.FromName ?? "", thr));
             if (!IsTrackEnd(e.Message)) return;
@@ -784,6 +787,7 @@ public sealed partial class WalkMode
         };
         c.Self.IM += (_, e) =>
         {
+            if (e.IM.Dialog == InstantMessageDialog.MessageFromObject && e.IM.FromAgentID == c.Self.AgentID) LegHear(e.IM.Message);
             if (e.IM.Dialog != InstantMessageDialog.MessageFromObject || !IsTrackEnd(e.IM.Message)) return;
             _heardLines.Enqueue(new HeardLine(e.IM.IMSessionID, e.IM.FromAgentID, e.IM.FromAgentName ?? "", e.IM.Message, true));
         };

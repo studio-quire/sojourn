@@ -25,6 +25,7 @@ public sealed partial class MainForm
             case "hover": await HoverAsync(words); break;
             case "displayname": await DisplayNameAsync(words); break;
             case "maturity": await MaturityAsync(words); break;
+            case "rez": await RezWordsAsync(words); break;
             case "emptytrash": await EmptyTrashAsync(); break;
             case "emptylostandfound": await EmptyLostAndFoundAsync(); break;
             case "run": AlwaysRunWords(words); break;

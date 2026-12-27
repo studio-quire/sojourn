@@ -186,8 +186,8 @@ public sealed partial class CueSounds
                 At(0.14, Bell(523, 0.28, 0.09, 0.24f))),
             Cue.EarFriendOn => Mix(Len(0.34), At(0, Flute(392, 0.15, 0.22f)), At(0.14, Flute(523, 0.2, 0.22f))),
             Cue.EarFriendOff => Mix(Len(0.34), At(0, Flute(523, 0.15, 0.22f)), At(0.14, Flute(392, 0.2, 0.22f))),
-            Cue.EarArrive => Swell(rnd, 0.3, rising: true),
-            Cue.EarLeave => Swell(rnd, 0.3, rising: false),
+            Cue.EarArrive => Mix(Len(0.3), At(0, Drop(420, 0.13, 0.22f)), At(0.12, Drop(630, 0.16, 0.24f))),
+            Cue.EarLeave => Mix(Len(0.3), At(0, Drop(630, 0.13, 0.24f)), At(0.12, Drop(420, 0.16, 0.2f))),
             Cue.EarNotice => Bell(880, 0.4, 0.12, 0.24f),
             Cue.EarSent => Marimba(1318, 0.05, 0.012, 0.15f),
             // the beacon: a soft pip, with a fifth above it while it's straight ahead; a small flourish on reaching it
@@ -373,15 +373,17 @@ public sealed partial class CueSounds
         return o;
     }
 
-    /// <summary>A breath of filtered noise swelling in (someone arriving) or fading out (leaving).</summary>
-    static float[] Swell(Random rnd, double secs, bool rising)
+    /// <summary>A water drop: a round note whose pitch leaps up as it closes. (Someone coming, two rising; going, two falling. A breath
+    /// of noise until lately: Second Life's own teleport sound is a rush of noise too, and the blind tester took the one for the other.)</summary>
+    static float[] Drop(double hz, double secs, float amp)
     {
-        var o = Noise(rnd, secs, 0, 1e9, lowPass: 1100, highPass: 250, amp: 1f);
+        var o = new float[N(secs)];
+        double phase = 0;
         for (int i = 0; i < o.Length; i++)
         {
-            double t = i / (double)o.Length;
-            double env = rising ? Math.Pow(t, 1.5) * Math.Min(1, (1 - t) / 0.12) : Math.Min(1, t / 0.08) * Math.Pow(1 - t, 1.5);
-            o[i] *= (float)(0.24 * env);
+            double t = i / (double)Rate;
+            phase += 2 * Math.PI * hz * (1 + 0.9 * Math.Min(1, Math.Pow(t / 0.06, 2))) / Rate;
+            o[i] = (float)(amp * Env(t, secs, 0.004, 0.035) * (Math.Sin(phase) + 0.08 * Math.Sin(2 * phase)));
         }
         return o;
     }

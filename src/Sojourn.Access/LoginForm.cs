@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Sojourn.Core.Access;
 using Sojourn.Session.Assistant;
 using Sojourn.Session.Login;
@@ -31,6 +32,7 @@ public sealed class LoginForm : Form
     readonly LineBox _place = new() { Name = "place", AccessibleName = "Place", Width = 320, Visible = false };
     readonly Button _login = new() { Name = "login", Text = "&Log in", AutoSize = true };
     readonly Label _status = new() { Name = "status", AutoSize = true, MaximumSize = new Size(440, 0) };
+    readonly Button _signUp = new() { Name = "signUp", Text = "&Create a Second Life account, on its website", AutoSize = true, Visible = false };
     readonly Label _gridUriLabel = new() { Text = "Login U&RI", AutoSize = true, Anchor = AnchorStyles.Left, Visible = false };
     readonly Label _placeLabel = new() { Text = "Pl&ace", AutoSize = true, Anchor = AnchorStyles.Left, Visible = false };
     readonly IReaderVoice? _nvda;
@@ -85,6 +87,7 @@ public sealed class LoginForm : Form
         // typed in (the list follows the grid and username: FillStarts)
         _baseDir = opt.BaseDir;
         _store = new LoginStore(opt.BaseDir);
+        _nobodyYet = _user.Text.Length == 0 && _store.Accounts().Count == 0;
         _given = AccessOptions.StartFor(opt.Start ?? settings.LastStart ?? "last");
         FillStarts(_given);
 
@@ -109,6 +112,7 @@ public sealed class LoginForm : Form
         Row(Named("&Start at"), _start);
         Row(_placeLabel, _place);
         Row(new Label { AutoSize = true }, _login);
+        Row(new Label { AutoSize = true }, _signUp);
         // (here too, not only in Help: a build that stops working as it logs in would leave no other way back)
         if (builds?.BackTo is { } before)
         {
@@ -138,6 +142,7 @@ public sealed class LoginForm : Form
         _hello = () => settings.ConfirmByHello;
         _nvda = NvdaVoice.Load(new[] { AppContext.BaseDirectory, Path.Combine(Sidecar.Root ?? AppContext.BaseDirectory, "local", "nvda", "x64") });
         _login.Click += (_, _) => Choose();
+        _signUp.Click += (_, _) => SignUp();
         // the first focus where the person types next, so the screen reader doesn't start on Grid and then move
         ActiveControl = _user.Text.Length == 0 ? _user : _password.Text.Length == 0 ? _password : _login;
         Shown += (_, _) =>
@@ -234,10 +239,27 @@ public sealed class LoginForm : Form
     /// the password box's, both the description and the placeholder (UI Automation's help text).</summary>
     void DescribeUser(string grid)
     {
-        var words = SavedOn(grid).Count > 1 ? "Up and Down arrow go through your saved accounts." : null;
+        bool offer = _nobodyYet && SameUri(grid, AccessOptions.SecondLife);   // (Visible itself reads false until the form shows)
+        _signUp.Visible = offer;
+        var words = SavedOn(grid).Count > 1 ? "Up and Down arrow go through your saved accounts."
+            : offer ? "If you don't have an account yet, press Alt+C." : null;
         if (_user.AccessibleDescription == words) return;
         _user.AccessibleDescription = words;
         _user.PlaceholderText = words ?? "";
+    }
+
+    /// <summary>Nobody has logged in from here: somebody new to Second Life, maybe, so the way to an account is offered
+    /// (the blind tester: getting started is what keeps others out).</summary>
+    readonly bool _nobodyYet;
+
+    /// <summary>Second Life's sign-up page in their own browser: accounts are made only there.</summary>
+    void SignUp()
+    {
+        const string Page = "https://join.secondlife.com";
+        Say("Opening Second Life's sign-up page in your browser. When you have an account, come back here and log in with it.");
+        if (Environment.GetEnvironmentVariable("SOJOURN_NO_BROWSER") == "1") return;
+        try { Process.Start(new ProcessStartInfo(Page) { UseShellExecute = true }); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Say($"Couldn't open it: {e.Message} The page is join.secondlife.com."); }
     }
 
     /// <summary>Remember unticked on an account whose password is kept: forgotten at once, as the VR client's login does.</summary>

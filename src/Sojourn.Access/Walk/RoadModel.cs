@@ -46,6 +46,10 @@ public sealed record RoadSnapshot(ulong Region, string RegionName, Vector2 Origi
     public const float Cell = RoadModel.Cell;
     public const int N = RoadModel.N;
 
+    /// <summary>How far along Line she's on the road it's of, when she stands in a place beside it (a lay-by, a rez zone);
+    /// 0 when she's on it already (RoadModel.Alongside).</summary>
+    public float Joins { get; init; }
+
     /// <summary>The cell holding a point (this snapshot's frame), or -1 outside the raster.</summary>
     public int CellAt(Vector2 p)
     {
@@ -123,7 +127,7 @@ public sealed record RoadSnapshot(ulong Region, string RegionName, Vector2 Origi
 /// on as a track, what's in the way by the part of a triangle over each cell, the trace's start in from the edge and its
 /// way past the model's edge, one day (her hairpin on Region 26's sky track).
 /// </summary>
-public sealed class RoadModel
+public sealed partial class RoadModel
 {
     // the raster
     internal const float Cell = 0.5f, Side = 100f, Ahead = 20f;
@@ -162,10 +166,14 @@ public sealed class RoadModel
         @"(?<![a-z])(sidewalk|pavement|kerb|curb|sign|signs|lamp|light|barrier|fence|rail|railing|wall|bench|cone|tree|grass|verge|lawn|rez|parking|carpark|abandoned)(?![a-z])",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    static readonly Regex RunTogether = new(@"(?<=[a-z])(?=[A-Z])", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     /// <summary>Whether a name says road (true), says something beside one (false), or neither (null).</summary>
     internal static bool? SaysRoad(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return null;
+        // (words run together, as Route 6's "GreatWallCobbleRoad"; its grassed road is a road, where grass alone isn't)
+        name = RunTogether.Replace(name, " ");
         if (NotRoadWords.IsMatch(name)) return false;
         return RoadWords.IsMatch(name) ? true : null;
     }
@@ -340,7 +348,9 @@ public sealed class RoadModel
         long t0 = Stopwatch.GetTimestamp();
         Arrays();
         float speed = Speed(b);
-        float yaw = speed > 0.5f ? MathF.Atan2(b.Vel.Y, b.Vel.X) : b.Yaw;
+        // (the way she's going; not rolling back, where the road traced would be the one behind her)
+        bool ahead = b.Vel.X * MathF.Cos(b.Yaw) + b.Vel.Y * MathF.Sin(b.Yaw) > -0.3f * speed;
+        float yaw = speed > 0.5f && ahead ? MathF.Atan2(b.Vel.Y, b.Vel.X) : b.Yaw;
         var heading = new Vector2(MathF.Cos(yaw), MathF.Sin(yaw));
         var car = new Vector2(b.Pos.X, b.Pos.Y);
         (_carForAsk, _headingForAsk) = (car, heading);
@@ -471,9 +481,20 @@ public sealed class RoadModel
         var edge = _edge = EdgeCells();
 
         var (position, line, junctions, bends, known, ends) = Trace(car, heading);
+        // (moving, she's going along the road, or nearly: by a notch in its edge on Route 6 the narrowest cut was across a
+        // corner, 55 degrees from her way, and the road 2 m long)
+        if (known < 15 && speed > 2 && junctions.Count == 0 && Trace(car, heading, 35) is { Known: var on } straight && on > known + 5)
+            (position, line, junctions, bends, known, ends) = straight;
+        float joins = 0;
+        if (speed < AlongsideUnder && position is { On: true } && ShortHere(car, heading, known, ends)
+            && Alongside(car, heading) is { } beside)
+        {
+            (line, junctions, bends, known, ends) = beside.Traced;
+            joins = beside.Joins;
+        }
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         return new RoadSnapshot(b.Region, b.RegionName, new Vector2(_ox, _oy), labels, edge, now, car, heading, fl, speed, position, line,
-            junctions, bends, known, ends, basis, ms, _tris.Count / 3);
+            junctions, bends, known, ends, basis, ms, _tris.Count / 3) { Joins = joins };
     }
 
     // how high her seat rides over its floor (the car's own height, steady as it drives), and on which seat
@@ -1189,7 +1210,7 @@ public sealed class RoadModel
 
     // --- the trace -----------------------------------------------------------------------------------------------------
 
-    (RoadPosition? Position, List<RoadPoint> Line, List<RoadJunction> Junctions, List<RoadBend> Bends, float Known, string Ends) Trace(Vector2 car, Vector2 heading)
+    (RoadPosition? Position, List<RoadPoint> Line, List<RoadJunction> Junctions, List<RoadBend> Bends, float Known, string Ends) Trace(Vector2 car, Vector2 heading, int spread = 90)
     {
         var line = new List<RoadPoint>();
         var junctions = new List<RoadJunction>();
@@ -1224,7 +1245,7 @@ public sealed class RoadModel
 
         // (the road's way across the whole half circle, then along it the way nearer her heading: within 60 degrees of it
         // only, sat across her road in a rez zone, 62 degrees from it, the trace went the other way along it)
-        var d = Narrowest(start, heading, 90);
+        var d = Narrowest(start, heading, spread);
         if (Vector2.Dot(d, heading) < 0) d = -d;
         var c = start;
         float along = 0;
@@ -1241,7 +1262,7 @@ public sealed class RoadModel
                 // a little to one side: the middle moved over a cell
                 foreach (var off in (ReadOnlySpan<float>)[0.5f, -0.5f, 1f, -1f, 1.5f, -1.5f, 2f, -2f])
                     if (D(c + n * off)) { c += n * off; cs = Cross(c, d); break; }
-                if (cs == null) { ends = "the road known ends"; break; }
+                if (cs == null) { ends = Untold(c, d) ? NotToldYet : "the road known ends"; break; }
             }
             var (l, r) = cs.Value;
             float w = l + r;
@@ -1316,10 +1337,26 @@ public sealed class RoadModel
         // that runs into them isn't one, and a real one is read as she comes nearer; one cut off by the trace's reach is.
         // Coming out of a sky track's hairpin the trace heads back toward the model's edge 30 m behind her, and leant into a
         // bend right of 40 degrees on a straight)
-        BendsFromLine(line, bends, unsureAtEnd: ends is "a junction with no way straight on" or "the road known ends" or "the road known ends at a wide place" or "the model's edge");
+        BendsFromLine(line, bends, unsureAtEnd: ends is NotToldYet or "a junction with no way straight on" or "the road known ends" or "the road known ends at a wide place" or "the model's edge");
         float known = line.Count > 0 ? line[^1].Along : 0;
         if (junctions.Count > 0) known = MathF.Max(known, junctions[^1].Along);
         return (position, line, junctions, bends, known, ends);
+    }
+
+    /// <summary>Where a trace ends at paving whose name hasn't come: it may well be the road going on.</summary>
+    internal const string NotToldYet = "something not named yet";
+
+    /// <summary>Whether the floor goes on ahead of a point, within 3 m, on a part that isn't road only for want of its name.</summary>
+    bool Untold(Vector2 at, Vector2 d)
+    {
+        for (float s = 0; s <= 3; s += Cell)
+        {
+            int k = CellOf(at + d * s);
+            if (k < 0 || (_flags[k] & Reached) == 0 || (_flags[k] & Blocked) != 0) continue;
+            int surf = _candSurf[k * K + _chosen[k]];
+            if (surf >= 0 && _surfaces[surf] is { Road: false } x && (!x.Known || !x.Named && x.Says != false)) return true;
+        }
+        return false;
     }
 
     static float Median(List<float> xs)
@@ -1507,6 +1544,7 @@ public sealed class RoadModel
             sb.Append(Inv($"; junction in {j.Along:0} m at {j.At.X:0.0},{j.At.Y:0.0}: "));
             sb.Append(string.Join(", ", j.Ways.Select(w => Inv($"{WayWord(w.Turn)} {w.Width:0} m wide, {w.Length:0} m seen"))));
         }
+        if (s.Joins > 0) sb.Append(Inv($"; she's beside this road, on it in {s.Joins:0} m"));
         sb.Append(Inv($"; known {s.Known:0} m, then {s.Ends}; {s.Basis}; {s.Ms:0} ms, {s.Triangles} triangles"));
         return sb.ToString();
     }

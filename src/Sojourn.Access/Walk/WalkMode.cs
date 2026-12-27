@@ -213,14 +213,20 @@ public sealed partial class WalkMode
     /// too with Alt+0's "Walk mode's answers in the chat history" (WalkHistory), unless <paramref name="history"/> is false.</summary>
     void Line(string text, bool history = true)
     {
-        if (history && _set.WalkHistory) History(text);
+        if (history && _set.WalkHistory) History(Sojourn.Core.Access.LineSources.Plain(text));
+        // (someone's words in it, marked for the log: a waypoint card's)
+        var marked = text;
+        text = Sojourn.Core.Access.LineSources.Plain(text);
         LastLine = text;
         lock (_recent) { _recent.Enqueue(text); while (_recent.Count > 20) _recent.Dequeue(); }
         // an answer to her key while a switch's line is being heard: what comes by itself waits for that answer too
         lock (_after) if (Environment.TickCount64 < _quietUntil) _quietUntil = Math.Max(_quietUntil, Environment.TickCount64 + Hearing(text));
-        _say(text);
+        (marked == text ? _say : Quote ?? _say)(marked);
         Lines?.Invoke(text);
     }
+
+    /// <summary>A line holding someone's marked words said (as _say, the log leaving out just those).</summary>
+    public Action<string>? Quote { get; set; }
 
     /// <summary>A line written in the nearby chat history (MainForm's ForHistory), once: a seated crossing's and a switch's
     /// are written whatever WalkHistory says, and then said through Line too, so the same words within 10 s aren't
@@ -315,6 +321,7 @@ public sealed partial class WalkMode
         ConvoyTick(b, now);
         HandLiftTick(b, now);
         RouteEndTick(now);
+        LegTick(b, now);
         SeatTurnTick(b, now);
         Drive(b, dt, now);
         Steps(b, dt);

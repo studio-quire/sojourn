@@ -77,6 +77,11 @@ public sealed partial class WalkMode
         Shift+E: the app steers along the road and you set the pace: Up and Down faster and slower, Left and Right the way at a junction, Shift+E again to take the wheel, Space to stop
         E: where you are on the road, and the next bend and junction (with road warnings on: Alt+0, Driving and trains)
 
+        Riding to a card's waypoints (a group drive's notecard, played as a route)
+        E: how it's going, the next point and how far
+        Shift+E: the app drives to them where it can, straight in the air and on the water, or along the road, and you set the pace with Up and Down; Shift+E again to take the wheel. On foot, it walks you from one to the next
+        B: where the next point is; Shift+B: its beacon off or on
+
         Recording a route
         R: start recording; while recording, how it's going
         N: a note here, read out where the route is played (left empty, just a point)
@@ -141,6 +146,12 @@ public sealed partial class WalkMode
             if (!shift && key is K.Fwd or K.Back or K.TurnL or K.TurnR && _convoy is { Road: { } road } rc)
             {
                 if (!repeat) RoadKey(rc, road, key);
+                return true;
+            }
+            // straight to a leg's waypoints: her pace the same way; any other arrow takes the wheel, below
+            if (!shift && key is K.Fwd or K.Back && _convoy is { Route: { Leg: not null } straight })
+            {
+                if (!repeat) LegPaceKey(straight, key);
                 return true;
             }
             if (repeat || _pressedAs.ContainsKey(code)) return true;   // held: the key's repeats change nothing
@@ -215,6 +226,7 @@ public sealed partial class WalkMode
             case Keys.M: DistanceLine(); return true;
             case Keys.W when shift: _ = ThrowSwitchAsync(); return true;
             case Keys.W: _ = SwitchLineAsync(); return true;
+            case Keys.E when shift && _leg != null: LegKey(give: true); return true;
             case Keys.E when shift: SteerRoad(fromWalk: true); return true;
             case Keys.E: RoadLine(); return true;
             case Keys.R when shift: RecordKey?.Invoke("save"); return true;

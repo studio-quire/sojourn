@@ -2194,6 +2194,7 @@ def step_list(run, nonce, tester_id, procs):
         ("a board's buttons read off its picture", lambda: things_with_buttons(run, nonce)),
         ("gestures", lambda: gestures(run, nonce)),
         ("placing by words", lambda: placing(run, nonce)),
+        ("which way it faces, rezzed, moved and from its seat", lambda: facing_ways(run, nonce)),
         ("building with her own hands", lambda: building(run, nonce)),
         ("building a linked object", lambda: building_linked(run, nonce)),
         ("building: copying settings", lambda: building_copy(run, nonce)),
@@ -2268,12 +2269,18 @@ def step_list(run, nonce, tester_id, procs):
         ("recording a drive and driving it again", lambda: drive_recording(run)),
         ("recording a flight and flying it again", lambda: flight_recording(run)),
         ("a flight on something that slides", lambda: flight_sliding(run)),
+        ("a drive's waypoints, flown", lambda: waypoints_flown(run)),
+        ("a region slow to take a driven vehicle", lambda: slow_border(run)),
+        ("a drive's waypoints on foot", lambda: waypoints_on_foot(run)),
+        ("a drive's waypoints on the water", lambda: waypoints_water(run)),
+        ("a drive's waypoints along a road", lambda: waypoints_road(run)),
         ("recording a ride someone else drives", lambda: ride_with_someone(run)),
         ("recording a drive behind someone who stops", lambda: drive_behind_stops(run)),
         ("road lines in the log while driving", lambda: road_logging(run)),
         ("the road model on a test road", lambda: road_model(run)),
         ("road warnings while driving on a test road", lambda: road_warnings(run)),
         ("steering along a test road", lambda: road_steering(run)),
+        ("steering onto a road from a lay-by", lambda: road_layby(run)),
         ("a seat letting go of the keys", lambda: seat_keys(run)),
         ("a seat's script starting over at a border", lambda: seat_restart(run)),
         ("stopping a train just over a border", lambda: border_stop(run)),
@@ -2291,8 +2298,11 @@ def step_list(run, nonce, tester_id, procs):
         ("favorites in the inventory", lambda: favorites(run, nonce)),
         # (last: they log out and in again, from the login form)
         ("a route kept from before the app closed", lambda: route_from_before(run, procs)),
+        ("the login form for somebody new", lambda: newcomer_login(run, procs)),
         ("remembering the password at login", lambda: remember_password(run, procs)),
         ("nearby chat muted, said at login", lambda: muted_at_login(run, procs)),
+        ("reporting abuse", lambda: report_abuse(run, nonce)),
+        ("what a HUD shows while seated, in the log", lambda: hud_shown(run, nonce)),
         ("chat logs turned off, what was kept gone at the next start", lambda: logs_off_at_start(run, nonce, tester_id, procs)),
         ("favorite landmarks at login", lambda: favorite_starts(run, nonce, procs)),
         ("logging out, back to the login window", lambda: log_out(run, procs)),
@@ -3568,6 +3578,17 @@ def builders(run, nonce):
         run.expect("Enter there says so again, nothing sent", ["token", "Tessel"], m, 6)
         run.check("and what she typed is kept in the box", f"hello builders {nonce}" in value_of("id=convInput"), value_of("id=convInput"))
         u("set id=convInput |")
+        # pasted for the builders to see, not a command (a drive HUD's instructions, 2026-12-25); a command still is one there
+        for text in (f"// how to write a leg {nonce}", f"//go xyz 1,1 {'and on to the next one ' * 10}{nonce}"):
+            m = mark()
+            u(f"set id=convInput | {text}")
+            key("enter")
+            run.expect(f"\"{text[:14]}...\", {len(text)} long: for the builders, not run", ["token", "Tessel"], m, 6)
+            u("set id=convInput |")
+        m = mark()
+        u("set id=convInput | //status region")
+        key("enter")
+        run.expect("//status there is still a command", ["Region", REGION], m, 6)
         key("ctrl+w")
         return
 
@@ -5626,6 +5647,54 @@ def saved_accounts(run, procs, store):
     run.check("(Up at the first stays there)", (lambda m: m and m.group(1).lower() == " ".join(TESTER).lower())(user()), u("get id=user"))
 
 
+def newcomer_login(run, procs):
+    """The login form where nobody has logged in yet (LoginForm's signUp): another process of the app beside the run's,
+    with a base folder and saved logins of its own and Second Life picked, never logged in. The focus in Username, its
+    description saying Alt+C; Alt+C says the sign-up page is opening (SOJOURN_NO_BROWSER: none does); another grid
+    picked takes the button and the words away. The run's own form, with an account, has no such button (the remembered
+    password's step comes by it)."""
+    host, _, env = APP_LAUNCH
+    fresh = OUT / "newcomer"
+    shutil.rmtree(fresh, ignore_errors=True)
+    fresh.mkdir(parents=True)
+    env = dict(env or os.environ, SOJOURN_LOGINS=str(fresh / "logins"))
+    # (no port of the run's: this one never logs in, so its API never starts)
+    pid = launch_hidden(host + ["--base", fresh / "app", "--grid", "https://login.agni.lindenlab.com/cgi-bin/login.cgi",
+                                "--reader", "on", "--no-assistant", "--no-voice", "--no-render"], env=env, cwd=APP_BIN)
+    try:
+        u(f"watch {pid}")
+        if not run.check("(a login form nobody has used)", wait(lambda: "log in" in u(f"windows {pid}"), 60, 0.5), u(f"windows {pid}")):
+            return
+        try:
+            u(f"activate {pid}")
+        except ToolError:
+            pass
+        run.check("the focus in Username, empty", wait_focus(lambda d: d["id"] == "user", 10) and not value_of("id=user"), focus_label())
+        run.check("Username's description says how to get an account", 'help="If you don\'t have an account yet, press Alt+C.' in u("get id=user"), u("get id=user"))
+        run.check("the button is there, by its name", "Create a Second Life account, on its website" in u("get id=signUp"), u("get id=signUp"))
+        m = mark()
+        key("alt+c")
+        run.expect("Alt+C opens the sign-up page, said", ["Opening Second Life's sign-up page in your browser", "come back here and log in"], m, 5)
+        key("alt+g")
+        wait_focus(lambda d: d["id"] == "grid", 5)
+        key("end")   # Another grid...
+
+        def gone():
+            try:
+                return "signUp" not in u("get id=signUp")
+            except ToolError:
+                return True
+        run.check("another grid picked: no Second Life button", wait(gone, 5, 0.3), focus_label())
+        run.check("nor words about it on Username", "Alt+C" not in u("get id=user"), u("get id=user"))
+    finally:
+        kill(pid)
+        u(f"watch {procs['app']}")
+        try:
+            u(f"activate {procs['app']}")
+        except ToolError:
+            pass
+
+
 def remember_password(run, procs):
     """Re&member password on the login form (LoginForm; the saved logins in the run's own folder, SOJOURN_LOGINS): ticked
     by Alt+M with the password given, kept once the login works; the app started again with no password, the box saying
@@ -6645,6 +6714,27 @@ def chat_logs(run, nonce, tester_id):
         run.expect("confirmed: said", [f"Deleted the chat log of {VNAME}"], m, 8)
         run.check("gone from the folder", im_file not in logs(), str(list(logs()))[:200])
         run.check("and from the session's own records on the PC", not any(w in session_records() for w in (first, after)), "")
+        # ---- the IMs alone: //deleteims, nearby chat's log kept
+        only_im = f"Kept till the IMs go {nonce}"
+        im_and_open(only_im)
+        wait(lambda: logged(only_im), 4)
+        nearby(f"Nearby stays {nonce}")
+        wait(lambda: logged(f"Nearby stays {nonce}"), 4)
+        back_to_chat()
+        m = mark()
+        say_in_app("//deleteims")
+        run.expect("//deleteims asks in Notices", ["Delete all your IMs"], m, 6)
+        key("ctrl+n")
+        wait_focus(lambda e: e["id"] == "notices" or e["type"] == "ListItem", 6)
+        time.sleep(1.2)
+        m = mark()
+        key("enter")
+        run.expect("confirmed: said", ["Deleted all your IMs"], m, 8)
+        run.check("no IM left, in the logs or the session's own records", not logged(only_im) and only_im not in session_records(), "")
+        run.check("nearby chat's log still there", logged(f"Nearby stays {nonce}"), str(list(logs()))[:200])
+        m = mark()
+        say_in_app("//deleteims")
+        run.expect("again: none to delete", ["No IMs are kept"], m, 6)
         # ---- all of them
         kept_im = f"Kept till Delete all {nonce}"
         im_and_open(kept_im)
@@ -7806,6 +7896,21 @@ def inventory(run, nonce):
     run.expect("Control+V on a folder moves them there", [f"Moved 2 items into {moved_name}"], m, 10)
     inside = wait(lambda: (lambda i: i if note1 in i and note2 in i else None)(inv_items(moved)), 6)
     run.check("both are in that folder now", inside, ", ".join(inside or inv_items(moved)) or "empty")
+
+    # a folder found opens in the search, and shows where it is in the tree (it didn't until 2026-12-26)
+    inv_search(moved_name, moved_name)
+    key("enter")
+    opened = wait(lambda: next((d for d in find(f"type=TreeItem;name~={note1}") if "in " + moved_name not in d["name"]), None), 5)
+    run.check("Enter on a folder found opens it there", opened, selected_text("id=inventory"))
+    key("down")
+    run.check("Down goes into it", wait(lambda: f"Access Note {nonce}" in selected_text("id=inventory"), 3), selected_text("id=inventory"))
+    inv_search(note1, note1)
+    key("apps")
+    if run.check("a thing found has Show it in its folder", menu_open("Show it in its folder"), ""):
+        u("invoke type=MenuItem;name=Show it in its folder")
+        run.check("shown there: selected in the tree, the search gone",
+                  wait(lambda: selected_text("id=inventory").startswith(note1) and ", in " not in selected_text("id=inventory") and not value_of("id=inventorySearch"), 5),
+                  f"{selected_text('id=inventory')!r}, search {value_of('id=inventorySearch')!r}")
 
     # copied and pasted
     inv_search(note2, note2)
@@ -11211,6 +11316,22 @@ def parts(run):
                 say_in_app(f"//touch {words}")
                 run.expect(f"//touch {words}: the advent box, not the nearer booth", [f"Touched part 2 of {box}", "metres"], m, 15)
                 run.heard_by_visitor("(its script says so)", lambda d: "chest lid touched" in d["msg"], n, 10, "chest lid touched")
+            time.sleep(6)   # (a silence is said five seconds on)
+            heard = [e.get("text") or "" for e in said_since(m)]
+            run.check("a box that answers from 12 m isn't said to be silent", not any("No answer from" in t for t in heard), " | ".join(heard))
+            present = "Access Present"
+            made = v(f"nearbox {present} {x + 9:.1f} {y:.1f} {z:.1f}", timeout=60)
+            if run.check("(a box out that answers only from within 5 m)", " id " in made, made):
+                wait(lambda: api("TesselObjects", "nearby", dist=20, query=present).get("objects"), 10)
+                m = mark()
+                say_in_app("//touch present")
+                run.expect("touched from 9 m, nothing comes: said, with how far it is", [f"No answer from {present}", "metres away", "from closer"], m, 15)
+                m = mark()
+                say_in_app("//touch present")
+                run.expect("(touched again)", [f"Touched {present}"], m, 10)
+                time.sleep(6)
+                run.check("said once, not at every touch", not any("No answer from" in (e.get("text") or "") for e in said_since(m)), "")
+                v(f"derez {present}")
             m = mark()
             say_in_app("//find #24")
             run.expect("//find #24 the same", [f"{box} is "], m, 10)
@@ -12949,6 +13070,94 @@ def gated(run, what, pump, op, timeout=60, **args):
     return out.get("r")
 
 
+HUD_COMPASS = ("float a = 0; default { state_entry() { llSetTimerEvent(2.0); } timer() { a += 30; llSetLinkPrimitiveParamsFast(2, [PRIM_ROT_LOCAL, "
+               "llEuler2Rot(<a * DEG_TO_RAD, 0, 0>), PRIM_TEXT, \"Next: \" + (string)((integer)a) + \" m\", <1, 1, 1>, 1.0]); } }")
+
+
+def report_abuse(run, nonce):
+    """Report abuse (MainForm.Report.cs; the blind tester asked for it), on the local grid only, where a report reaches nobody:
+    //report NAME opens the window for the visitor, the focus on the kind; OK without a kind stays, the focus there; filled in and OK, the
+    whole report is said in Notices, naming them, the kind and her words; Escape there sends nothing; the same again and Enter sends it, said."""
+    kinds = api("SojournReport", "categories").get("categories") or []
+    if not run.check("(what a report can be about)", kinds, ""):
+        return
+    want = next((i for i, k in enumerate(kinds) if "Harassment" in k["label"]), 0)
+    line = f"Follows me and shouts {nonce}"
+
+    def fill():
+        back_to_chat()
+        say_in_app(f"//report {VNAME}")
+        if not run.check("//report NAME: its window, the focus on what kind", wait_focus(lambda d: d["id"] == "reportKind", 15), focus_label()):
+            return False
+        run.check("named for whom it's about", find(f"type=Window;name~=Report {VNAME}"), "")
+        key("enter")
+        time.sleep(0.4)
+        run.check("OK with no kind chosen: still there, the focus on it", wait_focus(lambda d: d["id"] == "reportKind", 3), focus_label())
+        for _ in range(want + 1):
+            key("down")
+        key("tab")
+        wait_focus(lambda d: d["id"] == "reportSummary", 3)
+        type_text(line, "id=reportSummary")
+        key("tab")
+        wait_focus(lambda d: d["id"] == "reportDetails", 3)
+        type_text("It began at noon.", "id=reportDetails")
+        key("tab")
+        return True
+
+    for answer, said in (("esc", None), ("enter", "Sent to Linden Lab")):
+        if not fill():
+            return
+        m = mark()
+        u("invoke id=ok")
+        run.expect("OK: the whole report in Notices, before anything is sent", [f"Report {VNAME}", "to Linden Lab", "Harassment", line, "It began at noon", "No picture"], m, 20)
+        confirm_once_said(m, 20, answer=answer)
+        if said:
+            run.expect("Enter there sends it, and says so", [said, f"//block {VNAME}"], m, 20)
+        else:
+            time.sleep(2)
+            run.check("Escape there sends nothing", not any("Sent to Linden Lab" in (e.get("text") or "") for e in said_since(m)), "")
+    back_to_chat()
+
+
+def hud_shown(run, nonce):
+    """What a worn HUD shows while she's seated goes in the log (Walk/HudLog.cs; the blind tester asked whether a vehicle could
+    follow a group drive's HUD, whose route is locked inside it): a HUD whose needle its script turns 30 degrees
+    each 2 s, with a distance in its text; standing, nothing of it logged; seated, the needle's turns and the numbers, not the
+    words. Needs no renderer."""
+    name = f"Access Compass {nonce}"
+    root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
+    x, y, z, _ = tester_where()
+    base = api("TesselBuild", "create", 20, shape="box", pos=[x + 1.5, y, z], scale=[0.3, 0.3, 0.05], name=name)["id"]
+    needle = api("TesselBuild", "create", 20, shape="box", pos=[x + 1.5, y, z + 0.2], scale=[0.1, 0.1, 0.05], name="Needle")["id"]
+    script = api("TesselInventory", "createScript", 60, name=f"Access compass {nonce}", text=HUD_COMPASS)
+    if not gated(run, "the compass's script put in", "TesselBuild", "addToContents", id=base, item_id=script["item_id"]):
+        return
+    api("TesselBuild", "link", 20, ids=[base, needle])
+    seat = api("TesselBuild", "create", 20, shape="box", pos=[x, y + 2, z - 0.5], scale=[0.6, 0.6, 0.4], name=f"Access Seat {nonce}")["id"]
+    api("TesselBuild", "take", 30, ids=[base], folder_id=root)
+    item = wait(lambda: inv_items(root).get(name), 10)
+    if not run.check("(the HUD in the inventory)", item, ""):
+        return
+    lines = lambda: [l for l in latest_app_log()[start:].splitlines() if " hud: " in l]
+    start = len(latest_app_log())
+    api("TesselAgent", "attach", 30, item_id=item, point="HUD Center")
+    try:
+        if not run.check("(and worn on HUD Center)", wait(lambda: attached(item), 10), ""):
+            return
+        time.sleep(6)
+        run.check("standing: nothing of it in the log", not lines(), " | ".join(lines()))
+        say_in_app(f"//sit Access Seat {nonce}")
+        got = wait(lambda: (lambda ls: ls if len(ls) >= 3 else None)([l for l in lines() if "turned" in l]), 25, 0.5) or lines()
+        run.check("seated: the needle's turns, about 30 degrees each", len(got) >= 3 and all(re.search(r'"Needle" turned \d+ \((\+30|-330|\+60)\)', l) for l in got[-2:]),
+                  " | ".join(l[l.find("hud: "):] for l in got[-3:]))
+        run.check("with the distance's number and not the words", got and re.search(r"numbers \[\d+ m\]", got[-1]) and "Next" not in got[-1], got[-1][-160:] if got else "none")
+        run.check("and where she is and faces", got and re.search(rf"in {REGION} \d+,\d+ facing \d+:", got[-1]), got[-1][-220:] if got else "none")
+    finally:
+        say_in_app("//stand")
+        api("TesselAgent", "detach", 30, item_id=item)
+        gated(run, "the seat deleted", "TesselBuild", "delete", ids=[seat])
+
+
 def huds(run, nonce):
     """HUD buttons as parts (M2): a HUD of two prims made and worn (a base, and a button "Play" whose script says when
     it's pressed); Objects' Show: Your HUDs lists it; its parts are the base and Play; Enter on Play presses it. And
@@ -13688,6 +13897,170 @@ def placing(run, nonce):
     finally:
         for o in api("TesselObjects", "nearby", dist=20, query=name).get("objects", []):
             api("TesselBuild", "take", 30, ids=[o["id"]], folder_id=root)
+        clear_search()
+        back_to_chat()
+
+
+# a car of the tester's own, for //face from its seat: it takes the keys and goes physical once somebody sits. Its root
+# lies on its side (rolled 90), the driver's seat turned back upright, as cars built round a cylinder are
+FACE_CAR = """default {
+ state_entry() { llSitTarget(<0,0.8,0>, llEuler2Rot(<-PI_BY_TWO,0,0>)); llSay(0, "face car ready"); }
+ changed(integer c) { if (c & CHANGED_LINK) { key k = llAvatarOnSitTarget();
+  if (k) llRequestPermissions(k, PERMISSION_TAKE_CONTROLS); else { llReleaseControls(); llSetStatus(STATUS_PHYSICS, FALSE); } } }
+ run_time_permissions(integer p) { if (p & PERMISSION_TAKE_CONTROLS) {
+  llTakeControls(CONTROL_FWD|CONTROL_BACK|CONTROL_LEFT|CONTROL_RIGHT|CONTROL_ROT_LEFT|CONTROL_ROT_RIGHT, TRUE, FALSE);
+  llSetStatus(STATUS_PHYSICS, TRUE); llSay(0, "face car has the keys"); } }
+}
+"""
+
+
+def facing_ways(run, nonce):
+    """Which way a thing faces (PlaceWords.TakeFacing, Commands.FaceSeat.cs): a tilted slab from the inventory rezzed "2 metres ahead, facing west" and by the menu's Rez
+    facing the way you face, its tilt kept; Move's "facing north" turns it where it is; a way not known said, nothing
+    rezzed. Then a car of the tester's own, physical once sat on: //face west and //face left from its seat turn it, the
+    seat with it, said; on a seat that isn't driven //face says why not and turns nothing."""
+    root = api("LLInventory", "getBasicFolderID", ft_name="root_inv")["id"]
+    name, car, stool, pair = f"Access Slab {nonce}", f"Face Car {nonce}", f"Face Stool {nonce}", f"Turned Pair {nonce}"
+    x, y, z, _ = tester_where()
+
+    def out(what):
+        return api("TesselObjects", "nearby", dist=20, query=what).get("objects") or []
+
+    def look(what):
+        """(Second Life's degrees its X points, how far that points up) or None."""
+        os = out(what)
+        rot = os and api("TesselObjects", "get", ids=[os[0]["id"]])["objects"][0].get("rot", [0, 0, 0, 1])
+        if not rot:
+            return None
+        a, b, c, d = rot
+        return math.degrees(math.atan2(2 * (a * b + d * c), 1 - 2 * (b * b + c * c))) % 360, 2 * (a * c - d * b)
+
+    def faces(what, deg, secs=5):
+        near = lambda: (g := look(what)) and abs((g[0] - deg + 180) % 360 - 180) < 3 and g
+        return wait(near, secs, 0.3), look(what)
+
+    def ask_where(letter, words, field="id=answer"):
+        key("apps")
+        time.sleep(0.6)
+        key(letter)
+        if not run.check(f"({letter.upper()}: asked where)", wait_focus(lambda d: d["id"] == "answer", 5), focus_label()):
+            return False
+        u(f"set {field} |")
+        type_text(words, field)
+        wait(lambda: value_of(field) == words, 3, 0.2)
+        key("enter", target=field)
+        return True
+
+    slab = api("TesselBuild", "create", 20, shape="box", pos=[x + 2, y, z], scale=[1, 0.3, 0.2], rot_euler=[0, 20, 0], name=name)["id"]
+    tilt = look(name)
+    api("TesselBuild", "take", 30, ids=[slab], folder_id=root)
+    try:
+        if not run.check("(a tilted slab in the inventory)", wait(lambda: inv_items(root).get(name), 10) and tilt, str(tilt)):
+            return
+        key("alt+4")
+        wait_focus(lambda d: d["id"] == "inventory", 4)
+        inv_search(name, name)
+        m = mark()
+        if ask_where("s", "2 metres ahead, facing the moon"):
+            run.expect("a way not known is said", ["Facing moon", "not a way I know"], m, 6)
+            run.check("and nothing rezzed", not out(name), "")
+        m = mark()
+        if ask_where("s", "2 metres ahead, facing west"):
+            run.expect("rezzed facing west, said", [f"Rezzed {name}", "facing west"], m, 20)
+            got, saw = faces(name, 180)
+            run.check("it faces west", got, str(saw))
+            run.check("its tilt kept", saw and abs(saw[1] - tilt[1]) < 0.03, f"{saw} from {tilt}")
+        for o in out(name):
+            gated(run, "(the slab deleted)", "TesselBuild", "delete", 30, ids=[o["id"]])
+        say_in_app("//face 135")
+        time.sleep(1.5)
+        key("alt+4")
+        wait_focus(lambda d: d["id"] == "inventory", 4)
+        m = mark()
+        key("apps")
+        if run.check("the menu has Rez facing the way you face", menu_open("Rez facing the way you face"), ""):
+            u("invoke type=MenuItem;name=Rez facing the way you face")
+            run.expect("rezzed facing the tester's way, said", [f"Rezzed {name}", "facing northwest"], m, 20)
+            got, saw = faces(name, 135)
+            run.check("it faces northwest", got, str(saw))
+        for o in out(name):
+            gated(run, "(the slab deleted)", "TesselBuild", "delete", 30, ids=[o["id"]])
+        back_to_chat()
+        for words, deg, said in ((name.lower(), 135, "facing northwest"), (f"{name} facing south", 270, "facing south")):
+            for o in out(name):
+                gated(run, "(the slab deleted)", "TesselBuild", "delete", 30, ids=[o["id"]])
+            back_to_chat()
+            m = mark()
+            say_in_app(f"//rez {words}")
+            run.expect(f"//rez {words.replace(nonce, 'N')}: said which way", [f"Rezzed {name}", said], m, 20)
+            got, saw = faces(name, deg)
+            run.check("it faces so", got, str(saw))
+        m = mark()
+        say_in_app(f"//rez no such thing {nonce}")
+        run.expect("//rez of nothing she has", ["No object called"], m, 6)
+        key("alt+7")
+        wait_focus(lambda d: d["id"] == "objects" or d["type"] == "ListItem", 4)
+        key("f5")
+        time.sleep(1.5)
+        if run.check("(it's selected in Objects)", select_in("id=objects", name), selected_text("id=objects")):
+            was = out(name)[0]["pos"]
+            m = mark()
+            if ask_where("m", "facing north"):
+                run.expect("Move, facing north: turned, said", [f"{name} turned, facing north"], m, 10)
+                got, saw = faces(name, 90)
+                run.check("it faces north where it was", got and math.dist(out(name)[0]["pos"], was) < 0.1, str(saw))
+        # ---- a part turned one way on a root turned another (Turns.cs: read in the wrong order until 2026-12-26)
+        back_to_chat()
+        x, y, z, _ = tester_where()
+        same = lambda p, q: abs(sum(i * j for i, j in zip(p, q))) > 0.9995
+        turn = lambda i: api("TesselObjects", "get", ids=[i])["objects"][0].get("rot", [0, 0, 0, 1])
+        base, part = [api("TesselBuild", "create", 20, shape="box", pos=[x + 2, y, z + up], scale=[0.5, 0.3, 0.2], rot_euler=e, name=pair)["id"]
+                      for up, e in ((1, [90, 0, 30]), (1.6, [0, 40, 70]))]
+        was = turn(part)
+        api("TesselBuild", "link", 20, ids=[base, part])
+        run.check("a part linked to a root turned another way reads as turned as it was", wait(lambda: same(turn(part), was), 5), f"{turn(part)} from {was}")
+        half = math.sqrt(0.5)
+        api("TesselBuild", "modify", id=part, rot=[half, 0, 0, half])
+        time.sleep(1)
+        api("TesselBuild", "unlink", 20, ids=[base])
+        run.check("and turned to a way in the region, faces it once unlinked", wait(lambda: same(turn(part), [half, 0, 0, half]), 5), str(turn(part)))
+        # ---- from the seat
+        made = api("TesselBuild", "create", 20, shape="box", pos=[x - 3, y, z], scale=[2, 0.4, 1.2], rot_euler=[90, 0, 0], name=car)["id"]
+        script = api("TesselInventory", "createScript", 60, name=f"{car} script", text=FACE_CAR)
+        m = mark()
+        if not gated(run, "(the car's script put in)", "TesselBuild", "addToContents", id=made, item_id=script["item_id"]):
+            return
+        run.expect("(the car is ready)", ["face car ready"], m, 20)
+        m = mark()
+        say_in_app(f"//sit {car}")
+        if run.expect("(at its wheel)", ["face car has the keys"], m, 20):
+            time.sleep(3)
+            for words, deg, said in (("west", 180, "Facing west"), ("left", 270, "Facing south")):
+                kart_still(15)
+                m = mark()
+                say_in_app(f"//face {words}")
+                run.expect(f"//face {words} from the seat: the car turned, said", [f"{car} turned", said], m, 8)
+                got, saw = faces(car, deg)
+                seat = (90 - tester_where()[3]) % 360
+                run.check("the car faces so, and the tester with it", got and abs((seat - deg + 180) % 360 - 180) < 6, f"{saw}, the seat {seat:.0f}")
+            run.check("(still seated)", api("LLAgent", "animations").get("sitting"), "")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        api("TesselBuild", "create", 20, shape="box", pos=[x + 3, y, z], scale=[0.6, 0.6, 0.5], name=stool)
+        time.sleep(1.5)
+        m = mark()
+        say_in_app(f"//sit {stool}")
+        run.expect("(on a stool)", [f"Sitting on {stool}"], m, 10)
+        m = mark()
+        say_in_app("//face north")
+        run.expect("//face on a stool of the tester's: why not, and how", ["You're sitting on", stool, "Move"], m, 6)
+    finally:
+        back_to_chat()
+        say_in_app("//stand")
+        time.sleep(1.5)
+        for what in (name, car, stool, pair):
+            for o in out(what):
+                gated(run, "(the slab deleted)", "TesselBuild", "delete", 30, ids=[o["id"]])
         clear_search()
         back_to_chat()
 
@@ -19978,6 +20351,404 @@ def road_logging(run):
             run.check("(the visitor's box taken away)", gone.startswith("derezzed 1"), gone)
 
 
+# ---- a group drive's waypoints (Walk/WaypointCard.cs, WalkMode.Leg.cs) -----------------------------------------------------
+
+# something of hers that says a card's words as she gets there, as a drive's HUD worn beside the card would
+WAYPOINT_SPEAKER = """default {{ state_entry() {{ llSetTimerEvent(0.3); }}
+  timer() {{ vector p = llList2Vector(llGetObjectDetails(llGetOwner(), [OBJECT_POS]), 0);
+    if (p.x > {east}) {{ llOwnerSay("{words}"); llSetTimerEvent(0); }} }} }}"""
+
+
+def waypoint_card(name, points, end, within=20):
+    """A card in the drive HUDs' form, in Notecards: points (region, x, y, z in the grid's metres, what follows)."""
+    notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+    text = f"// a leg made up for the test\nleg-info=1|false|*Leg 2\nfuzziness={within}\nendpoint={end}\n" + "\n".join(
+        f"[10:0{i}:00] Drive HUD: !!:!@waypoint={r};<{x:.5f}, {y:.5f}, {z:.5f}>;{rest}" for i, (r, x, y, z, rest) in enumerate(points))
+    api("TesselInventory", "createNotecard", name=name, text=text, folder_id=notes)
+
+
+def waypoint_ride(until, secs, every=0.2):
+    """Where the seat is (the grid's metres) and the leg's state, until until(samples) or secs."""
+    out, end = [], time.time() + secs
+    while time.time() < end:
+        try:
+            st = api("SojournWalk", "status")
+        except Exception:
+            time.sleep(every)
+            continue
+        if st.get("global"):
+            out.append({"t": time.time(), "at": st["global"], "leg": st.get("leg"), "road": st.get("road_drive"), "driving": st.get("driving")})
+            if until(out):
+                break
+        time.sleep(every)
+    return out
+
+
+def waypoint_texts(m):
+    return [e.get("text") or "" for e in said_since(m)]
+
+
+def waypoint_log():
+    return latest_app_log().rsplit("leg: a card of", 1)[-1]
+
+
+def slow_border(run):
+    """A region slow to hand a driven vehicle over (Walk/WalkMode.Convoy.cs > HeldAtEdge): on the edge, where she is stands still while
+    the region still says she's moving. Seen by chance one day, some 20 s of it, where the drive took it for standing against
+    something and braked and backed on the line. Staged by //slowborder 8 on a card's flight out over Atelier's east border: said
+    after 6 s, nothing backed off, and on to the last point. Needs no renderer."""
+    at = border_kart(run, visitor_x=110, row=-2, kart=CARPET, options="lift 1")
+    if not at:
+        return
+    y, name = at[0], f"Leg {uuid.uuid4().hex[:6]}"
+    p0 = api("LLAgent", "getPosition")
+    cx, cy = p0["global"][0] - p0["region"][0], p0["global"][1] - p0["region"][1]
+    h = (api("TesselAgent", "ground", points=[[222, y]])["heights"][0] or 22.0) + 30
+    pts = [(REGION, cx + 246, cy + y, h, "checkpoint"), (COURSE_REGION, cx + 380, cy + y, h, "checkpoint")]
+    try:
+        waypoint_card(name, pts, "Fern Quay")
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("(the card played)", [f"{name}: 2 points"], m, 15)
+        say_in_app("//slowborder 8")
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        for _ in range(3):
+            key("up")
+            time.sleep(0.3)
+        run.expect("held on the edge: said after a while", ["At the border, waiting for the next region to take you."], m, 60)
+        run.expect("and on to the last point", ["That's the end of the waypoints"], m, 60)
+        log = waypoint_log()
+        run.check("(the slow border staged, and seen for what it is)", "test: a slow border begins" in log and "being handed over" in log, "")
+        run.check("nothing braked, backed off or let go of there", not re.search(r"backing off|backed off|Stuck", log) and not any("Stuck" in t for t in waypoint_texts(m)),
+                  " | ".join(re.findall(r"convoy: .*(?:backing|backed).*", log)))
+    finally:
+        back_to_chat()
+        say_in_app("//slowborder 0")
+        say_in_app("//kill")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        clear_kart(CARPET)
+        delete_by_search(run, name)
+
+
+def waypoints_flown(run):
+    """A leg's card played on something that flies (Walk/WalkMode.Leg.cs; the blind tester asked whether a vehicle could
+    follow a group drive's HUD): a made-up card of six points round Atelier's east border, 30 m up. On the
+    visitor's carpet on the ground: what's next said, nothing moving till Up; Up twice: Page Up tried, up to the first
+    point's height, its words not said again as something of hers says them; the wheel taken with Left and given back with
+    Shift+E; every point got to in order, its own words said, within how near it counts; stopped at a stop and waiting;
+    something standing on the way stopped short of, and on once it's gone; stopped at the last. Needs no renderer."""
+    at = border_kart(run, visitor_x=110, row=-2, kart=CARPET, options="lift 1")
+    if not at:
+        return
+    y, name, speaker = at[0], f"Leg {uuid.uuid4().hex[:6]}", None
+    p0 = api("LLAgent", "getPosition")
+    cx, cy = p0["global"][0] - p0["region"][0], p0["global"][1] - p0["region"][1]
+    gz = api("TesselAgent", "ground", points=[[222, y]])["heights"][0] or 22.0
+    h = gz + 30
+    pts = [(REGION, cx + 250, cy + y, h, "checkpoint;sound=$ding;text=Up and over the trees"),
+           (COURSE_REGION, cx + 300, cy + y, h, "checkpoint;text=Follow the river"),
+           (COURSE_REGION, cx + 330, cy + y + 60, h, "caution;fuzziness=12;text=Mind the crane;forcesameregion"),
+           (COURSE_REGION, cx + 330, cy + y + 110, h, "action=[draw=<1.0, 2.0, 3.0>|2;stilltime=5;tell=Press Page Down once everyone is aboard]"),
+           (COURSE_REGION, cx + 262, cy + y + 110, h + 8, "checkpoint;rezarea"),
+           (REGION, cx + 235, cy + y + 80, h, "text=The last stretch")]
+    wall = "Leg Wall"
+    try:
+        waypoint_card(name, pts, "Fern Quay")
+        x0, y0, z0, _ = tester_where()
+        speaker = api("TesselBuild", "create", 20, shape="box", pos=[x0, y0 + 2.5, gz + 0.5], scale=[0.3, 0.3, 0.3], name="Leg Speaker")["id"]
+        script = api("TesselInventory", "createScript", 60, name=f"Leg speaker {name}", text=WAYPOINT_SPEAKER.format(east="231.0", words="Follow the river"))
+        gated(run, "(something of hers that says a point's words, as a HUD would)", "TesselBuild", "addToContents", id=speaker, item_id=script["item_id"])
+        v(f"tp {COURSE_REGION} 60 {y + 100} 22.5", timeout=40)
+        time.sleep(1)
+        made = v(f"rez {wall} 40 {y + 110} {h + 4} size 1 24 24 exact", timeout=30)
+        run.check("(something standing between the fourth point and the fifth)", made.startswith("rezzed"), made)
+
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("//route on a leg's card: how many points, how far, where to, what's next and its words", [f"{name}: 6 points", "to Fern Quay", f"Next, {REGION}", "metres, twelve o'clock", "Up and over the trees."], m, 15)
+        run.expect("and that it flies, how to set off, and how to take the wheel", ["Flying straight from point to point", "Up sets off", "Left or Right gives you the wheel"], m, 3)
+        was = waypoint_ride(lambda ss: False, 3)
+        run.check("nothing moves till she sets off", was and math.dist(was[0]["at"], was[-1]["at"]) < 0.5, f"{was[0]['at']} {was[-1]['at']}" if was else "")
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        for _ in range(3):
+            key("up")
+            time.sleep(0.3)
+        run.expect("Up three times: 6 metres a second", ["6 metres a second."], m, 5)
+        ride = waypoint_ride(lambda ss: (ss[-1]["leg"] or {}).get("next", 0) >= 2 and ss[-1]["at"][0] > cx + 252, 60)
+        early = waypoint_texts(m)
+        print("     (said so far: " + " | ".join(early) + ")")
+        run.check("up to the first point's height before it goes along", ride and all(s["at"][2] > h - 6 for s in ride if s["at"][0] > cx + 226), f"{[[round(c - o, 1) for c, o in zip(s['at'], (cx, cy, 0))] for s in ride][::5][:30]}")
+        run.check("the second point's words left to what of hers says them", not any("Follow the river" in t and "Next" in t for t in early) and any("Follow the river" in t for t in early)
+                  and "point 2's words left out, as something" in waypoint_log(), " | ".join(t for t in early if "river" in t))
+        run.check("and the next said", any(f"Next, {COURSE_REGION}, " in t for t in early), "")
+        m2 = mark()
+        key("e")
+        run.expect("E: how fast, the next point, how many and how far to go", ["Driving to the waypoints at", "your pace 6 metres a second", "Point 2 of 6", "to go, to Fern Quay"], m2, 5)
+        key("b")
+        run.expect("B: where the next point is", [f"Heading to {COURSE_REGION}, "], m2, 5)
+        m2 = mark()
+        key("left")
+        run.expect("Left takes the wheel, the points going on", ["The wheel's yours: no longer driving to the waypoints", "still say the points", "Shift+E drives on"], m2, 5)
+        run.check("and it isn't driven", wait(lambda: not api("SojournWalk", "status").get("driving") or None, 3, 0.2), "")
+        time.sleep(1.5)
+        m2 = mark()
+        key("shift+e")
+        run.expect("Shift+E drives on, with what's next", ["Flying straight from point to point", "Next, "], m2, 5)
+        ride += waypoint_ride(lambda ss: (ss[-1]["leg"] or {}).get("stop") and not (ss[-1]["leg"] or {}).get("driving"), 90)
+        # (what of hers says the words has said one point's, so another's are left to it, and said once it hasn't)
+        run.expect("what's next and its caution at once", ["Next, ", "o'clock. Caution."], m, 1)
+        run.check("and its words, left to what of hers says them, said when it doesn't", any(t.strip() == "Mind the crane." for t in waypoint_texts(m)), "")
+        run.expect("a stop said ahead", [", a stop."], m, 1)
+        run.expect("and as it comes to it", ["I'll stop here"], m, 1)
+        run.expect("stopped there: its words, what's next and what's there, and how to go on",
+                   [f"At the stop in {COURSE_REGION}", "Press Page Down once everyone is aboard", "Next, ", "A rez area there", "Shift+E drives on when you're ready"], m, 5)
+        here = waypoint_ride(lambda ss: False, 4)
+        run.check("within 8 m of it, standing", here and math.dist(here[-1]["at"], pts[3][1:4]) < 8 and math.dist(here[0]["at"], here[-1]["at"]) < 1, f"{math.dist(here[-1]['at'], pts[3][1:4]):.1f} m" if here else "")
+        m2 = mark()
+        key("shift+e")
+        run.expect("Shift+E sets off again", ["Next, "], m2, 5)
+        run.expect("something on the way: stopped short of, said with what", [f"Stopped: {wall} is in the way", "Up goes on anyway"], m2, 30)
+        stood = waypoint_ride(lambda ss: False, 2)
+        run.check("short of it", stood and 3 < stood[-1]["at"][0] - (cx + 296) < 14, f"{stood[-1]['at'][0] - (cx + 296):.1f} m" if stood else "")
+        v(f"derez {wall}", timeout=15)
+        ride += waypoint_ride(lambda ss: ss[-1]["leg"] is None, 90)
+        run.expect("on once it's gone, to the last point, and the next leg's card", ["That's the end of the waypoints, Fern Quay", "next leg's card is Leg 2"], m2, 5)
+        texts = waypoint_texts(m)
+        print("     (said: " + " | ".join(texts) + ")")
+        print("     (" + " | ".join(re.findall(r"(?:leg|convoy: route): .*", waypoint_log()))[:5000] + ")")
+        near = [min((math.dist(s["at"], p[1:4]) for s in ride), default=999) for p in pts]
+        print(f"     (nearest each point: {[round(d, 1) for d in near]})")
+        run.check("each point gone by within 12 m", all(d < 12 for d in near), f"{[round(d, 1) for d in near]}")
+        got = [int(n) for n in re.findall(r"leg: point (\d+) of 6 got to", waypoint_log())]
+        run.check("each counted once, in order", got == [1, 2, 3, 4, 5, 6], str(got))
+        run.check("nothing let go of on the way", not any(w in t for t in texts for w in ("isn't moving", "can't get close", "Something's over", "Stuck")), "")
+        run.expect("the last one's words too", ["The last stretch"], m, 1)
+        end = waypoint_ride(lambda ss: False, 1)
+        run.check("standing at the last point", end and math.dist(end[-1]["at"], pts[5][1:4]) < 8, f"{math.dist(end[-1]['at'], pts[5][1:4]):.1f} m" if end else "")
+    finally:
+        back_to_chat()
+        say_in_app("//kill")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        for thing in (CARPET, wall):
+            clear_kart(thing)
+        if speaker:
+            say_in_app(f"//tp {REGION}/221/{y - 2}/{gz + 1.5:.0f}")
+            time.sleep(6)
+            gated(run, "(the speaker deleted)", "TesselBuild", "delete", 30, ids=[speaker])
+        delete_by_search(run, name)
+
+
+def waypoints_on_foot(run):
+    """A leg's card where it gets out and walks (Walk/WalkMode.Leg.cs > LegWalkAsync; the blind tester): five made-up
+    points on Atelier's open ground. Played on foot: told, nothing walked till Shift+E; then from point to point, each gone
+    to itself though it counts from 5 m; Space stops, the points going on; Shift+E on again to the stop, and waiting there; on from
+    it, //route skip leaving one out partway; the last ending it. Needs no renderer."""
+    back_to_chat()
+    go_tp(run, "(on open ground)", *TP_TO)
+    time.sleep(2)
+    p0 = api("LLAgent", "getPosition")
+    cx, cy = p0["global"][0] - p0["region"][0], p0["global"][1] - p0["region"][1]
+    spots = [(71, 40), (67, 52), (56, 50), (70, 62), (66, 44)]
+    more = ["text=Past the lamp", "action=[draw=<1.0, 2.0, 3.0>|2;stilltime=5;tell=Wait here for everyone]", "text=Round the pond", "text=By the fence", "text=The last few steps"]
+    ground = api("TesselAgent", "ground", points=[list(q) for q in spots])["heights"]
+    name = f"Leg {uuid.uuid4().hex[:6]}"
+
+    def leg():
+        return api("SojournWalk", "status").get("leg") or {}
+
+    def nearest(ride, k):
+        return min((math.hypot(q["at"][0] - cx - spots[k][0], q["at"][1] - cy - spots[k][1]) for q in ride), default=99)
+    try:
+        waypoint_card(name, [(REGION, cx + x, cy + y, (g or 22) + 1, w) for (x, y), g, w in zip(spots, ground, more)], "Fern Quay", within=5)
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("played on foot: told, and how to be walked", [f"{name}: 5 points", "You're on foot", "walks you from one to the next", "Past the lamp"], m, 15)
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        still = waypoint_ride(lambda ss: False, 2)
+        run.check("nothing walked by itself", still and not still[-1]["leg"]["walking"] and math.dist(still[0]["at"][:2], still[-1]["at"][:2]) < 0.5, str(still[-1]["leg"]) if still else "")
+        m = mark()
+        key("shift+e")
+        first = waypoint_ride(lambda ss: (ss[-1]["leg"] or {}).get("next") == 2 and nearest(ss, 0) < 2 and math.hypot(ss[-1]["at"][0] - cx - 67, ss[-1]["at"][1] - cy - 52) < 9, 40)
+        run.expect("Shift+E walks to the next point", ["to the next point"], m, 3)
+        run.check("to the point itself, then on toward the one after", nearest(first, 0) < 2 and first[-1]["leg"]["next"] == 2, f"{nearest(first, 0):.1f} m, {first[-1]['leg']}")
+        m = mark()
+        key("space")
+        run.expect("Space stops", ["Stopped."], m, 5)
+        run.expect("the points going on, said once", ["I'll still say the points", "Shift+E walks on"], m, 5)
+        time.sleep(1.5)
+        stood = waypoint_ride(lambda ss: False, 2)
+        run.check("(standing)", stood and math.dist(stood[0]["at"][:2], stood[-1]["at"][:2]) < 0.5 and not stood[-1]["leg"]["walking"], "")
+        m = mark()
+        key("shift+e")
+        run.expect("at the stop: said", ["Wait here for everyone", "A stop"], m, 30)
+        run.expect("then what goes on", ["Shift+E walks on"], m, 6)
+        heard = waypoint_texts(m)
+        run.check("(in that order)", next((i for i, t in enumerate(heard) if "A stop" in t), 99) < next((i for i, t in enumerate(heard) if "walks on" in t), -1), " | ".join(heard))
+        stood = waypoint_ride(lambda ss: False, 3)
+        run.check("standing at the stop", stood and nearest(stood, 1) < 2.6 and math.dist(stood[0]["at"][:2], stood[-1]["at"][:2]) < 0.5 and not stood[-1]["leg"]["walking"], f"{nearest(stood, 1):.1f} m from it")
+        m = mark()
+        key("shift+e")
+        waypoint_ride(lambda ss: ss[-1]["leg"]["walking"], 5)
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
+        say_in_app("//route skip")
+        ride = waypoint_ride(lambda ss: ss[-1]["leg"] is None, 60)
+        run.expect("//route skip while walked: the point left out", ["Left out"], m, 2)
+        time.sleep(4)
+        end = waypoint_ride(lambda ss: False, 1)
+        run.check("walked on to the one after it, not to it", nearest(ride, 3) < 2.6 and nearest(ride, 2) > 3, f"{nearest(ride, 3):.1f} m from the fourth, {nearest(ride, 2):.1f} from the third")
+        run.expect("the last point ends the waypoints", ["the end of the waypoints"], m, 5)
+        run.check("and she's walked up to it", nearest(end, 4) < 2.6, f"{nearest(end, 4):.1f} m")
+    finally:
+        back_to_chat()
+        say_in_app("//stop")
+        if leg():
+            say_in_app("//route stop")
+        delete_by_search(run, name)
+
+
+def waypoints_water(run):
+    """A leg's card on open water: on the visitor's carpet a metre over Atelier's sea (so what floats), a cruise's plain card
+    copied to the clipboard: straight from point to point, its words said; the last point up the shore: stopped short of
+    the land, said, and the wheel left with her. Then on land with no road: not driven, said why. Needs no renderer."""
+    back_to_chat()
+    m = mark()
+    say_in_app(f"//tp {REGION}/128/128/30")
+    if not run.expect("(to Atelier for the sea)", ["Arrived"], m, 40):
+        return
+    time.sleep(2)
+    xs = list(range(4, 253, 8))
+    rows = {}
+    for yy in range(20, 245, 8):   # (a solid block of Atelier's own stands in the sea at 168,11)
+        rows[yy] = api("TesselAgent", "ground", points=[[x, yy] for x in xs])["heights"]
+    # the longest run of deep water (under 17 m) along a row, with land at one end of it that goes on being land
+    best = None
+    for yy, hs in rows.items():
+        i = 0
+        while i < len(xs):
+            j = i
+            while j < len(xs) and hs[j] is not None and hs[j] < 17:
+                j += 1
+            on = hs[j + 3:j + 7] if j < len(xs) else hs[max(0, i - 7):max(0, i - 3)]
+            if j - i >= 7 and (best is None or j - i > best[2] - best[1]) and len(on) == 4 and all(g and g > 20.5 for g in on):
+                best = (yy, i, j)
+            i = max(j, i + 1)
+    if not run.check("(a stretch of open water with a shore)", best, str({y: [round(h) if h else 0 for h in hs] for y, hs in rows.items()})[:3000]):
+        return
+    y, i, j = best
+    east = j < len(xs)   # (the shore at its east end, or its west)
+    step = 1 if east else -1
+    wet = [xs[k] for k in range(i, j)][::step]
+    a, b = wet[0] + 4 * step, wet[-1]
+    shore = next((x for x in range(b, (256 if east else 0), step) if (api("TesselAgent", "ground", points=[[x, y]])["heights"][0] or 0) > 19.7), None)
+    print(f"     (the sea along y {y}: from {a} to {b}, land from {shore}; {[round(h) for h in rows[y]]})")
+    try:
+        v(f"tp {REGION} {a} {y + 6} 23", timeout=40)
+        time.sleep(1.5)
+        made = v(f"kart {CARPET} {a} {y} 20.8 facing {0 if east else 180} lift 1", timeout=60)
+        run.check("(something that floats)", made.startswith("kart"), made)
+        go_tp(run, "(beside it)", a, y + 3, 23)
+        m = mark()
+        say_in_app(f"//sit {CARPET}")
+        if not run.expect("(sitting on it)", ["kart controls taken"], m, 25):
+            return
+        time.sleep(3)
+        mid = (a + b) // 2
+        card = "\n".join(["Our cruise", f"[12:43] WP Recorder: {REGION}/{a + 12 * step}/{y}/21", f"{REGION}/{mid}/{y}/21,Warning cannon!, 10m", f"{REGION}/{(shore or b) + 12 * step}/{y}/21, The slipway, 5m"])
+        notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+        name = f"Cruise {uuid.uuid4().hex[:6]}"
+        api("TesselInventory", "createNotecard", name=name, text=card, folder_id=notes)
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("a cruise's plain card: played, straight over the water", [f"{name}: 3 points", "Going straight from point to point"], m, 15)
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        for _ in range(3):
+            key("up")
+            time.sleep(0.3)
+        ride = waypoint_ride(lambda ss: any("in the way" in t for t in waypoint_texts(m)) or ss[-1]["leg"] is None, 90)
+        run.expect("a point's words", [f"Next, {REGION}, ", "Warning cannon!"], m, 1)
+        run.expect("the shore: stopped short of it, said", ["Stopped: land is in the way"], m, 5)
+        stood = waypoint_ride(lambda ss: False, 2)
+        rx = stood[-1]["at"][0] % 256 if stood else 0
+        run.check("on the water still", stood and shore and 1 < (shore - rx) * step < 20, f"{(shore - rx) * step:.1f} m short of land" if stood and shore else "")
+        run.check("along the row, within 6 m", ride and all(abs(s["at"][1] % 256 - y) < 6 for s in ride), f"{max((abs(s['at'][1] % 256 - y) for s in ride), default=0):.1f} m at most")
+        m2 = mark()
+        key("space")
+        run.expect("Space ends the driving, the points going on", ["no longer driving to the waypoints", "Shift+E drives on"], m2, 5)
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
+        m2 = mark()
+        say_in_app("//route skip")
+        run.expect("//route skip at the last point: none to go on to", ["is the last point"], m2, 5)
+        m2 = mark()
+        say_in_app("//route stop")
+        run.expect("//route stop ends it", ["No more waypoints", "ended at point 3 of 3"], m2, 5)
+        print("     (said: " + " | ".join(waypoint_texts(m)) + ")")
+        print("     (" + " | ".join(re.findall(r"(?:leg|convoy: route): .*", waypoint_log()))[:3000] + ")")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        clear_kart(CARPET)
+        # on land with no road: told, not driven
+        if border_kart(run, visitor_x=110, row=-3, kart="Leg Kart"):
+            m = mark()
+            say_in_app(f"//route {name}")
+            run.expect("on land with no road: not driven, said why, the points told", ["I can't see a road or open water here", "I'll say the points as you get to them", "Next, "], m, 10)
+            run.check("(not driving)", not api("SojournWalk", "status").get("driving"), "")
+        delete_by_search(run, name)
+    finally:
+        back_to_chat()
+        say_in_app("//kill")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        for thing in (CARPET, "Leg Kart"):
+            clear_kart(thing)
+
+
+def waypoints_road(run):
+    """A leg's card along the test road (`test_road`): the road steered along, the T taken toward the point past it with
+    nothing pressed, said; each point told; stopped at the last, on the T's east arm. Needs no renderer."""
+    test_road(run, lambda start: waypoints_road_drive(run))
+
+
+def waypoints_road_drive(run):
+    p = api("LLAgent", "getPosition")
+    ex, ey = p["global"][0] - p["region"][0] + 256, p["global"][1] - p["region"][1]   # (Atelier East's corner; she's in Atelier)
+    name = f"Road leg {uuid.uuid4().hex[:6]}"
+    z = ROAD_TOP + 1
+    pts = [(COURSE_REGION, ex + 2, ey + 64, z, "checkpoint;text=Over the border"), (COURSE_REGION, ex + 20, ey + 47, z, "text=Left at the crossroads"),
+           (COURSE_REGION, ex + 38, ey + 40, z, "checkpoint")]
+    waypoint_card(name, pts, "The arm's end", within=10)
+    try:
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("on a road: steered along it, the points picking the way", ["Next, ", "Steering along the road", "the way to each point", "Up sets off"], m, 15)
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        for _ in range(3):
+            key("up")
+            time.sleep(0.3)
+        ride = waypoint_ride(lambda ss: ss[-1]["leg"] is None or ss[-1]["driving"] is None, 90)
+        texts = waypoint_texts(m)
+        print("     (said: " + " | ".join(texts) + ")")
+        print("     (" + " | ".join(re.findall(r"(?:leg|convoy: road): .*", waypoint_log()))[:4000] + ")")
+        run.expect("the junction: which way it takes, and toward what", ["Junction in", "left and right", f"Turning left, toward {COURSE_REGION}"], m, 1)
+        run.expect("a point's words on the way to it", ["Next, ", "Left at the crossroads"], m, 1)
+        run.expect("stopped at the last", ["That's the end of the waypoints, The arm's end"], m, 5)
+        off = [abs(road_lateral(s["at"][0] - ex, s["at"][1] - ey)[0]) for s in ride]
+        run.check("on the road all the way", off and max(off) < 4.5, f"{max(off, default=0):.1f} m from its middle at most")
+        run.check("within 6 m of the last point", ride and math.dist(ride[-1]["at"][:2], pts[2][1:3]) < 6, f"{math.dist(ride[-1]['at'][:2], pts[2][1:3]):.1f} m" if ride else "")
+    finally:
+        back_to_chat()
+        say_in_app("//kill")
+        delete_by_search(run, name)
+
+
 # ---- the test road (Walk/RoadModel.cs; driving along roads, docs/access-roads.md) ----------------------------------------
 
 # In Atelier East's frame (Atelier's is 256 m west); the road's middle from Atelier's end east over the border, a bend
@@ -20290,6 +21061,59 @@ def road_steering(run):
     test_road(run, lambda start: road_steering_drive(run, start))
 
 
+LAYBY = ("Route Nine Lay-by", 237, 72, 14, 8)   # beside the road's west end, on its north side: name, middle, size
+
+
+def road_layby(run):
+    """Steering along the road from a place beside it (Walk/RoadModel.Alongside.cs; the blind tester's first try, in a rez
+    zone on Route 1, ended as it began with the road 8 m to her left): a lay-by of paving 14 by 8 m along the
+    test road's north side, the kart in it facing east. The model has the road known on past the lay-by, and says she's
+    beside it; //road says which way it goes, which side it's on and how to go the other; Up twice, and the kart comes onto
+    the road and along it, right of its middle, over the border, never more than 3 m off the paving."""
+    def drive(start):
+        name, x, y, w, d = LAYBY
+        v(f"tp {REGION} 242 80 23", timeout=40)
+        time.sleep(1.5)
+        got = v(f"rez {name} {x} {y} {ROAD_TOP - 1.0} size {w} {d} 2 texture {ROAD_TEXTURE} exact", timeout=30)
+        try:
+            if not run.check("(the lay-by)", got.startswith("rezzed"), got) or not road_kart(run, 235, 73):
+                return
+            snap = wait(lambda: (lambda n: n if n and n.get("known", 0) >= 30 else None)(road_now()), 12, 0.5)
+            run.check("standing in the lay-by, the road beside it is known on", snap, str({k: (road_now() or {}).get(k) for k in ("position", "known", "ends")}))
+            m = mark()
+            say_in_app("//road")
+            run.expect("//road: which way, which side, and the other way", ["Steering along the road, going east.", "it's to your right", "//face back"], m, 6)
+            key("f3")
+            wait_focus(lambda e: e["id"] == "walkPad", 5)
+            p = api("LLAgent", "getPosition")
+            west, south = p["global"][0] - p["region"][0], p["global"][1] - p["region"][1]
+            for _ in range(2):
+                key("up")
+                time.sleep(0.3)
+            went, t0 = [], time.time()
+            while time.time() - t0 < 40:
+                g = api("LLAgent", "getPosition")["global"]
+                went.append((g[0] - west, g[1] - south))
+                if went[-1][0] > 257 or api("SojournWalk", "status").get("driving") is None:
+                    break
+                time.sleep(0.2)
+            run.check("it drives on over the border, still steering", went[-1][0] > 257, f"last at {went[-1][0]:.1f},{went[-1][1]:.1f}")
+            on = [q for q in went if q[0] > 251]
+            run.check("on the road by then, right of its middle", on and all(60 < q[1] < 64.5 for q in on), " ".join(f"{a:.0f},{b:.1f}" for a, b in on)[:300])
+            off = max(max(0, q[1] - (76 if q[0] < 244 else 68), 60 - q[1]) for q in went)
+            run.check("never 3 m off the paving on the way", off < 3, f"{off:.1f} m; " + " ".join(f"{a:.0f},{b:.0f}" for a, b in went[::4])[:300])
+            key("space")
+            kart_still(15)
+        finally:
+            back_to_chat()
+            say_in_app("//stand")
+            time.sleep(1.5)
+            v(f"tp {REGION} 242 80 23", timeout=40)
+            time.sleep(1.5)
+            v(f"derez {name}", timeout=15)
+    test_road(run, drive)
+
+
 STEER_LINE = ROAD_MIDDLE + [(46, 40)]   # the road's middle as steered: the T taken left, east along its east arm
 ROAD_BOX = "Road Test Box"            # something low left in the road (Walk/WalkMode.RoadDrive.cs > RoadLowRays)
 
@@ -20511,7 +21335,7 @@ def road_steering_drive(run, start):
             pass
 
 
-def road_kart(run):
+def road_kart(run, x=232, y=64):
     """A fresh kart on the test road's west end, the tester seated in it and its model made (as `test_road` does): she's
     stood up and taken to Atelier first, as a kart rezzed while she's in Atelier East never reaches her session by name."""
     back_to_chat()
@@ -20524,12 +21348,12 @@ def road_kart(run):
         return False
     v(f"tp {REGION} 242 71 23", timeout=40)
     time.sleep(1.5)
-    got = v(f"kart {MODEL_KART} 232 64 {ROAD_TOP + 0.4} facing 0", timeout=60)
+    got = v(f"kart {MODEL_KART} {x} {y} {ROAD_TOP + 0.4} facing 0", timeout=60)
     v(f"tp {COURSE_REGION} 14 84 22.5", timeout=40)
-    if not run.check("(a fresh kart on the road's west end)", got.startswith("kart"), got):
+    if not run.check(f"(a fresh kart at {x},{y})", got.startswith("kart"), got):
         return False
     time.sleep(1)
-    go_tp(run, "(the tester beside it)", 229, 61, ROAD_TOP + 1.5)
+    go_tp(run, "(the tester beside it)", x - 3, y - 3 if y == 64 else y - 2, ROAD_TOP + 1.5)
     m = mark()
     say_in_app(f"//sit {MODEL_KART}")
     run.expect("(sitting in it)", [f"Sitting on {MODEL_KART}"], m, 10)

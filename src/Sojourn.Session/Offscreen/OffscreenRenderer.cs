@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using LibreMetaverse;
@@ -794,7 +795,7 @@ public sealed partial class OffscreenRenderer : IDisposable
             var vel = c.Self.Velocity;
             at = r.Motion.Position(c.Self.AgentID, sim.Handle, raw, V(vel));
             var body = c.Self.Movement.BodyRotation;
-            if (body == LibreMetaverse.Quaternion.Identity) body = c.Self.SimRotation;
+            if (body == LibreMetaverse.Quaternion.Identity) body = c.Self.Turned(c);
             rot = new Quaternion(body.X, body.Y, body.Z, body.W);
         }
         var f = Vector3.Transform(Vector3.UnitX, rot);

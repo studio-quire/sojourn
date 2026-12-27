@@ -69,16 +69,18 @@ public sealed partial class Commands
                 case "help": Help(string.Join(" ", rest)); return true;
                 case "links": Links?.Invoke(); return true;
                 case "media": if (Media != null) await Media(string.Join(" ", rest)); return true;
+                case "deleteims" or "deleteim": DeleteIms?.Invoke(); return true;
                 case "chatlog" or "chatlogs": ChatLog?.Invoke(string.Join(" ", rest)); return true;
                 case "join": JoinGroup?.Invoke(); return true;
                 case "block": if (Block != null) await Block(string.Join(" ", rest)); return true;
-                case "rebake" or "stopanimations" or "animations" or "hover" or "displayname" or "maturity" or "emptytrash" or "emptylostandfound" or "saveoutfit" or "run" or "walkround" or "audience":
+                case "rebake" or "stopanimations" or "animations" or "hover" or "displayname" or "maturity" or "rez" or "emptytrash" or "emptylostandfound" or "saveoutfit" or "run" or "walkround" or "audience":
                     if (Self != null) await Self(verb, string.Join(" ", rest));
                     return true;
                 case "profile": if (Profile != null) await Profile(string.Join(" ", rest)); return true;
                 case "notes": if (Notes != null) await Notes(string.Join(" ", rest)); return true;
                 case "friend": if (Friend != null) await Friend(string.Join(" ", rest)); return true;
                 case "unblock": if (Unblock != null) await Unblock(string.Join(" ", rest)); return true;
+                case "report": if (Report != null) await Report(string.Join(" ", rest)); return true;
                 case "blocks": if (Unblock != null) await Unblock(""); return true;
                 case "holdwindow" when Environment.GetEnvironmentVariable("SOJOURN_TEST_HOLD_WINDOW") == "1":
                     // (the scripted test's: the window's thread held, for WindowWatch; with "turning", once a drive holds a
@@ -113,6 +115,10 @@ public sealed partial class Commands
                 case "doubtconvoy" when Environment.GetEnvironmentVariable("SOJOURN_TEST_CONVOY_BLIND") == "1":
                     // (the scripted test's: the next crossing's seat counted as not sent for a while)
                     WalkMode?.DoubtConvoy(double.Parse(rest[0], System.Globalization.CultureInfo.InvariantCulture));
+                    return true;
+                case "slowborder" when Environment.GetEnvironmentVariable("SOJOURN_TEST_CONVOY_BLIND") == "1":
+                    // (the scripted test's: the next region slow to take the vehicle, WalkMode.Convoy.cs > HeldAtEdge)
+                    WalkMode?.SlowBorderFor(double.Parse(rest[0], System.Globalization.CultureInfo.InvariantCulture));
                     return true;
                 case "roadtest" when Environment.GetEnvironmentVariable("SOJOURN_TEST_CONVOY_BLIND") == "1" && rest.Count == 2 && rest[0] == "lane":
                     // (the scripted test's: steering along the road, its lane moved that far right, to run off the road)
@@ -268,14 +274,14 @@ public sealed partial class Commands
         ("find", "//find person NAME | //find object NAME | //find NAME", "where everyone and everything with that name is, the nearest first"),
         ("describe", "//describe | //describe me | //describe NAME | //describe person NAME | //describe object NAME | //describe more",
             "the assistant describes where you are, you and what you're wearing, someone or something; more: the last one in detail"),
-        ("face", "//face DEGREES | //face DIRECTION | //face person NAME | //face object NAME", "turn: degrees with 0 east, counter-clockwise, as in Second Life"),
+        ("face", "//face DEGREES | //face DIRECTION | //face person NAME | //face object NAME", "turn: degrees with 0 east, counter-clockwise, as in Second Life; at the wheel of a vehicle of yours that's standing still, it turns the vehicle"),
         ("sit", "//sit NAME | //sit ground", "sit on the nearest thing with that name, or on the ground"),
         ("stand", "//stand (or //unsit)", "stand up"),
         ("follow", "//follow NAME | //follow NAME METRES | //follow stop | //follow", "follow someone (ask first), stop, or say who; at the wheel of something steered by the arrows, drive after them, METRES behind if given (10 if not)"),
         ("tp", "//tp list | //tp N | //tp NAME | //tp Region/X/Y/Z | //tp SLURL", "teleport by landmark (Radegast Landmarks folder, else Landmarks), or to a place"),
         ("status", "//status [doing|region|parcel|location|health|money|time|music]", "what you're doing, where you are, your health where damage is on, your L$, the time in Second Life, the music playing"),
         ("route", "//route NOTECARD | //route (the lines on the clipboard) | //route back NOTECARD | //route back | //route stop | //route resume | //route skip",
-            "play a route: a notecard's (or the clipboard's) // lines one at a time, each walk finished before the next, other lines read as notes; back plays it backwards, from its end to its start, the way back; where a step doesn't get there the route pauses, resume tries that step again and skip goes on without it (skip while it plays leaves out the step it's on; while a drive waits at one of its stops, only the wait)"),
+            "play a route, or a group drive's card of waypoints (each point said as you get to it, and driven or walked to where the app can: E in walk mode says how it's going): a notecard's (or the clipboard's) // lines one at a time, each walk finished before the next, other lines read as notes; back plays it backwards, from its end to its start, the way back; where a step doesn't get there the route pauses, resume tries that step again and skip goes on without it (skip while it plays leaves out the step it's on; while a drive waits at one of its stops, only the wait)"),
         ("record", "//record | //record note WORDS | //record wait SECONDS | //record undo | //record pause | //record resume | //record drive | //record ride | //record save [NAME] | //record discard",
             "record a route by walking it (R in walk mode): start, or while recording how it's going; a note here; a wait here, where the played route stands still that long; take back the last point, note or wait; pause recording, and go on (going on where you paused, the route waits there as long as you were paused); record the ride you're on (or the last) as a drive for you to drive yourself on your own vehicle, or as a ride the route sits on and waits for (a ride someone else drives is a drive unless you say); save it as a notecard in Routes; or throw it away"),
         ("road", "//road | //road off",
@@ -323,6 +329,7 @@ public sealed partial class Commands
             "point at the nearest thing within 30 metres with that name (else a part within 10) for a minute, as Control+P in Objects: people nearby see your arm and a beam on it; off stops; with nothing, what you're pointing at"),
         ("pointing", "//pointing NAME | //pointing off | //pointing",
             "hear what someone nearby points at in their own viewer (a right click on something does), Control+Shift+P going to it; off stops; with nothing, whose you hear and what they last pointed at"),
+        ("report", "//report NAME | //report", "report abuse to Linden Lab, as the official viewer does: someone or something by name, or neither; you see the whole report in Notices before anything is sent"),
         ("block", "//block NAME", "block anyone by name, or something nearby: what they say, send or ask stops reaching you"),
         ("rebake", "//rebake", "send your look to the grid again: when you're told you look grey or blurred"),
         ("stopanimations", "//stopanimations", "stop every animation on you, stand up if seated, and take back what scripts were allowed to animate you: when you're told you're stuck in a pose"),
@@ -331,6 +338,7 @@ public sealed partial class Commands
         ("hover", "//hover | //hover N", "your hover height, or change it, from -2 to 2 metres, so your feet meet the floor"),
         ("displayname", "//displayname | //displayname NAME", "your display name and when it can change; or change it, after you confirm"),
         ("maturity", "//maturity | //maturity general, moderate or adult", "the highest rating of region you go into, and how high your account may go; or change it"),
+        ("rez", "//rez NAME | //rez NAME facing west (or left, right, back, any way)", "put out an object from your inventory by its name, 2 metres ahead, facing the way you face, or the way you say"),
         ("emptytrash", "//emptytrash", "delete everything in the Trash for good, after you confirm"),
         ("emptylostandfound", "//emptylostandfound", "delete everything in Lost and Found for good (what's returned from the world lands there), after you confirm"),
         ("run", "//run | //run on | //run off", "always run, or walk again: walking, //go and following all run while it's on"),
@@ -343,6 +351,7 @@ public sealed partial class Commands
         ("blocks", "//blocks", "your block list, as Control+Shift+Y: Enter or Delete unblocks one"),
         ("links", "//links", "the links seen in chat, IMs and notices, as Control+Shift+K: Enter opens one"),
         ("media", "//media | //media play | //media play NAME | //media stop | //media open | //media open NAME | //media list", "what the screens nearby show, web pages and video (a cinema's, a club's); play the nearest, or one by name, here, its sound from the screen, or stop it; open one in your browser; or list them (Alt+Shift+8)"),
+        ("deleteims", "//deleteims", "delete every IM and group chat kept on this PC for good, after you confirm; nearby chat and the assistant's answers stay"),
         ("chatlog", "//chatlog | //chatlog NAME", "what's been said, kept on this PC: the logs, or the one with that name"),
         ("join", "//join", "join the group whose link you last opened, as its details said"),
         ("logout", "//logout", "log out and go back to the login window, after you say so"),
@@ -810,6 +819,16 @@ public sealed partial class Commands
                 Interlocked.CompareExchange(ref _walk, null, walk);
             }
         });
+    }
+
+    /// <summary>WalkAsync for something that goes on after it (a drive's points on foot): null when it was ended, by her keys or
+    /// anything that takes a walk's place, rather than walked to its end.</summary>
+    public async Task<bool?> WalkForAsync(Vector3 target, string what)
+    {
+        var task = WalkAsync(target, what);
+        var mine = _walk;
+        bool got = await task;
+        return mine is { IsCancellationRequested: true } ? null : got;
     }
 
     /// <summary>Seated (a chair, a pose ball, a dance): stood up first, as walking needs ("Standing up to walk.").</summary>
@@ -1794,7 +1813,9 @@ public sealed partial class Commands
         var at = show?.Spot ?? (person != null ? await BesideAsync(person.Pos, me.Pos, person.Id) : new Vector3(target.X, target.Y, Math.Max(target.Z, me.Pos.Z)));
         int gen = Interlocked.Increment(ref _landingGen);   // (a look after an offer is over: she's teleporting elsewhere)
         if (await TeleportThereAsync(at, target, what) is { } wrong) return (false, wrong);
-        if (person == null || _ops.Me() is null) return (true, $"Teleported to {what}.");
+        // (in a route it can come out of nowhere: one of hers, recorded where she'd got stuck following and teleported to
+        // him, had her asking who had moved her)
+        if (person == null || _ops.Me() is null) return (true, _route != null ? $"Teleported to {what}: the route has a teleport here." : $"Teleported to {what}.");
         // (where they are now, seen from here)
         var them = await FaceAsync(person.Id) ?? person.Pos;
         if (show?.Spot != null)
@@ -2230,6 +2251,7 @@ public sealed partial class Commands
 
     async Task TurnAsync(double compass, string to)
     {
+        if (await FaceSeatAsync(compass, to)) return;
         var r = await _ops.DoAsync("TesselAgent", "move", new JsonObject { ["face"] = Bearings.Norm(compass), ["secs"] = 0.3, ["wait"] = true });
         if (PersonOps.Error(r) is { } e) { _say($"Can't turn: {e}"); return; }
         _say(to.Length > 0 ? $"Facing{to}, to the {Bearings.Point(compass)}." : $"Facing {Bearings.Point(compass)}, {Bearings.ToSl(compass)} degrees.");
@@ -2864,9 +2886,11 @@ public sealed partial class Commands
     public Func<string, Task>? Touch { get; set; }
     public Func<string, Task>? Details { get; set; }
     public Func<string, Task>? Block { get; set; }
+    public Func<string, Task>? Report { get; set; }
     public Func<string, Task>? Profile { get; set; }
     public Func<string, Task>? Notes { get; set; }
     public Action<string>? ChatLog { get; set; }
+    public Action? DeleteIms { get; set; }
     /// <summary>//join: the group whose link she last opened (MainForm.JoinLastGroup).</summary>
     public Action? JoinGroup { get; set; }
     public Action? LogOut { get; set; }
@@ -2962,6 +2986,15 @@ public sealed partial class Commands
         arg = RouteWordNamed(arg) ?? arg;
         // (pause too: a route's own words call where it stops "paused", and the blind tester typed //route pause three
         // times at 17 m/s, each "No notecard called pause.", before //route stop)
+        // a drive's waypoints under way (Walk/WalkMode.Leg.cs), and no route: the same words for them
+        if (_route == null && WalkMode is { LegName: not null } leg)
+            switch (arg.ToLowerInvariant())
+            {
+                case "": leg.LegLine(); return;
+                case "stop" or "pause": leg.LegStop(); return;
+                case "skip" or "next": leg.LegSkip(); return;
+                case "resume" or "again": leg.LegKey(give: false); return;
+            }
         if (arg.Equals("stop", StringComparison.OrdinalIgnoreCase) || arg.Equals("pause", StringComparison.OrdinalIgnoreCase))
         {
             if (_route == null)
@@ -3010,14 +3043,19 @@ public sealed partial class Commands
         {
             var clip = Clipboard?.Invoke() ?? "";
             var lines = RouteLines(clip);
-            if (!lines.Any(IsCommand)) { _say("//route NOTECARD plays a notecard's route; with no name, the // lines on the clipboard (there are none)."); return; }
+            if (Walk.WaypointCard.Parse(clip) is { Hud: true } || !lines.Any(IsCommand))
+            {
+                if (!await PlayWaypointsAsync("The clipboard's card", clip))
+                    _say("//route NOTECARD plays a notecard's route, or a drive's card of waypoints; with no name, the // lines or the card on the clipboard (there are none).");
+                return;
+            }
             await PlayAsync("the clipboard's route", lines, 0);
             return;
         }
         if ((named ?? await FindNotecardAsync(arg)) is not { } card) { _say($"No notecard called {arg}.{playing}"); return; }
         var r = await _ops.ReadAsync("TesselInventory", "readNotecard", new JsonObject { ["item_id"] = card.Id.ToString() });
         if (PersonOps.Error(r) is { } e) { _say($"Couldn't read {card.Name}: {e}"); return; }
-        await PlayRouteAsync(card.Name, r.Str("text") ?? "");
+        await PlayRouteAsync(card.Name, r.Str("text") ?? "", card: card.Id);
     }
 
     /// <summary>`//route resume h2ff` (or stop, pause, skip), with the name of the route playing or paused after its word, as
@@ -3028,7 +3066,7 @@ public sealed partial class Commands
         if (at < 0 || arg[..at].ToLowerInvariant() is not ("stop" or "pause" or "resume" or "again" or "skip" or "next")) return null;
         var name = arg[at..].Trim();
         bool Is(string? going) => going != null && going.Contains(name, StringComparison.OrdinalIgnoreCase);
-        return Is(_playing) || Is(_routeAt?.Name) ? arg[..at] : null;
+        return Is(_playing) || Is(_routeAt?.Name) || Is(WalkMode?.LegName) ? arg[..at] : null;
     }
 
     /// <summary>`//route`'s words for a route backwards: what's left once a first word back, backwards or reverse (or a
@@ -3066,7 +3104,7 @@ public sealed partial class Commands
     public async Task PlayRouteBackAsync(string name, string text, string? after = null)
     {
         var lines = RouteLines(text);
-        if (!lines.Any(IsCommand)) { _say($"{name} has no // lines to play."); return; }
+        if (!lines.Any(IsCommand)) { _say(Walk.WaypointCard.Parse(text) != null ? $"{name} is a drive's waypoints, and they only play forward." : $"{name} has no // lines to play."); return; }
         var back = await Walk.RouteReverse.ReverseAsync(lines, RegionNameAsync);
         if (back.Lines is not { } turned)
         {
@@ -3115,14 +3153,86 @@ public sealed partial class Commands
     /// <summary>A notecard's (or any text's) route played: its `//` lines run one at a time, each walk or teleport
     /// finished before the next; other lines are read as notes. Stops where a step didn't get there, said, and
     /// `//route resume` goes on from that step, `//route skip` from the one after (SkipAsync). A part of a route in parts
-    /// goes on with the next when it's done (<paramref name="after"/>: the part it goes on from, said as it starts).</summary>
-    public async Task PlayRouteAsync(string name, string text, string? after = null)
+    /// goes on with the next when it's done (<paramref name="after"/>: the part it goes on from, said as it starts).
+    /// A group drive's card of waypoints is played as one (PlayWaypointsAsync); <paramref name="card"/>, the notecard's
+    /// item, for its drive's *defaults beside it.</summary>
+    public async Task PlayRouteAsync(string name, string text, string? after = null, UUID card = default)
     {
         var lines = RouteLines(text);
-        if (!lines.Any(IsCommand)) { _say($"{name} has no // lines to play."); return; }
+        // (a drive HUD's card can have comments, which begin as a command does)
+        bool hud = Walk.WaypointCard.Parse(text) is { Hud: true };
+        if (hud || !lines.Any(IsCommand))
+        {
+            if (await PlayWaypointsAsync(name, text, await DefaultsBesideAsync(card))) return;
+            _say($"{name} has no // lines to play, nor a drive's waypoints.");
+            return;
+        }
         int steps = lines.Count(IsCommand);
         await PlayAsync(name, lines, 0, opening: after == null ? null
             : $"Finished {after}; going on with {name}: {steps} {(steps == 1 ? "step" : "steps")}. //route stop stops.");
+    }
+
+    /// <summary>A notecard (or the clipboard) that's a group drive's waypoints (Walk/WaypointCard.cs), told and driven to by
+    /// walk mode (Walk/WalkMode.Leg.cs); a point given in its region's own metres is placed by the map first. False when it isn't
+    /// such a card.</summary>
+    async Task<bool> PlayWaypointsAsync(string name, string text, string? defaults = null)
+    {
+        string? wearer = _ops.Client is { } me ? _s.Names.DisplayName(me.Self.AgentID) ?? me.Self.Name : null;
+        if (WalkMode is not { } walk || Walk.WaypointCard.Parse(text, defaults, wearer) is not { } card) return false;
+        var corners = new Dictionary<string, (uint X, uint Y)?>(StringComparer.OrdinalIgnoreCase);
+        var regions = card.Points.Where(p => !p.Global).Select(p => p.Region).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (regions.Count > 0)
+        {
+            if (_ops.Client is not { } c) return false;
+            var asked = regions.Select(r => CornerAsync(c, r)).ToList();
+            var all = Task.WhenAll(asked);
+            if (await Task.WhenAny(all, Task.Delay(2000)) != all) _say("Looking the regions up on the map.");
+            var got = await all;
+            for (int i = 0; i < regions.Count; i++) corners[regions[i]] = got[i];
+        }
+        var points = new List<Walk.Waypoint>();
+        foreach (var p in card.Points)
+            if (p.Global) points.Add(p);
+            else if (corners[p.Region] is var (x, y)) points.Add(p with { X = p.X + x, Y = p.Y + y, Global = true });
+        var lost = corners.Where(kv => kv.Value == null).Select(kv => kv.Key).ToList();
+        if (points.Count < 2) { _say($"The map doesn't have this card's regions: {Theirs(string.Join(", ", lost.Take(3)))}."); return true; }
+        string note = (lost.Count == 0 ? "" : $" Left out {(lost.Count == 1 ? "a region" : $"{lost.Count} regions")} the map doesn't have: {Theirs(string.Join(", ", lost.Take(5)))}.")
+            + (card.Unread == 0 ? "" : $" {(card.Unread == 1 ? "1 point" : $"{card.Unread} points")} I couldn't read, so left out.");
+        _route?.Cancel();
+        _routeAt = null;
+        walk.LegStart(name, new Walk.WaypointCard
+        {
+            Points = points, Hud = card.Hud, To = card.To, NextCard = card.NextCard, NearSaid = card.NearSaid, NoAutopilot = card.NoAutopilot, Unread = card.Unread, Unknown = card.Unknown,
+        }, note);
+        return true;
+    }
+
+    /// <summary>The text of the card called *defaults in the same folder as a notecard: what a drive's HUD reads before each of its
+    /// legs' cards. Null without one.</summary>
+    async Task<string?> DefaultsBesideAsync(UUID card)
+    {
+        if (card == UUID.Zero || _ops.Client?.Inventory.Store is not { } store || !store.TryGetValue<InventoryItem>(card, out var item) || item == null) return null;
+        var beside = store.GetContents(item.ParentUUID).OfType<InventoryItem>()
+            .FirstOrDefault(i => i.AssetType == AssetType.Notecard && i.UUID != card && i.Name.Trim().Equals("*defaults", StringComparison.OrdinalIgnoreCase));
+        if (beside == null) return null;
+        var r = await _ops.ReadAsync("TesselInventory", "readNotecard", new JsonObject { ["item_id"] = beside.UUID.ToString() });
+        WalkNote($"route: the card's drive has a *defaults beside it{(PersonOps.Error(r) != null ? ", which couldn't be read" : "")}");
+        return r.Str("text");
+    }
+
+    /// <summary>A region's corner in the grid's metres, by the map; null when it hasn't said within 10 s, or has none.</summary>
+    static async Task<(uint X, uint Y)?> CornerAsync(GridClient c, string region)
+    {
+        ulong at = c.Network.Simulators.FirstOrDefault(s => s.Name.Equals(region, StringComparison.OrdinalIgnoreCase))?.Handle ?? 0;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            if (at == 0 && await c.Grid.GetGridRegionAsync(region, GridLayerType.Objects, cts.Token) is { } g && region.Equals(g.Name, StringComparison.OrdinalIgnoreCase)) at = g.RegionHandle;
+        }
+        catch (OperationCanceledException) { }
+        if (at == 0) return null;
+        Utils.LongToUInts(at, out var x, out var y);
+        return (x, y);
     }
 
     static List<string> RouteLines(string text) => text.Replace("\r\n", "\n").Split('\n')
@@ -3141,6 +3251,7 @@ public sealed partial class Commands
     async Task PlayLinesAsync(string name, List<string> lines, int from, ulong frame, string? opening, ulong frameBefore = 0,
         (float Z, int Count)? resumed = null)
     {
+        WalkMode?.LegEnd();   // (one thing played at a time)
         _route?.Cancel();
         var stop = _route = new CancellationTokenSource();
         _routeAt = null;   // (playing, nothing's paused)
@@ -3824,6 +3935,7 @@ public sealed partial class Commands
         if (_route != null) list.Add(_playing ?? "a route");
         if (_walk != null && _following == null) list.Add(_heading is { } h ? $"the walk to {h.Name}" : "a walk");
         if (_following != null) list.Add($"following {_following}");
+        if (WalkMode?.LegName is { } leg) list.Add($"the waypoints of {leg}");
         int pauses;
         double longest;
         lock (_pauses) { pauses = _pauses.Count; longest = pauses == 0 ? 0 : (_pauses.Max() - DateTime.UtcNow).TotalSeconds; }
@@ -3843,6 +3955,7 @@ public sealed partial class Commands
         _route?.Cancel();
         StopWalking();
         StopFollowing(quiet: true);
+        WalkMode?.LegEnd();
         var said = stopped.Count == 0 && threaded == 0 ? "Nothing was running."
             : stopped.Count == 0 ? "Stopped what //thread started."
             : $"Stopped {string.Join(", ", stopped)}.";

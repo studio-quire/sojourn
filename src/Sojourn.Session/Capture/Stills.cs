@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using System.Text;
 using System.Text.Json.Nodes;
 using LibreMetaverse;
@@ -211,7 +212,7 @@ public sealed class Stills
             if (_renderer.AvatarPlaced(req.RegionHandle, c.Self.AgentID) is { } drawn) (centre, body) = (drawn.Pos, drawn.Rot);
             else
             {
-                var (p, q) = (c.Self.SimPosition, c.Self.SimRotation);
+                var (p, q) = (c.Self.SimPosition, c.Self.Turned(c));
                 (centre, body) = (new Vec3(p.X, p.Y, p.Z), new System.Numerics.Quaternion(q.X, q.Y, q.Z, q.W));
             }
             var x = Vec3.Transform(Vec3.UnitX, body);

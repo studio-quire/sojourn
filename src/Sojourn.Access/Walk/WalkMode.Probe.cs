@@ -101,8 +101,9 @@ public sealed partial class WalkMode
                     : primTop >= terrain - 0.05f && h[6] is { } u && w != null && w.Prims.TryGetValue(u.LocalId, out var p) ? Material(p) : "ground";
                 _surfaceAt = now;
             }
-            // a drop or water a step and a half ahead
-            if (moving && !b.Flying && On)
+            // a drop or water a step and a half ahead (not riding over a border whose far side hasn't sent her seat: "Drop
+            // ahead, 9 metres down." 30 m up)
+            if (moving && !b.Flying && On && !SeatInDoubt(b))
             {
                 var ahead = new Vector3(b.Pos.X, b.Pos.Y, 0) + Dir(moveYaw) * 1.5f;
                 float aheadTerrain = w?.TerrainHeight(ahead.X, ahead.Y) ?? float.NegativeInfinity;

@@ -182,7 +182,7 @@ public sealed class PersonOps
     public (Vector3 Pos, double Heading, string Region)? Me()
     {
         if (s.Client is not { } c || c.Network.CurrentSim is not { } sim) return null;
-        var q = c.Self.SittingOn != 0 ? c.Self.SimRotation : c.Self.Movement.BodyRotation;
+        var q = c.Self.SittingOn != 0 ? c.Self.Turned(c) : c.Self.Movement.BodyRotation;
         return (s.Motion.Position(c), Motion.Heading(q), sim.Name);
     }
 

@@ -253,7 +253,7 @@ public sealed class BuildOps
             pos = lp;
         }
         if (RotFrom(a, "rot", "rot_euler") is { } rr)
-            rot = !isRoot ? rr * Quaternion.Conjugate(w.RegionRotation(root)) : worn ? rr * Quaternion.Conjugate(w.RegionRotation(Wearer())) : rr;
+            rot = !isRoot ? rr.From(w.RegionRotation(root)) : worn ? rr.From(w.RegionRotation(Wearer())) : rr;
         if (RotFrom(a, "local_rot", "local_rot_euler") is { } lr)
         {
             if (isRoot && !worn) throw new LeapError("local_rot is for child prims and worn objects");
@@ -679,7 +679,7 @@ public sealed class BuildOps
     Vector3 Ahead(float metres = 2)
     {
         var c = C;
-        var r = Vector3.UnitX * c.Self.SimRotation;
+        var r = Vector3.UnitX * c.Self.Turned(c);
         var fwd = new Vector3(r.X, r.Y, 0);
         if (fwd.LengthSquared() < 1e-6) fwd = Vector3.UnitX;
         return c.Self.SimPosition + Vector3.Normalize(fwd) * metres;

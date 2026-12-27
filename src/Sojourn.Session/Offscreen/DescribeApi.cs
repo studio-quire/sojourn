@@ -202,7 +202,7 @@ public sealed class DescribeApi : LeapApi
         var c = sim.Client;
         var me = S.Motion.Position(c);
         var eye = new Vector3(me.X, me.Y, me.Z + 0.72f);
-        var f = Facing(c.Self.SittingOn != 0 ? c.Self.SimRotation : c.Self.Movement.BodyRotation);
+        var f = Facing(c.Self.SittingOn != 0 ? c.Self.Turned(c) : c.Self.Movement.BodyRotation);
         int w = rich ? 1024 : 768, h = w * 9 / 16;
         float vfov = 2 * MathF.Atan(MathF.Tan(45 * Deg) * h / w);
         var labels = new[] { "ahead of them (twelve o'clock)", "to their right (three o'clock)", "behind them (six o'clock)", "to their left (nine o'clock)" };
@@ -249,7 +249,7 @@ public sealed class DescribeApi : LeapApi
             var sr = w.RegionRotation(seat);
             var sp = r.DrawnPosition(sim.Handle, seat.LocalID) is { } d ? new LVector3(d.X, d.Y, d.Z) : w.RegionPosition(seat);
             var p = sp + av.Position * sr;
-            return (new Vector3(p.X, p.Y, p.Z), av.Rotation * sr);
+            return (new Vector3(p.X, p.Y, p.Z), av.Rotation.In(sr));
         }
         var raw = new Vector3(av.Position.X, av.Position.Y, av.Position.Z);
         if (av.ID == sim.Client.Self.AgentID)
@@ -351,7 +351,7 @@ public sealed class DescribeApi : LeapApi
         {
             // the person is on it: from outside, ahead and to the right of the way they sit (a vehicle's front three
             // quarters), a little above, never from their own eyes inside it
-            var q = w.Prims.TryGetValue(c.Self.SittingOn, out var seat) ? c.Self.SimRotation * w.RegionRotation(seat) : c.Self.SimRotation;   // (the seat's frame)
+            var q = c.Self.Turned(c);
             var f = Facing(q);
             var right = Vector3.Normalize(Vector3.Cross(f, Vector3.UnitZ));
             normal = Vector3.Normalize(f * 0.6f + right * 0.8f + new Vector3(0, 0, 0.45f));
@@ -614,7 +614,7 @@ public sealed class DescribeApi : LeapApi
     string? Where(GridClient c, LVector3 pos)
     {
         var me = S.Motion.Position(c);
-        var q = c.Self.SittingOn != 0 ? c.Self.SimRotation : c.Self.Movement.BodyRotation;
+        var q = c.Self.SittingOn != 0 ? c.Self.Turned(c) : c.Self.Movement.BodyRotation;
         double heading = Motion.Heading(q);
         double dx = pos.X - me.X, dy = pos.Y - me.Y, dz = pos.Z - me.Z;
         double d = Math.Sqrt(dx * dx + dy * dy + dz * dz), flat = Math.Sqrt(dx * dx + dy * dy);

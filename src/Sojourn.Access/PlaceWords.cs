@@ -6,7 +6,7 @@ namespace Sojourn.Access;
 /// <summary>
 /// Where to put something, in the person's words (docs/access.md > M2, "place by words"): "a metre to my left", "2 m
 /// ahead and half a metre up", "at two o'clock, 3 metres", "1.5 m north", "here" (at their feet), "in front of me",
-/// "by 20 cm to the left" (from where the thing is now, for moving it). Distances in metres, centimetres or feet, as
+/// "by 20 cm to the left" (from where the thing is now, for moving it); and which way it's to face, last ("2 metres ahead, facing west"). Distances in metres, centimetres or feet, as
 /// numbers or a few words ("a", "half a", "two"); a direction without a distance is a metre. Directions are the
 /// person's (ahead, back, left, right, a clock face) or the compass's; up and down raise or lower it from the surface
 /// it rests on. Pure parsing; the caller turns it into a point with the avatar's position and heading.
@@ -30,6 +30,30 @@ public static class PlaceWords
 
     /// <summary>Where a thing goes when nobody says: 2 metres ahead.</summary>
     public static readonly Spot TwoAhead = new(2, 0, 0, 0, 0, false, false);
+
+    static readonly Regex Facing = new(@"(?:^|[\s,]+)(?:and\s+|then\s+)*(?:facing|pointing)\s+(?<way>.+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>"facing west" taken off the end of the words: the rest of them (empty when that was all), and the compass
+    /// bearing it's to face, null when nothing was said of it. The person's own way ("my way", "ahead", "left", "me") is by
+    /// their heading; a number is Second Life's degrees, as //face's.</summary>
+    public static (string Where, double? Compass, string? Error) TakeFacing(string text, double heading)
+    {
+        var t = text.Trim().TrimEnd('.', '!');
+        var m = Facing.Match(t);
+        if (!m.Success) return (text, null, null);
+        var way = Regex.Replace(m.Groups["way"].Value.Trim().ToLowerInvariant(), @"^(?:to the|to|the|towards?)\s+(?=\S)", "").Trim();
+        way = Regex.Replace(way, @"\s+degrees?$", "");
+        double? compass = way switch
+        {
+            "my way" or "way i face" or "way i'm facing" or "way i am facing" or "same way" or "same way as me" or "same way as i am" or "ahead" or "forward" or "forwards" or "away" or "away from me" => heading,
+            "me" or "back" or "backward" or "backwards" or "other way" or "opposite way" or "behind me" => heading + 180,
+            "left" or "my left" => heading - 90,
+            "right" or "my right" => heading + 90,
+            _ => Bearings.ParsePoint(way) ?? (double.TryParse(way, NumberStyles.Float, CultureInfo.InvariantCulture, out var sl) ? Bearings.FromSl(sl) : null),
+        };
+        return compass is { } c ? (t[..m.Index].Trim(), Bearings.Norm(c), null)
+            : ("", null, $"Facing {way}: not a way I know. West, north-east, my way, left, right, me, or degrees with 0 east.");
+    }
 
     static readonly Dictionary<string, double> Numbers = new()
     {

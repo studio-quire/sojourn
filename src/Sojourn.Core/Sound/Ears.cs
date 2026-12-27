@@ -130,7 +130,7 @@ public sealed class Ears
         var ear = Ear(c);
         var d = src - ear;
         dist = d.Length();
-        var rel = new Vector3((float)d.X, (float)d.Y, (float)d.Z) * Quaternion.Inverse(c.Self.SimRotation);
+        var rel = new Vector3((float)d.X, (float)d.Y, (float)d.Z) * Quaternion.Inverse(c.Self.Turned(c));
         var bearing = Math.Atan2(-rel.Y, rel.X) * 180 / Math.PI;
         var horiz = Math.Sqrt(rel.X * rel.X + rel.Y * rel.Y);
         var elev = Math.Atan2(rel.Z, horiz) * 180 / Math.PI;

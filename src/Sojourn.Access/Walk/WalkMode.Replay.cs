@@ -85,6 +85,13 @@ public sealed partial class WalkMode
         readonly float[] _v;                  // each point's pace, a jump's run-up as fast as it was before (below)
         public readonly TaskCompletionSource<RouteDriveEnd> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        // straight to a leg's waypoints (WalkMode.Leg.cs): the leg, the points it goes from and to, how far along each is,
+        // and slowed or stopped for something standing on the way
+        public LegRun? Leg;
+        public int LegFrom, LegEnd;
+        public float[] LegS = [];
+        public bool Blocked;
+
         public bool Flown;                    // recorded in flight, whether or not this vehicle can fly it (its words)
 
         public RouteRun(DriveTrack track)
@@ -327,12 +334,12 @@ public sealed partial class WalkMode
     /// already): a drive under way ends, the vehicle stopped by its controls if it's moving, as Space would.</summary>
     public void EndRouteDrive()
     {
-        if (_convoy?.Route != null)
+        if (_convoy?.Route is { Leg: null })
         {
             EndConvoy("The route stopped.");
             if (Me() is { Sitting: true } b && Moving(b) && _vstop == null) Line(StartVehicleStop(b, "the route stopped", heldUp: true) ?? "Stopping.");
         }
-        if (_routeEnding is { } e) { _routeEnding = null; e.Run.Done.TrySetResult(new RouteDriveEnd(null, e.Run.Along, true)); }
+        if (_routeEnding is { Run.Leg: null } e) { _routeEnding = null; e.Run.Done.TrySetResult(new RouteDriveEnd(null, e.Run.Along, true)); }
     }
 
     /// <summary>A route's drive, each tick: where she is along the track, what ends it (running wide, its end), where to
@@ -356,9 +363,10 @@ public sealed partial class WalkMode
         if (off <= RouteWide) r.StartOff = 0;
         float wide = MathF.Max(r.Fly != null ? FlyWide : RouteWide, r.StartOff + RouteWideRoom),
             wideNow = MathF.Max(r.Fly != null ? FlyWideNow : RouteWideNow, r.StartOff + RouteWideRoom);
-        if (off > wide) { if (r.OffSince == 0) r.OffSince = now; }
+        if (r.Leg != null) { }   // (its way's laid again from where she is instead: LegKeep)
+        else if (off > wide) { if (r.OffSince == 0) r.OffSince = now; }
         else r.OffSince = 0;
-        if (off > wideNow || r.OffSince != 0 && now - r.OffSince > RouteWideFor)
+        if (r.Leg == null && (off > wideNow || r.OffSince != 0 && now - r.OffSince > RouteWideFor))
         {
             ConvoyLog($"route: {off:0.0} m off the track at {along:0} m along, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0}: letting go");
             bool moving = Moving(b);
@@ -419,6 +427,11 @@ public sealed partial class WalkMode
                 ConvoyLog("route: waited; going on");
             }
             waiting = r.WaitUntil != 0;
+        }
+        if (r.Leg != null)
+        {
+            if (!LegPace(c, r, b, now, me, ground, reach, ref target, ref waiting, out bool standing)) return false;
+            if (standing) { r.Target = target; aim = r.At(along + reach); return true; }
         }
         if (r.Fly is { } fly && !FlyTick(c, r, fly, b, now, ground, atEnd, ref target, ref waiting)) return false;
         r.Target = target;
@@ -493,6 +506,7 @@ public sealed partial class WalkMode
     {
         if (_routeEnding is not { } e || _vstop != null && now - e.At < RouteEndStopFor) return;
         _routeEnding = null;
+        if (e.Run.Leg is { } leg) { LegArrived(leg, e.Run.LegEnd); return; }
         e.Run.Done.TrySetResult(new RouteDriveEnd(null, e.Run.Along, true));
     }
 

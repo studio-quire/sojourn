@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using System.Text.Json.Nodes;
 using LibreMetaverse;
 using LibreMetaverse.Packets;
@@ -190,7 +191,7 @@ public sealed partial class ParcelOps
             case "here" or "point":
                 p.Landing = LandingType.LandingPoint;
                 p.UserLocation = c.Self.SimPosition;
-                p.UserLookAt = Vector3.UnitX * c.Self.SimRotation;
+                p.UserLookAt = Vector3.UnitX * c.Self.Turned(c);
                 break;
             case "anywhere": p.Landing = LandingType.Direct; break;
             case "blocked": p.Landing = LandingType.None; break;

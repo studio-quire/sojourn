@@ -172,7 +172,7 @@ public sealed partial class Confirmations
         ("TesselBuild", "take") => a.Has("folder_id") && InTrash(a.Uuid("folder_id")) || !a.Bool("copy", false) && Ids(a).Any(id => !OwnedByMe(id)) ? Kind.Delete : null,
         ("TesselInventory", "move") => InTrash(a.Uuid("folder_id")) ? Kind.Delete : null,
         ("TesselInventory", "delete" or "emptyTrash" or "emptyLostAndFound") => Kind.Delete,
-        ("TesselAgent", "parcelReturn" or "deletePick") or ("TesselGroups", "deleteRole") or ("SojournChatLogs", "delete" or "deleteAll") => Kind.Delete,
+        ("TesselAgent", "parcelReturn" or "deletePick") or ("TesselGroups", "deleteRole") or ("SojournChatLogs", "delete" or "deleteAll" or "deleteIms") => Kind.Delete,
         // temporary objects are deleted by the region within a minute
         ("TesselBuild", "modify") when a.Bool("temp", false) => Kind.Delete,
         ("TesselBuild", "modifyEach") when Edits(a).Any(e => e.Bool("temp", false)) => Kind.Delete,
@@ -393,6 +393,9 @@ public sealed partial class Confirmations
             case ("SojournChatLogs", "deleteAll"):
                 return (Lang.F("Delete all your chat logs, {0}", a.Int("count", 0) == 1 ? Lang.T("1 log") : Lang.F("{0} logs", a.Int("count", 0))),
                     Lang.T("Every conversation's log, the assistant's too, is gone from this PC for good. New ones are kept as before, unless Chat logs kept is off."));
+            case ("SojournChatLogs", "deleteIms"):
+                return (Lang.F("Delete all your IMs, {0}", a.Int("count", 0) == 1 ? Lang.T("1 log") : Lang.F("{0} logs", a.Int("count", 0))),
+                    Lang.T("Every IM and group chat kept on this PC is gone for good. Nearby chat and the assistant's answers stay. New ones are kept as before, unless Chat logs kept leaves them out."));
             case ("TesselGroups", "deleteRole"):
             {
                 var (role, _) = await RoleAsync(a);

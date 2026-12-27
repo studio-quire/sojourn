@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using System.Collections.Concurrent;
 using LibreMetaverse;
 using Sojourn.Core.Agents;
@@ -243,7 +244,7 @@ public sealed class WorldMap
         if (C is not { Network.CurrentSim: { } sim } c) return null;
         Utils.LongToUInts(sim.Handle, out var x, out var y);
         var p = c.Self.SimPosition;
-        var fwd = Vector3.UnitX * c.Self.SimRotation;
+        var fwd = Vector3.UnitX * c.Self.Turned(c);
         return (x + p.X, y + p.Y, p.Z, MathF.Atan2(fwd.Y, fwd.X));
     }
 }

@@ -1,3 +1,4 @@
+using Sojourn.Core.World;
 using System.Diagnostics;
 using LibreMetaverse;
 using Silk.NET.Input;
@@ -198,7 +199,7 @@ public sealed partial class VrPilot
         if (!_placed)
         {
             // the avatar under the head, the room turned so that looking ahead is looking where the avatar faces
-            var bodyFwd = LVector3.UnitX * c.Self.SimRotation;
+            var bodyFwd = LVector3.UnitX * c.Self.Turned(c);
             float avatarYaw = MathF.Atan2(bodyFwd.Y, bodyFwd.X);
             _yaw = avatarYaw - Yaw(roomQ);
             _origin = Flat(avatar) - Rotate(Flat(room), _yaw);
