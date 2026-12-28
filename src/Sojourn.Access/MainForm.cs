@@ -177,6 +177,8 @@ public sealed partial class MainForm : Form
         _cmd.Describe = words => (Task)Invoke(() => DescribeWordsAsync(words));
         _cmd.About = () => AppInfo.About(_opt.BaseDir);
         _cmd.Quote = text => Answer(text, LineFrom.People);
+        _cmd.HearOut = (text, theirs, holds) => HearOut(text, theirs ? LineFrom.People : LineFrom.App, holds);
+        _cmd.HeardOutLeft = () => Reader?.HeardOutLeft ?? 0;
         _cmd.SendLog = () => BeginInvoke(() => RealInput.Ours(SendLog));
         _cmd.DeleteIms = () => BeginInvoke(DeleteAllIms);
         _cmd.ChatLog = words => BeginInvoke(() => RealInput.Ours(() => ShowChatLogs(words)));
@@ -258,6 +260,7 @@ public sealed partial class MainForm : Form
         host.ScreenReader.Shape = Shape;
         host.ScreenReader.Announcer.Spoke = Spoke;
         host.ScreenReader.Announcer.CutIn = CutIn;
+        host.ScreenReader.Announcer.KeyAt = () => RealInput.LastKeyAt;
         host.ScreenReader.WholeReplies = true;   // rich descriptions run past the announcer's length
         host.ScreenReader.Announcer.WholeAnswers = true;   // so do F1's keys, //help, a long outfit or parcel list
         host.ScreenReader.MusicMuted = () => _set.MuteAll;
@@ -514,6 +517,16 @@ public sealed partial class MainForm : Form
     public void Answer(string text, LineFrom from)
     {
         Reader?.Answer(text, from: from);
+        var shown = LineSources.Plain(text);
+        if (InvokeRequired) BeginInvoke(() => AppendChat(shown));
+        else AppendChat(shown);
+    }
+
+    /// <summary>A line of a route's or a walk's to be heard to its end, what's said by itself after it waiting
+    /// (Announcer.HearOut).</summary>
+    void HearOut(string text, LineFrom from, bool holds = true)
+    {
+        Reader?.HearOut(text, from, holds: holds);
         var shown = LineSources.Plain(text);
         if (InvokeRequired) BeginInvoke(() => AppendChat(shown));
         else AppendChat(shown);

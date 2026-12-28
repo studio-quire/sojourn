@@ -86,6 +86,7 @@ public sealed partial class WalkMode
         public int Kicks;                             // presses seen
         public bool Rises, Sinks;                     // Page Up seen to raise it, Page Down to lower it (WalkMode.Flight.cs)
         public float? LiftCoast;   // Page Up or Down let go: it goes on for its speed times this (WalkMode.Flight.cs)
+        public readonly FlyTurn Turn = new();         // how it turns by its keys, learned in flight (FlySteering.cs)
     }
 
     SeatLearned? _seatLearned;
@@ -415,6 +416,7 @@ public sealed partial class WalkMode
         if (_convoy is not { } c) return;
         _convoy = null;
         _convoyEndedAt = Environment.TickCount64;
+        if (c.Route?.Fly is { } flew) FlyLooked(flew);
         ConvoyLog($"ended {c.Doing}: {line ?? "quietly"}{(why != null ? $" ({why})" : "")}{(c.Road is { } rr ? Inv($", {rr.Driven:0} m driven") : "")}");
         if (c.Route?.Leg != null || c.Road?.Leg != null) LegLetGo(line);
         else if (c.Route is { } r) r.Done.TrySetResult(new RouteDriveEnd(line, r.Along, false));
@@ -454,7 +456,9 @@ public sealed partial class WalkMode
 
     void ConvoyTick(Body b, long now)
     {
-        if (_convoy is not { } c || now < c.DecideAt) return;
+        if (_convoy is not { } c) return;
+        if (c.Route?.Fly != null && b.Sitting) c.Learned.Turn.Saw(now, b.Yaw, b.Pos, c.Left ? 1 : c.Right ? -1 : 0);
+        if (now < c.DecideAt) return;
         b = SlowBorder(b, now);
         long gap = c.DecideAt == 0 ? 0 : now - (c.DecideAt - ConvoyEvery);
         c.DecideAt = now + ConvoyEvery;
@@ -555,7 +559,6 @@ public sealed partial class WalkMode
         var route = c.Route;
         var road = c.Road;
         if (route?.Leg != null && !LegKeep(c, ref route, b, me, now, ground)) return;
-        if (route?.Fly != null) reach = MathF.Max(FlyReachLeast, ground * FlyReach);
         if (route != null)
         {
             if (!RouteAim(c, route, b, now, me, ground, reach, out aim, out target, out approach, out bool routeAir, out waiting)) return;
@@ -577,12 +580,17 @@ public sealed partial class WalkMode
         var said = new Vector2(b.Vel.X, b.Vel.Y);
         bool agree = moved is not { } m0 || m0.Length() > 2f && Vector2.Dot(Vector2.Normalize(m0), Vector2.Normalize(said)) > 0.9f;
         var l = c.Learned;
-        if (speed > 2f && agree && now - c.SteeredAt > 500 && c.Fwd && !c.Backing && now - c.BackAt > 1000 && !air)
+        var flight = route?.Fly;
+        bool steady = flight == null ? now - c.SteeredAt > 500 : FlySteady(c, flight, said, b.Yaw + l.Offset, now);
+        if (speed > 2f && agree && steady && c.Fwd && !c.Backing && now - c.BackAt > 1000 && !air)
         {
             l.Offset = Math.Clamp(l.Offset + 0.3f * Wrap(MathF.Atan2(b.Vel.Y, b.Vel.X) - b.Yaw - l.Offset), -ConvoyMaxOffset, ConvoyMaxOffset);
             if (++l.OffsetSeen == 10) ConvoyLog($"the way it goes forward learned: {l.Offset * 180 / MathF.PI:0} degrees from the way the seat faces");
         }
-        float err = Wrap(MathF.Atan2(aim.Y - me.Y, aim.X - me.X) - b.Yaw - l.Offset - (route?.Fly != null ? FlySliding(moved ?? said, b.Yaw + l.Offset) : 0));   // positive is to the left
+        float err = Wrap(MathF.Atan2(aim.Y - me.Y, aim.X - me.X) - b.Yaw - l.Offset);   // positive is to the left
+        // (a flight's own steering: the turn, Up and whether a Down's due, for what slides and turns slowly)
+        FlySteering.Keys? flies = flight == null ? null : FlySteer(c, route!, flight, me, said, quick, b.Yaw + l.Offset, target, now);
+        if (flies is { } fk) (aim, err, target, route!.Target) = (fk.Aim, fk.Off, fk.Pace, fk.Pace);
         // how fast it goes the way it's driven, backward below 0 (speed alone read her scooter's backing as closing on him),
         // by the region's word and by its moves. One word can be far off what the seat does: on her ride of one day the
         // words 2 s apart went 6.8, 9.8, 12.3, 0.4, 7.7 m/s, and four said backward, while it went 4-6 m every 2 s (most
@@ -597,7 +605,7 @@ public sealed partial class WalkMode
         float closing = MathF.Max(0f, fwd - c.Pace), room = Room(closing), roomUp = Room(MathF.Max(0f, fwdHigh - c.Pace));
         bool close = dist < c.Gap;
         // (no faster than a turn this sharp can be made at)
-        float most = MathF.Abs(err) > ConvoySharp ? ConvoyTurnPace : MathF.Abs(err) > 1f ? 6f : float.MaxValue;
+        float most = flies != null ? float.MaxValue : MathF.Abs(err) > ConvoySharp ? ConvoyTurnPace : MathF.Abs(err) > 1f ? 6f : float.MaxValue;
         ConvoyKick(c, now, fwdSaid, fwdQuick);
         // backward by the region's word, unless its moves over the last quarter second say it's going on forward: a word
         // read backward alone pressed Up, and on her scooter one Up press most likely set it going full ahead (at 10:00:17
@@ -634,7 +642,7 @@ public sealed partial class WalkMode
         // a route's drive: slowed where it's over the pace asked for by 1.5 m/s, not coming to a jump or in the air; driving
         // after someone, closing on them within the room to slow. Either, over a turn's pace by 2
         bool mayBrake = !backing && !air && !climbing && fwdLow > ConvoyBrakeFloor && now - c.BackedAt > ConvoyAfterBacking;
-        bool slower = mayBrake && (paced
+        bool slower = mayBrake && (flies is { } fd ? fd.Down : paced
             ? !approach && (fwd > target + (road is { Stopping: true } || route is { Blocked: true } ? 0.8f : 1.5f) || fwd > most + 2f)
             : closing > 1f && dist < c.Gap + room * 0.6f || fwd > most + 2f);
         // a press, then a wait for its news: longer the slower it goes. A Down only once the last one's effect is in, and only
@@ -650,7 +658,8 @@ public sealed partial class WalkMode
         // Up: in the air as it was; a route's drive, while under the pace asked for (by 1.5 coming to a jump, so a small
         // overshoot doesn't cost the jump its speed; by RouteClimbOverPace climbing steeply, which slows it by itself), not
         // waiting out a stop; driving after someone, while further than the gap and the room to slow
-        c.Fwd = air ? c.Fwd && !backing
+        c.Fwd = flies is { } fu ? fu.Up && !backing && !waiting && (route!.Leg == null || target >= 0.3f)
+            : air ? c.Fwd && !backing
             : paced ? !backing && !waiting && (road == null && route?.Leg == null || target >= 0.3f) && fwd < target + (approach ? 1.5f : climbing ? RouteClimbOverPace : 0.3f) && fwdHigh < most
             : !backing && dist > c.Gap + roomUp && fwdHigh < most;
         if (c.Back) ConvoyBrake(c, now, fwdSaid, fwdQuick);
@@ -663,12 +672,14 @@ public sealed partial class WalkMode
         // the keys held for a share of each cycle, by how far off it is: a held key turns as far as the vehicle's script likes
         bool turning = steering && MathF.Abs(err) > ConvoyDeadband
             && now % ConvoySteerCycle < ConvoySteerCycle * Math.Clamp(MathF.Abs(err) / 0.5f, 0.3f, 1f);
+        if (flies is { } ft) turning = steering && ft.Turn != 0;
         // aimed about straight behind (a route played backwards starts facing the way it came): the side it's turning to
         // kept, as a hair either side of 180 degrees flipped the key between ticks (the kart's first second, 2026-12-16)
-        bool left = MathF.Abs(err) > ConvoyBehind && (c.Left || c.Right) ? c.Left : err > 0;
+        bool left = flies is { } fs ? fs.Turn > 0 : MathF.Abs(err) > ConvoyBehind && (c.Left || c.Right) ? c.Left : err > 0;
         c.Left = turning && left;
         c.Right = turning && !left;
         if (c.Left || c.Right) c.SteeredAt = now;
+        if (flight != null) FlyLook(c, flight, b, now);
 
         // (not while the keys read as untaken: that has its own end, and a vehicle not driven doesn't move). By its moves
         // over 2 s where it has them: against a table on 2026-11-11 the word read 0.5 to 0.8 m/s now and then, each

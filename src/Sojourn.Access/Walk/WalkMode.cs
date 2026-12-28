@@ -40,6 +40,11 @@ public sealed partial class WalkMode
     public bool On { get; private set; }
     /// <summary>Stops whatever the app is walking by itself (a //go, a follow, a route) when the person takes over.</summary>
     public Action? StopOthers { get; set; }
+    void OthersStop()
+    {
+        if (_leg is { } leg) leg.Halt = true;   // (flown to a point, or between two walks)
+        StopOthers?.Invoke();
+    }
 
     /// <param name="say">A cue's line or an answer: read out through the screen reader (cutting in) and kept for review.</param>
     public WalkMode(SessionHost host, PersonOps ops, AccessSettings set, LocalCollision rays, Action<string> say)

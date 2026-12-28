@@ -2269,9 +2269,13 @@ def step_list(run, nonce, tester_id, procs):
         ("recording a drive and driving it again", lambda: drive_recording(run)),
         ("recording a flight and flying it again", lambda: flight_recording(run)),
         ("a flight on something that slides", lambda: flight_sliding(run)),
+        ("a flight on a carpet that turns slowly", lambda: flight_like_hers(run)),
         ("a drive's waypoints, flown", lambda: waypoints_flown(run)),
         ("a region slow to take a driven vehicle", lambda: slow_border(run)),
         ("a drive's waypoints on foot", lambda: waypoints_on_foot(run)),
+        ("a trail card's points on open water, on foot", lambda: waypoints_over_water(run)),
+        ("a route's notes heard to their end", lambda: notes_heard_out(run)),
+        ("a route's point down a ledge", lambda: point_down_a_ledge(run)),
         ("a trail card's point over a border, a wall in the way", lambda: waypoints_over_border(run)),
         ("a drive's waypoints on the water", lambda: waypoints_water(run)),
         ("a drive's waypoints along a road", lambda: waypoints_road(run)),
@@ -4999,6 +5003,13 @@ def notice_dance(run, tester_id):
     last = [e.get("text") or "" for e in said_since(m) if (e.get("text") or "").startswith("Ignored")]
     run.check("ignoring the last says none is left", last and last[-1].endswith("No notices waiting."), last[-1] if last else "nothing said")
     run.check("and the list says so", "No notices waiting" in selection("id=notices"), selection("id=notices"))
+
+
+def step_begun(run, name, route, words):
+    """A played route's step begun, by the chat history: said, its line may give way to the next while a note's heard out
+    (Announcer.HearOut)."""
+    got = wait(lambda: words in history_tail(4000).rsplit(f"Playing {route}", 1)[-1], 15, 0.1)
+    return run.check(name, got, history_tail(300))
 
 
 def history_tail(chars=2000):
@@ -8470,7 +8481,7 @@ def places(run, nonce):
     say_in_app(f"//route {route_name}")
     run.expect("//route plays a notecard, saying how many steps", [f"Playing {route_name}", "2 steps"], m, 10)
     run.expect("its other lines read as notes", ["Note: Walk to the post"], m, 10)
-    run.expect("each step said", ["Step 2 of 2"], m, 40)
+    # (its steps are over before the note has been read, so their lines give way to the end's: Announcer.HearOut)
     run.expect("and the end", [f"Route finished: {route_name}"], m, 40)
     x, y, z, _ = tester_where()
     run.check("at the route's last point", math.dist((x, y), ROUTE[1]) < 1.5, f"at {x:.1f}, {y:.1f}: {math.dist((x, y), ROUTE[1]):.1f} m from {ROUTE[1]}")
@@ -16297,7 +16308,7 @@ def walk_paths(run, bx, by, g):
     m = mark()
     say_in_app(f"//go xyz {pen[0]},{pen[1]}")
     run.expect("//go into the closed pen: no way, so it teleports", ["No way to walk to", "teleporting there"], m, 15)
-    run.expect("and arrives", ["Teleported to"], m, 25)
+    run.expect("and arrives, why said with it", ["No way to walk to", "so I teleported you there"], m, 25)
     time.sleep(1.5)
     x, y, z = walk_pos()
     run.check("inside the pen", abs(x - pen[0]) < 1.4 and abs(y - pen[1]) < 1.4, f"at {x:.1f}, {y:.1f}")
@@ -16697,7 +16708,7 @@ def walk_floors(run):
         m = mark()
         say_in_app(f"//go person {VISITOR[0]}")
         run.expect("//go to the visitor in the middle of a deck a storey up: no way, so it teleports", ["No way to walk to", "teleporting there"], m, 15)
-        run.expect("and lands", ["Teleported to"], m, 25)
+        run.expect("and lands", ["so I teleported you there"], m, 25)
         time.sleep(1.5)
         x, y, z = walk_pos()
         run.check("up on the high deck beside the visitor", z > high + 0.3 and math.dist((x, y), visitor_where()[:2]) < 3.5,
@@ -17367,7 +17378,9 @@ def route_as_walked(run):
                   "Something's in the way; back onto the recorded way." in said and ended(track, -5, -10) and any(s.startswith("Route finished") for s in said)
                   and not any("eleport" in s or "going round" in s for s in said), words(track, said))
         place(5, -8.6, "1.4 m beside the line again")
-        track, said, log, took = play("stopped on the way back", lane, until=lambda s: any("back onto the recorded" in l for l in s))
+        # (by the log: the line itself waits for the note at the start)
+        logged = len(latest_app_log())
+        track, said, log, took = play("stopped on the way back", lane, until=lambda s: "back onto it at" in latest_app_log()[logged:])
         m = mark()
         say_in_app("//route stop")
         run.expect("//route stop on the way back onto the line", ["Route stopped at step 2 of 2"], m, 5)
@@ -19724,6 +19737,49 @@ def flight_recording(run):
         delete_by_search(run, name)
 
 
+def flight_like_hers(run):
+    """A flown drive on a kart that turns and slides as the blind tester's carpet does by a model fitted to her flights
+    (lift 4): along bends of 10 to 20 m radius at 8 to 11 m/s, as the first of her route's, how far off the
+    track. The steering before FlySteering wove across them as hers did (docs/access.md has both). Needs no renderer."""
+    import math
+    kart = "Slow Carpet"
+    at = border_kart(run, visitor_x=110, row=-3, kart=kart, options="lift 4")
+    if not at:
+        return
+    y = at[0]
+    p0 = api("LLAgent", "getPosition")
+    corner = (p0["global"][0] - p0["region"][0], p0["global"][1] - p0["region"][1])
+    gz = api("TesselAgent", "ground", points=[[222, y]])["heights"][0] or 22.0
+    drives = lambda: latest_app_log().rsplit("convoy: driving the route", 1)[-1]
+    here = lambda: [c - o for c, o in zip(api("LLAgent", "getPosition")["global"], (*corner, 0))]
+    try:
+        way, h = [(222.0, float(y))], math.pi
+        for turn, radius, metres, pace in ((0, 1, 20, 11), (1, 15, 16, 9), (-1, 12, 25, 8), (1, 12, 25, 8), (-1, 20, 42, 11), (1, 10, 21, 8), (-1, 15, 16, 9), (0, 1, 30, 11)):
+            for _ in range(round(metres / 2.5)):
+                h += turn * 2.5 / radius
+                way.append((way[-1][0] + 2.5 * math.cos(h), way[-1][1] + 2.5 * math.sin(h), pace))
+        z = gz + 25
+        say_in_app("//drive " + " ".join(f"{p[0]:.1f},{p[1]:.1f},{0 if i in (0, len(way) - 1) else p[2]},z{z:.0f}" for i, p in enumerate(way)))
+        seen = []
+        done = wait(lambda: (seen.append(here()), re.search(r"the drive's end reached|ended driving the route: .*", drives()))[1], 150, 0.15)
+        off = sorted(min(math.dist(s[:2], (a[0] + (b[0] - a[0]) * k / 4, a[1] + (b[1] - a[1]) * k / 4)) for a, b in zip(way, way[1:]) for k in range(5))
+                     for s in seen if s[2] > z - 6 and s[0] < 215) or [99]
+        nine = off[int(len(off) * 0.9)]
+        print(f"     (off the track: a median {off[len(off) // 2]:.1f} m, nine in ten within {nine:.1f}, {off[-1]:.1f} at most; {len(off)} places)")
+        print("     (" + " | ".join(re.findall(r"convoy: ((?:route|flight): .*)", drives()))[:9000] + ")")
+        run.check("a slow-turning, sliding carpet is flown along tight bends to its end", done and "end reached" in done[0], done[0] if done else "not done: " + drives()[-300:])
+        run.check("nine tenths of the way within 4 m of the track", nine <= 4, f"{nine:.1f}")
+    finally:
+        back_to_chat()
+        say_in_app("//route stop")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        try:
+            v(f"derez {kart}", timeout=15)
+        except Exception:
+            pass
+
+
 def flight_sliding(run):
     """A flown drive on a kart that slides as the blind tester's carpet does (lift 3; her first whole flight,
     swung up to 27 m either side of its track and 5 m up and down, and ended under a club's floor): along bends 25 m up,
@@ -19902,8 +19958,8 @@ def drive_stop_skipped(run, y, gz):
         if fresh_kart(run, y, gz, "for a skip partway along its drive"):
             m = mark()
             say_in_app(f"//route {name}")
+            # (its line comes once the opening one has been heard, 2 s into the drive; it's at its stop at 18 m soon after)
             if run.expect("played again, it drives", ["Step 2 of 3", "driving"], m, 20):
-                time.sleep(2)
                 m = mark()
                 say_in_app("//route skip")
                 run.expect("//route skip partway along the drive says how much of it it leaves out",
@@ -20635,6 +20691,152 @@ def waypoints_on_foot(run):
         say_in_app("//stop")
         if leg():
             say_in_app("//route stop")
+        delete_by_search(run, name)
+
+
+def notes_heard_out(run):
+    """A played route's notes heard to their end (Announcer.HearOut; the blind tester: every note of the trails
+    made for her was cut off by the "Step 13 of 107." after it): a card with two notes, a short wait, a note, a walk and a last
+    note. The second note goes behind the first, nothing cuts in on them for about their reading time, the wait lasts that long, and
+    the walk's running lines wait out the third. Played again with a key pressed in the second note: what follows comes at
+    once. Needs no renderer."""
+    back_to_chat()
+    go_tp(run, "(on open ground)", *TP_TO)
+    time.sleep(2)
+    name = f"Notes {uuid.uuid4().hex[:6]}"
+    one = "You are at the gate of the old garden, where the hedge has grown up over the wall and nobody has cut it back for years."
+    two = "On your left is a stone trough with moss along its rim, and a robin that comes down to it in the mornings."
+    three = "Ahead the path bends round a pond with three lily pads on it, a bench beside it under a willow, and a sundial past the bench."
+    x, y = TP_TO[0], TP_TO[1]
+    notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+    api("TesselInventory", "createNotecard", name=name, folder_id=notes, text=f"{one}\n{two}\n//pause 2\n{three}\n//go xyz {x + 9},{y}\n//go xyz {x + 9},{y + 5}\nThe end of it.")
+
+    def heard(m):
+        return [(e.get("t") or e.get("time") or 0, e.get("text") or "", e.get("processing") or "") for e in said_since(m)]
+
+    def at(said, words):
+        return next((t for t, text, _ in said if words in text), None)
+    try:
+        m = mark()
+        say_in_app(f"//route {name}")
+        done = run.expect("the route played to its end", [f"Route finished: {name}"], m, 90)
+        said = heard(m)
+        for t, text, how in said:
+            print(f"     {t} {how} {text[:90]}")
+        a, b, wait_, c, last = at(said, "old garden"), at(said, "stone trough"), at(said, "waiting 2 seconds"), at(said, "lily pads"), at(said, "The end of it")
+        run.check("each note said, in order", done and None not in (a, b, wait_, c, last) and a <= b < wait_ < c < last, f"{a} {b} {wait_} {c} {last}")
+        if None not in (a, b, wait_, c, last):
+            read, third = (len(one) + len(two)) * 45, len(three) * 45
+            run.check("the wait's own line only after both notes' reading time", wait_ - a > read * 0.85, f"{wait_ - a} ms of {read}")
+            run.check("the wait lasts till they've been read", c - a > read * 0.85, f"{c - a} ms of {read}")
+            cut = [text for t, text, how in said if how != "All" and (a < t < a + read * 0.85 or c < t < c + third * 0.85)]
+            run.check("nothing cuts in on any of them", not cut, " | ".join(cut))
+        go_tp(run, "(back to the start)", *TP_TO)
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("played again", ["stone trough"], m, 10)
+        time.sleep(1)
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        got = run.expect("a key ends the notes: the next line comes with no wait", ["lily pads"], m, 4)
+        key("space")
+        run.expect("(stopped)", ["Route stopped"], m, 5)
+    finally:
+        back_to_chat()
+        say_in_app("//route stop")
+        delete_by_search(run, name)
+
+
+def point_down_a_ledge(run):
+    """A route's point with its height that the model has no way to (Commands.StraightAtAsync; the blind tester's trails of
+    one day, teleported down a bank of 4 m, 3 m on): from the visitor's block 3.6 m high, a point on the ground 6 m off: walked
+    straight off it, no teleport. Needs no renderer."""
+    back_to_chat()
+    if not go_tp(run, "(on open ground)", *TP_TO):
+        return
+    time.sleep(2)
+    x, y = TP_TO[0], TP_TO[1]
+    g = api("TesselAgent", "ground", points=[[x, y], [x + 7, y]])["heights"]
+    name = f"Ledge {uuid.uuid4().hex[:6]}"
+    notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+    top = g[0] + 3.6
+    api("TesselInventory", "createNotecard", name=name, folder_id=notes, text=f"//go xyz {x + 7},{y},{g[1] + 0.95:.1f}")
+    try:
+        v(f"tp {REGION} {x - 5} {y - 5} {g[0] + 1.5}", timeout=40)
+        out = v(f"rez Test Ledge {x} {y} {g[0] + 1.8} size 3 3 3.6", timeout=30)
+        run.check("(a block 3.6 m high)", out.startswith("rezzed"), out)
+        time.sleep(3)
+        go_tp(run, "(up on it)", x, y, top + 1)
+        time.sleep(3)
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("down off it: straight at the point tried", ["trying straight at it"], m, 20)
+        run.expect("and got there", ["Route finished"], m, 30)
+        run.check("no teleport", not any("teleport" in t for t in waypoint_texts(m)), " | ".join(waypoint_texts(m)))
+        px, py, pz, _ = tester_where()
+        run.check("on the ground by the point", math.dist((px, py), (x + 7, y)) < 2.6 and pz < g[1] + 2, f"{px:.1f}, {py:.1f}, {pz:.1f}")
+    finally:
+        back_to_chat()
+        say_in_app("//route stop")
+        v("derez Test Ledge", timeout=15)
+        delete_by_search(run, name)
+
+
+def waypoints_over_water(run):
+    """A trail's card on foot whose middle points lie on open water (Walk/WalkMode.LegWater.cs; the blind tester's trail by the Fae
+    Crossing: walked along the seabed into a house's wall): from the shore of Atelier's sea out over two points at the
+    surface and back to one on land: flown over the water, never under it, and on her feet at the end. Needs no renderer."""
+    back_to_chat()
+    m = mark()
+    say_in_app(f"//tp {REGION}/128/128/30")
+    if not run.expect("(to Atelier for the sea)", ["Arrived"], m, 40):
+        return
+    time.sleep(2)
+    xs, best = list(range(4, 253, 8)), None
+    for yy in range(20, 245, 8):
+        hs = api("TesselAgent", "ground", points=[[x, yy] for x in xs])["heights"]
+        for i in range(1, len(xs) - 1):
+            # (two of land, and the nearest three running of deep water, either way along the row)
+            for way in (1, -1):
+                deep = next((n for n in range(1, 12) if all(0 <= i + (n + q) * way < len(xs) and (hs[i + (n + q) * way] or 99) < 17.5 for q in range(3))), None)
+                if deep is None or not 0 <= i - way < len(xs) or not all(hs[n] and 20.6 < hs[n] < 26 for n in (i, i - way)):
+                    continue
+                k = [i - way, i, i + deep * way, i + (deep + 2) * way]
+                if best is None or deep < best[3]:
+                    best = (yy, [xs[n] for n in k], [hs[n] for n in k], deep)
+    if not run.check("(a shore with deep water off it)", best, ""):
+        return
+    yy, px, hs, _ = best
+    name = f"Water {uuid.uuid4().hex[:6]}"
+    pts = [(px[1], hs[1] + 1), (px[2], 20), (px[3], 20), (px[1], hs[1] + 1)]
+    notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+    api("TesselInventory", "createNotecard", name=name, folder_id=notes, text="\n".join(f"{REGION}/{x}/{yy + 2 * i}/{z:.0f},point {i + 1},5m" for i, (x, z) in enumerate(pts)))
+    try:
+        go_tp(run, "(on the shore)", px[0], yy, hs[0] + 1)
+        time.sleep(3)
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("the card played", ["4 points"], m, 15)
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        key("shift+e")
+        lows = []
+        def over(ss):
+            lows.append((ss[-1]["at"][0], ss[-1]["at"][2], (ss[-1]["leg"] or {}).get("next")))
+            return ss[-1]["leg"] is None
+        waypoint_ride(over, 120)
+        run.expect("open water said", ["Open water: flying you over it."], m, 2)
+        run.check("gone to its end", lows and lows[-1][2] is None, str(lows[-1:]))
+        run.check("never under the water", lows and min(z for _, z, _ in lows) > 20, f"lowest {min(z for _, z, _ in lows):.1f}" if lows else "")
+        run.check("no teleport", not any("teleport" in t for t in waypoint_texts(m)), " | ".join(waypoint_texts(m)))
+        # (the last point counts a few metres before it, and the leg with it: the walk goes on to it, and down)
+        st = wait(lambda: (lambda q: q if not q.get("flying") and abs((q.get("vel") or [0, 0, 9])[2]) < 0.1 and math.dist(q["pos"][:2], (px[1], yy + 6)) < 2.5 else None)(api("SojournWalk", "status")), 20) or api("SojournWalk", "status")
+        g = api("TesselAgent", "ground", points=[st["pos"][:2]])["heights"][0]
+        run.check("at the last point, down on her feet", not st.get("flying") and st["pos"][2] < g + 1.3, f"{st.get('pos')}, the ground {g:.1f}, {'flying' if st.get('flying') else 'not flying'}")
+    finally:
+        back_to_chat()
+        say_in_app("//stop")
+        say_in_app("//route stop")
         delete_by_search(run, name)
 
 
@@ -21821,7 +22023,8 @@ def drive_back(run, name, pts):
     say_in_app(f"//route back {name}")
     try:
         run.expect("//route back says it plays the route backwards", [f"Playing {name} backwards: 2 steps"], m, 30)
-        run.expect("and sits on the kart where the drive ended", [f"Sitting on {DRIVE_KART}"], m, 20)
+        # (said too, but the step after it takes its place while the opening line is heard out: Announcer.HearOut)
+        run.check("and sits on the kart where the drive ended", wait(lambda: api("SojournWalk", "status").get("seated"), 20), "not seated")
         finished = run.expect("and drives the way back to its end", [f"Route finished: {name} backwards"], m, 120)
     finally:
         done.set()
@@ -23301,7 +23504,7 @@ def route_recording(run):
             m = mark()
             say_in_app("//route skip")
             run.expect("//route skip while a wait plays: the wait left out", ["Skipped the wait at step 5 of 6.", "Going on with step 6."], m, 10)
-            last = run.expect("(the last step starts at once)", ["Step 6 of 6."], m, 10)
+            last = run.expect("(the last step starts at once)", ["Walking"], m, 10)
             run.check("the wait cut short, not waited out", started and last and last["t"] - started["t"] < 8000,
                       f"{(last['t'] - started['t']) / 1000:.1f} s after it started" if started and last else "")
             done = run.expect("and the route finishes", [f"Route finished: {waits}"], m, 60)
@@ -23710,7 +23913,7 @@ def route_crossing(run):
             time.sleep(2)
             m = mark()
             say_in_app(f"//route {old}")
-            run.expect("(its first step under way)", ["Step 1 of 3"], m, 10)
+            step_begun(run, "(its first step under way)", old, "Step 1 of 3")
             time.sleep(1)
             say_in_app("//route skip")
             done = run.expect("skipping the edge's point, the route plays on to its end", [f"Route finished: {old}"], m, 90)
@@ -23798,7 +24001,7 @@ def route_crossing(run):
             back = max((max(norths[:i + 1]) - n for i, n in enumerate(norths)), default=99)
             run.check("a turn back over the border and forward again left out, said, and the next steps read right to its end",
                       "Steps 2 and 3 only go back over the border and forward again: left out." in said and math.dist(here[:2], want) < 3
-                      and "Step 4 of 5." in said, f"{math.dist(here[:2], want):.1f} m from its last point; " + " | ".join(said))
+                      and "Step 4 of 5." in history_tail(4000).rsplit(f"Playing {turn}", 1)[-1], f"{math.dist(here[:2], want):.1f} m from its last point; " + " | ".join(said))
             edge = start[1] - start[1] % 256 + 256
             overs = sum(a < edge <= b for a, b in zip(norths, norths[1:])), sum(b < edge <= a for a, b in zip(norths, norths[1:]))
             run.check("over the border once, never turning back", overs == (1, 0) and back < 1, f"over it {overs[0]} time(s), back {overs[1]}, at most {back:.1f} m back south")
@@ -23814,7 +24017,7 @@ def route_crossing(run):
             time.sleep(2)
             m = mark()
             say_in_app(f"//route {line}")
-            run.expect("(its second step under way)", ["Step 2 of 5"], m, 10)
+            step_begun(run, "(its second step under way)", line, "Step 2 of 5")
             say_in_app("//route stop")
             run.expect("(stopped)", ["Route stopped"], m, 10)
             m = mark()

@@ -138,7 +138,7 @@ public sealed class Announcer : IDisposable
 
     // Quoted: where in Text someone's words are (LineSources.Theirs), for the log
     sealed record Item(string Text, bool Holdable, bool Interrupt, bool Urgent, int Spell, long At, LineFrom From, bool Again = false,
-        AnnounceKind? Kind = null, bool Restores = true, (int Start, int Length)[]? Quoted = null);
+        AnnounceKind? Kind = null, bool Restores = true, (int Start, int Length)[]? Quoted = null, bool Whole = false);
 
     /// <summary>An arrival as it went to the reader: its words (as spoken), kind, whose words, when it was handed over,
     /// and whether it was a line said again (<see cref="Say"/>'s again).</summary>
@@ -219,6 +219,11 @@ public sealed class Announcer : IDisposable
     /// purpose and leave what they cut (Sojourn Access's walk mode: a vehicle's own chatter cut by "Stopped.").</summary>
     public void Answer(string text, bool keep = true, LineFrom from = LineFrom.App, bool whole = false, bool restores = true)
     {
+        if (HeardOutLeft > 0)
+        {
+            Later(text, keep, from, restores);
+            return;
+        }
         if (!(WholeAnswers || whole) || text.Length <= MaxLine)
         {
             Add(text, holdable: false, interrupt: true, urgent: false, keep, from, restores: restores);
@@ -229,6 +234,78 @@ public sealed class Announcer : IDisposable
         {
             Add(piece, holdable: false, interrupt: first, urgent: false, keep, from, restores: restores);
             first = false;
+        }
+    }
+
+    // --- lines heard to their end ----------------------------------------------------------------------------------------
+
+    /// <summary>When a key was last pressed in the app (Environment.TickCount64): any key silences the reader, so it ends
+    /// a line being heard out.</summary>
+    public Func<long> KeyAt { get; set; } = () => 0;
+    long _outAt, _outUntil;                                       // the lines being heard out: when the first began, about when they end
+    readonly Dictionary<bool, Item> _later = new();   // said once they have (Answer's restores -> the newest)
+
+    /// <summary>About how long the reader takes over a line at a middling voice. Too long only makes what follows wait a
+    /// little; too short costs nothing either, as the first line after goes in behind it rather than cutting in.</summary>
+    static long Reading(string text) => Math.Clamp(text.Length * 45L, 1500, 60_000);
+
+    /// <summary>How long what's being heard out still has (ms, a guess by its length, or until the reader's seen quiet, NVDA
+    /// 2026.3 and later); 0 with nothing being, or once she has pressed a key, which stopped the reader.</summary>
+    public long HeardOutLeft
+    {
+        get
+        {
+            long now = Environment.TickCount64, until = Interlocked.Read(ref _outUntil), at = Interlocked.Read(ref _outAt);
+            if (now >= until || KeyAt() > at || QuietBetween(at + 1000, now)) return 0;
+            return until - now;
+        }
+    }
+
+    /// <summary>A line to be heard to its end though nobody pressed a key for it, and more is said by itself right after
+    /// (a route's note, then "Step 13 of 107."): cuts in like an answer, or goes behind another being heard out. Answers
+    /// meanwhile wait for its end, the newest alone (of walk mode's and of the rest): a walk's running lines are stale in
+    /// seconds. Until lately each note of a played route was cut off within milliseconds by the step after it, and
+    /// the blind tester never heard one.</summary>
+    /// <param name="holds">False: behind what's being heard out, but once it's being said itself, answers cut in as ever.</param>
+    public void HearOut(string text, LineFrom from = LineFrom.App, bool keep = true, bool holds = true)
+    {
+        if (!Active || Quiet()) return;
+        bool after = HeardOutLeft > 0;
+        if (!holds && !after) { Answer(text, keep, from); return; }
+        if (!holds) { Add(text, holdable: false, interrupt: false, urgent: false, keep, from); return; }
+        long now = Environment.TickCount64;
+        if (!after) Interlocked.Exchange(ref _outAt, now);
+        Interlocked.Exchange(ref _outUntil, (after ? Interlocked.Read(ref _outUntil) : now) + Reading(LineSources.Plain(text)));
+        foreach (var piece in text.Length > MaxLine ? Pieces(text) : [text])
+        {
+            Add(piece, holdable: false, interrupt: !after, urgent: false, keep, from, whole: true);
+            after = true;
+        }
+    }
+
+    /// <summary>An answer while a line's being heard out: in the review history now, said after it unless a newer one is.</summary>
+    void Later(string text, bool keep, LineFrom from, bool restores)
+    {
+        if (!Active || Quiet()) return;
+        text = Speakable(text, out var quoted);
+        if (text.Length == 0) return;
+        var item = new Item(text, false, false, false, _private is { On: true } p ? Math.Max(1, p.Spell) : 0, Environment.TickCount64, from,
+            Restores: restores, Quoted: quoted);
+        lock (_lock)
+        {
+            _later[restores] = item;
+            if (keep) Keep(item);
+        }
+    }
+
+    /// <summary>What waited for a line to be heard out, once it has been (the announcer's thread).</summary>
+    void SayLater()
+    {
+        lock (_lock)
+        {
+            if (_later.Count == 0 || HeardOutLeft > 0) return;
+            foreach (var item in _later.Values.OrderBy(l => l.At)) _now.Enqueue(item);
+            _later.Clear();
         }
     }
 
@@ -285,20 +362,25 @@ public sealed class Announcer : IDisposable
     public void Urgent(string text, LineFrom from = LineFrom.App) => Add(text, holdable: false, interrupt: false, urgent: true, from: from);
 
     void Add(string text, bool holdable, bool interrupt, bool urgent, bool keep = true, LineFrom from = LineFrom.App,
-        bool again = false, AnnounceKind? kind = null, bool restores = true)
+        bool again = false, AnnounceKind? kind = null, bool restores = true, bool whole = false)
     {
         if (!Active || Quiet()) return;
         text = Speakable(text, out var quoted);
         if (text.Length == 0) return;
         var item = new Item(text, holdable, interrupt, urgent, _private is { On: true } p ? Math.Max(1, p.Spell) : 0, Environment.TickCount64,
-            from, again, kind, restores, quoted);
+            from, again, kind, restores, quoted, whole);
         lock (_lock)
         {
             if (holdable) _queue.Add(item); else _now.Enqueue(item);
-            if (keep) _history.Add(item);
-            if (_history.Count > 200) { _history.RemoveAt(0); if (_cursor > 0) _cursor--; if (_mark > 0) _mark--; }
+            if (keep) Keep(item);
         }
         _wake.Set();
+    }
+
+    void Keep(Item item)
+    {
+        _history.Add(item);
+        if (_history.Count > 200) { _history.RemoveAt(0); if (_cursor > 0) _cursor--; if (_mark > 0) _mark--; }
     }
 
     bool Repeated(string text)
@@ -446,6 +528,7 @@ public sealed class Announcer : IDisposable
         {
             _history.RemoveAll(i => i.Spell != 0);
             _queue.RemoveAll(i => i.Spell != 0);
+            foreach (var k in _later.Where(l => l.Value.Spell != 0).Select(l => l.Key).ToList()) _later.Remove(k);
             _recent.Clear();
             _cursor = -1;
             _mark = -1;
@@ -483,7 +566,7 @@ public sealed class Announcer : IDisposable
         {
             Active = active;
             _log(active ? $"screen reader: speaking through {(reader ?? "UI Automation")} ({Through})" : "screen reader: not speaking");
-            if (!active) lock (_lock) { _queue.Clear(); _now.Clear(); }
+            if (!active) lock (_lock) { _queue.Clear(); _now.Clear(); _later.Clear(); }
             else if (Greeting != null) Answer(Greeting, keep: false);
         }
         if (changed) ActiveChanged?.Invoke();
@@ -501,6 +584,7 @@ public sealed class Announcer : IDisposable
             if (_stop) break;
             long now = Environment.TickCount64;
             if (now >= _detectAt) { _detectAt = now + 3000; Detect(); }
+            SayLater();
             while (Next() is { } item)
             {
                 if (Quiet() || !ScreenReaders.DesktopOpen()) continue;
@@ -527,7 +611,13 @@ public sealed class Announcer : IDisposable
                             Interlocked.Exchange(ref _arrivedAt, sentAt);
                             Spoke?.Invoke(new SpokenLine(item.Text, kind, item.From, sentAt, item.Again));
                         }
-                        else if (item.Interrupt && !item.Urgent && item.Restores) CutIn?.Invoke(sentAt, item.Text);
+                        else if (item.Interrupt && !item.Urgent && item.Restores) CutIn?.Invoke(sentAt, item.Whole ? "" : item.Text);   // (Spoke counts a whole one's own time)
+                        // (cut off by her typing, it's said again as someone's line is)
+                        if (item.Whole)
+                        {
+                            Interlocked.Exchange(ref _arrivedAt, sentAt);
+                            Spoke?.Invoke(new SpokenLine(item.Text, AnnounceKind.Nearby, item.From, sentAt, false));
+                        }
                     }
                 }
                 catch (Exception e) { _log($"screen reader: {voice?.Name} failed ({e.GetType().Name})"); }
@@ -546,7 +636,7 @@ public sealed class Announcer : IDisposable
     volatile bool _askSpeaking = true;
 
     bool Watching() => _askSpeaking && _nvda != null && Voice() == _nvda
-        && Environment.TickCount64 - Interlocked.Read(ref _arrivedAt) < 15_000;
+        && (Environment.TickCount64 - Interlocked.Read(ref _arrivedAt) < 15_000 || Environment.TickCount64 < Interlocked.Read(ref _outUntil));
 
     void WatchSpeaking()
     {

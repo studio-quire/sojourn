@@ -18,15 +18,16 @@ public sealed partial class WalkMode
     const float FlyHoldFrom = 5f, FlyHoldTo = 2f;       // off the track's height by this: stands till within that
     // A key is held from this far off its height (whole metres, and an older recording's within 2 m) till letting go would
     // leave it level, FlyLead on at the speed it's rising or sinking. Until either's been seen to work, from further off:
-    // a vehicle that drives on the ground may change gear by them
     // a vehicle that drives on the ground may change gear by them. FlyLead's a first guess: how long each goes on once let
     // go of is learned (LiftCoast; her carpet about 0.8 s, 8 m past the height wanted at 10 m/s)
     const float FlyFrom = 1.2f, FlyFromUnseen = 3f, FlyTo = 0.3f, FlyLead = 0.35f, FlyLeadMost = 1.5f;
-    // Steered on something that slides (thrust the way it faces, the way it goes following a second or two later): aimed this
-    // many seconds on rather than one, and by the way it faces and half of how far the way it goes is off that; and slower
-    // the further off the track, to half. As the ground's steering had it her carpet swung 14 m either side nine times in
-    // ten; in a model of one sliding so, this halved it or better whatever the slide and the turn
-    const float FlyReach = 2f, FlyReachLeast = 8f, FlySlip = 0.5f, FlySlowFrom = 4f, FlySlowOver = 16f;
+    // Steered by FlySteering. The way it goes forward against the way the seat faces is learned only on a steady course: not
+    // turning by more than FlySteadyRate, and the slide changed by less than FlySteadySlip in FlySteadyFor ms. (As on the
+    // ground, it was learned from the slide after each bend, and every aim was off by that.)
+    const float FlySteadyRate = 0.08f, FlySteadySlip = 0.04f;
+    const long FlySteadyFor = 500;
+    const long FlyLookEvery = 500;                      // where it is and what's held, noted this often for the log ...
+    const int FlyLooks = 10;                            // ... a line each this many
     // Under something, the track over it: backed out this far, twice at most, and on over it
     const float FlyBackOut = 15f;
     const long FlyBackOutFor = 9000;
@@ -64,6 +65,13 @@ public sealed partial class WalkMode
         public bool Rose;                               // Page Up has raised it on this drive
         public (long At, float Z, float V)? LetGo;      // a key let go at speed: how far it goes on, for LiftCoast
         public int BackedOut;                           // times backed out from under something
+        public FlyCourse? Course;                       // the track as it's steered along ...
+        public RouteRun? CourseOf;                      // ... this one's
+        public (long At, float Slip) Slid;              // how far the way it goes was off the way it's driven, for FlySteady
+        public long LookAt;                             // for the log's flight: lines, and the ticks each key was held since the last
+        public int Ticks, Ups, Lefts, Rights;
+        public readonly List<string> Looks = new();
+        public string ToldTurn = "";
         public string State = "";                       // for the log
     }
 
@@ -153,13 +161,49 @@ public sealed partial class WalkMode
         l.LiftCoast = l.LiftCoast is { } was ? was + (coast - was) / 3 : coast;
     }
 
-    /// <summary>For steering in flight: how far round the way it's going is from the way it's driven, FlySlip of it (0 slow or
-    /// going backward).</summary>
-    static float FlySliding(Vector2 going, float drive)
+    /// <summary>What to hold on a flight, each decision (FlySteering): from its velocity by the region's word, unless its moves
+    /// over a quarter second say quite another.</summary>
+    static FlySteering.Keys FlySteer(Convoy c, RouteRun r, Flight f, Vector2 me, Vector2 said, Vector2? quick, float faces, float target, long now)
     {
-        if (going.Length() < 2) return 0;
-        float slip = Wrap(MathF.Atan2(going.Y, going.X) - drive);
-        return MathF.Abs(slip) > MathF.PI / 2 ? 0 : slip * FlySlip;
+        if (f.CourseOf != r) (f.CourseOf, f.Course) = (r, new FlyCourse(r.P, r.S, r.Track.Points.Select(p => p.V).ToArray(), bends: r.Leg == null));
+        var going = quick is { } q && Vector2.Distance(q, said) > MathF.Max(4, q.Length() * 0.6f) ? q : said;
+        return FlySteering.Steer(f.Course!, c.Learned.Turn, me, going, faces, r.Along, target, c.Left ? 1 : c.Right ? -1 : 0, now);
+    }
+
+    /// <summary>Going straight on, its slide over: the way it goes is the way it's pushed.</summary>
+    static bool FlySteady(Convoy c, Flight f, Vector2 going, float faces, long now)
+    {
+        float slip = Wrap(MathF.Atan2(going.Y, going.X) - faces);
+        if (now - f.Slid.At < FlySteadyFor) return false;
+        bool steady = now - f.Slid.At < FlySteadyFor * 2 && MathF.Abs(Wrap(slip - f.Slid.Slip)) < FlySteadySlip && MathF.Abs(c.Learned.Turn.Rate) < FlySteadyRate;
+        f.Slid = (now, slip);
+        return steady;
+    }
+
+    /// <summary>For the log: a flight's place, facing and velocity each half second with the keys held since, ten to a line,
+    /// enough to fit a model of the vehicle to (the two seconds between route: lines were hardly); and how it turns, as
+    /// learned.</summary>
+    void FlyLook(Convoy c, Flight f, Body b, long now)
+    {
+        f.Ticks++;
+        if (c.Fwd) f.Ups++;
+        if (c.Left) f.Lefts++;
+        if (c.Right) f.Rights++;
+        if (now - f.LookAt < FlyLookEvery) return;
+        string Share(string key, int n) => n == 0 ? "" : Inv($"{key}{(n * 10 + f.Ticks / 2) / f.Ticks}");
+        string keys = Share("u", f.Ups) + Share("l", f.Lefts) + Share("r", f.Rights) + (c.BackAt > f.LookAt ? "d" : "") + (c.Lift > 0 ? "+" : c.Lift < 0 ? "-" : "");
+        f.Looks.Add(Inv($"{b.Pos.X:0.0},{b.Pos.Y:0.0},{b.Pos.Z:0.0} {b.Yaw * 180 / MathF.PI:0} {b.Vel.X:0.0},{b.Vel.Y:0.0} {(keys.Length > 0 ? keys : "-")}"));
+        (f.LookAt, f.Ticks, f.Ups, f.Lefts, f.Rights) = (now, 0, 0, 0, 0);
+        if (f.Looks.Count < FlyLooks) return;
+        FlyLooked(f);
+        if (c.Learned.Turn.ToString() is var turn && turn != f.ToldTurn && (f.ToldTurn = turn) != "") ConvoyLog($"flight: how it turns: {turn}");
+    }
+
+    void FlyLooked(Flight f)
+    {
+        if (f.Looks.Count == 0) return;
+        ConvoyLog($"flight: each half second, at, facing, going, keys (tenths of it held): {string.Join(" | ", f.Looks)}");
+        f.Looks.Clear();
     }
 
     /// <summary>A route's drive being flown: the road under it isn't what she's on (RoadWarnings).</summary>
@@ -251,10 +295,9 @@ public sealed partial class WalkMode
                 : $"Going {(gap > 0 ? "up" : "down")} to the track first, {Bearings.Metres(d)} {(gap > 0 ? "above" : "below")} you.");
         }
         if (f.Hold || atEnd) (target, waiting) = (0, true);
-        else target *= Math.Clamp(1 - (r.Off - FlySlowFrom) / FlySlowOver, 0.5f, 1f);
         if (!f.Hold && !atEnd && d > FlyHoldTo && !cant) target = MathF.Max(MathF.Min(target, RouteFloor), target * (1 - (d - FlyHoldTo) / (FlyHoldFrom - FlyHoldTo + 1)));
-        f.State = $", flown, {z:0.0} m up, the track {track:0}{(f.Hold ? off > 0 ? ", up to it first" : ", down to it first" : "")}{(c.Lift > 0 ? ", Page Up" : c.Lift < 0 ? ", Page Down" : "")}, rising {b.Vel.Z:0.0}, coast {(l.LiftCoast is { } k ? $"{k:0.00} s" : "not known")}, facing {Bearings.ToSl(Compass(b.Yaw)):0}, going {MathF.Atan2(b.Vel.Y, b.Vel.X) * 180 / MathF.PI:0}";
-        if (atEnd && (cant || d < from && c.Lift == 0) && MathF.Abs(b.Vel.Z) < 1) { RouteFinish(r, b, now); return false; }
+        f.State = $", flown, {z:0.0} m up, the track {track:0}{(f.Hold ? off > 0 ? ", up to it first" : ", down to it first" : "")}{(c.Lift > 0 ? ", Page Up" : c.Lift < 0 ? ", Page Down" : "")}, rising {b.Vel.Z:0.0}, coast {(l.LiftCoast is { } k ? $"{k:0.00} s" : "not known")}, facing {Bearings.ToSl(Compass(b.Yaw)):0}, going {Bearings.ToSl(Compass(MathF.Atan2(b.Vel.Y, b.Vel.X))):0}, turning {l.Turn.Rate * 180 / MathF.PI:0} a second";
+        if (atEnd && (cant || d < from && c.Lift == 0) && MathF.Abs(b.Vel.Z) < 1) { FlyLooked(f); RouteFinish(r, b, now); return false; }
         return true;
     }
 

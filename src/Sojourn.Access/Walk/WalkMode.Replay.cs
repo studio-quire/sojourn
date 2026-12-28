@@ -457,6 +457,9 @@ public sealed partial class WalkMode
         return true;
     }
 
+    /// <summary>What's left of a route's drive under way (m), else null.</summary>
+    public float? RouteLeft => _convoy?.Route is { Leg: null } r ? r.S[^1] - r.Along : null;
+
     /// <summary>A route's drive is at one of its stops, waiting or there to wait.</summary>
     public bool AtRouteStop => _convoy?.Route is { StopAt: >= 0 };
 

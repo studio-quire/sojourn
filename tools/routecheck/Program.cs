@@ -20,6 +20,15 @@ var regions = new Dictionary<(string, int, int), string>
 };
 RouteReverse.RegionNamer namer = (r, e, n) => Task.FromResult(regions.TryGetValue((r, e, n), out var name) ? name : null);
 
+if (args is ["flight", var flown, ..])
+{
+    // a flight's //drive line (or its points alone), flown on the models of the blind tester's carpet and on others
+    var words = File.ReadAllText(flown).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(w => w.TrimEnd(')', '.')).Where(w => w.Contains(',') && (char.IsAsciiDigit(w[0]) || w[0] == '-'));
+    if (DriveTrack.Parse(words, 0) is not { } drive) { Console.WriteLine("no track in it"); return 1; }
+    Console.WriteLine($"{drive.Points.Count} points, {drive.Length:0} m");
+    foreach (var c in Carpet.Hers.Concat(Carpet.Others)) Console.WriteLine($"{c.Name}: {Carpet.Said(c.Fly(drive, aside: 6))}");
+    return 0;
+}
 if (args.Length > 0)
 {
     if (WaypointCard.Parse(File.ReadAllText(args[0])) is { } own)
@@ -760,6 +769,18 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
         is [{ Region: "Atelier", X: 36 }, _, { Region: "Bay City", Y: 119 }, { Region: "Route 9 Rez" }, { X: 30, Words: "end of the walk." }], "");
     Check("22. two places in a sentence aren't a card", WaypointCard.Parse("Meet at Atelier/12/12/20 or at Region 28/1/2/3 at six") == null, "");
     Check("22. a route, a note or one place isn't a card", WaypointCard.Parse("//go xyz 1,2\n//go xyz 3,4") == null && WaypointCard.Parse("Meet at Atelier/12/12/20") == null && WaypointCard.Parse("Atelier/12/12/20") == null, "");
+}
+
+// 23. A flight steered (Walk/FlySteering.cs) on models of the blind tester's carpet, which swung 14 m either side with the
+// steering before it, and on vehicles unlike it.
+{
+    var winding = Carpet.Winding();
+    foreach (var c in Carpet.Hers)
+        if (c.Fly(winding, aside: 6) is var f) Check($"23. {c.Name}: along bends within 2.5 m nine tenths of the way, and 6 at most", f.Done && f.Most9 <= 2.5 && f.Most <= 6, Carpet.Said(f));
+    foreach (var c in Carpet.Others)
+        if (c.Fly(winding, aside: 6) is var f) Check($"23. {c.Name}: nine tenths within {(c.Name == "ice" ? 8 : 4)} m", f.Done && f.Most9 <= (c.Name == "ice" ? 8 : 4), Carpet.Said(f));
+    var hop = new DriveTrack([new(1000, 1000, 8), new(1000.4, 1000, 0), new(1060, 1000, 0), new(1060, 1000, 12), new(1070, 1000, 0, Wait: 3), new(1080, 1000, 5)]).AsFlown();
+    Check("23. a crossing's moment with no pace isn't crept through, a stop is still one", hop.Points[1].V == 8 && hop.Points[2].V == 12 && hop.Points[4].V == 0, string.Join(" ", hop.Points.Select(p => p.V)));
 }
 
 Console.WriteLine(failed == 0 ? "all passed" : $"{failed} failed");

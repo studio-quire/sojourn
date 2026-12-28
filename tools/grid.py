@@ -66,6 +66,13 @@ DETACHED = 0x08000000 | 0x00000200 | 0x01000000   # no window, new process group
 BELOW_NORMAL = 0x00004000
 
 
+def detached(args, **kw):
+    try:
+        return subprocess.Popen(args, stdin=subprocess.DEVNULL, creationflags=DETACHED | BELOW_NORMAL, **kw)
+    except PermissionError:   # a job that lets nothing out of it, as a scheduled task's
+        return subprocess.Popen(args, stdin=subprocess.DEVNULL, creationflags=DETACHED & ~0x01000000 | BELOW_NORMAL, **kw)
+
+
 def post(path, **form):
     data = urllib.parse.urlencode(form).encode()
     with urllib.request.urlopen(urllib.request.Request(URL + path, data=data), timeout=30) as r:
@@ -150,8 +157,7 @@ def start(timeout=180):
     if ready():
         return True
     # under a keeper of its own (keep(), below), which stays to write down how the grid ended
-    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "keep"], stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=DETACHED | BELOW_NORMAL)
+    detached([sys.executable, str(Path(__file__).resolve()), "keep"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     end = time.time() + timeout
     while time.time() < end:
         if ready():
@@ -221,8 +227,7 @@ def keep():
     # image), but without SEM_NOGPFAULTERRORBOX, which is what keeps Windows from recording a crash
     ctypes.windll.kernel32.SetErrorMode(SEM_FAILCRITICALERRORS)
     with open(GRID / "console.log", "a") as log:
-        p = subprocess.Popen([str(DOTNET), "OpenSim.dll", "-console=rest"], cwd=BIN, stdout=log, stderr=log,
-                             stdin=subprocess.DEVNULL, creationflags=DETACHED | BELOW_NORMAL)
+        p = detached([str(DOTNET), "OpenSim.dll", "-console=rest"], cwd=BIN, stdout=log, stderr=log)
     (GRID / "grid.pid").write_text(str(p.pid))
     _note_end(f"started, pid {p.pid} (its keeper {os.getpid()})")
     code = p.wait() & 0xFFFFFFFF

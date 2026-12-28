@@ -294,6 +294,14 @@ public sealed partial class WalkMode
         return (most.Deep, most.At, firstAt ?? to);
     }
 
+    /// <summary>Whether there's a floor or ground for someone whose middle is at a point (or its floor given as the point),
+    /// within a metre and a half of where it'd be; null when the model couldn't be asked.</summary>
+    public async Task<bool?> FloorByAsync(Vector3 at)
+    {
+        if (GroundAt(at.X, at.Y) is { } g && g < at.Z + 1.5f && g > at.Z - 2.5f) return true;
+        return await _rays.CollideManyAsync([(at + new Vector3(0, 0, 1.5f), -Vector3.UnitZ, 4f)]) is { } got ? got.Hits[0] is { Avatar: false } : null;
+    }
+
     /// <summary>What's over the border from a spot by it (the height of someone's middle there, about), for 5 m the way
     /// <paramref name="dir"/> points: No, something in front (at the knee, the waist or the chest, in the middle or at either side),
     /// no floor at the spot, or a drop past the border; Perhaps, no floor known there; Yes.</summary>

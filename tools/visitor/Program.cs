@@ -67,7 +67,7 @@
 //                                                         next touch ("NAME renamed to N")
 //   cart [NAME] X Y Z                                     a cart to drive seated (default "Walk Cart"): takes the sitter's
 //                                                         movement keys, moves on forward and back, turns on left and right
-//   kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1] [lift 1|2|3]
+//   kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1] [lift 1|2|3|4]
 //                                                         a physical car vehicle (default "Walk Kart") for seated
 //                                                         crossings, heading east or DEG (0 east, 90 north); with train,
 //                                                         the forward key starts it driving on its own for SECS, keys or
@@ -82,6 +82,8 @@
 //                                                         Down (E and C) raising and lowering it at 5 m/s; lift 2:
 //                                                         it takes those two and does nothing by them; lift 3: it flies
 //                                                         and slides, going on the way it went as it turns or is let go;
+//                                                         lift 4: that, turning as slowly to come and go as the
+//                                                         blind tester's carpet (a model fitted to her flights);
 //                                                         hover 1: shows "Throttle N%" and its speed as floating text;
 //                                                         lose N: every Nth press (forward or back) is ignored, as one
 //                                                         that never reached the script; start P: the throttle at P%
@@ -96,7 +98,7 @@
 //                                                         "switch Main" / "switch Branch"); long: each rail four sections
 //                                                         of their own 14 m apart, the branch's parting north to 10 m, its
 //                                                         furthest 43 m from the stand (as the Linden railroad's reach on
-//                                                         past their stands, 2026-11-02)
+//                                                         past their stands)
 //   rails Z KIND,X,Y,DEG,LEN;...                          guide rails laid as given, all at height Z, for a track
 //                                                         (Sojourn Access's rail switches followed along the track):
 //                                                         each a 0.5 m square box LEN long along its x axis, facing DEG
@@ -1262,7 +1264,7 @@ static class Program
     /// crossing into a region it stops and asks for the keys again, as at a sit.</summary>
     static async Task<string> Kart(string rest)
     {
-        const string usage = "ERR kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1] [restart 1] [pillion 1] [lift 1|2]";
+        const string usage = "ERR kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1] [restart 1] [pillion 1] [lift 1|2|3|4]";
         // the options after the place, in any order
         var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
         string Option(string key)
@@ -1331,12 +1333,15 @@ static class Program
             + "default { state_entry() { llSitTarget(<0, 0, 0.75>, ZERO_ROTATION); "
             + "if (HOVER) llSetText(\"Throttle 0%\\nSpeed 0 km/h\", <1, 1, 1>, 1.0); else llSetText(\"\", ZERO_VECTOR, 0); "
             + "K = CONTROL_FWD | CONTROL_BACK | CONTROL_ROT_LEFT | CONTROL_ROT_RIGHT | CONTROL_LEFT | CONTROL_RIGHT; if (LIFT) K = K | CONTROL_UP | CONTROL_DOWN; "
-            + "llSetVehicleType(VEHICLE_TYPE_CAR); if (LIFT == 1 || LIFT == 3) { llRemoveVehicleFlags(VEHICLE_FLAG_LIMIT_MOTOR_UP | VEHICLE_FLAG_HOVER_UP_ONLY); llSetVehicleFloatParam(VEHICLE_BUOYANCY, 1.0); } llSetVehicleFloatParam(VEHICLE_LINEAR_MOTOR_TIMESCALE, 0.4); "
+            + "llSetVehicleType(VEHICLE_TYPE_CAR); if (LIFT == 1 || LIFT >= 3) { llRemoveVehicleFlags(VEHICLE_FLAG_LIMIT_MOTOR_UP | VEHICLE_FLAG_HOVER_UP_ONLY); llSetVehicleFloatParam(VEHICLE_BUOYANCY, 1.0); } llSetVehicleFloatParam(VEHICLE_LINEAR_MOTOR_TIMESCALE, 0.4); "
             + "llSetVehicleFloatParam(VEHICLE_LINEAR_MOTOR_DECAY_TIMESCALE, 0.6); llSetVehicleFloatParam(VEHICLE_ANGULAR_MOTOR_TIMESCALE, 0.2); "
             + "llSetVehicleFloatParam(VEHICLE_ANGULAR_MOTOR_DECAY_TIMESCALE, 0.3); llSetVehicleVectorParam(VEHICLE_LINEAR_FRICTION_TIMESCALE, <100, 0.5, 100>); "
             + "if (LIFT == 1) llSetVehicleVectorParam(VEHICLE_LINEAR_FRICTION_TIMESCALE, <2, 0.5, 0.5>); "
             // (3: as the blind tester's own did: it slides on the way it was going as it turns, and rises on once let go)
             + "if (LIFT == 3) { llSetVehicleFloatParam(VEHICLE_LINEAR_DEFLECTION_EFFICIENCY, 0.0); llSetVehicleFloatParam(VEHICLE_LINEAR_MOTOR_TIMESCALE, 2.0); llSetVehicleFloatParam(VEHICLE_LINEAR_MOTOR_DECAY_TIMESCALE, 1.5); llSetVehicleVectorParam(VEHICLE_LINEAR_FRICTION_TIMESCALE, <4, 6, 1.5>); llSetVehicleFloatParam(VEHICLE_ANGULAR_MOTOR_TIMESCALE, 0.4); llSetVehicleFloatParam(VEHICLE_ANGULAR_MOTOR_DECAY_TIMESCALE, 0.8); } "
+            // (4: as her carpet does by a model fitted to her flights: over a second to turn at its 50 degrees a
+            // second and most of one to stop, 15 m/s after some seconds, its slide kept about two with Up held)
+            + "if (LIFT == 4) { llSetVehicleFloatParam(VEHICLE_LINEAR_DEFLECTION_EFFICIENCY, 0.0); llSetVehicleFloatParam(VEHICLE_ANGULAR_DEFLECTION_EFFICIENCY, 0.0); llSetVehicleFloatParam(VEHICLE_LINEAR_MOTOR_TIMESCALE, 1.8); llSetVehicleFloatParam(VEHICLE_LINEAR_MOTOR_DECAY_TIMESCALE, 1.5); llSetVehicleVectorParam(VEHICLE_LINEAR_FRICTION_TIMESCALE, <100, 100, 1.5>); llSetVehicleFloatParam(VEHICLE_ANGULAR_MOTOR_TIMESCALE, 1.3); llSetVehicleFloatParam(VEHICLE_ANGULAR_MOTOR_DECAY_TIMESCALE, 0.8); } "
             + "llListen(7134, \"\", llGetOwner(), \"\"); llSay(0, llGetObjectName() + \" ready\"); } "
             + "listen(integer ch, string n, key id, string msg) { if (msg == \"release\") { llReleaseControls(); "
             + "llSay(0, \"kart controls released, as a train's script lets go of its driver when someone else boards and it asks them for permissions instead\"); } "
@@ -1379,9 +1384,10 @@ static class Program
             + "llSetTimerEvent(0.1); llSay(0, \"kart driving\"); } return; } "
             + "vector m = ZERO_VECTOR; if (level & CONTROL_FWD) m.x = 10; if (level & CONTROL_BACK) m.x = -5; "
             + "if (LIFT == 1) { if (level & CONTROL_UP) m.z = 5; if (level & CONTROL_DOWN) m.z = -5; } "
+            + "if (LIFT == 4) { m.x = m.x * 1.5; if (level & CONTROL_UP) m.z = 10; if (level & CONTROL_DOWN) m.z = -10; } "
             + "if (LIFT == 3) { m.x = m.x * 1.8; if (level & CONTROL_UP) m.z = 10; if (level & CONTROL_DOWN) m.z = -10; } "
             + "llSetVehicleVectorParam(VEHICLE_LINEAR_MOTOR_DIRECTION, m); float t = 0; if (level & (CONTROL_ROT_LEFT | CONTROL_LEFT)) t = 1.5; "
-            + "if (level & (CONTROL_ROT_RIGHT | CONTROL_RIGHT)) t = -1.5; if (LIFT == 3) t = t * 1.5; if (STILL_NO_TURN && llVecMag(llGetVel()) < 0.5) t = 0; "
+            + "if (level & (CONTROL_ROT_RIGHT | CONTROL_RIGHT)) t = -1.5; if (LIFT == 3) t = t * 1.5; if (LIFT == 4) t = t * 0.57; if (STILL_NO_TURN && llVecMag(llGetVel()) < 0.5) t = 0; "
             + "llSetVehicleVectorParam(VEHICLE_ANGULAR_MOTOR_DIRECTION, <0, 0, t>); } }");
         int mark = counter;
         client.Inventory.CopyScriptToTask(box.LocalID, script, true);

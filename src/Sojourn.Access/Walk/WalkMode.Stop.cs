@@ -130,7 +130,7 @@ public sealed partial class WalkMode
         {
             SeatKeyPressed();
             bool heldUp = road || DrivenByHolding();
-            StopOthers?.Invoke();
+            OthersStop();
             ReleaseAll();
             if (_vstop != null) { Line("Still stopping."); return; }
             Line(StartVehicleStop(seated, "manual", heldUp) ?? (road ? $"Stopping; no longer {doing}.{again}" : "Stopping."));

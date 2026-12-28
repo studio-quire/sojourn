@@ -310,7 +310,7 @@ public sealed partial class WalkMode
     void TakeOver()
     {
         if (Held) return;
-        StopOthers?.Invoke();
+        OthersStop();
         if (S.Client is { } c && S.Motion.Moving) { S.Motion.StopAutoPilot(c, false); S.Motion.Stop(c); }
         // from the body as it is now (the tick follows it, but a //face or the autopilot may have turned it since)
         if (!_wasHeld && Me() is { } b && !Driving(b)) _yaw = b.Yaw;
@@ -364,7 +364,7 @@ public sealed partial class WalkMode
 
     void StopAll(string line = "Stopped.")
     {
-        StopOthers?.Invoke();
+        OthersStop();
         if (S.Client is { } c && S.Motion.Moving) { S.Motion.StopAutoPilot(c, false); S.Motion.Stop(c); }
         ReleaseAll();
         StartBrake();

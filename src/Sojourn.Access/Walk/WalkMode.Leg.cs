@@ -34,6 +34,8 @@ public sealed partial class WalkMode
     const float LegWide = 30f;
     const long LegWideFor = 2000;
     const int LegRelays = 3;
+    // On foot: a point not got to tried again this often, after this long
+    const int LegTries = 2, LegTryAfter = 3000;
     // Paces no point asks for, at a point where the way turns (more than LegTurnFrom degrees), or that has to be gone right by
     const float LegOpen = 100f, LegTurnFrom = 20f, LegTight = 25f, LegTightPace = 8f;
     // A climb or drop of over LegRise steeper than LegSteep is flown up first, then along; or along, then down
@@ -64,6 +66,7 @@ public sealed partial class WalkMode
         public bool HudSpeaks;                 // something of hers has said a point's words
         public (long At, int Point)? Owed;     // a point's words left to it, said if it hasn't by then
         public bool Walking;                   // on foot, being walked from point to point
+        public bool Halt;                      // stopped by her, also between two walks (going up over water)
         public bool Rewalk;                    // a point left out meanwhile: walked on to the one after from where she is
         public bool BeaconOff;
         public Target? Beacon;                 // on the next point (one for each, so it's told as the same one tick to tick)
@@ -93,7 +96,7 @@ public sealed partial class WalkMode
     public bool LegDriving => _leg != null && (_convoy is { Route.Leg: not null } or { Road.Leg: not null } || _routeEnding?.Run.Leg != null);
 
     /// <summary>Walks her to a spot (this region's metres) as //go does, round what's in the way and said as it goes: whether
-    /// she got there, or null when she, or something else, ended it (Commands.WalkForAsync).</summary>
+    /// she got there, or null when she, or something else, ended it (Commands.WalkForAsync). The bool: the height given.</summary>
     public Func<Vector3, string, bool, Task<bool?>>? WalkTo { get; set; }
 
     static string Theirs(string words) => Sojourn.Core.Access.LineSources.Theirs(words);
@@ -233,9 +236,11 @@ public sealed partial class WalkMode
     {
         if (WalkTo is not { } walk || Me() is not { } from) return;
         if (l.Point is null) { LegSay($"That was the last point, {Theirs(l.Last)}."); return; }
-        l.Walking = true;
+        (l.Walking, l.Halt) = (true, false);
         LegLog($"to walk: from point {l.Next + 1}, {LegOff(l.Point, from):0} m off, in {from.RegionName}");
         string? why = null;
+        int tries = 0;
+        var triedAt = default(Vector3);
         try
         {
             // (each point in turn, though ones close together count, the last too and so the leg's end, from the one before: gone
@@ -244,9 +249,34 @@ public sealed partial class WalkMode
             {
                 var p = l.Points[i];
                 Utils.LongToUInts(b.Region, out var gx, out var gy);
-                var got = await walk(new Vector3((float)(p.X - gx), (float)(p.Y - gy), p.Z ?? b.Pos.Z), i == l.Points.Count - 1 ? "the last point" : "the next point", p.Z != null);
+                var to = new Vector3((float)(p.X - gx), (float)(p.Y - gy), p.Z ?? b.Pos.Z);
+                string what = i == l.Points.Count - 1 ? "the last point" : "the next point";
+                float? fly = p.Z != null ? await LegFlownAsync(to) : null;
+                if (l.Rewalk) { l.Rewalk = false; i = l.Next - 1; continue; }
+                if (l.Halt) { why = "ended"; break; }
+                bool? got;
+                if (fly is { } height)
+                {
+                    got = await LegFlyAsync(l, At(p), height, what);
+                    if (got == true && _legFlown && (i == l.Points.Count - 1 || !await LegWetAsync(l.Points[i])) && await LegFootingAsync()) await LegDownAsync();
+                }
+                else got = await walk(to, what, p.Z != null);
                 if (got == null && l.Rewalk) { l.Rewalk = false; i = l.Next - 1; continue; }
+                // (once more, twice at most: a friend riding alongside stood in the way a moment, or she overshot a point while
+                // her PC was held up, and the blind tester had to start it again each time)
+                // (a second time only if the first got her anywhere)
+                if (got == false && !l.Halt && Me() is { } st && (tries == 0 || tries < LegTries && Vector3.Distance(st.Pos, triedAt) > 1))
+                {
+                    (tries, triedAt) = (tries + 1, st.Pos);
+                    LegLog($"point {i + 1} not got to: tried again in {LegTryAfter / 1000.0:0} s");
+                    for (long t = Environment.TickCount64; Environment.TickCount64 - t < LegTryAfter && !l.Halt && !l.Rewalk && _leg == l;) await Task.Delay(100);
+                    if (!l.Halt && !l.Rewalk) i--;
+                    else if (l.Rewalk) { l.Rewalk = false; i = l.Next - 1; }
+                    else { why = "ended"; break; }
+                    continue;
+                }
                 if (got != true) { why = got == null ? "ended" : "not got to"; break; }
+                tries = 0;
                 // (the tick counts it at two looks; one that wants more than being there, its height or its region, may not)
                 for (int k = 0; k < 10 && _leg == l && l.Next == i; k++) await Task.Delay(200);
                 if (_leg == l && l.Next == i) { why = "not counted"; LegSay($"I'm at the point as near as I can walk, but it hasn't counted. //route skip goes on to the one after."); break; }
@@ -255,7 +285,7 @@ public sealed partial class WalkMode
                 if (p.Stop != null) { why = "a stop"; break; }
             }
         }
-        finally { l.Walking = l.Rewalk = false; }
+        finally { l.Walking = l.Rewalk = false; LegStillUp(); }
         LegLog($"no longer walking to them: {why ?? (_leg == l ? "seated" : "at the end")}");
         if (_leg == l && l.Point != null && why != "not counted" && (why == "a stop" || !l.Hinted)) LegTell(l, LegOnAgain(l).Trim());
     }

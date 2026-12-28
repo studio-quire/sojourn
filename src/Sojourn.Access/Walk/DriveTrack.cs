@@ -261,8 +261,18 @@ public sealed class DriveTrack
     }
 
     /// <summary>The track as it's flown (WalkMode.Flight.cs): no jumps, which the recorder reads in a flight wherever its
-    /// height over the floor changes, and as it was otherwise: what Played changes is for what drives on the ground.</summary>
-    public DriveTrack AsFlown() => new(Points.Select(p => p with { Air = false, Fly = true }).ToList());
+    /// height over the floor changes, and as it was otherwise: what Played changes is for what drives on the ground. A
+    /// point with no pace and no wait is a crossing's moment with no news, not a stop: the pace right beside it. (Kept, the
+    /// blind tester's carpet crept 60 m at 1.5 m/s after one border.)</summary>
+    public DriveTrack AsFlown() => new(Points.Select((p, i) => p with { Air = false, Fly = true, V = p.V >= 1.5f || p.Wait > 0 ? p.V : BesideV(i) }).ToList());
+
+    float BesideV(int i)
+    {
+        float v = Points[i].V;
+        for (int k = i - 1; k >= 0 && S[i] - S[k] < 1 && Points[k].Wait == 0; k--) v = MathF.Max(v, Points[k].V);
+        for (int k = i + 1; k < Points.Count && S[k] - S[i] < 1 && Points[k].Wait == 0; k++) v = MathF.Max(v, Points[k].V);
+        return v;
+    }
 
     // --- stops taken out ---------------------------------------------------------------------------------------------
     // A stop made only because of the one she drove after (they stopped, so she did, behind them), or one she takes out of a
