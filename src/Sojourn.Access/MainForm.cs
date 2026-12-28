@@ -178,6 +178,8 @@ public sealed partial class MainForm : Form
         _cmd.About = () => AppInfo.About(_opt.BaseDir);
         _cmd.Quote = text => Answer(text, LineFrom.People);
         _cmd.HearOut = (text, theirs, holds) => HearOut(text, theirs ? LineFrom.People : LineFrom.App, holds);
+        _cmd.Unsaid = text => { if (InvokeRequired) BeginInvoke(() => AppendChat(text)); else AppendChat(text); };
+        _cmd.EveryStep = () => _set.WalkEveryStep;
         _cmd.HeardOutLeft = () => Reader?.HeardOutLeft ?? 0;
         _cmd.SendLog = () => BeginInvoke(() => RealInput.Ours(SendLog));
         _cmd.DeleteIms = () => BeginInvoke(DeleteAllIms);

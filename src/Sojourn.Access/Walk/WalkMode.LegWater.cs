@@ -93,7 +93,7 @@ public sealed partial class WalkMode
         long start = Environment.TickCount64, nearerAt = start, sentAt = 0;
         long most = 30_000 + (long)(1000 * Vector2.Distance(Global(b0), to) / 3);
         (Vector2 At, float Speed)? letGo = null;
-        LegSay($"Flying {Bearings.Metres(Vector2.Distance(Global(b0), to))} to {what}.");
+        if (_set.WalkEveryStep) LegSay($"Flying {Bearings.Metres(Vector2.Distance(Global(b0), to))} to {what}.");
         string ended = "ended";
         bool? got = null;
         try

@@ -290,6 +290,8 @@ public sealed class AccessSettings
     }
     /// <summary>A `//go`, a Walk to or the assistant's walk goes round people in its way (Commands.WalkPeople.cs): on unless turned
     /// off, when walks take no notice of people, as they did before 2026-11-09.</summary>
+    /// <summary>On a route or a trail card, every walk, step and point said, not only what matters (Commands.Going).</summary>
+    public bool WalkEveryStep => Walk.TryGetValue("every_step", out var v) && v == "on";
     public bool WalkRoundPeople => !Walk.TryGetValue("round_people", out var v) || v == "on";
     public void SetWalkRoundPeople(bool on)
     {
@@ -566,6 +568,10 @@ public sealed class AccessSettings
         api.Add("walk_always_run", new SettingsApi.Setting("access", "Sojourn Access: always run, as the viewer's Always Run: walk "
             + "mode's arrows, //go and following run rather than walk (otherwise Shift with the arrows runs)", "on, off", () => WalkAlwaysRun,
             SettingsApi.Switch("walk_always_run", on => { SetAlwaysRun(on); changed(); })));
+        api.Add("walk_every_step", new SettingsApi.Setting("access", "Sojourn Access: on a route or a trail card, every walk (Walking 4 metres, "
+            + "Finished walking), step and next point said (off: notes, words on a card, waits, trouble and every tenth step or point; the rest "
+            + "is in the nearby chat history)", "on, off", () => WalkEveryStep,
+            SettingsApi.Switch("walk_every_step", on => { Walk["every_step"] = on ? "on" : "off"; Save(); changed(); })));
         api.Add("walk_round_people", new SettingsApi.Setting("access", "Sojourn Access: a walk by //go, Walk to or the assistant goes "
             + "round people in its way, standing or sitting (further round someone dancing), and stops short of someone it can't get "
             + "round (off: walks take no notice of people and may walk into them; following never goes round people)", "on, off", () => WalkRoundPeople,

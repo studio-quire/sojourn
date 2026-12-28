@@ -102,6 +102,7 @@ public sealed partial class MainForm
             ("walk_distance_volume", "Distance walked's volume"),
             ("walk_turn_step", "Degrees a tap of Left or Right turns (walk mode)"),
             ("walk_turn_rate", "Degrees a second Left or Right held turns (walk mode)"),
+            ("walk_every_step", "Routes and trail cards: every walk and step said"),
             ("walk_teleport_fallback", "Teleport when a walk finds no way around"),
             // (Radegast's World > Always Run)
             ("walk_always_run", "Always run: walking, //go and following"),

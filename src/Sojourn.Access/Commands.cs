@@ -831,6 +831,7 @@ public sealed partial class Commands
     /// anything that takes a walk's place, rather than walked to its end.</summary>
     public async Task<bool?> WalkForAsync(Vector3 target, string what, bool level = false)
     {
+        _byItself.Value = true;
         async Task<bool?> To(Vector3 to, string to_, bool given)
         {
             var task = WalkAsync(to, to_, level: given);
@@ -1069,16 +1070,18 @@ public sealed partial class Commands
         // a step aside for someone (Aside): the same walk to her, so the plain line, and its stretches walked unsaid
         // (their trail: its points unsaid, as a person following them says none)
         bool quiet = r.Trail || SameWalk(r, Length(me.Pos, legs) - flat);
-        if (r.Straight) _say($"{Walking(r.Beside ? Length(me.Pos, legs) : flat)}{recorded?.RiseSaid(me.Pos)}.");
-        else if (r.Trail) _say($"Walking {Bearings.Metres(Length(me.Pos, legs))} to {what} the way they went{(Math.Abs(r.Rise) >= 1 ? $", {(r.Rise > 0 ? "up" : "down")} {Bearings.Metres(Math.Abs(r.Rise))}" : "")}.");
-        else if (quiet) _say($"{Walking(Length(me.Pos, legs))}.");
+        if (r.Straight) Going($"{Walking(r.Beside ? Length(me.Pos, legs) : flat)}{recorded?.RiseSaid(me.Pos)}.");
+        else if (r.Trail) Going($"Walking {Bearings.Metres(Length(me.Pos, legs))} to {what} the way they went{(Math.Abs(r.Rise) >= 1 ? $", {(r.Rise > 0 ? "up" : "down")} {Bearings.Metres(Math.Abs(r.Rise))}" : "")}.");
+        else if (quiet) Going($"{Walking(Length(me.Pos, legs))}.");
         else
         {
             var line = legs.Count == 1 ? $"{Walking(Length(me.Pos, legs), "toward")}{Short()}."
                 : r.Around is { Count: > 0 } round ? $"{Walking(Length(me.Pos, legs))}, around {await NamesAsync(round)}: {legs.Count} stretches{Short()}."
                 : Math.Abs(r.Rise) >= 1.5f ? $"{Walking(Length(me.Pos, legs))}, {(r.Rise > 0 ? "up" : "down")} {Bearings.Metres(Math.Abs(r.Rise))}: {legs.Count} stretches{Short()}."
                 : $"{Walking(Length(me.Pos, legs))}, around something in the way: {legs.Count} stretches{Short()}.";
-            _say(r.InWay is { } cutAt ? $"{line} {await OnlyAsFarAsync(cutAt, target)}" : line);
+            if (r.InWay is { } cutAt) _say($"{line} {await OnlyAsFarAsync(cutAt, target)}");
+            else if (r.Moved) _say(line);
+            else Going(line);
         }
         int replans = 0, dodges = 0, lifts = 0;
         bool trustedGoal = false;   // (the region trusted with the goal itself: once a walk, and again after a lift, Lifts)
@@ -1093,7 +1096,7 @@ public sealed partial class Commands
             if (i > 0 && !quiet && sentOn != i)
             {
                 var d = new Vector2(leg.X - here.Pos.X, leg.Y - here.Pos.Y);
-                _say($"{i + 1} of {legs.Count}: {Bearings.Metres(d.Length())} to the {Bearings.Point(Bearings.Compass(0, 0, d.X, d.Y))}.");
+                Going($"{i + 1} of {legs.Count}: {Bearings.Metres(d.Length())} to the {Bearings.Point(Bearings.Compass(0, 0, d.X, d.Y))}.");
             }
             // (within this of the stretch's end it counts as there: 0.5 m at a corner, the walk's own reach at its end;
             // a stand-in short of a goal on another floor that starts under AimShort from her counts as reached, and
@@ -2228,7 +2231,9 @@ public sealed partial class Commands
             if (flow && arrived) return true;   // (walking on: the route's next step says itself)
             var why = done ? "" : crossing ? " (it didn't cross into the next region)"
                 : people != null && Against(people, me.Pos, target) is { } person ? $": {await InWayAsync(person, target)}" : " (something was in the way)";
-            _say(string.Create(CultureInfo.InvariantCulture, $"Finished walking, {OffWords(off)} from the destination{why}."));
+            var line = string.Create(CultureInfo.InvariantCulture, $"Finished walking, {OffWords(off)} from the destination{why}.");
+            if (done) Going(line);
+            else _say(line);
             return done;
         }
         return false;
@@ -3035,6 +3040,23 @@ public sealed partial class Commands
     public Action<string, bool, bool>? HearOut { get; set; }
     public Func<long>? HeardOutLeft { get; set; }
 
+    /// <summary>A line only written in the chat history, not said (MainForm).</summary>
+    public Action<string>? Unsaid { get; set; }
+    /// <summary>Every walk and step of a route or a trail card said (the walk_every_step setting).</summary>
+    public Func<bool> EveryStep { get; set; } = () => false;
+
+    // in what a route or a trail card walks by itself
+    readonly AsyncLocal<bool> _byItself = new();
+
+    /// <summary>A line of a walk that's going as it should ("Walking 4 metres to ...", "2 of 3: ...", "Finished walking, ..."): said for a walk
+    /// she asked for; in a route or a card, whose next follows at once, only written, unless she wants them all (the blind
+    /// tester: less of the metres, to hear the notes and the world).</summary>
+    void Going(string text)
+    {
+        if (_byItself.Value && !EveryStep() && Unsaid is { } write) write(text);
+        else _say(text);
+    }
+
     void Heard(string text, bool theirs = false, bool holds = true)
     {
         if (HearOut is { } whole) whole(text, theirs, holds);
@@ -3430,6 +3452,7 @@ public sealed partial class Commands
         int steps = lines.Count(IsCommand);
         int step = lines.Take(from).Count(IsCommand);
         _playing = $"the route {name}";
+        _byItself.Value = true;   // (this play's own flow only)
         // (resumed at its end, a part stopped before the next began: the next says itself)
         if (opening != null || from < lines.Count)
             Heard(opening ?? (from == 0 ? $"Playing {name}: {steps} {(steps == 1 ? "step" : "steps")}. //route stop stops." : $"Resuming {name} at step {step + 1} of {steps}."));
@@ -3521,7 +3544,9 @@ public sealed partial class Commands
                 else if (!waitGoingOn)
                 {
                     double wait = lines.Skip(i).Select(PauseOf).TakeWhile(s => s != null).Sum(s => s!.Value);
-                    _say(wait >= 1 ? $"Step {step} of {steps}: waiting {Walk.RouteRecorder.WaitWords((int)Math.Round(wait))}." : $"Step {step} of {steps}.");
+                    if (wait >= 1) _say($"Step {step} of {steps}: waiting {Walk.RouteRecorder.WaitWords((int)Math.Round(wait))}.");
+                    else if (step % 10 == 0 || step == steps) _say($"Step {step} of {steps}.");
+                    else Going($"Step {step} of {steps}.");
                 }
                 _pointEnd = null;
                 ulong at = frame, began = Here();

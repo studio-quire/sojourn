@@ -1973,6 +1973,8 @@ def session(run, procs):
         # is first, a line said and in the history that the step didn't make (as the friends' line was for the links
         # step, below). Started as told already; a full run's first steps, where it has always fallen, still get it
         first_settings["ChatLogsTold"] = True
+    # (every line of a route or a card, as the steps wait for them; what's said without it is its own step's)
+    first_settings.setdefault("Walk", {})["every_step"] = "on"
     (OUT / "app" / "access-settings.json").write_text(json.dumps(first_settings), encoding="utf-8")
     if os.environ.get("ACCESS_VOICE") != "1":
         app_args.append("--no-voice")   # voice chat is on by default; its keys' step runs with it only when asked
@@ -2275,6 +2277,7 @@ def step_list(run, nonce, tester_id, procs):
         ("a drive's waypoints on foot", lambda: waypoints_on_foot(run)),
         ("a trail card's points on open water, on foot", lambda: waypoints_over_water(run)),
         ("a route's notes heard to their end", lambda: notes_heard_out(run)),
+        ("a route and a card saying only what matters", lambda: route_says_little(run)),
         ("a route's point down a ledge", lambda: point_down_a_ledge(run)),
         ("a trail card's point over a border, a wall in the way", lambda: waypoints_over_border(run)),
         ("a drive's waypoints on the water", lambda: waypoints_water(run)),
@@ -20745,6 +20748,53 @@ def notes_heard_out(run):
         back_to_chat()
         say_in_app("//route stop")
         delete_by_search(run, name)
+
+
+def route_says_little(run):
+    """What a route and a card say with walk_every_step off, its default (Commands.Going, WalkMode.Leg's LegSpeak; the blind tester's
+    wish): twelve short steps with a note and a wait among them, then a card of four points, one with words: the note,
+    the wait, the tenth and the last step, the words; none of the walks, which are in the chat history. A //go after says itself."""
+    back_to_chat()
+    go_tp(run, "(on open ground)", *TP_TO)
+    time.sleep(2)
+    x, y = TP_TO[0], TP_TO[1]
+    name, card = f"Little {uuid.uuid4().hex[:6]}", f"Little card {uuid.uuid4().hex[:6]}"
+    notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+    g = api("TesselAgent", "ground", points=[[x, y]])["heights"][0]
+    steps = [f"//go xyz {x + 3 * (i % 2)},{y + i}" for i in range(11)]
+    api("TesselInventory", "createNotecard", name=name, folder_id=notes, text="\n".join(steps[:4] + ["A lamp stands here."] + ["//pause 2"] + steps[4:]))
+    api("TesselInventory", "createNotecard", name=card, folder_id=notes,
+        text="\n".join(f"{REGION}/{x + 6}/{y + 7 * i}/{g + 1:.0f}{w},3m" for i, w in enumerate(["", "", ",mind the pond", "", ""])))
+    going = ("Walking ", "Finished walking", "Step 3 of", "Step 7 of")
+    try:
+        setting("walk_every_step", "off")
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("a route played to its end", [f"Route finished: {name}"], m, 90)
+        said = waypoint_texts(m)
+        run.check("the note, the wait and the tenth step said", all(any(w in t for t in said) for w in ("A lamp stands here", "waiting 2 seconds", "Step 10 of 12")), " | ".join(said))
+        run.check("none of its walks, nor its other steps", not any(t.startswith(going) for t in said), " | ".join(said))
+        tail = history_tail(4000).rsplit(f"Playing {name}", 1)[-1]
+        run.check("which are in the chat history", all(w in tail for w in going), tail[:600])
+        m = mark()
+        say_in_app(f"//route {card}")
+        run.expect("(a card played)", ["5 points"], m, 15)
+        say_in_app("//route resume")
+        run.expect("walked to its end", ["the end of the waypoints"], m, 60)
+        time.sleep(4)
+        said = waypoint_texts(m)
+        run.check("its words said, and no walks", any("mind the pond" in t for t in said) and not any(t.startswith(("Walking 7", "Finished walking")) for t in said), " | ".join(said))
+        m = mark()
+        say_in_app(f"//go xyz {x},{y}")
+        run.expect("a walk she asks for says itself", ["Walking "], m, 8)
+        run.expect("and its end", ["Finished walking"], m, 30)
+    finally:
+        setting("walk_every_step", "on")
+        back_to_chat()
+        say_in_app("//route stop")
+        say_in_app("//stop")
+        delete_by_search(run, name)
+        delete_by_search(run, card)
 
 
 def point_down_a_ledge(run):

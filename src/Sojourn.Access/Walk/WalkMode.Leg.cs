@@ -743,6 +743,13 @@ public sealed partial class WalkMode
             if (q.Words.Length > 0) LegLog($"point {l.Next + 1}'s words {(heard ? "left out, as something of hers said them" : left ? "left for something of hers to say" : "said")}");
         }
         else if (last && !driving) said.Add(LegNextCard(l).Trim());
+        // walked by the app from point to point: only what's written there, the last few and every tenth said (Commands.Going)
+        if (l.Walking && !_set.WalkEveryStep && !last && p.Stop == null && p.There.Length == 0 && l.Point is { Stop: null } to2 && LegAbout(to2).Length == 0 && l.Next < l.Points.Count - 1)
+        {
+            if ((i + 1) % 10 == 0) LegTell(l, $"Point {i + 1} of {l.Points.Count}.");
+            else History(Sojourn.Core.Access.LineSources.Plain(string.Join(" ", said.Where(s => s.Length > 0))));
+            return;
+        }
         LegTell(l, string.Join(" ", said.Where(s => s.Length > 0)));
         if (last && !driving) LegEnd();
     }
