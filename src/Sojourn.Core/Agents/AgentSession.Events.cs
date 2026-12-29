@@ -152,6 +152,7 @@ public sealed partial class AgentSession
         Anims.Wire(c);
         Pointing.Wire(c);
         Safety.Wire(c);
+        SeatWatch.Wire(c);
         CrossingGuard.Attach(c, Log, msg => Notify.Add("CrossingFailed", "notify", msg, Notifications.None));
         SelfUpdateGuard.Attach(c, Log);
         ChildCapsGuard.Attach(c, Log);

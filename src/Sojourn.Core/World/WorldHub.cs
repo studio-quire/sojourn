@@ -101,7 +101,11 @@ public sealed class WorldHub
                     _unplaced.Remove(s);
         });
         client.Objects.ObjectUpdate += (_, e) => Guard(() =>
-            WorldOf(gridKey, e.Simulator)?.Raise(e.IsNew ? WorldChange.Added : WorldChange.Updated, e.Prim.LocalID));
+        {
+            if (WorldOf(gridKey, e.Simulator) is not { } w) return;
+            w.MapById(e.Prim);
+            w.Raise(e.IsNew ? WorldChange.Added : WorldChange.Updated, e.Prim.LocalID);
+        });
         client.Objects.TerseObjectUpdate += (_, e) => Guard(() =>
             WorldOf(gridKey, e.Simulator)?.Raise(WorldChange.Moved, e.Update.LocalID));
         client.Objects.KillObjects += (_, e) => Guard(() =>
@@ -378,7 +382,12 @@ public sealed class WorldHub
         if (WorldOf(gridKey, sim) is not { } w) return;
         foreach (var (id, local) in ids) w.GlobalToLocal.TryAdd(id, local);
         foreach (var (local, a) in avatars) if (w.Avatars.TryAdd(local, a)) w.Raise(WorldChange.Added, local);
-        foreach (var (local, p) in prims) if (w.Prims.TryAdd(local, p)) w.Raise(WorldChange.Added, local);
+        foreach (var (local, p) in prims)
+            if (w.Prims.TryAdd(local, p))
+            {
+                w.MapById(p);
+                w.Raise(WorldChange.Added, local);
+            }
         foreach (var (x, y, size, heights) in u.Patches) w.SetPatch(x, y, size, heights);
     }
 

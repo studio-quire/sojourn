@@ -58,7 +58,8 @@ public sealed partial class WalkMode
 
     /// <summary>How a route's drive ended: why (the line, null when it reached its end), how far along the track it got,
     /// and whether it reached the end.</summary>
-    public readonly record struct RouteDriveEnd(string? Why, float Along, bool Finished);
+    /// <param name="HeldOver">The height of the track's end, where something under the vehicle held it up over it.</param>
+    public readonly record struct RouteDriveEnd(string? Why, float Along, bool Finished, float? HeldOver = null);
 
     sealed class RouteRun
     {
@@ -90,7 +91,20 @@ public sealed partial class WalkMode
         public LegRun? Leg;
         public int LegFrom, LegEnd;
         public float[] LegS = [];
+        public float[]? LegHigh;               // over the ground: how high each point is (Track has no heights then, as it's not held to them)
+        public float HighAt(float s) { int i = SegmentAt(s); return LegHigh is { } h && i + 1 < h.Length ? h[i] + (h[i + 1] - h[i]) * T(i, s) : 0; }
+        public float? HeldOver;                // the track's height at its end, held up over it
         public bool Blocked;
+
+        public long ToldAt;                   // when how far it is was last said
+        /// <summary>How long the rest took as recorded, its stops too.</summary>
+        public double SecsFrom(float s)
+        {
+            double secs = 0;
+            for (int i = SegmentAt(s); i + 1 < P.Length; i++)
+                secs += (S[i + 1] - MathF.Max(s, S[i])) / MathF.Max(0.5f, (Track.Points[i].V + Track.Points[i + 1].V) / 2) + (i + 1 > Waited ? Track.Points[i + 1].Wait : 0);
+            return secs;
+        }
 
         public bool Flown;                    // recorded in flight, whether or not this vehicle can fly it (its words)
 
@@ -301,7 +315,9 @@ public sealed partial class WalkMode
                 string where = to.Length() < 1 ? " here" : ", " + Bearings.Relative(to.X, to.Y, 0, Compass(b.Yaw));
                 string off = $"{Bearings.Metres(MathF.Abs(up))} {(up > 0 ? "above" : "below")} you{where}";
                 why = flown ? $"This drive was flown: its track is {off}, and {seat} doesn't take Page Up and Page Down, so I can't take it there. It needs something they raise and lower."
-                    : $"The drive's track is {off}. On it, //route resume drives it.{(up > 0 && TakesUpDown ? $" If {seat} flies, hold Page Up in walk mode till it rises, then //route resume." : "")}";
+                    : $"The drive's track is {off}. On it, //route resume drives it."
+                      + (!TakesUpDown ? "" : up > 0 ? $" If {seat} flies, hold Page Up in walk mode till it rises, then //route resume."
+                        : $" If {seat} is flying, hold Page Down in walk mode till it's down, then //route resume.");
                 return null;
             }
             var first = run.P[0] - me;
@@ -433,6 +449,7 @@ public sealed partial class WalkMode
             if (!LegPace(c, r, b, now, me, ground, reach, ref target, ref waiting, out bool standing)) return false;
             if (standing) { r.Target = target; aim = r.At(along + reach); return true; }
         }
+        else RouteProgress(r, b, now);
         if (r.Fly is { } fly && !FlyTick(c, r, fly, b, now, ground, atEnd, ref target, ref waiting)) return false;
         r.Target = target;
         aim = r.At(along + reach);
@@ -455,6 +472,43 @@ public sealed partial class WalkMode
         if (_convoy?.Route is not { StopAt: >= 0 } r) return false;
         RouteWaitEnded(r, "//route skip");
         return true;
+    }
+
+    // How far a route's drive is, said by itself this often: on a horse at a walk, the blind tester heard nothing for minutes
+    // at a time and thought it stuck, stopping and starting it five times
+    const long RouteTellEvery = 180_000;
+
+    void RouteProgress(RouteRun r, Body b, long now)
+    {
+        if (r.ToldAt == 0) r.ToldAt = now;
+        if (now - r.ToldAt < RouteTellEvery || r.S[^1] - r.Along < 50) return;
+        r.ToldAt = now;
+        string far = $"{DriveTrack.LengthWords(r.Along)} of {DriveTrack.LengthWords(r.S[^1])}, {(r.WaitUntil != 0 ? "waiting as recorded" : SpeedWords(Going(b)))}.";
+        if (InTurn is { } turn) { LastLine = far; turn(far); } else ByItself(far);
+    }
+
+    /// <summary>How a route's drive under way is going, for //route and E: "Driving at 1.5 metres a second, 340 metres of 4.5
+    /// kilometres, about 41 minutes to go." Null with none.</summary>
+    public string? RouteLine()
+    {
+        if (_convoy?.Route is not { Leg: null } r || Me() is not { } b) return null;
+        r.ToldAt = Environment.TickCount64;
+        float speed = Going(b);
+        double secs = r.SecsFrom(r.Along);
+        string how = r.WaitUntil != 0 ? "Waiting, as recorded" : SeatInDoubt(b) ? "Crossing a border" : speed < 0.2f ? "Not moving just now" : $"Driving at {SpeedWords(speed)}";
+        return $"{how}, {DriveTrack.LengthWords(r.Along)} of {DriveTrack.LengthWords(r.S[^1])}, about {RouteRecorder.WaitWords(Math.Max(1, (int)Math.Round(secs)))} to go.";
+    }
+
+    /// <summary>How fast she's going over the ground, for telling: seated, by where the region put the seat over the last two
+    /// seconds, as one moved by its script in steps reads as 0 between them (a horse at 1.5 m/s did at half the looks, and the assistant told the blind tester four times that she'd stopped); else the region's word.</summary>
+    public float Going(Body b) => b.Sitting && SeatSpeed(2000) is { } s ? s : Speed(b);
+
+    /// <summary>How far she is from the nearest of a drive's way (m).</summary>
+    public float OffTrack(DriveTrack track)
+    {
+        if (Me() is not { } b) return float.PositiveInfinity;
+        var run = new RouteRun(track.Played(out _));
+        return run.ProjectOn(Global(b), b.Pos.Z, 0, run.S[^1])?.Off ?? float.PositiveInfinity;
     }
 
     /// <summary>What's left of a route's drive under way (m), else null.</summary>
@@ -510,7 +564,7 @@ public sealed partial class WalkMode
         if (_routeEnding is not { } e || _vstop != null && now - e.At < RouteEndStopFor) return;
         _routeEnding = null;
         if (e.Run.Leg is { } leg) { LegArrived(leg, e.Run.LegEnd); return; }
-        e.Run.Done.TrySetResult(new RouteDriveEnd(null, e.Run.Along, true));
+        e.Run.Done.TrySetResult(new RouteDriveEnd(null, e.Run.Along, true, e.Run.HeldOver));
     }
 
     /// <summary>For the log: a route drive's state.</summary>

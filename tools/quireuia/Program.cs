@@ -155,7 +155,7 @@ static class Launcher
         bool held = HasWindow(h, 0);   // someone's already on it (the server, when the app is started; the app, for a new server)
 
         var si = new STARTUPINFO { cb = Marshal.SizeOf(typeof(STARTUPINFO)), lpDesktop = "WinSta0\\" + desktop };
-        if (!CreateProcess(null, cmd, IntPtr.Zero, IntPtr.Zero, false, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS,
+        if (!CreateProcess(null, cmd, IntPtr.Zero, IntPtr.Zero, false, CREATE_NO_WINDOW | (Environment.GetEnvironmentVariable("STUDIO_FIRST") != null ? 0x20u : BELOW_NORMAL_PRIORITY_CLASS),   // (the studio's tools/first.py)
                 IntPtr.Zero, cwd ?? Path.GetDirectoryName(Path.GetFullPath(exe)), ref si, out var pi))
         {
             Console.Error.WriteLine("CreateProcess failed: " + Marshal.GetLastWin32Error());

@@ -3,7 +3,7 @@ Rider) sits in the visitor's physical kart at Atelier's east edge and drives it 
 agent API; then checks the session is in Atelier East, still seated (the kart's own script says "kart empty" when its
 driver goes, as a train's "Driver missing!"), and connected. No GPU, no window.
 
-  python tools/crossing.py [--sound] [--noack MS] [--corner [--slow MS]] [--lost] [--orphan] [--guard-off] [--keep]
+  python tools/crossing.py [--sound] [--noack MS] [--corner [--slow MS]] [--lost] [--orphan] [--lose-seat] [--guard-off] [--keep]
       --sound      the kart loops a sound while driven (tools/audio.py's fixture noise; `python tools/audio.py fixtures`
                    once), the session hears the world (to a file, never the speakers), and the loop must be heard from
                    the kart's new region after the crossing, close by, not from where it crossed
@@ -27,6 +27,11 @@ driver goes, as a train's "Driver missing!"), and connected. No GPU, no window.
                    that, then for the circuit to be closed while the session goes on (about 70 s on: RegionTeardown).
                    Checks no region's event queue outlives the client given up on (none of its polls through the
                    disposed client in the 20 s after the new login: her log had 23,111) and says what was closed
+      --lose-seat  the kart (with a pillion, so in two parts) lost from the session's own world model after the crossing
+                   (SeatWatch; SOJOURN_TEST_SEAT_LOSS): its prims taken out while it stands, taken out while it's driven
+                   (its movement then makes it again without an id), and left out of the map by id. Checks each time that
+                   it's noticed and asked for, and has its id, name and parts again; then the kart deleted under the
+                   rider: the region's kill is logged and nothing is asked for
       --guard-off  SOJOURN_CROSSING_GUARD=0 (CrossingGuard's 3 and 4 off), for seeing the failure the guard prevents
       --keep       leave the probe and the visitor running at the end (they log out on their own after 15 minutes)
 
@@ -145,6 +150,7 @@ def main():
     lost = "--lost" in args or orphan
     slow = int(args[args.index("--slow") + 1]) if "--slow" in args else 6000 if corner else 40000 if lost else 0
     sound = "--sound" in args
+    lose_seat = "--lose-seat" in args
     if not grid.ready():
         sys.exit("the local grid isn't up: python tools/grid.py start")
     build()
@@ -161,6 +167,8 @@ def main():
         env["SOJOURN_CROSSING_NOACK"] = str(noack)
     if slow:
         env["SOJOURN_ARRIVAL_DELAY_MS"] = str(slow)
+    if lose_seat:
+        env["SOJOURN_TEST_SEAT_LOSS"] = "Atelier East:gone,gone,unmapped"
     if orphan:
         env["SOJOURN_CIRCUIT_LOSS"] = "9701:600000"   # Atelier North's UDP port (local/grid/bin/Regions/AtelierNorth.ini)
     vlog = open(OUT / "visitor.log", "w", encoding="utf-8", errors="replace")
@@ -209,7 +217,8 @@ def main():
             v(f"tp Atelier 240 {y} {gz + 1.5:.1f}", 40)
         clear_kart()   # a kart left from an earlier run
         time.sleep(2)
-        made = v(f"kart {kx} {y} {gz + 0.4:.1f}" + (f" facing {facing} train 7" if corner else "") + (f" sound {NOISE}" if sound else ""), 60)
+        made = v(f"kart {kx} {y} {gz + 0.4:.1f}" + (f" facing {facing} train 7" if corner else "") + (f" sound {NOISE}" if sound else "")
+                 + (" pillion 1" if lose_seat else ""), 60)
         kart = made.split(" id ")[-1].strip()
         check("the kart is out", made.startswith("kart"), made)
         api("LLAgent", "requestTeleport", regionname=region, x=stand[0], y=stand[1], z=round(gz + 1.5, 1), skip_confirmation=True, timeout=30)
@@ -274,6 +283,29 @@ def main():
             check("the second crossing came while the first was under way", staged, staged[0].strip() if staged else "no sign of it in the probe's log")
         else:
             time.sleep(10)
+        if lose_seat:
+            def seat(fetch=False):   # (after a loss, the name is the watch's to ask for)
+                got = api("TesselObjects", "get", ids=[kart], children=True, fetch=fetch)["objects"]
+                return got and (got[0].get("name"), len(got[0].get("children", [])))
+
+            def said(words, after):
+                return next(((i, l) for i, l in enumerate(probe_log_lines()) if i >= after and words in l), None)
+
+            whole = wait(lambda: (g := seat(True)) and g[0] and g, 10)
+            at = mark
+            for i, what in enumerate(("taken out, standing", "taken out, driven", "left out of the map")):
+                staged = wait(lambda: said("lost for a test", at), 30, 0.05)
+                if not check(f"the seat {what}", staged):
+                    break
+                if i == 1:
+                    api("TesselAgent", "move", forward=1, secs=3)
+                back = wait(lambda: said("the seat: back after", staged[0]), 30, 0.1)
+                now = wait(lambda: (g := seat()) == whole and g, 10)
+                check("it's noticed, and has its id, name and parts again", back and now, f"{now}, as before {whole}")
+                for line in probe_log_lines()[staged[0]:]:
+                    if "the seat:" in line:
+                        print("      ", line.strip()[:330])
+                at = (back or staged)[0] + 1
         st = status()
         empty = heard("kart empty", since)
         anims = api("LLAgent", "animations")
@@ -290,6 +322,14 @@ def main():
         evs, _ = events(since)
         notes = [e for e in evs if "CrossingFailed" in json.dumps(e) or "RegionLost" in json.dumps(e)]
         check("no crossing failed or region lost notice", not notes, " | ".join(json.dumps(n)[:200] for n in notes))
+        if lose_seat:
+            at = len(probe_log_lines())
+            clear_kart()
+            check("the kart deleted under the rider: its kill logged", wait(lambda: said("took away what I sat on", at), 15))
+            time.sleep(8)   # past the looks and the first asking
+            lines = [l.strip() for l in probe_log_lines()[at:] if "the seat:" in l]
+            check("and nothing asked for", not any("asked for again" in l for l in lines) and not api("LLAgent", "animations").get("sitting"))
+            print(*("       " + l[:330] for l in lines), sep="\n")
         guard = [l.strip().replace(f"[{RIDER[0]} {RIDER[1]}] ", "") for l in probe_log_lines()[mark:]]
         guard = [l for l in guard if any(w in l.lower() for w in ("crossing", "usecircuitcode", "own avatar in", "no region", "audio: sounds",
                                                                   "movementcomplete", "recover", "reconnecting"))]

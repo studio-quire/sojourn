@@ -99,9 +99,9 @@ public sealed class SeatLeftovers
         Seat? now = null;
         if (seatLocal != 0)
         {
-            if (w.Prims.TryGetValue(seatLocal, out var prim))
+            // (without its id yet, only its movement come: not another seat, or the ride's own animations were stopped)
+            if (w.Prims.TryGetValue(seatLocal, out var prim) && _s.Objects.RootOf(w, prim) is var root && root.ID != UUID.Zero)
             {
-                var root = _s.Objects.RootOf(w, prim);
                 string name = root.Properties?.Name ?? prim.Properties?.Name ?? "";
                 if (_on is { } same && same.Root == root.ID)
                 {

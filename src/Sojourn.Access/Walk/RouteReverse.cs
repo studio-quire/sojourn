@@ -116,7 +116,7 @@ public static class RouteReverse
             if (!Commands.IsCommand(line))
             {
                 if (RouteParts.Marker(lines, i)) continue;
-                if (!any && StartsLine.Match(line) is { Success: true } s)
+                if (!any && RouteLoops.Starts.Match(line) is { Success: true } s)
                 {
                     islands[0] = s.Groups[1].Value;
                     start.X = cornerX + D(s.Groups[2].Value);

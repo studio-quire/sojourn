@@ -20,6 +20,7 @@ public sealed partial class WalkMode
     void RoadLine()
     {
         if (_leg != null) { LegLine(); return; }
+        if (RouteLine() is { } route) { Line(route, history: false); return; }
         Line(_convoy is { Road: { } r } c && Me() is { } b ? RoadDriveWords(c, r, b)
         : RoadWhere?.Invoke() ?? "The road isn't known here.", history: false);
     }

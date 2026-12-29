@@ -25,8 +25,9 @@ public sealed partial class WalkMode
     {
         if (Me() is not { } b) { Line("Not in a region yet."); return; }
         if (SeatInDoubt(b)) { Line(Doubted(b)); return; }
-        float speed = Speed(b);
-        double heading = Bearings.Compass(0, 0, b.Vel.X, b.Vel.Y);
+        float speed = Going(b);
+        var way = b.Sitting && SeatMove(2000) is { } moved && moved.Length() > 0.3f ? moved : new System.Numerics.Vector2(b.Vel.X, b.Vel.Y);
+        double heading = Bearings.Compass(0, 0, way.X, way.Y);
         string what = b.Sitting ? (b.SeatName ?? "What you're on") : b.Flying ? "Flying" : speed > 4.2f ? "Running" : "Walking";
         // seated: what the vehicle itself shows, after (the blind tester's train has its speed and throttle as floating text)
         var shows = b.Sitting && SeatText(b) is { } t ? $" It shows: {t}" : "";

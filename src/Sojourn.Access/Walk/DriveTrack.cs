@@ -297,6 +297,18 @@ public sealed class DriveTrack
         return (new DriveTrack(Lifted(Points, stops)), stops.Count, stops.Sum(i => Points[i].Wait));
     }
 
+    /// <summary>The track from <paramref name="s"/> along it on; null with under 5 m left.</summary>
+    public DriveTrack? From(float s)
+    {
+        if (S[^1] - s < 5) return null;
+        int i = 1;
+        while (S[i] <= s) i++;
+        var (a, b) = (Points[i - 1], Points[i]);
+        float t = Math.Clamp((s - S[i - 1]) / Math.Max(S[i] - S[i - 1], 0.01f), 0, 1);
+        var at = b with { X = a.X + (b.X - a.X) * t, Y = a.Y + (b.Y - a.Y) * t, Z = a.Z is { } az && b.Z is { } bz ? az + (bz - az) * t : b.Z, Wait = 0 };
+        return new DriveTrack([at, .. Points.Skip(i)]);
+    }
+
     /// <summary>A route's lines with the stops taken out of every `//drive` (each rewritten in its own frame, its words
     /// worked out again; every other line as it was): how many drives, stops and seconds of waiting went, and the drives'
     /// time without them.</summary>
@@ -465,11 +477,13 @@ public sealed class DriveTrack
     /// - a stop recorded on a slope steeper than SlopeStop (by the track's heights, whole metres, over about 10 m either
     ///   side) isn't made: a vehicle let go there rolls back (her bike, on that ramp, at 1.8 m/s with Up pressed, till
     ///   the drive let go), and one stopped on a steep climb can't always set off again. Its slowing to it and setting off from it are lifted, as a copy without its stops
-    ///   lifts them (Lifted).</summary>
+    ///   lifts them (Lifted);
+    /// - a hole it fell into and was lifted out of is driven past, straight over (Falls).</summary>
     public DriveTrack Played(out List<string> changes)
     {
         changes = new();
         var pts = Points.ToList();
+        Falls(pts, changes);
         for (int i = 1; i + 1 < pts.Count; i++)
         {
             if (!TurnsBack(pts, i)) continue;
@@ -504,6 +518,48 @@ public sealed class DriveTrack
             changes.Add($"{sloped.Count} {(sloped.Count == 1 ? "stop" : "stops")} on a slope not made: {string.Join(", ", said)}");
         }
         return changes.Count == 0 ? this : new DriveTrack(pts);
+    }
+
+    const double FallWithin = 6;        // stuck: all within this of one place ...
+    const double FallSecs = 20;         // ... for at least this long
+    const float FallDeep = 1.8f;        // ... this far under the way both before and after it (heights are whole metres)
+    const double FallAcross = 45;       // the way before and the way after no further apart than this
+    const double FallGrade = 0.35;      // ... nor one steeper from the other
+
+    /// <summary>Holes left out: the drive went off the road, sat stuck well under it, and was back up on it with nothing it could
+    /// have driven up (moved by hand). Played as recorded it goes down into the same hole and there's no hand: the blind
+    /// tester's Route 9, at the corner where Anma meets Jsindo, 3 m down for 75 s, stuck there again on replay.
+    /// The road ran straight on over it, as it mostly will: what fell was the vehicle.</summary>
+    static void Falls(List<Point> pts, List<string> changes)
+    {
+        for (int i = 1; i + 1 < pts.Count; i++)
+        {
+            if (pts[i].Wait <= 0 && pts[i].V > 1 || pts[i].Z is not { } low) continue;
+            // the stay round here: from the first point near it to the last
+            int a = i, b = i;
+            while (a > 0 && Dist(pts[a - 1], pts[i]) <= FallWithin && Math.Abs((pts[a - 1].Z ?? low) - low) <= 1) a--;
+            while (b < pts.Count - 1 && Dist(pts[b + 1], pts[i]) <= FallWithin && Math.Abs((pts[b + 1].Z ?? low) - low) <= 1) b++;
+            double secs = pts[a].Wait;
+            for (int k = a + 1; k <= b; k++) secs += pts[k].Wait + Dist(pts[k - 1], pts[k]) / Math.Max(0.5, (pts[k - 1].V + pts[k].V) / 2);
+            if (secs < FallSecs) { i = b; continue; }
+            // the way it came off, and the first of it again, on the ground
+            int from = a - 1, to = b + 1;
+            while (from > 0 && Dist(pts[from], pts[a]) < FallAcross && (pts[from].Air || !(pts[from].Z - low >= FallDeep))) from--;
+            while (to < pts.Count - 1 && Dist(pts[to], pts[b]) < FallAcross && (pts[to].Air || !(pts[to].Z - low >= FallDeep))) to++;
+            if (from < 0 || to >= pts.Count || pts[from].Air || pts[to].Air || !(pts[from].Z - low >= FallDeep) || !(pts[to].Z - low >= FallDeep)) { i = b; continue; }
+            // back up by hand: from the hole's last to the way again steeper than anything's driven
+            double up = Dist(pts[b], pts[to]), across = Dist(pts[from], pts[to]);
+            bool lifted = Enumerable.Range(b, to - b).Any(k => pts[k + 1].Air || pts[k + 1].Z - pts[k].Z > 1.5 && (pts[k + 1].Z - pts[k].Z) / Math.Max(Dist(pts[k], pts[k + 1]), 0.1) > 2 * FallGrade);
+            if (!lifted || across > FallAcross || Math.Abs((pts[to].Z - pts[from].Z)!.Value) > Math.Max(1, FallGrade * across)) { i = b; continue; }
+            float at = AlongOf(pts)[a];
+            // (the pace as before it slid: it had slowed as it went)
+            float pace = Math.Max(3, Math.Min(10, pts.Take(from + 1).TakeLast(4).Max(p => p.V)));
+            pts[from] = pts[from] with { V = Math.Max(pts[from].V, pace), Wait = 0 };
+            pts[to] = pts[to] with { V = Math.Max(pts[to].V, pace) };
+            pts.RemoveRange(from + 1, to - from - 1);
+            changes.Add(string.Create(CultureInfo.InvariantCulture, $"fell off the way at {at:0} m along and was stuck {secs:0} s, {pts[from].Z - low:0} m down, till moved: driven straight past, {across:0} m ({up:0} m out of it)"));
+            i = from + 1;
+        }
     }
 
     static float[] AlongOf(List<Point> pts)

@@ -19,7 +19,7 @@ public sealed class WalkApi : LeapApi
     {
         _walk = walk;
         _onWindow = onWindow;
-        Op("status", "-> {on, held, surface, pos, global, vel, reported: {pos, vel}, cues_played, last_line, last_cue, sound}: whether walk mode has the keys, where it has her and where the region last said, what it last said and played", _ => Status());
+        Op("status", "-> {speed (how fast she's really going, m/s: say this one, and that she's moving when it's over 0.3), route_drive (a recorded route's drive under way: how it's going, in words), on, held, surface, pos, global, vel (of this instant: 0 between the steps of a horse or anything its script moves), reported: {pos, vel}, cues_played, last_line, last_cue, sound}: whether walk mode has the keys, where it has her and where the region last said, what it last said and played", _ => Status());
         Op("sweep", "-> {words, distances}: the sonar sweep (as S in walk mode: walls on four sides, openings by clock face, doors near), said to the person too",
             async (_, ct) =>
             {
@@ -44,6 +44,7 @@ public sealed class WalkApi : LeapApi
 
     JsonNode Status(WalkMode.Body? me) => new JsonObject
     {
+        ["speed"] = me is { } going ? Math.Round(_walk.Going(going), 1) : null, ["route_drive"] = _walk.RouteLine(),
         ["on"] = _walk.On, ["surface"] = _walk.Surface, ["cues_played"] = _walk.Sounds.Played, ["last_line"] = _walk.LastLine,
         ["last_cue"] = _walk.Sounds.Last is { } l ? l.Cue.ToString() : null,
         ["last_cue_ms_ago"] = _walk.Sounds.Last is { } la ? Environment.TickCount64 - la.At : null,

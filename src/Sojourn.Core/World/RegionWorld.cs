@@ -310,6 +310,24 @@ public sealed class RegionWorld
         catch { /* a renderer bug must not break the network thread */ }
     }
 
+    // prims first known by their movement, put in the map later than LibreMetaverse would (MapById); held weakly
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<Primitive, object> _late = new();
+
+    /// <summary>A prim's full update has come: found by its id from now on. LibreMetaverse 3.5.0 (GetPrimitive) enters a
+    /// prim in the map only as it makes it, so one made by a terse update that came before its full one, without an id
+    /// yet, moved and was drawn but was never found by its id, and the region's answer with its name found nothing to go
+    /// on: the blind tester's horse after a crossing.</summary>
+    internal void MapById(Primitive p)
+    {
+        if (p.ID == UUID.Zero || !Prims.TryGetValue(p.LocalID, out var here) || !ReferenceEquals(here, p)) return;   // (gone since, or its local id another's)
+        if (GlobalToLocal.TryGetValue(p.ID, out var local) && local == p.LocalID) return;
+        GlobalToLocal[p.ID] = p.LocalID;
+        _late.AddOrUpdate(p, this);
+    }
+
+    /// <summary>The prim's full update came after its movement (<see cref="MapById"/>).</summary>
+    public bool CameLate(Primitive p) => _late.TryGetValue(p, out _);
+
     public Primitive? PrimById(UUID id) =>
         GlobalToLocal.TryGetValue(id, out var local) && Prims.TryGetValue(local, out var p) ? p : null;
 

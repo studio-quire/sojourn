@@ -980,7 +980,9 @@ public sealed partial class MainForm
         if (one && target!.AssetType is AssetType.Notecard or AssetType.LSLText) list.Add(new("&Open", () => _ = OpenAsync(p, target)));
         if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Play as a ro&ute", () => _ = PlayRouteAsync(target)));
         if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Play as a route back&wards", () => _ = PlayRouteAsync(target, backwards: true)));
+        if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Play &just one loop or part...", () => _ = PlayLoopAsync(target)));
         if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Copy the route without its &stops", () => _ = CopyRouteWithoutStopsAsync(items[0], target)));
+        if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Copy the route to walk it on &foot", () => _ = CopyRouteOnFootAsync(items[0], target)));
         // (each menu's letters its own: Cu&t below has T)
         if (one && target!.AssetType == AssetType.Landmark) list.Add(new("Teleport the&re", () => _ = _cmd.TeleportLandmarkAsync(target.UUID, target.Name)));
         if (one && target!.AssetType == AssetType.Landmark) list.Add(new("&About the place", () => _ = LandmarkAboutAsync(target)));
@@ -1383,6 +1385,18 @@ public sealed partial class MainForm
         if (PersonOps.Error(r) is { } e) { Answer($"Couldn't read {card.Name}: {e}"); return; }
         if (backwards) await _cmd.PlayRouteBackAsync(card.Name, r.Str("text") ?? "");
         else await _cmd.PlayRouteAsync(card.Name, r.Str("text") ?? "", card: card.UUID);
+    }
+
+    /// <summary>One loop of a card with several (Walk/RouteLoops.cs), picked from a list.</summary>
+    async Task PlayLoopAsync(InventoryItem card)
+    {
+        var r = await _ops.ReadAsync("TesselInventory", "readNotecard", new JsonObject { ["item_id"] = card.UUID.ToString() });
+        if (PersonOps.Error(r) is { } e) { Answer($"Couldn't read {card.Name}: {e}"); return; }
+        var text = r.Str("text") ?? "";
+        var loops = Sojourn.Access.Walk.RouteLoops.Of(text.Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList());
+        if (loops.Count == 0) { Answer($"{card.Name} has no loops or parts to choose from."); return; }
+        if (Dialogs.Choose(this, $"Play part of {card.Name}", "Parts", loops.Select(l => l.Title).ToList(), 0) is int k)
+            await _cmd.PlayLoopAsync(card.Name, text, loops[k].Title);
     }
 
     async Task GiveAsync(InvPane p, List<InventoryBase> chosen)

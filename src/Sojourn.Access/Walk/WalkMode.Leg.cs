@@ -46,6 +46,10 @@ public sealed partial class WalkMode
     // At a junction the point used to pick the way by is LegPickFrom off it at least; a way is picked when it's within
     // LegPickWithin of the point's direction and nearer it than any other by LegPickClear (degrees)
     const float LegPickFrom = 15f, LegPickWithin = 70f, LegPickClear = 25f;
+    // Straight over the ground: a card's next point no further than LegLandMost off, nor higher or lower than LegLandRise (a
+    // flight's card, begun on the ground); looked ahead LegLandOver above the way, LegLandHalf to each side, stopped LegLandGap
+    // short. A route walked and now ridden sets off by itself at LegRidePace
+    const float LegLandMost = 150f, LegLandRise = 12f, LegLandOver = 0.5f, LegLandHalf = 0.7f, LegLandGap = 4f, LegRidePace = 4f;
 
     sealed class LegRun
     {
@@ -59,6 +63,10 @@ public sealed partial class WalkMode
         public int Votes, Relays;
         public long LookAt, HoldUntil, SaidAt = Environment.TickCount64;
         public int Pace;                       // hers, an index into RoadPaces
+        public bool Hud;                       // a drive HUD's card, not a plain list of places
+        public bool Route;                     // a route's walks, ridden (RouteOtherWay), not a card's points
+        public string Then = "";               // said at its end (a route's: what's left of it on foot)
+        public bool OverLand;                  // being driven straight over the ground
         public bool Hinted;                    // told that the points go on being said, and how to drive on
         public int Stop = -1;                  // the stop she's at or being taken to (its point), till she goes on
         public Vector2? StopAt;                // where the vehicle stood once there
@@ -113,12 +121,12 @@ public sealed partial class WalkMode
 
     /// <summary>A card played: its points told from now on, and driven where they can be. <paramref name="note"/>: anything
     /// about the card to say with it (points left out).</summary>
-    public void LegStart(string name, WaypointCard card, string note)
+    public void LegStart(string name, WaypointCard card, string note, bool route = false, string then = "")
     {
         if (_leg is { Walking: true }) StopOthers?.Invoke();
         LegEnd();
         if (Me() is not { } b) { Line("Not in a region yet."); return; }
-        var l = _leg = new LegRun { Name = name, Points = card.Points, To = card.To, NextCard = card.NextCard };
+        var l = _leg = new LegRun { Name = name, Points = card.Points, To = card.To, NextCard = card.NextCard, Route = route, Hud = card.Hud, Then = then };
         // begun part of the way along (joining late, back after a crash): from the point she's by, unless that's the first
         // (the first of those about as near: a trail out and back passes its places twice. And by the first is at the start,
         // though the last is nearer: most riding trails end where they begin, and one walked by us was over as it started)
@@ -131,11 +139,27 @@ public sealed partial class WalkMode
         LegLog($"a card of {l.Points.Count} points, {length:0} m, {l.Points.Count(p => p.Stop != null)} stops, {l.Points.Count(p => p.Words.Length > 0)} with words, from point {l.Next + 1} in {b.RegionName}; "
             + $"{card.Unread} lines not read{(card.Unknown.Count > 0 ? $"; not known: {string.Join(", ", card.Unknown)}" : "")}");
         string to = l.To is { } end ? $", to {Theirs(end)}" : "";
-        string lead = $"{Theirs(name)}: {l.Points.Count} points, {LegDistance(length)}{to}.{note}"
+        string lead = (route ? $"Playing {Theirs(name)}, {LegDistance(length)}, and you're riding, so {b.SeatName ?? "your seat"} takes you.{note}"
+                : $"{Theirs(name)}: {l.Points.Count} points, {LegDistance(length)}{to}.{note}")
             + (part ? $" You're by point {near + 1}, so it goes on from there." : "");
         if (!card.NearSaid) lead += $" It doesn't say how near a point counts, so {WaypointCard.UsualWithin:0} metres: if the drive has a card called *defaults, keep it in the same folder as this one.";
         if (card.NoAutopilot) lead += " Its maker asks for no autopilot on this leg, so whether I drive is yours to weigh.";
         LegSay($"{lead} {LegDrive(l, first: true)}");
+    }
+
+    /// <summary>How far she is over the ground from the nearest of a way's points, or of the straight lines between them.</summary>
+    public float FarFrom(IReadOnlyList<Waypoint> points)
+    {
+        if (Me() is not { } b) return float.PositiveInfinity;
+        var me = Global(b);
+        float best = float.PositiveInfinity;
+        for (int i = 0; i + 1 < points.Count; i++)
+        {
+            var (a, d) = (At(points[i]), At(points[i + 1]) - At(points[i]));
+            float t = d.LengthSquared() < 0.01f ? 0 : Math.Clamp(Vector2.Dot(me - a, d) / d.LengthSquared(), 0, 1);
+            best = MathF.Min(best, Vector2.Distance(me, a + d * t));
+        }
+        return best;
     }
 
     /// <summary>The leg put away, quietly: another begun, or a route.</summary>
@@ -199,7 +223,7 @@ public sealed partial class WalkMode
 
     // --- the driving -----------------------------------------------------------------------------------------------------
 
-    enum LegWay { None, Air, Water, Road }
+    enum LegWay { None, Air, Water, Road, Land }
 
     /// <summary>Drives on from here, if it can: the words saying so, with what's next, or why it can't.</summary>
     string LegDrive(LegRun l, bool first)
@@ -216,7 +240,8 @@ public sealed partial class WalkMode
         LegLog($"to drive: {how.ToString().ToLowerInvariant()}{(why.Length > 0 ? $" ({why})" : "")}, {b.Pos.Z:0} m up, point {l.Next + 1} {LegOff(p, b):0} m off at {p.Z:0}");
         if (how == LegWay.None) return $"{why} I'll say the points as you get to them. {next}";
         float speed = SeatSpeed(1000) ?? Speed(b);
-        if (speed > 1) l.Pace = Array.IndexOf(RoadPaces, RoadPaces.Skip(1).MinBy(v => MathF.Abs(v - speed)));
+        if (speed > 1 || l.Route && l.Pace == 0) l.Pace = Array.IndexOf(RoadPaces, RoadPaces.Skip(1).MinBy(v => MathF.Abs(v - (speed > 1 ? speed : LegRidePace))));
+        l.OverLand = how == LegWay.Land;
         (l.Stop, l.StopAt, l.Relays) = (-1, null, 0);
         bool road = how == LegWay.Road;
         if (_convoy is { } was) EndConvoy($"No longer {was.Doing}: driving to the waypoints instead.");
@@ -303,6 +328,8 @@ public sealed partial class WalkMode
         float floor = MathF.Max(ground, snap is { Region: var sr } && sr == b.Region ? snap.Floor : float.NegativeInfinity);
         float up = p.Z is { } z ? z - b.Pos.Z : 0, off = Vector2.Distance(At(p), Global(b));
         bool onRoad = snap is { Line.Count: > 0 } && (snap.Position is { On: true } || snap.Position is { OffBy: { } by } && by <= RoadOffBy);
+        // (a walk's points are near each other and where the ground is: straight along them, whatever it's on)
+        if (l.Route && !(TakesUpDown && rises && b.Pos.Z - MathF.Max(floor, water) > 5)) return LegWay.Land;
         // (on a road a point further up is a hill, unless it's steeper than any road)
         bool overhead = up > (onRoad ? 30 : 10) && up > off * LegSteep;
         bool onWater = floor < water - 0.5f && b.Pos.Z > water - 1 && b.Pos.Z < water + 4;
@@ -324,7 +351,9 @@ public sealed partial class WalkMode
             return LegWay.Road;
         }
         if (onWater) return LegWay.Water;
-        why = "I can't see a road or open water here to take, so the driving's yours."
+        // a trail's card on a horse, off any road (the blind tester's ask)
+        if (!l.Hud && off < LegLandMost && MathF.Abs(up) < LegLandRise) return LegWay.Land;
+        why = (off >= LegLandMost ? "The next point is too far off to go straight at it, and I" : "I") + " can't see a road or open water here to take, so the driving's yours."
             + (TakesUpDown ? $" If {b.SeatName ?? "it"} flies, hold Page Up in walk mode till it rises, then {DriveKey}." : "");
         return LegWay.None;
     }
@@ -336,7 +365,7 @@ public sealed partial class WalkMode
         if (_seatLearned?.Seat != b.SeatName) _seatLearned = new SeatLearned(b.SeatName);
         var run = LegTrack(l, b, fly ? new Flight() : null);
         var c = _convoy = new Convoy("the waypoints", UUID.Zero, ConvoyGap, _seatLearned!) { Route = run };
-        ConvoyLog($"driving to the waypoints, {(fly ? "flying" : "on the water")}: from point {l.Next + 1} to {run.LegEnd + 1} of {l.Points.Count}, {run.Track.Length:0} m, her pace {RoadPaces[l.Pace]:0} m/s, in {b.RegionName}");
+        ConvoyLog($"driving to the waypoints, {(fly ? "flying" : l.OverLand ? "over the ground" : "on the water")}: from point {l.Next + 1} to {run.LegEnd + 1} of {l.Points.Count}, {run.Track.Length:0} m, her pace {RoadPaces[l.Pace]:0} m/s, in {b.RegionName}");
         ConvoyLog($"the seat driven: {b.SeatName ?? "your seat"}");
         new Thread(() => ConvoyPresses(c)) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "convoy presses" }.Start();
     }
@@ -349,6 +378,7 @@ public sealed partial class WalkMode
         double x = Global(b).X, y = Global(b).Y;
         float z = b.Pos.Z;
         var pts = new List<DriveTrack.Point> { new(x, y, LegOpen, Z: fly != null ? z : null, Fly: fly != null) };
+        var high = new List<float> { z };   // (over the ground: how high each is, for looking along the way)
         var at = new int[end - from + 1];
         for (int i = from; i <= end; i++)
         {
@@ -371,10 +401,11 @@ public sealed partial class WalkMode
                 if (p.Within <= LegTight) v = MathF.Min(v, LegTightPace);
             }
             pts.Add(new(p.X, p.Y, v, Z: fly != null ? to : null, Fly: fly != null));
+            while (high.Count < pts.Count) high.Add(to);
             at[i - from] = pts.Count - 1;
             (x, y, z) = (p.X, p.Y, to);
         }
-        var run = new RouteRun(new DriveTrack(pts)) { Fly = fly, Flown = fly != null, Leg = l, LegFrom = from, LegEnd = end };
+        var run = new RouteRun(new DriveTrack(pts)) { Fly = fly, Flown = fly != null, Leg = l, LegFrom = from, LegEnd = end, LegHigh = l.OverLand ? high.ToArray() : null };
         run.LegS = at.Select(k => run.S[k]).ToArray();
         return run;
     }
@@ -444,7 +475,7 @@ public sealed partial class WalkMode
         target = MathF.Min(target, RoadPaces[l.Pace]);
         LegLook(r, b, me, ground, reach, now);
         if (_legAhead is not { } a || now - a.Time > 1000 || l.GoneOn is { } past && Vector2.Distance(past, a.At) < LegGoOn) { l.BlockStopTold &= ground < 1; return true; }
-        float d = Vector2.Distance(me, a.At), room = MathF.Sqrt(2 * RoadStopBraking * MathF.Max(0, d - LegGap - ground * 0.3f));
+        float d = Vector2.Distance(me, a.At), room = MathF.Sqrt(2 * RoadStopBraking * MathF.Max(0, d - (l.OverLand ? LegLandGap : LegGap) - ground * 0.3f));
         if (room >= target) return true;
         (target, r.Blocked) = (room, true);
         waiting |= room < 0.3f && ground < 0.5f;
@@ -493,7 +524,7 @@ public sealed partial class WalkMode
             float len = d.Length();
             if (len < 0.5f) continue;
             d /= len;
-            for (float k = 1; k < len && shore == null; k += 1)   // (a spit 4 m wide was seen at one look and not the next)
+            for (float k = 1; k < len && shore == null && r.LegHigh == null; k += 1)   // (a spit 4 m wide was seen at one look and not the next)
             {
                 var g = way[i] + d * k;
                 if (RegionAt(g) is not { } on) continue;
@@ -502,6 +533,20 @@ public sealed partial class WalkMode
                     shore = (g, r.Fly != null ? "The ground" : "Land", along + k);
             }
             var right = new Vector2(d.Y, -d.X);
+            if (r.LegHigh != null)
+            {
+                // over the ground, along its rise and fall: a level look meets every hill
+                float z0 = High(way[i], along), z1 = High(way[i + 1], along + len);
+                var slant = new Vector3(d.X * len, d.Y * len, z1 - z0);
+                foreach (float side in (ReadOnlySpan<float>)[-LegLandHalf, LegLandHalf])
+                {
+                    var a = way[i] + right * side;
+                    rays.Add((new Vector3(a.X - corner.X, a.Y - corner.Y, z0), Vector3.Normalize(slant), slant.Length()));
+                    from.Add((a, d, along));
+                }
+                along += len;
+                continue;
+            }
             foreach (float side in (ReadOnlySpan<float>)[-LegHalf, 0, LegHalf])
                 foreach (float z in r.Fly != null ? [b.Pos.Z] : (float[])[b.Pos.Z, water + 0.5f])
                 {
@@ -510,6 +555,17 @@ public sealed partial class WalkMode
                     from.Add((a, d, along));
                 }
             along += len;
+        }
+        // where the ground is about where the way has it, the ground; else (a bridge, a deck) the way's own height, as she's over it now
+        float High(Vector2 g, float s)
+        {
+            float z = r.HighAt(r.Along + s) + Math.Clamp(b.Pos.Z - r.HighAt(r.Along), -2, 2);
+            if (RegionAt(g) is { } on)
+            {
+                Utils.LongToUInts(on.Handle, out var wx, out var wy);
+                if (on.TerrainHeight(g.X - wx, g.Y - wy) is { } h && MathF.Abs(h + 1.1f - z) < 2.5f) z = h + 1.1f;
+            }
+            return z + LegLandOver;
         }
         if (rays.Count == 0) { _legLooking = false; return; }
         _ = Run(b.Region, b.Linkset);
@@ -600,7 +656,8 @@ public sealed partial class WalkMode
         if (at >= l.Points.Count - 1)
         {
             LegEnd();
-            LegTell(l, $"That's the end of the waypoints, {Theirs(l.Last)}.{there}{LegNextCard(l)}");
+            LegTell(l, l.Route ? $"{(l.Then.Length > 0 ? "That's as far as it's ridden" : "Route finished")}: {Theirs(l.Name)}.{there}{l.Then}"
+                : $"That's the end of the waypoints, {Theirs(l.Last)}.{there}{LegNextCard(l)}");
             return;
         }
         if (l.Next <= at) { LegOn(l, at + 1); l.CountedAt = Environment.TickCount64; }
@@ -733,7 +790,8 @@ public sealed partial class WalkMode
         var said = new List<string>();
         bool stopping = driving && (last || p.Stop != null);   // (what's there, and next, is said once it has stopped)
         if (p.There.Length > 0 && !stopping) said.Add(Theirs(p.There));
-        if (last) said.Add($"That's the last point, {Theirs(l.Last)}{(driving ? ": I'll stop there" : ", and the end of the waypoints")}.");
+        if (last && l.Route) said.Add(driving ? "" : $"{(l.Then.Length > 0 ? "That's as far as it's ridden" : "Route finished")}: {Theirs(l.Name)}.{l.Then}");
+        else if (last) said.Add($"That's the last point, {Theirs(l.Last)}{(driving ? ": I'll stop there" : ", and the end of the waypoints")}.");
         else if (p.Stop != null) said.Add((driving ? "I'll stop here" : "A stop") + (p.Stop.Length > 0 ? $": {p.Stop}." : "."));
         if (l.Point is { } q && !stopping)
         {
@@ -743,8 +801,8 @@ public sealed partial class WalkMode
             if (q.Words.Length > 0) LegLog($"point {l.Next + 1}'s words {(heard ? "left out, as something of hers said them" : left ? "left for something of hers to say" : "said")}");
         }
         else if (last && !driving) said.Add(LegNextCard(l).Trim());
-        // walked by the app from point to point: only what's written there, the last few and every tenth said (Commands.Going)
-        if (l.Walking && !_set.WalkEveryStep && !last && p.Stop == null && p.There.Length == 0 && l.Point is { Stop: null } to2 && LegAbout(to2).Length == 0 && l.Next < l.Points.Count - 1)
+        // taken by the app from point to point: only what's written there, the last few and every tenth said (Commands.Going)
+        if ((l.Walking || driving && l.OverLand) && !_set.WalkEveryStep && !last && p.Stop == null && p.There.Length == 0 && l.Point is { Stop: null } to2 && LegAbout(to2).Length == 0 && l.Next < l.Points.Count - 1)
         {
             if ((i + 1) % 10 == 0) LegTell(l, $"Point {i + 1} of {l.Points.Count}.");
             else History(Sojourn.Core.Access.LineSources.Plain(string.Join(" ", said.Where(s => s.Length > 0))));
@@ -768,6 +826,7 @@ public sealed partial class WalkMode
     /// <summary>Said in its turn with what else arrives.</summary>
     void LegTell(LegRun l, string text)
     {
+        if (text.Length == 0) return;
         l.SaidAt = Environment.TickCount64;
         if (InTurn is not { } turn) { Line(text); return; }
         LastLine = Sojourn.Core.Access.LineSources.Plain(text);

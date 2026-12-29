@@ -783,5 +783,93 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
     Check("23. a crossing's moment with no pace isn't crept through, a stop is still one", hop.Points[1].V == 8 && hop.Points[2].V == 12 && hop.Points[4].V == 0, string.Join(" ", hop.Points.Select(p => p.V)));
 }
 
+// 24. A card of several loops (Walk/RouteLoops.cs), as the maker of the blind tester's trails writes them.
+{
+    string[] L(string t) => t.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+    var ridge = L("# Ridge Trail (yellow loops)\nTwo loops from one map.\n\n## Loop 1: Atelier (about 1 km)\nStarts in Atelier at 46, 124, 40.\nThe rezzer.\n//go xyz 46.3,123.8,39.8\nA fir on your right.\n//go xyz 60,130,39\n//pause 20\n\n"
+        + "## Loop 2: Concinna (about 900 m)\nStarts in Concinna at 60, 75, 31: teleport there by its name \"Concinna\".\nThe south beach.\n//go xyz 60.6,74.7,31.5\n//go xyz 86,69.4,31.4");
+    var two = RouteLoops.Of(ridge);
+    Check("24. two loops, under their headings", two is [{ Short: "Loop 1" }, { Short: "Loop 2", Title: "Loop 2: Concinna (about 900 m)" }], string.Join(" | ", two.Select(l => l.Title)));
+    foreach (var asked in new[] { "loop 2", "Loop 2", "2", "part 2", "concinna", "Loop 2: Concinna (about 900 m)" })
+        Check($"24. \"{asked}\" is the second", RouteLoops.Find(two, asked)?.Short == "Loop 2", RouteLoops.Find(two, asked)?.Title ?? "none");
+    foreach (var asked in new[] { "loop 3", "900", "about", "", "0" }) Check($"24. \"{asked}\" is none", RouteLoops.Find(two, asked) == null, RouteLoops.Find(two, asked)?.Title ?? "");
+    var second = RouteLoops.Lines(ridge, two[1]);
+    Check("24. the second by itself: its own start, notes and steps", second.Count == 5 && second[1].StartsWith("Starts in Concinna") && second.Count(Sojourn.Access.Commands.IsCommand) == 2, string.Join(" | ", second));
+    var back = await RouteReverse.ReverseAsync(second, namer);
+    Check("24. and backwards, ending where it starts", back.Lines is { } b && b.Last(Sojourn.Access.Commands.IsCommand).StartsWith("//go xyz 60") , back.Why ?? string.Join(" | ", back.Lines!));
+
+    var parts = L("# Snowy trail\nStarts in Atelier at 76, 81, 21, by the horse rezzer. A greeter pops up.\n//go xyz 76,81,21.2\n## Part 1: north-west\n//go xyz 58,88,21.2\n## Part 2: south-west\nThe woods.\n//go xyz 80,68,21.4\n//go xyz 94,42,21.5");
+    var three = RouteLoops.Of(parts);
+    Check("24. a loop that doesn't say its start gets it from the card", RouteLoops.Lines(parts, three[1]) is [_, _, "Starts in Atelier at 80, 68, 21.4.", "//go xyz 80,68,21.4", _], string.Join(" | ", RouteLoops.Lines(parts, three[1])));
+    var over = parts.Select(l => l == "//go xyz 58,88,21.2" ? "//go xyz 262,88,21.2" : l).ToArray();
+    Check("24. but not after a walk over a border", !RouteLoops.Lines(over, RouteLoops.Of(over)[1]).Any(l => l.StartsWith("Starts in")), "");
+    var tp = L("## North\n//tp Bay City/12/30/22\n//go xyz 14,30\n## South\n//go xyz 14,20");
+    Check("24. a teleport says the region too", RouteLoops.Lines(tp, RouteLoops.Of(tp)[1]).Contains("Starts in Bay City at 14, 20."), "");
+    Check("24. loops with no numbers: the second, and by a word", RouteLoops.Find(RouteLoops.Of(tp), "2")?.Title == "South" && RouteLoops.Find(RouteLoops.Of(tp), "south")?.Title == "South", "");
+    Check("24. one heading, or one with no steps under it, is one route", RouteLoops.Of(L("# A\n## Loop 1\n//go xyz 1,2")).Count == 0 && RouteLoops.Of(L("## About\nWords.\n## Way\n//go xyz 1,2")).Count == 0, "");
+    Check("24. starts as people write them", RouteLoops.Starts.Match("Starts in Echoe Cave, at 133, 139, 22.").Groups[1].Value == "Echoe Cave" && RouteLoops.Starts.Match("Starts in Phearsom at 96, 198, 1468, the town square.").Groups[4].Value == "1468", "");
+    Check("24. one written by hand isn't taken for the recorder's", RouteWay.Of(second) == null, "");
+    Check("24. what's typed, as a card and a loop", RouteLoops.Asked("Ridge Trail, loop 2").First() == ("Ridge Trail", "loop 2") && RouteLoops.Asked("Ridge Trail loop 2").First() == ("Ridge Trail", "loop 2")
+        && RouteLoops.Asked("Astoria 2").Contains(("Astoria", "2")) && !RouteLoops.Asked("Ridge Trail").Any(), string.Join(" | ", RouteLoops.Asked("Astoria 2")));
+    Check("24. a heading read without its number signs", RouteLoops.Words("## Loop 1: Atelier") == "Loop 1: Atelier" && RouteLoops.Words("A #hash inside") == "A #hash inside", "");
+}
+
+// 25. A route the other way than it was recorded (Walk/RouteOtherWay.cs): a drive walked, and a walk ridden.
+{
+    // a ride out of Atelier's east side into Atelier East and on, with a bend, a hill and a stop, seat and rezzer first
+    var pts = new List<DriveTrack.Point>();
+    for (int i = 0; i <= 120; i++) pts.Add(new(AX + 200 + i, AY + 100, 1.5f, Wait: i == 40 ? 12 : 0, Z: 30));
+    for (int i = 1; i <= 80; i++) pts.Add(new(AX + 320, AY + 100 + i, 1.5f, Z: 30 + i / 8f));
+    var ride = new DriveTrack(pts);
+    var lines = new List<string> { "Starts in Atelier, at 196, 100, 30.", "Two friends on a road.", "//go xyz 199,100", "//touch Horse Rezzer", "//pause 3", "//sit Magic", "//touch Magic", "//pause 2",
+        ride.Line(A), "//touch Magic", "//stand", "The cafe is on your left.", "//go xyz 70,185,40" };
+    var on = RouteOtherWay.Walked(lines);
+    var made = on.Lines ?? [];
+    Check("25. a drive walked: only walks left, its notes kept", made.Count(Sojourn.Access.Commands.IsCommand) is > 5 and < 14 && made.Where(Sojourn.Access.Commands.IsCommand).All(l => l.StartsWith("//go xyz")) && made.Contains("The cafe is on your left."), Show(made));
+    var went = PlacesOf(made, A);
+    double OffTrack((double X, double Y) q) => ride.Points.Min(r => Math.Sqrt((r.X - q.X) * (r.X - q.X) + (r.Y - q.Y) * (r.Y - q.Y)));
+    Check("25. its points are on the track, over the border too", went.Skip(1).SkipLast(1).All(q => OffTrack((q.X, q.Y)) < 1) && went.Any(q => q.X > AX + 256), string.Join(" ", went.Select(q => Pt((q.X, q.Y)))));
+    double worst = 0;
+    for (int i = 2; i + 1 < went.Count; i++)
+        for (double f = 0; f <= 1; f += 0.1) worst = Math.Max(worst, OffTrack((went[i - 1].X + (went[i].X - went[i - 1].X) * f, went[i - 1].Y + (went[i].Y - went[i - 1].Y) * f)));
+    Check("25. and so is the way between them", worst < 1.4, $"{worst:0.0} m off");
+    Check("25. its end, and the walk after it, as they were", Near((went[^2].X, went[^2].Y), (AX + 320, AY + 180)) && Near((went[^1].X, went[^1].Y), (AX + 256 + 70, AY + 185)), $"{Pt((went[^2].X, went[^2].Y))} {Pt((went[^1].X, went[^1].Y))}");
+    Check("25. the climb in its heights", made.Any(l => l.EndsWith(",40") || l.Contains(",180,4") || l.Contains(",180,39")), Show(made));
+    Check("25. a route on foot has nothing to turn", RouteOtherWay.Walked(["//go xyz 1,2", "//go xyz 9,9"]).Lines == null, "");
+    var air = new DriveTrack(pts.Select(q => q with { Fly = true }).ToList());
+    Check("25. nor one flown", RouteOtherWay.Walked([air.Line(A)]) is { Lines: null, Why: { } w } && w.Contains("flown"), "");
+    var door = RouteOtherWay.Walked(["//go xyz 5,5", "//touch Door", "//pause 3", "//go xyz 9,5", "//sit Magic", ride.Line(A), "//touch Gate", "//go xyz 90,185"]).Lines!;
+    Check("25. a door before the vehicle, and a gate touched off it, stay", door.Contains("//touch Door") && door.Contains("//touch Gate") && !door.Contains("//sit Magic"), Show(door));
+
+    var trail = new List<string> { "Starts in Atelier, at 200, 100, 30.", "The start.", "//go xyz 200,100", "//go xyz 202,100", "//go xyz 230,100", "A stream here.", "//go xyz 258,100", "//go xyz 40,100", "//pause 20", "//go xyz 40,140,33", "The end." };
+    var r = RouteOtherWay.Ridden(trail, AX, AY);
+    Check("25. a walk ridden: every place in the grid's metres, over the border", r.OnFootFrom == null && r.Points.All(q => q.Global) && Near((r.Points[^1].X, r.Points[^1].Y), (AX + 256 + 40, AY + 140)) && r.Points.Any(q => Near((q.X, q.Y), (AX + 230, AY + 100))),
+        string.Join(" ", r.Points.Select(q => $"{q.Region}:{Pt((q.X, q.Y))}")));
+    Check("25. its notes where they stand, points apart", r.Points.Any(q => q.There == "A stream here." && Near((q.X, q.Y), (AX + 230, AY + 100))) && r.Points[^1].There == "The end." && r.Points.Zip(r.Points.Skip(1)).All(q => Math.Abs(q.First.X - q.Second.X) + Math.Abs(q.First.Y - q.Second.Y) >= 6 || q.First.There.Length > 0),
+        string.Join(" | ", r.Points.Select(q => $"{Pt((q.X, q.Y))} {q.There}")));
+    var part = RouteOtherWay.Ridden([.. trail, "//sit Bench", "//go xyz 40,150"], AX, AY);
+    Check("25. up to where it needs her on foot", part.OnFootFrom == 9 && Near((part.Points[^1].X, part.Points[^1].Y), (AX + 296, AY + 140)), $"{part.OnFootFrom}; {Pt((part.Points[^1].X, part.Points[^1].Y))}");
+    var both = RouteOtherWay.Ridden(lines, AX, AY);
+    Check("25. a route with a drive in it ridden through", both.OnFootFrom == null && both.Metres is > 180 and < 260, $"{both.OnFootFrom}; {both.Metres:0} m; {string.Join(" ", both.Points.Select(q => Pt((q.X, q.Y))))}");
+}
+
+// 26. A hole a drive fell into and was lifted out of (DriveTrack.Falls), as the blind tester's at Jsindo's corner.
+{
+    DriveTrack.Point P(double x, double y, float v, float z, int w = 0, bool air = false) => new(AX + x, AY + y, v, air, w, z);
+    List<DriveTrack.Point> Road(double from, double to, float v = 13) => Enumerable.Range(0, (int)((to - from) / 8) + 1).Select(i => P(from + i * 8, 4, v, 66)).ToList();
+    List<DriveTrack.Point> fell = [.. Road(100, 252), P(253.5, 3.5, 9, 66), P(258, 3.5, 1, 66), P(256.4, 2.2, 2.7f, 63), P(256.8, 1, 1, 63), P(256.4, 0.3, 0, 63, 48), P(256.3, 0.2, 0.3f, 63),
+        P(256.4, 0.6, 0.4f, 63), P(256.7, 0.1, 0, 63, 20), P(257, 0.8, 1, 65, 0, true), P(270, 3, 4, 66, 0, true), P(275, 3.5, 4, 66), P(290, 4, 0, 66, 45), .. Road(296, 400)];
+    var played = new DriveTrack(fell).Played(out var changes);
+    Check("26. a fall is driven past: said in the log, the road straight on", changes.Any(c => c.StartsWith("fell off")) && played.Points.All(p => p.Z >= 65) && played.Points.All(p => p.Y >= AY + 3), string.Join("; ", changes) + " " + string.Join(" ", played.Points.Select(p => $"{p.X - AX:0},{p.Y - AY:0.0},{p.Z}")));
+    Check("26. at a driving pace, no wait or jump left there", played.Points.Where(p => p.X > AX + 245 && p.X < AX + 280).All(p => p.V >= 3 && p.Wait == 0 && !p.Air), string.Join(" ", played.Points.Where(p => p.X > AX + 240 && p.X < AX + 300).Select(p => $"{p.X - AX:0}:{p.V}")));
+    Check("26. the stop on the road after it stays", played.Points.Any(p => p.Wait == 45), "");
+    var valley = new DriveTrack([.. Enumerable.Range(0, 20).Select(i => P(i * 5, 0, 5, 40 - i / 2)), P(100, 0, 0, 30, 60), .. Enumerable.Range(1, 20).Select(i => P(100 + i * 5, 0, 5, 30 + i / 2))]).Played(out var none);
+    Check("26. a stop at the bottom of a valley isn't one", !none.Any(c => c.StartsWith("fell off")) && valley.Points.Any(p => p.Wait == 60), string.Join("; ", none));
+    var curb = new DriveTrack([.. Road(0, 96), P(100, 1, 0, 65, 60), P(106, 4, 3, 66), .. Road(112, 200)]).Played(out none);
+    Check("26. nor a wait by the road", !none.Any(c => c.StartsWith("fell off")), string.Join("; ", none));
+    var jump = new DriveTrack([.. Road(0, 96), P(104, 4, 13, 70, 0, true), P(120, 4, 13, 70, 0, true), P(130, 4, 9, 62), P(140, 4, 0, 62, 60), .. Enumerable.Range(1, 20).Select(i => P(140 + i * 8, 4, 8, 62))]).Played(out none);
+    Check("26. nor a jump down with a stop after it", !none.Any(c => c.StartsWith("fell off")), string.Join("; ", none));
+}
+
 Console.WriteLine(failed == 0 ? "all passed" : $"{failed} failed");
 return failed;

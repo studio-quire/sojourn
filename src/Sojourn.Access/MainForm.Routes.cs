@@ -540,4 +540,26 @@ public sealed partial class MainForm
         }
         catch (Exception ex) { Answer($"Couldn't save a copy of {card.Name} without its stops: {ex.Message}"); }
     }
+
+    /// <summary>The inventory's "Copy the route to walk it on foot" on a notecard: its route saved beside it as "NAME on foot",
+    /// each drive written as walks along its way (Walk/RouteOtherWay.cs), to edit, keep or give to someone without the horse. For the
+    /// blind tester, who asked for a route "converted into one of each kind" and had tried by hand. The other way
+    /// needs no copy: a walked route is ridden by playing it while riding.</summary>
+    async Task CopyRouteOnFootAsync(InventoryItem chosen, InventoryItem card)
+    {
+        var r = await _ops.ReadAsync("TesselInventory", "readNotecard", new JsonObject { ["item_id"] = card.UUID.ToString() });
+        if (PersonOps.Error(r) is { } e) { Answer($"Couldn't read {card.Name}: {e}"); return; }
+        var lines = (r.Str("text") ?? "").Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).ToList();
+        var on = await Task.Run(() => RouteOtherWay.Walked(lines));
+        if (on.Lines is not { } walks) { Answer(RouteOtherWay.Drives(lines) ? $"{card.Name} can't be walked. {on.Why}" : $"{card.Name} has no drive in it, so it's a route on foot already."); return; }
+        int steps = walks.Count(Commands.IsCommand);
+        Host?.Log.LogInformation("route: a copy on foot: {Steps} steps, {Metres:0} m of drives, {Jumps} jumps", steps, on.Metres, on.Jumps);
+        try
+        {
+            var name = await SaveCardInAsync(chosen.ParentUUID, string.Join("\n", walks), $"{card.Name} on foot", n => $"{card.Name}, on foot: //route {n} plays it");
+            var folder = _ops.Client?.Inventory.Store is { } store && store.Contains(chosen.ParentUUID) ? store[chosen.ParentUUID].Name : null;
+            Answer($"Saved {name}{(folder != null ? $" in {folder}" : "")}, beside {card.Name}: {steps} steps, all on foot, along the way it was driven.{(on.Jumps > 0 ? " It has a jump in it, which a walk may not get over." : "")} //route {name} plays it.");
+        }
+        catch (Exception ex) { Answer($"Couldn't save a copy of {card.Name} on foot: {ex.Message}"); }
+    }
 }

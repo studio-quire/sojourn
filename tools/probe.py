@@ -1,4 +1,4 @@
-"""Sojourn.Session without the VR client (docs/access.md > M0): two console hosts (src/Sojourn.SessionProbe) log in to
+"""Sojourn.Session without the VR client (docs/access-history.md > M0): two console hosts (src/Sojourn.SessionProbe) log in to
 the local grid as Sojourn Probe (:9760) and Sojourn Echo (:9761), stand together in Atelier, and through their own
 agent APIs answer SojournSettings and say a line in local chat every few seconds until each hears the other's.
 

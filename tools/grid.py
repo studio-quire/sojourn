@@ -64,6 +64,8 @@ CONSOLE_USER, CONSOLE_PASS = _ini("ConsoleUser", "admin"), _ini("ConsolePass", "
 DOTNET = Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "dotnet" / "dotnet.exe"
 DETACHED = 0x08000000 | 0x00000200 | 0x01000000   # no window, new process group, breakaway from job
 BELOW_NORMAL = 0x00004000
+if os.environ.get("STUDIO_FIRST"):   # (run by the studio's tools/first.py: ahead of a full processor)
+    BELOW_NORMAL = 0x20
 
 
 def detached(args, **kw):

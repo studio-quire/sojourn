@@ -29,6 +29,7 @@ put the studio's key in, make and manage personal tokens, read their spending, a
                                            id, token, when, size, the session, the start of the note
   python tools/relay.py logs fetch [ID ...|--all]   saved as local/relay-logs/<token>-<id>.txt (the note and the log;
                                            --all: every one not saved yet)
+  python tools/relay.py logs done ID ...   marked as read: `logs` says which aren't
   python tools/relay.py logs delete ID     one deleted from the relay (they go by themselves after 30 days)
   python tools/relay.py logs watch [--every 120]   in the background: once testers' logs arrive that weren't there at
                                            the start (the scripted tests' own token left out), lists them with their
@@ -645,17 +646,21 @@ def cmd_logs(args):
         logs = logs_list(secret)
         if not logs:
             print("no logs")
-        unread = [l["id"] for l in logs if not read_in_docs(l)]
+        unread = [l["id"] for l in logs if not log_read(l)]
         for l in logs:
             when = time.strftime("%Y-%m-%d %H:%M", time.localtime(l["at"] / 1000))
             note = (l.get("note") or "").replace("\n", " ")
             print(f"{l['id']}  {l.get('token')}  sent {when}  {l.get('size', 0) // 1024} KB  session {l.get('session') or '?'}"
-                  f"  {l.get('app') or ''}" + ("  NOT IN access.md" if l["id"] in unread else "") + (f"\n    {note[:120]}" if note else ""))
+                  f"  {l.get('app') or ''}" + ("  NOT READ" if l["id"] in unread else "") + (f"\n    {note[:120]}" if note else ""))
         if unread:
-            print(f"\n{len(unread)} of the testers' Access logs aren't named in docs/access.md (each one read goes in its tester's"
-                  f" section there, as tester-<id> or -<time>-<hex>): {', '.join(unread)}")
+            print(f"\n{len(unread)} not read yet; once one is: python tools/relay.py logs done ID ...")
         return 0
     what, rest = args[0], args[1:]
+    if what == "done":
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        LOGS_READ.write_text(json.dumps(sorted(logs_read() | set(rest))), encoding="utf-8")
+        print(f"{len(rest)} marked read")
+        return 0
     if what == "fetch":
         logs = logs_list(secret)
         LOGS_DIR.mkdir(parents=True, exist_ok=True)
@@ -695,21 +700,20 @@ def cmd_logs(args):
 
 
 TEST_TOKENS = {"access-check"}   # the scripted tests' (tools/access.py), whose logs they send and delete themselves
-ACCESS_DOC = ROOT / "docs" / "access.md"
+LOGS_READ = LOGS_DIR / "read.json"   # the ids of the testers' logs a session has read (`logs done`)
 
 
-def read_in_docs(l):
-    """Whether an Access tester's log is named in docs/access.md, where each one read is noted (two of one day went
-    unread for two days); others' logs (the VR app's, the tests') count as read."""
-    if l.get("token") in TEST_TOKENS or not (l.get("app") or "").startswith("Sojourn Access"):
-        return True
-    if not hasattr(read_in_docs, "text"):
-        read_in_docs.text = ACCESS_DOC.read_text(encoding="utf-8") if ACCESS_DOC.exists() else ""
-    return l["id"].split("T", 1)[-1] in read_in_docs.text
+def logs_read():
+    return set(json.loads(LOGS_READ.read_text(encoding="utf-8"))) if LOGS_READ.exists() else set()
+
+
+def log_read(l):
+    """Whether a session has read a tester's log; others' logs (the VR app's, the tests') count as read."""
+    return l.get("token") in TEST_TOKENS or not (l.get("app") or "").startswith("Sojourn Access") or l["id"] in logs_read()
 
 
 def watch_logs(secret, every):
-    """Testers' logs not yet fetched nor named in docs/access.md: once there are some, each listed with its note, all
+    """Testers' logs neither fetched nor read (`logs done`): once there are some, each listed with its note, all
     fetched (cmd_logs fetch), and it exits. Ones already waiting at the start count, so a log sent between one watch
     ending and the next starting isn't missed (two were on 2026-11-22, when 'new' meant sent after the start). Sent
     with Send a log, they come without a message on the builders' line, so the messages watch doesn't see them. A
@@ -717,7 +721,7 @@ def watch_logs(secret, every):
     def tester_logs():
         return [l for l in logs_list(secret) if l.get("token") not in TEST_TOKENS]
     def seen(l):
-        return (LOGS_DIR / f"{l.get('token')}-{l['id']}.txt").exists() or read_in_docs(l)
+        return (LOGS_DIR / f"{l.get('token')}-{l['id']}.txt").exists() or log_read(l)
     first = tester_logs()
     known = {l["id"] for l in first if seen(l)}
     print(f"watching testers' logs from {when(int(time.time() * 1000))}, every {every} s ({len(known)} there already"

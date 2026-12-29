@@ -614,6 +614,20 @@ lab 8300-8899; Tessel 9063, 9070, 9020, 9080.
   (also ones that came again without their avatar as parent) and of the linkset it sits on (`own avatar in X: dropped
   what was left in Y, ...`). Nothing else is judged by region: an object that left the current region for a neighbour
   may itself be the stale copy. An attachment without a wearer is never listed (`ObjectViews.Listable`).
+- A thing whose movement comes before it does: when a prim's terse update beats its full one, LibreMetaverse 3.5.0 makes
+  it without an id, and the full update gives it the id but not its place in the map by id (`GetPrimitive` writes that
+  only as it makes a prim: recheck on an upgrade). It's there, moves and is drawn, but isn't found by its id, and the
+  region's answer with its name is lost. The blind tester's horse on one crossing of many: "your seat" for
+  its name, "it isn't here any more" to a touch, until the log's end. `RegionWorld.MapById` puts it in the map as its
+  full update comes, for anything, not only seats.
+- What I sit on, lost any other way: `Agents/SeatWatch.cs` looks once a second whether the prim my avatar is parented to,
+  up to its root, is there with its id and found by it; if not for two looks (and not in the first 3 s in a
+  region, when a crossing's seat is often still to come), it asks the region for it and its other
+  parts again, up to five times over half a minute. All its lines begin `the seat:`: what's wrong, whether the region
+  took it away (its kill), and `back after N ms`; also `its movement came before its full update`, the case above, put
+  right. A seat first sent later than that gets the same asking. The avatar's ParentID of 0 is standing
+  up, and nothing is mended then. `python tools/crossing.py --lose-seat` loses the kart three ways after a crossing and
+  checks it's whole again, then deletes it under the rider and checks it isn't asked for. Claude Opus 5.6.
 - Losing the region: the session's watchdog logs in again after 30 s out of every region; first it sends a logout
   through whatever circuit still answers (up to 4 s), so the grid doesn't refuse the new login as still logged in.
   The drop is a notice (`RegionLost`, or `Disconnected` with the grid's words), so a person hears that the session is

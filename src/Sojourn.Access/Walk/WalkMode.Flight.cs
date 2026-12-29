@@ -270,6 +270,16 @@ public sealed partial class WalkMode
                 return f.Rose ? FlyEnds(b, $"{seat} isn't going up any further, and the {its} is still {far} above you. Something may be over it. I've let go of the keys")
                     : l.Rises ? FlyEnds(b, $"Page Up raised {seat} before, but it isn't now, and the {its} is {far} above you, so I've let go of the keys", " It may be caught on something: if your own Page Up doesn't lift it either, stand up and rez it again.")
                     : FlyEnds(b, $"Page Up isn't raising {seat}, and the {its} is {far} above you, so I've let go of the keys", " It may need starting first, or something may be over it.");
+            // at the very end with something under it: arrived, the route's next steps going down from there (the blind tester's carpet, one
+            // metre from its club route's end one day, on top of a balloon drop hung over the dance floor: paused there)
+            if (lift < 0 && off < -FlyNear && atEnd && r.Leg == null)
+            {
+                Line($"The end of the drive, but {far} above it: something's under {seat}.");
+                r.HeldOver = track;
+                FlyLooked(f);
+                RouteFinish(r, b, now);
+                return false;
+            }
             if (lift < 0 && off < -FlyNear && (!l.Sinks || atEnd))
                 return FlyEnds(b, l.Sinks
                     ? $"This is the {(r.Leg != null ? "point" : "end of the drive")}, but {far} above it, and {seat} isn't going down any further. Something may be under it. I've let go of the keys"

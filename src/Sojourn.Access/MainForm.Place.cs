@@ -83,6 +83,49 @@ public sealed partial class MainForm
         }
     }
 
+    /// <summary>//take NAME: something of the person's own put away, the nearest called that within 30 metres: the blind tester's
+    /// carpet, from the last line of the route it flies (a script in it that went as she stood up would have gone each
+    /// time a border unseated her). One she can copy whose original is still in the inventory goes in the Trash, or each flight
+    /// would leave another copy there. //delete NAME: into the Trash whatever it is, once she's confirmed (her wish too).</summary>
+    async Task TakeWordsAsync(string words, bool delete = false)
+    {
+        words = words.Trim();
+        if (words.Length == 0) { Answer(delete ? "Delete what? //delete and the name of something of yours that's out here." : "Take what? //take and the name of something of yours that's out here."); return; }
+        if (_ops.Me() == null || Store is not { RootFolder: { } root } store) { Answer("Not in a region yet."); return; }
+        var called = (await _ops.ObjectsAsync(30, 200)).Where(t => t.Name.Contains(words, StringComparison.OrdinalIgnoreCase)).ToList();
+        var whole = called.Where(t => t.Name.Trim().Equals(words, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (whole.Count > 0) called = whole;
+        if (called.Where(t => t.Mine).MinBy(t => t.Dist) is not { } thing)
+        {
+            Answer(called.Count == 0 ? $"Nothing called {words} within 30 metres." : $"{Cap(Theirs(called[0].Name))} isn't yours to {(delete ? "delete" : "take")}.");
+            return;
+        }
+        if (_ops.Client is { } c && Host?.Session.Region is { } w && c.Self.SittingOn != 0 && w.PrimById(thing.Id) is { } prim
+            && w.Prims.TryGetValue(c.Self.SittingOn, out var seat) && _ops.Session.Objects.RootOf(w, seat).ID == _ops.Session.Objects.RootOf(w, prim).ID)
+        {
+            Answer($"You're sitting on {thing.Name}: //stand first.");
+            return;
+        }
+        if (delete)
+        {
+            if (await ConfirmedAsync("TesselBuild", "delete", new JsonObject { ["ids"] = new JsonArray(thing.Id.ToString()) }) is not { } d) return;
+            Answer(PersonOps.Error(d) is { } no ? $"{Cap(thing.Name)} not deleted: {Theirs(no)}" : $"Deleted {thing.Name} (in the Trash).");
+            return;
+        }
+        var trash = _ops.Session.Inventory.FolderFor(FolderType.Trash);
+        bool kept = thing.MayCopy && await Task.Run(() =>
+        {
+            bool any = false;
+            Walk(store, root.UUID, "", trash, CancellationToken.None, (n, _) => !(any |= n is InventoryItem { AssetType: AssetType.Object } i && i.Name.Trim().Equals(thing.Name.Trim(), StringComparison.OrdinalIgnoreCase)));
+            return any;
+        });
+        var args = new JsonObject { ["ids"] = new JsonArray(thing.Id.ToString()) };
+        if (kept && trash != UUID.Zero) args["folder_id"] = trash.ToString();
+        var r = await _ops.DoAsync("TesselBuild", "take", args);
+        if (PersonOps.Error(r) is { } e) { Answer($"{Cap(thing.Name)} not taken: {Theirs(e)}"); return; }
+        Answer(kept ? $"Put away {thing.Name}: yours is still in your inventory, and this copy is in the Trash." : $"Took {thing.Name} into your inventory.");
+    }
+
     /// <summary>A thing just rezzed set with its lowest part on the surface at a spot, or this far over it, turned to face a
     /// way if one's given.</summary>
     async Task SetDownAsync(UUID id, SpotPoint at, double up, double? facing = null)
