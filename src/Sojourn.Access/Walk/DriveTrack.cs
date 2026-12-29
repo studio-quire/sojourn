@@ -297,6 +297,19 @@ public sealed class DriveTrack
         return (new DriveTrack(Lifted(Points, stops)), stops.Count, stops.Sum(i => Points[i].Wait));
     }
 
+    /// <summary>The track up to <paramref name="s"/> along it, its end no wait; null with under 5 m of it.</summary>
+    public DriveTrack? To(float s)
+    {
+        if (s < 5) return null;
+        if (s >= S[^1] - 0.5f) return this;
+        int i = 1;
+        while (S[i] < s) i++;
+        var (a, b) = (Points[i - 1], Points[i]);
+        float t = Math.Clamp((s - S[i - 1]) / Math.Max(S[i] - S[i - 1], 0.01f), 0, 1);
+        var at = b with { X = a.X + (b.X - a.X) * t, Y = a.Y + (b.Y - a.Y) * t, Z = a.Z is { } az && b.Z is { } bz ? az + (bz - az) * t : b.Z, Wait = 0 };
+        return new DriveTrack([.. Points.Take(i), at]);
+    }
+
     /// <summary>The track from <paramref name="s"/> along it on; null with under 5 m left.</summary>
     public DriveTrack? From(float s)
     {

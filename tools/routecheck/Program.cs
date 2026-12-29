@@ -871,5 +871,28 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
     Check("26. nor a jump down with a stop after it", !none.Any(c => c.StartsWith("fell off")), string.Join("; ", none));
 }
 
+// 27. A route's end recorded again: the old one cut where the new one starts (RouteJoin), as the blind tester's with its tunnel swum over.
+{
+    string Shown(IEnumerable<string>? l) => l == null ? "none" : string.Join(" | ", l);
+    // a ride over the border, 200 m east along y 100, each 10 m a point, climbing to 40 at its end
+    var pts = Enumerable.Range(0, 21).Select(i => new DriveTrack.Point(AX + 200 + i * 10, AY + 100, 2, Z: 30 + i / 2)).ToList();
+    List<string> old = ["Starts in Atelier, at 200, 100, 30.", "//sit Magic", new DriveTrack(pts).Line(A), "The end of the loop.", "//stand", "//go xyz 150,105"];
+    (double X, double Y, float? Z) End(List<string> l) { var p = RouteReverse.Parse(l, AX, AY, lenient: true).Places[^1]; return (p.X, p.Y, p.Z); }
+
+    var cut = RouteJoin.Cut(old, AX, AY, AX + 317, AY + 102, 36);
+    Check("27. a drive cut over the border, where the new one starts", cut.Lines is { Count: 3 } c1 && c1[0] == old[0] && c1[1] == old[1] && End(c1) is var e1 && Math.Abs(e1.X - AX - 317) < 0.6 && Math.Abs(e1.Y - AY - 100) < 0.2, Shown(cut.Lines) + cut.Why);
+    Check("27. how much is kept, and how far off", cut.Metres is > 116 and < 118 && cut.Whole is > 200 and < 280 && cut.Off is > 1.9 and < 2.1 && cut.Step == 2, $"{cut.Metres} of {cut.Whole}, {cut.Off} off, step {cut.Step}");
+    Check("27. on a road above it: not that one", RouteJoin.Cut(old, AX, AY, AX + 317, AY + 102, 50) is { Lines: null, Why: not null } or { Metres: < 100 or > 130 }, "");
+    Check("27. too far off its way", RouteJoin.Cut(old, AX, AY, AX + 317, AY + 160, 36) is { Lines: null, Why: { } w1 } && w1.Contains("has to start within 25"), "");
+    Check("27. where the old one starts, nothing would be left", RouteJoin.Cut(old, AX, AY, AX + 201, AY + 100, 30) is { Lines: null, Why: { } w2 } && w2.Contains("nothing of it"), "");
+
+    List<string> walk = ["Starts in Atelier, at 230, 50, 30.", "//go xyz 250,50", "The gate.", "//touch Gate", "//go xyz 280,50", "Its other side.", "//go xyz 24,90", "//go xyz 60,90"];
+    var on = RouteJoin.Cut(walk, AX, AY, AX + 283, AY + 70, null);
+    Check("27. a walk cut mid-step, in the region it's in by then", on.Lines is { Count: 7 } c2 && c2[..6].SequenceEqual(walk[..6]) && c2[6] == "//go xyz 24.5,70" || on.Lines is { } c3 && Math.Abs(End(c3).Y - AY - 70) < 1.5 && Math.Abs(End(c3).X - AX - 280) < 2, Shown(on.Lines) + on.Why);
+    on = RouteJoin.Cut(walk, AX, AY, AX + 248, AY + 51, null);
+    Check("27. what's done after the cut isn't kept", on.Lines != null && !on.Lines.Any(l => l.Contains("touch") || l.Contains("gate")), Shown(on.Lines));
+    Check("27. past a teleport elsewhere it can't be told", RouteJoin.Cut(["Starts in Atelier, at 10, 10, 30.", "//go xyz 40,10", "//tp Bay City/50/50/30", "//go xyz 90,50"], AX, AY, BX + 80, BY + 50, null) is { Lines: null }, "");
+}
+
 Console.WriteLine(failed == 0 ? "all passed" : $"{failed} failed");
 return failed;

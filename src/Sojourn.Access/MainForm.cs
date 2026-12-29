@@ -310,7 +310,9 @@ public sealed partial class MainForm : Form
         UpdateWhere();
         // no earcons, footsteps or world sounds at all is worth hearing once, before wondering at the silence
         var noSound = SoundWords.Missing(Host) is { } why ? why + " " : "";
-        if (_ops.Me() is { } me) Reader?.Answer($"Logged in, in {me.Region}. {noSound}{SilencedAtLogin()}F1 for keys.", keep: false);
+        // (the region's own name: her avatar can come a moment after the login, and then only the greeting was heard, not where she was)
+        var region = _ops.Me()?.Region ?? _ops.Client?.Network.CurrentSim?.Name;
+        Reader?.Answer($"Logged in{(string.IsNullOrEmpty(region) ? "" : $", in {region}")}. {noSound}{SilencedAtLogin()}F1 for keys.", keep: false);
         if (Reader is { } r) r.Greeting = "Sojourn Access. F1 for keys.";
         _arrived = true;
         _ = ReadFavoritesAfterLoadingAsync();

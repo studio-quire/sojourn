@@ -983,6 +983,7 @@ public sealed partial class MainForm
         if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Play &just one loop or part...", () => _ = PlayLoopAsync(target)));
         if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Copy the route without its &stops", () => _ = CopyRouteWithoutStopsAsync(items[0], target)));
         if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Copy the route to walk it on &foot", () => _ = CopyRouteOnFootAsync(items[0], target)));
+        if (one && target!.AssetType == AssetType.Notecard) list.Add(new("Join anot&her piece onto the route...", () => _ = JoinOntoAsync(target)));
         // (each menu's letters its own: Cu&t below has T)
         if (one && target!.AssetType == AssetType.Landmark) list.Add(new("Teleport the&re", () => _ = _cmd.TeleportLandmarkAsync(target.UUID, target.Name)));
         if (one && target!.AssetType == AssetType.Landmark) list.Add(new("&About the place", () => _ = LandmarkAboutAsync(target)));

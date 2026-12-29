@@ -25,6 +25,7 @@ public sealed partial class MainForm
         _walk!.Recorder = rec;
         _walk.RecordKey = words => _ = RecordWordsAsync(words, key: true);
         _walk.Touched += name => rec.Touched(name);
+        _cmd.SaveBeside = (card, text, name) => (Task<(string, string?)>)Invoke(() => SaveBesideAsync(card, text, name));
         _cmd.Record = words => (Task)Invoke(() => RecordWordsAsync(words, key: false));
         LoadRouteFromBefore();
     }
@@ -519,6 +520,28 @@ public sealed partial class MainForm
         try { RefreshInventory(alsoRefresh is { } other ? [other, folder] : [folder]); }
         catch (Exception x) { Host.Log.LogWarning("record: saved, the inventory's view not refreshed: {Error}", x.Message); }   // (saved all the same)
         return name;
+    }
+
+    async Task<(string Name, string? Folder)> SaveBesideAsync(UUID card, string text, string name)
+    {
+        var store = _ops.Client!.Inventory.Store;
+        var folder = store.Contains(card) ? store[card].ParentUUID : throw new InvalidOperationException("the old route isn't in the inventory any more");
+        // (an inventory name holds 63 characters: room for a number after it)
+        var saved = await SaveCardInAsync(folder, text, name.Length > 58 ? name[..58].TrimEnd() : name, n => $"Two routes joined: //route {n} plays them");
+        return (saved, store.Contains(folder) ? store[folder].Name : null);
+    }
+
+    /// <summary>The inventory's "Join another piece onto the route..." on a notecard: which of the other route cards beside it, newest first,
+    /// goes on from it (Commands.JoinRoutesAsync).</summary>
+    async Task JoinOntoAsync(InventoryItem card)
+    {
+        var store = _ops.Client!.Inventory.Store;
+        await Host!.Session.Inventory.EnsureLoadedAsync(card.ParentUUID, CancellationToken.None);
+        var others = store.GetContents(card.ParentUUID).OfType<InventoryItem>().Where(i => i.AssetType == AssetType.Notecard && i.UUID != card.UUID)
+            .OrderByDescending(i => i.CreationDate).ToList();
+        if (others.Count == 0) { Answer($"There's no other notecard beside {card.Name}. Record the new piece first, starting somewhere along {card.Name}, and keep both in one folder."); return; }
+        if (Dialogs.Choose(this, $"Which one goes on from {card.Name}?", "Notecards, the newest first", others.Select(i => i.Name).ToList(), 0) is int k)
+            await _cmd.JoinRoutesAsync((card.UUID, card.Name), (others[k].UUID, others[k].Name));
     }
 
     // --- a route's copy without its stops ----------------------------------------------------------------------------

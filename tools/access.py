@@ -2283,6 +2283,7 @@ def step_list(run, nonce, tester_id, procs):
         ("a route the other way: a ride walked, a walk ridden", lambda: route_other_way(run)),
         ("a horse kept at its gait", lambda: horse_gait(run)),
         ("a card of two loops, whole and one alone", lambda: route_loops(run)),
+        ("a route's end recorded again, and joined on", lambda: route_joined(run)),
         ("taking something back by its name", lambda: take_by_name(run)),
         ("a route's point down a ledge", lambda: point_down_a_ledge(run)),
         ("a trail card's point over a border, a wall in the way", lambda: waypoints_over_border(run)),
@@ -20807,6 +20808,47 @@ def notes_heard_out(run):
         back_to_chat()
         say_in_app("//route stop")
         delete_by_search(run, name)
+
+
+def route_joined(run):
+    """A route's end recorded again (Walk/RouteJoin.cs; the blind tester's horse left the road for the end of a 4.4 km route): //route join OLD, NEW saves the old one up to where the new starts, going on in it, said with how much was kept;
+    played, it walks the old way to there and the new one's from there, never to the old one's end; names that aren't there, and a new
+    one that starts elsewhere, said. And the inventory's Join another piece onto the route. Needs no renderer."""
+    back_to_chat()
+    m = mark()
+    say_in_app(TP_COMMAND)   # (by the region's name: the step before can end in another)
+    run.expect("(on open ground)", ["Arrived", f"{REGION},"], m, 40)
+    time.sleep(2)
+    x, y = TP_TO[0], TP_TO[1]
+    tag = uuid.uuid4().hex[:6]
+    old, new, away = f"Old Way {tag}", f"New Way {tag}", f"Far Way {tag}"
+    notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+    for name, lines in ((old, [f"Starts in {REGION}, at {x}, {y}, 24.", f"//go xyz {x + 10},{y}", "The wrong turning.", f"//go xyz {x + 10},{y - 12}"]),
+                        (new, [f"Starts in {REGION}, at {x + 6}, {y + 1}, 24.", "The right turning.", f"//go xyz {x + 6},{y + 8}"]),
+                        (away, [f"Starts in {REGION}, at {x}, {y + 60}, 24.", f"//go xyz {x},{y + 70}"])):
+        api("TesselInventory", "createNotecard", name=name, folder_id=notes, text="\n".join(lines))
+    try:
+        m = mark()
+        say_in_app(f"//route join {old}, {new}")
+        run.expect("joined: how much of the old one, and what to play", [f"Saved {old} joined", f"the first 6 metres of {old}, and from there on {new}", f"//route {old} joined plays it"], m, 20)
+        m = mark()
+        say_in_app(f"//route {old} joined")
+        run.expect("played on into the new one, to its end", [f"Route finished: {new}."], m, 90)
+        me = api("LLAgent", "getPosition")["region"]
+        run.check("which is where the new one ends", math.hypot(me[0] - x - 6, me[1] - y - 8) < 2.5, str(me))
+        said = waypoint_texts(m)
+        run.check("the new one's note, and not the old one's after the cut", any("The right turning" in t for t in said) and not any("The wrong turning" in t for t in said), " | ".join(said))
+        m = mark()
+        say_in_app(f"//route join {old}, {away}")
+        run.expect("one that starts elsewhere: how far", [f"{old} and {away} can't be joined.", "from the nearest place on its way"], m, 20)
+        m = mark()
+        say_in_app(f"//route join {old}, Nowhere {tag}")
+        run.expect("a name that isn't there", [f"No notecard called Nowhere {tag}."], m, 15)
+    finally:
+        back_to_chat()
+        say_in_app("//route stop")
+        for n in (f"{old} joined", old, new, away):
+            delete_by_search(run, n)
 
 
 def route_loops(run):

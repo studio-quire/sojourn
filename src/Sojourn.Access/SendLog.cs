@@ -121,9 +121,16 @@ sealed class SendLogForm : Form
     string Words(LogShare.Session s) =>
         _current != null && string.Equals(Path.GetFullPath(s.Path), _current, StringComparison.OrdinalIgnoreCase)
             ? $"This session, started at {s.Started:HH:mm}"
-            : s.Started.Date == DateTime.Today ? $"Today at {s.Started:HH:mm}"
-            : s.Started.Date == DateTime.Today.AddDays(-1) ? $"Yesterday at {s.Started:HH:mm}"
-            : $"{s.Started:dddd d MMMM}, at {s.Started:HH:mm}";
+            : (s.Started.Date == DateTime.Today ? "Today" : s.Started.Date == DateTime.Today.AddDays(-1) ? "Yesterday" : $"{s.Started:dddd d MMMM}")
+                + $", {s.Started:HH:mm} to {Ended(s):HH:mm}";
+
+    /// <summary>When a session ended, by its log's last write: with only when each began, the blind tester sent the one before the one she
+    /// meant.</summary>
+    static DateTime Ended(LogShare.Session s)
+    {
+        try { return File.GetLastWriteTime(s.Path) is var at && at > s.Started ? at : s.Started; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return s.Started; }
+    }
 
     LogShare.Session Chosen => _logs[Math.Max(0, _which.SelectedIndex)];
 
