@@ -1264,7 +1264,7 @@ static class Program
     /// crossing into a region it stops and asks for the keys again, as at a sit.</summary>
     static async Task<string> Kart(string rest)
     {
-        const string usage = "ERR kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1] [restart 1] [pillion 1] [lift 1|2|3|4]";
+        const string usage = "ERR kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1] [restart 1] [pillion 1] [lift 1|2|3|4] [gait 1|3]";
         // the options after the place, in any order
         var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
         string Option(string key)
@@ -1301,6 +1301,10 @@ static class Program
         bool pillion = Option("pillion") == "1";
         // lift 1: a flying carpet (the blind tester's); 2: one whose Page Up and Page Down change gear, say
         int lift = Option("lift") is { } ls2 && int.TryParse(ls2, out var up) ? up : 0;
+        // gait 1: a rezzed horse as the blind tester's, as far as her logs show one: not physical, moved by its script four
+        // times a second, at its gait's pace however long Up is held; Up let go and pressed again within 0.8 s is a gait faster
+        // (said, "gait 2"), and it goes on by itself in that; Down a gait slower. gait 3: it starts in the third
+        int gait = Option("gait") is { } gs && int.TryParse(gs, out var g0) ? g0 : 0;
         rest = string.Join(" ", words);
         if (NameAndPos(rest, "Walk Kart") is not var (name, pos)) return usage;
         var sim = client.Network.CurrentSim;
@@ -1330,6 +1334,7 @@ static class Program
             + "integer thr; integer ended; integer nags; integer nagTicks; integer HOVER = " + (hover ? 1 : 0) + "; integer hoverTicks; "
             + "integer LOSE = " + lose + "; integer START = " + start + "; integer QUIET = " + (quiet ? 1 : 0) + "; integer presses; "
             + "integer RESTART = " + (restart ? 1 : 0) + "; string REG; integer STILL_NO_TURN; integer LIFT = " + lift + "; "
+            + "integer GAIT = " + gait + "; integer pace; integer up; float off; float turn; "
             + "default { state_entry() { llSitTarget(<0, 0, 0.75>, ZERO_ROTATION); "
             + "if (HOVER) llSetText(\"Throttle 0%\\nSpeed 0 km/h\", <1, 1, 1>, 1.0); else llSetText(\"\", ZERO_VECTOR, 0); "
             + "K = CONTROL_FWD | CONTROL_BACK | CONTROL_ROT_LEFT | CONTROL_ROT_RIGHT | CONTROL_LEFT | CONTROL_RIGHT; if (LIFT) K = K | CONTROL_UP | CONTROL_DOWN; "
@@ -1356,15 +1361,16 @@ static class Program
             // someone else drives, for a route recorded riding it)
             + "else if (llGetSubString(msg, 0, 2) == \"go \" && !STEP && !TRAIN) { ticks = (integer)llGetSubString(msg, 3, -1) * 10; llSetTimerEvent(0.1); llSay(0, \"kart going\"); } } "
             + "changed(integer c) { if (c & CHANGED_LINK) { key who = llAvatarOnSitTarget(); "
-            + "if (who != NULL_KEY) { llSetStatus(STATUS_PHYSICS, TRUE); llRequestPermissions(who, PERMISSION_TAKE_CONTROLS); if (LOOP != \"\") llLoopSound(LOOP, 1.0); "
+            + "if (who != NULL_KEY) { if (GAIT) llSetTimerEvent(0.25); else llSetStatus(STATUS_PHYSICS, TRUE); llRequestPermissions(who, PERMISSION_TAKE_CONTROLS); if (LOOP != \"\") llLoopSound(LOOP, 1.0); "
             // (restart: the region looked at every 0.2 s while sat on; OpenSim gave the script nothing usable at a crossing)
             + "if (RESTART && !STEP && !TRAIN) { REG = llGetRegionName(); llSetTimerEvent(0.2); } "
             + "if (STEP) { thr = START; if (START) llOwnerSay(\"throttle \" + (string)thr); llSetTimerEvent(0.1); } } "
-            + "else { llSetStatus(STATUS_PHYSICS, FALSE); llStopSound(); if (STEP) llSetTimerEvent(0); llSay(0, \"kart empty\"); } } } "
+            + "else { llSetStatus(STATUS_PHYSICS, FALSE); llStopSound(); if (STEP || GAIT) llSetTimerEvent(0); pace = up = 0; llSay(0, \"kart empty\"); } } } "
             + "run_time_permissions(integer p) { if (p & PERMISSION_TAKE_CONTROLS) { llTakeControls(K, TRUE, FALSE); llSay(0, \"kart controls taken\"); } } "
             // a train drives on its own once started, whatever the keys (ticks of 0.1 s; the motor set again each, as it decays)
             // a throttle train: the motor at the throttle each tick; past ENDX the track ends, said as the blind tester's train says it
-            + "timer() { if (RESTART && !STEP && !TRAIN) { if (llGetRegionName() != REG && llAvatarOnSitTarget() != NULL_KEY) { REG = llGetRegionName(); "
+            + "timer() { if (GAIT) { if (pace && (up || pace > 1)) { rotation r = llEuler2Rot(<0, 0, turn * 0.25>) * llGetRot(); "
+            + "llSetLinkPrimitiveParamsFast(LINK_THIS, [PRIM_POSITION, llGetPos() + <llList2Float([0, 2.0, 4.0, 6.0], pace) * 0.25, 0, 0> * r, PRIM_ROTATION, r]); } return; } if (RESTART && !STEP && !TRAIN) { if (llGetRegionName() != REG && llAvatarOnSitTarget() != NULL_KEY) { REG = llGetRegionName(); "
             + "llSetVehicleVectorParam(VEHICLE_LINEAR_MOTOR_DIRECTION, ZERO_VECTOR); llReleaseControls(); llSay(0, \"Stopped\"); "
             + "llRequestPermissions(llAvatarOnSitTarget(), PERMISSION_TAKE_CONTROLS); } return; } "
             + "if (STEP) { llSetVehicleVectorParam(VEHICLE_LINEAR_MOTOR_DIRECTION, <thr * 0.1, 0, 0>); "
@@ -1374,7 +1380,10 @@ static class Program
             + "return; } "
             + "if (--ticks > 0) llSetVehicleVectorParam(VEHICLE_LINEAR_MOTOR_DIRECTION, <10, 0, 0>); "
             + "else { llSetTimerEvent(0); llSetVehicleVectorParam(VEHICLE_LINEAR_MOTOR_DIRECTION, ZERO_VECTOR); llSay(0, \"kart stopped\"); } } "
-            + "control(key id, integer level, integer edge) { if (STEP) { integer was = thr; "
+            + "control(key id, integer level, integer edge) { if (GAIT) { up = (level & CONTROL_FWD) != 0; "
+            + "if (level & edge & CONTROL_FWD) { if (pace == 0) { pace = GAIT; GAIT = 1; } else if (llGetTime() - off < 0.8 && pace < 3) { pace++; llSay(0, \"gait \" + (string)pace); } } "
+            + "if (~level & edge & CONTROL_FWD) off = llGetTime(); if (level & edge & CONTROL_BACK) if (pace > 0) { pace--; llSay(0, \"gait \" + (string)pace); } "
+            + "turn = 0; if (level & (CONTROL_ROT_LEFT | CONTROL_LEFT)) turn = 1; if (level & (CONTROL_ROT_RIGHT | CONTROL_RIGHT)) turn = -1; return; } if (STEP) { integer was = thr; "
             // (LSL's && evaluates both sides: a modulo by 0 would stop the script)
             + "if (LOSE) if (level & edge & (CONTROL_FWD | CONTROL_BACK)) if (++presses % LOSE == 0) return; "
             + "if (level & edge & CONTROL_FWD) thr += STEP; if (level & edge & CONTROL_BACK) thr -= STEP; "

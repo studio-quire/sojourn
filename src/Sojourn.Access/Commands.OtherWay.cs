@@ -17,7 +17,7 @@ public sealed partial class Commands
         ("riding", Going_.Riding), ("driving", Going_.Riding), ("on horseback", Going_.Riding),
     ];
 
-    /// <summary>What was typed after `//route` with how to go it taken off its end: "Route 9t, on foot", "Route 9t on foot",
+    /// <summary>What was typed after `//route` with how to go it taken off its end: "Coast road, on foot", "Coast road on foot",
     /// "on foot" alone (the route that's paused).</summary>
     static (string Name, Going_ How) HowOf(string arg)
     {

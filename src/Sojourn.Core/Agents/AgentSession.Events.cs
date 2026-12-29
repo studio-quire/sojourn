@@ -945,7 +945,7 @@ public sealed partial class AgentSession
             case TeleportStatus.Cancelled:
                 // a refusal from the grid was noticed already, from the message itself (TeleportWatch); this event
                 // still covers LibreMetaverse's own failures (a region name it couldn't look up, a lost connection)
-                if (DateTime.UtcNow - _teleportFailNoticed > TimeSpan.FromSeconds(5)) TeleportFailed(TeleportWatch.Plain(e.Message));
+                TeleportRefused(TeleportWatch.Plain(e.Message));
                 break;
         }
     }

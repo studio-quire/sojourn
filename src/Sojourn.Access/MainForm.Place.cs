@@ -85,8 +85,10 @@ public sealed partial class MainForm
 
     /// <summary>//take NAME: something of the person's own put away, the nearest called that within 30 metres: the blind tester's
     /// carpet, from the last line of the route it flies (a script in it that went as she stood up would have gone each
-    /// time a border unseated her). One she can copy whose original is still in the inventory goes in the Trash, or each flight
-    /// would leave another copy there. //delete NAME: into the Trash whatever it is, once she's confirmed (her wish too).</summary>
+    /// time a border unseated her). One she can copy, made by someone else, whose original (the same name and maker) is still in the
+    /// inventory goes in the Trash, or each flight would leave another copy there; hers by making, it may be work she'd lose with the
+    /// next emptying, so it's kept. A long time into a route no press of hers is behind it any more, and the Trash would wait on a
+    /// confirmation nobody expects: kept too. //delete NAME: into the Trash whatever it is, once she's confirmed (her wish too).</summary>
     async Task TakeWordsAsync(string words, bool delete = false)
     {
         words = words.Trim();
@@ -97,6 +99,7 @@ public sealed partial class MainForm
         if (whole.Count > 0) called = whole;
         if (called.Where(t => t.Mine).MinBy(t => t.Dist) is not { } thing)
         {
+            _cmd.SelfFailed = true;
             Answer(called.Count == 0 ? $"Nothing called {words} within 30 metres." : $"{Cap(Theirs(called[0].Name))} isn't yours to {(delete ? "delete" : "take")}.");
             return;
         }
@@ -113,16 +116,18 @@ public sealed partial class MainForm
             return;
         }
         var trash = _ops.Session.Inventory.FolderFor(FolderType.Trash);
-        bool kept = thing.MayCopy && await Task.Run(() =>
+        var maker = Host?.Session.Region?.PrimById(thing.Id)?.Properties?.CreatorID ?? UUID.Zero;
+        bool InATrash(InventoryItem i) => store.Contains(i.ParentUUID) && store[i.ParentUUID] is InventoryFolder { PreferredType: FolderType.Trash };
+        bool kept = thing.MayCopy && trash != UUID.Zero && RealInput.Acting && maker != UUID.Zero && maker != _ops.Client?.Self.AgentID && await Task.Run(() =>
         {
             bool any = false;
-            Walk(store, root.UUID, "", trash, CancellationToken.None, (n, _) => !(any |= n is InventoryItem { AssetType: AssetType.Object } i && i.Name.Trim().Equals(thing.Name.Trim(), StringComparison.OrdinalIgnoreCase)));
+            Walk(store, root.UUID, "", trash, CancellationToken.None, (n, _) => !(any |= n is InventoryItem { AssetType: AssetType.Object } i && i.CreatorID == maker && !InATrash(i) && i.Name.Trim().Equals(thing.Name.Trim(), StringComparison.OrdinalIgnoreCase)));
             return any;
         });
         var args = new JsonObject { ["ids"] = new JsonArray(thing.Id.ToString()) };
-        if (kept && trash != UUID.Zero) args["folder_id"] = trash.ToString();
+        if (kept) args["folder_id"] = trash.ToString();
         var r = await _ops.DoAsync("TesselBuild", "take", args);
-        if (PersonOps.Error(r) is { } e) { Answer($"{Cap(thing.Name)} not taken: {Theirs(e)}"); return; }
+        if (PersonOps.Error(r) is { } e) { _cmd.SelfFailed = true; Answer($"{Cap(thing.Name)} not taken: {Theirs(e)}"); return; }
         Answer(kept ? $"Put away {thing.Name}: yours is still in your inventory, and this copy is in the Trash." : $"Took {thing.Name} into your inventory.");
     }
 

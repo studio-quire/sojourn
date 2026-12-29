@@ -85,6 +85,7 @@ public sealed partial class WalkMode
         Recording a route
         R: start recording; while recording, how it's going
         N: a note here, read out where the route is played (left empty, just a point)
+        Shift+N: the assistant's last answer as a note here, to change or keep (describe a place first, for a tour)
         Shift+P: a wait in the route here, as many seconds as you say (the played route stands still that long)
         Backspace: take back the last point, note or wait
         P: pause recording, or go on; going on where you paused, the route waits there as long as you were paused
@@ -231,7 +232,7 @@ public sealed partial class WalkMode
             case Keys.E: RoadLine(); return true;
             case Keys.R when shift: RecordKey?.Invoke("save"); return true;
             case Keys.R: RecordKey?.Invoke(""); return true;
-            case Keys.N: RecordKey?.Invoke("note"); return true;
+            case Keys.N: RecordKey?.Invoke(shift ? "answer" : "note"); return true;
             case Keys.P when shift: RecordKey?.Invoke("wait"); return true;
             case Keys.P: RecordKey?.Invoke("pause"); return true;
             case Keys.Back: RecordKey?.Invoke("undo"); return true;

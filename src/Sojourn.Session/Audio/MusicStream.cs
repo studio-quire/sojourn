@@ -27,7 +27,9 @@ public sealed partial class MusicStream : IDisposable
     float _fade;                // 0..1
     volatile float _volume = 1;
     volatile bool _on = true;
-    volatile bool _ducked;      // a teleport
+    // a teleport, till its end, or as long as anything's quiet for one whose end never comes
+    long _duckedAt = long.MinValue / 2;
+    bool _ducked => Environment.TickCount64 - Interlocked.Read(ref _duckedAt) < Sojourn.Core.World.TeleportOrder.Longest.TotalMilliseconds;
 
     public string State { get; private set; } = "off";
     public string? Title { get; private set; }
@@ -62,7 +64,7 @@ public sealed partial class MusicStream : IDisposable
     /// <summary>The person's: music on or off, and its volume as a share of the viewer's level.</summary>
     public bool On { get => _on; set => _on = value; }
     public float Volume { get => _volume; set => _volume = Math.Max(0, value); }
-    public bool Ducked { set => _ducked = value; }
+    public bool Ducked { set => Interlocked.Exchange(ref _duckedAt, value ? Environment.TickCount64 : long.MinValue / 2); }
 
     /// <summary>The parcel's URL as it stands ("" none). The viewer plays one longer than 12 characters starting with
     /// http:// or https://.</summary>

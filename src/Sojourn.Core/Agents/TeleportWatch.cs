@@ -56,7 +56,7 @@ public sealed class TeleportWatch
     ulong _completeHandle;
     DateTime _completeAt;
     bool _finishArrived;
-    int _quiet;   // GoAsync callers that tell the person themselves
+    int _quiet;   // teleports whose askers tell the person themselves (Quietly)
 
     internal TeleportWatch(AgentSession s) => _s = s;
 
@@ -227,19 +227,34 @@ public sealed class TeleportWatch
     void Failed(string? reason, string? key)
     {
         var why = Plain(reason, key);
-        bool quiet;
         lock (_lock)
         {
             // the same refusal can come both ways (UDP and the event queue)
             if (DateTime.UtcNow - _failedAt < TimeSpan.FromSeconds(1) && _failWhy == why) return;
             _failedAt = DateTime.UtcNow;
             _failWhy = why;
-            quiet = _quiet > 0;
         }
         _s.Log.LogInformation("teleport refused: {Why}{Raw}", why,
             reason == why && string.IsNullOrEmpty(key) ? "" : $" ({string.Join(", ", new[] { reason, key }.Where(x => !string.IsNullOrEmpty(x)))})");
-        if (!quiet) _s.TeleportFailed(why);
-        else _s.TeleportFailedHeard();
+        _s.TeleportRefused(why);
+    }
+
+    /// <summary>The grid's reason for a teleport asked for at <paramref name="asked"/> or since, in plain words, or null.</summary>
+    public string? RefusedSince(DateTime asked) { lock (_lock) return _failedAt >= asked ? _failWhy : null; }
+
+    /// <summary>Until disposed, whoever asked for the teleport tells the person of a refusal: no notice of it.</summary>
+    public IDisposable Quietly()
+    {
+        lock (_lock) _quiet++;
+        return new Until(() => { lock (_lock) _quiet--; });
+    }
+
+    internal bool Quiet { get { lock (_lock) return _quiet > 0; } }
+
+    sealed class Until(Action end) : IDisposable
+    {
+        Action? _end = end;
+        public void Dispose() => Interlocked.Exchange(ref _end, null)?.Invoke();
     }
 
     void Cancelled()
@@ -361,39 +376,32 @@ public sealed class TeleportWatch
     public async Task<Result> GoAsync(GridClient c, Action send, string what, bool quiet = false, CancellationToken ct = default)
     {
         var asked = DateTime.UtcNow;
-        if (quiet) lock (_lock) _quiet++;
-        try
+        using var quietly = quiet ? Quietly() : null;
+        _s.Log.LogInformation("teleport: asked ({What}, from {Region})", what, c.Network.CurrentSim?.Name);
+        send();
+        while (true)
         {
-            _s.Log.LogInformation("teleport: asked ({What}, from {Region})", what, c.Network.CurrentSim?.Name);
-            send();
-            while (true)
+            await Task.Delay(100, ct);
+            var now = DateTime.UtcNow;
+            DateTime started, failed, cancelled, local, finish;
+            string? why;
+            ulong handle;
+            lock (_lock) (started, failed, cancelled, local, finish, why, handle) = (_startedAt, _failedAt, _cancelledAt, _localAt, _finishAt, _failWhy, _finishHandle);
+            if (failed >= asked) return Done(new Result(Outcome.Refused, why, null));
+            if (cancelled >= asked) return Done(new Result(Outcome.Refused, "the teleport was cancelled", null));
+            if (local >= asked) return Done(new Result(Outcome.Arrived, null, c.Network.CurrentSim?.Name));
+            if (finish >= asked)
             {
-                await Task.Delay(100, ct);
-                var now = DateTime.UtcNow;
-                DateTime started, failed, cancelled, local, finish;
-                string? why;
-                ulong handle;
-                lock (_lock) (started, failed, cancelled, local, finish, why, handle) = (_startedAt, _failedAt, _cancelledAt, _localAt, _finishAt, _failWhy, _finishHandle);
-                if (failed >= asked) return Done(new Result(Outcome.Refused, why, null));
-                if (cancelled >= asked) return Done(new Result(Outcome.Refused, "the teleport was cancelled", null));
-                if (local >= asked) return Done(new Result(Outcome.Arrived, null, c.Network.CurrentSim?.Name));
-                if (finish >= asked)
+                if (ArrivedAt(c, handle))
                 {
-                    if (ArrivedAt(c, handle))
-                    {
-                        lock (_lock) if (_finishAt == finish) _arrivalPending = false;
-                        return Done(new Result(Outcome.Arrived, null, c.Network.CurrentSim?.Name));
-                    }
-                    if (now - finish > ArrivalWait) return Done(new Result(Outcome.Stalled, "the region it went to never answered", NameOf(c, handle)));
-                    continue;
+                    lock (_lock) if (_finishAt == finish) _arrivalPending = false;
+                    return Done(new Result(Outcome.Arrived, null, c.Network.CurrentSim?.Name));
                 }
-                if (started >= asked ? now - started > StartedWait : now - asked > AnswerWait)
-                    return Done(new Result(Outcome.NoAnswer, started >= asked ? "it started but never finished" : "no answer from the region", null));
+                if (now - finish > ArrivalWait) return Done(new Result(Outcome.Stalled, "the region it went to never answered", NameOf(c, handle)));
+                continue;
             }
-        }
-        finally
-        {
-            if (quiet) lock (_lock) _quiet--;
+            if (started >= asked ? now - started > StartedWait : now - asked > AnswerWait)
+                return Done(new Result(Outcome.NoAnswer, started >= asked ? "it started but never finished" : "no answer from the region", null));
         }
 
         Result Done(Result r)
@@ -422,6 +430,10 @@ public sealed class TeleportWatch
         return text.Contains(' ') ? text.TrimEnd('.') : $"the region refused it ({text})";
     }
 
+    /// <summary>Second Life's answer where she's already as near the place as a teleport would land her: at it, or where the land
+    /// takes teleports to a landing point no nearer than she is.</summary>
+    public const string CantGetCloser = "a teleport can't get you any closer to that place than you are now";
+
     static readonly Dictionary<string, string> Known = new(StringComparer.OrdinalIgnoreCase)
     {
         ["no_host"] = "the place isn't available right now (the region may be down or restarting)",
@@ -441,6 +453,6 @@ public sealed class TeleportWatch
         ["TeleportEntryAccessBlocked"] = "the place's maturity rating is above what your settings allow",
         ["RegionEntryAccessBlocked_AdultsOnlyContent"] = "the place is rated Adult, which your settings don't allow",
         ["TeleportEntryAccessBlocked_AdultsOnlyContent"] = "the place is rated Adult, which your settings don't allow",
-        ["Could not teleport closer to destination"] = "the grid couldn't get you closer to that place",
+        ["Could not teleport closer to destination"] = CantGetCloser,
     };
 }

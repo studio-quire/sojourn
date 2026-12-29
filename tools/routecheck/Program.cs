@@ -853,7 +853,7 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
     Check("25. a route with a drive in it ridden through", both.OnFootFrom == null && both.Metres is > 180 and < 260, $"{both.OnFootFrom}; {both.Metres:0} m; {string.Join(" ", both.Points.Select(q => Pt((q.X, q.Y))))}");
 }
 
-// 26. A hole a drive fell into and was lifted out of (DriveTrack.Falls), as the blind tester's at Jsindo's corner.
+// 26. A hole a drive fell into and was lifted out of (DriveTrack.Falls), as the blind tester's at a region's corner.
 {
     DriveTrack.Point P(double x, double y, float v, float z, int w = 0, bool air = false) => new(AX + x, AY + y, v, air, w, z);
     List<DriveTrack.Point> Road(double from, double to, float v = 13) => Enumerable.Range(0, (int)((to - from) / 8) + 1).Select(i => P(from + i * 8, 4, v, 66)).ToList();

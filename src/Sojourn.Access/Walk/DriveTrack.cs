@@ -528,7 +528,7 @@ public sealed class DriveTrack
 
     /// <summary>Holes left out: the drive went off the road, sat stuck well under it, and was back up on it with nothing it could
     /// have driven up (moved by hand). Played as recorded it goes down into the same hole and there's no hand: the blind
-    /// tester's Route 9, at the corner where Anma meets Jsindo, 3 m down for 75 s, stuck there again on replay.
+    /// tester's motorbike, off the road at a corner of four regions, 3 m down for 75 s, stuck there again on replay.
     /// The road ran straight on over it, as it mostly will: what fell was the vehicle.</summary>
     static void Falls(List<Point> pts, List<string> changes)
     {

@@ -8,7 +8,7 @@ namespace Sojourn.Access.Walk;
 /// <summary>
 /// A route gone the other way than it was recorded (docs/access-app.md > Walk mode > Recording a route > On foot, or
 /// riding): one ridden or driven, walked; one walked, ridden. The blind tester's and another person's ask, after
-/// 4.5 km of Route 9 recorded on a horse and tries at turning its drive into walks by hand.
+/// 4.5 km of road recorded on a horse and tries at turning its drive into walks by hand.
 /// - Walked: each `//drive` becomes `//go xyz` lines along its track, in the frames the player reads them in, and what was
 ///   done to the vehicle goes (touching it or its rezzer, sitting on it, waiting for it, standing up from it).
 /// - Ridden: the walks' points, and any drive's, as waypoints in the grid's metres for a vehicle to be driven to (WalkMode.Leg.cs),

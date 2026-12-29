@@ -17,8 +17,14 @@ public static class Turns
     /// <summary>A region's rotation, relative to a frame.</summary>
     public static Quaternion From(this Quaternion region, Quaternion frame) => Quaternion.Conjugate(frame) * region;
 
-    /// <summary>How the avatar is turned in its region, seated or not: for SimRotation.</summary>
-    public static Quaternion Turned(this AgentManager self, GridClient c) =>
-        self.SittingOn != 0 && c.Network.CurrentSim is { } sim && sim.ObjectsPrimitives.TryGetValue(self.SittingOn, out var seat)
-            ? self.RelativeRotation.In(seat.Rotation) : self.SimRotation;
+    /// <summary>How the avatar is turned in its region, seated or not: for SimRotation. A seat that's a part of something (a
+    /// pillion, a sofa's cushion) is turned relative to its root, as RegionWorld.RegionRotation has it.</summary>
+    public static Quaternion Turned(this AgentManager self, GridClient c)
+    {
+        if (self.SittingOn == 0 || c.Network.CurrentSim is not { } sim || !sim.ObjectsPrimitives.TryGetValue(self.SittingOn, out var seat)) return self.SimRotation;
+        var rot = self.RelativeRotation.In(seat.Rotation);
+        for (int depth = 0; seat.ParentID != 0 && depth < 8 && sim.ObjectsPrimitives.TryGetValue(seat.ParentID, out var parent); depth++)
+            (rot, seat) = (rot.In(parent.Rotation), parent);
+        return rot;
+    }
 }

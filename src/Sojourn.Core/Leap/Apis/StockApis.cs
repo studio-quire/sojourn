@@ -76,9 +76,9 @@ public sealed class LLAgent : SessionApi
             + "a thing by obj_uuid in a region beside mine is touched there, on no point in particular", TouchAsync);
         Op("requestSit", "{obj_uuid | position} or none for the ground -> {sitting_on?}: an object's seat waits for the region to seat me", SitAsync);
         Op("requestStand", "", _ => { C.Self.Stand(); return new JsonObject(); });
-        Op("requestTeleport", "{regionname, x, y, z, skip_confirmation, timeout=12}: raises TeleportViaSLAPP to confirm; skip_confirmation "
+        Op("requestTeleport", "{regionname, x, y, z, skip_confirmation, timeout=12, told}: raises TeleportViaSLAPP to confirm; skip_confirmation "
             + "teleports now and waits for the arrival -> {teleported, region, pos} (an error with the reason if it failed; "
-            + "{requested, arrived: false} if it's still under way)", RequestTeleportAsync);
+            + "{requested, arrived: false} if it's still under way); told: true when whoever asks tells the person of a failure, so no notice", RequestTeleportAsync);
         Op("playAnimation", "{item_id | anim_id | name}: an animation item of mine (its asset plays), an asset id, or a built-in name", async (a, ct) =>
         {
             var id = await AnimIdAsync(a, ct);
@@ -338,9 +338,14 @@ public sealed class LLAgent : SessionApi
         if (a.Bool("skip_confirmation", false))
         {
             // as the viewer's LLAgentListener: a trusted request teleports without the SLapp dialog
-            var tp = S.TeleportAsync(region, pos);
+            bool told = a.Bool("told", false);
+            var tp = S.TeleportAsync(region, pos, told);
             if (await Task.WhenAny(tp, Task.Delay(TimeSpan.FromSeconds(Math.Clamp(a.Num("timeout", 12), 1, 60)), ct)) != tp)
+            {
+                // (answered already: whoever asked can't tell of a failure any more)
+                if (told) _ = tp.ContinueWith(t => { if (t.IsCompletedSuccessfully && !t.Result.Ok) S.TeleportFailed(t.Result.Reason); }, TaskScheduler.Default);
                 return new JsonObject { ["requested"] = true, ["arrived"] = false, ["to"] = location };
+            }
             var (ok, why) = await tp;
             if (!ok) throw new LeapError($"teleport to {location} failed: {why}");
             return new JsonObject { ["teleported"] = true, ["region"] = C.Network.CurrentSim?.Name, ["pos"] = Json.Arr(C.Self.SimPosition) };

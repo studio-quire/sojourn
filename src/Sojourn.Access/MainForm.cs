@@ -263,6 +263,7 @@ public sealed partial class MainForm : Form
         host.ScreenReader.Announcer.Spoke = Spoke;
         host.ScreenReader.Announcer.CutIn = CutIn;
         host.ScreenReader.Announcer.KeyAt = () => RealInput.LastKeyAt;
+        host.ScreenReader.Announcer.SilencedAt = () => RealInput.SilencedAt;
         host.ScreenReader.WholeReplies = true;   // rich descriptions run past the announcer's length
         host.ScreenReader.Announcer.WholeAnswers = true;   // so do F1's keys, //help, a long outfit or parcel list
         host.ScreenReader.MusicMuted = () => _set.MuteAll;

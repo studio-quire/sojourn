@@ -12,18 +12,22 @@ public sealed partial class AgentSession
 
     /// <summary>Teleport by region name (a local teleport if it's this region): whether it arrived, and the reason if
     /// not. Progress arrives as LLTeleport events; a failure reaches the person as CouldNotTeleportReason, including
-    /// one the grid never reports itself (a region name it doesn't know).</summary>
-    public async Task<(bool Ok, string Reason)> TeleportAsync(string region, Vector3 pos)
+    /// one the grid never reports itself (a region name it doesn't know), once it's known that it didn't arrive;
+    /// <paramref name="told"/>: the caller tells the person itself.</summary>
+    public async Task<(bool Ok, string Reason)> TeleportAsync(string region, Vector3 pos, bool told = false)
     {
         var c = Client;
         if (c is null) return (false, "not connected");
         if (RlvActive && RlvRefused(RlvTeleport(c, region, pos)) is { } rlv) return (false, rlv);
         var asked = DateTime.UtcNow;
         var from = c.Network.CurrentSim;
+        bool begun = false;
+        using var quietly = Teleports.Quietly();   // (what the grid says on the way is told here, at the end, if it's true)
         try
         {
             if (TeleportOrder.Unstick(c)) Log.LogInformation("teleport: the last one's progress came after its end, so LibreMetaverse thought it still going: put right");
             else if (TeleportOrder.Going(c)) return (false, "another teleport is still on its way");
+            begun = true;
             if (await c.Self.TeleportAsync(region, pos))
             {
                 await ArrivedAsync(c, from);
@@ -48,19 +52,22 @@ public sealed partial class AgentSession
                         Places.TeleportArrived(c);   // (no Finished comes for these, which is what the history records by)
                         return (true, "");
                     }
+                    if (Teleports.RefusedSince(asked) != null) break;   // (the grid said no: nothing on its way)
                     await Task.Delay(100);
                 }
-            var why = string.IsNullOrWhiteSpace(c.Self.TeleportMessage) ? $"couldn't reach {region}" : c.Self.TeleportMessage;
+            var why = Teleports.RefusedSince(asked)
+                ?? (string.IsNullOrWhiteSpace(c.Self.TeleportMessage) ? $"couldn't reach {region}" : TeleportWatch.Plain(c.Self.TeleportMessage));
             Log.LogInformation("teleport to {Region} failed: {Msg}", region, why);
-            if (_teleportFailNoticed < asked) TeleportFailed(why);
+            if (!told) TeleportFailed(why);
             return (false, why);
         }
         catch (Exception e)
         {
             Log.LogWarning(e, "teleport");
-            TeleportFailed(e.Message);
+            if (!told) TeleportFailed(e.Message);
             return (false, e.Message);
         }
+        finally { if (begun) TeleportOrder.Done(c); }
     }
 
     /// <summary>LibreMetaverse finishes a teleport to another region on TeleportFinish, before the new region's
@@ -86,6 +93,7 @@ public sealed partial class AgentSession
         }
     }
 
+    readonly object _teleportFailLock = new();
     DateTime _teleportFailNoticed;
 
     TeleportWatch? _teleports;
@@ -93,13 +101,24 @@ public sealed partial class AgentSession
     /// arrivals found (TeleportWatch).</summary>
     public TeleportWatch Teleports => _teleports ??= new TeleportWatch(this);
 
-    /// <summary>A refusal someone else is telling the person about (the way out): no notice, but none from
-    /// LibreMetaverse's own failure event for it either.</summary>
-    internal void TeleportFailedHeard() => _teleportFailNoticed = DateTime.UtcNow;
+    /// <summary>The grid's refusal, heard of from its message (TeleportWatch) and from LibreMetaverse's event for the same one, in
+    /// either order and on threads of their own: one notice (both raised one, and the blind tester heard a landmark's refusal three
+    /// times over with the command's own answer), and none where someone else is telling the person
+    /// (<see cref="TeleportWatch.Quietly"/>).</summary>
+    internal void TeleportRefused(string why)
+    {
+        lock (_teleportFailLock)
+        {
+            bool heard = DateTime.UtcNow - _teleportFailNoticed < TimeSpan.FromSeconds(5);
+            _teleportFailNoticed = DateTime.UtcNow;
+            if (heard || Teleports.Quiet) return;
+        }
+        TeleportFailed(why);
+    }
 
     internal void TeleportFailed(string why)
     {
-        _teleportFailNoticed = DateTime.UtcNow;
+        lock (_teleportFailLock) _teleportFailNoticed = DateTime.UtcNow;
         Events.Log("LLTeleport", new JsonObject { ["success"] = false });
         Notify.Add("CouldNotTeleportReason", "alertmodal", $"Teleport failed.\n{why}", Notifications.Ok,
             substitutions: new JsonObject { ["REASON"] = why });

@@ -8,7 +8,7 @@ namespace Sojourn.Access.Walk;
 
 /// <summary>
 /// A card's points out on open water, on foot: flown to, just over the surface. The region walks an avatar along the
-/// bottom, and on the blind tester's trail by the Fae Crossing that took her 19 m down into the wall of a house on the seabed,
+/// bottom, and on the blind tester's trail that took her 19 m down into the wall of a house on the seabed,
 /// twice, with no way on from it. Up as the first such point comes, down again at the first with land or a
 /// floor at it; begun while she's flying, every point's flown to and landing is left to her.
 /// By our own keys, not the region's autopilot: that flies at 16 m/s on Second Life, went 12 m up as it set off and swung past

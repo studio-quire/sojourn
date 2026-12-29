@@ -2281,6 +2281,7 @@ def step_list(run, nonce, tester_id, procs):
         ("a route's notes heard to their end", lambda: notes_heard_out(run)),
         ("a route and a card saying only what matters", lambda: route_says_little(run)),
         ("a route the other way: a ride walked, a walk ridden", lambda: route_other_way(run)),
+        ("a horse kept at its gait", lambda: horse_gait(run)),
         ("a card of two loops, whole and one alone", lambda: route_loops(run)),
         ("taking something back by its name", lambda: take_by_name(run)),
         ("a route's point down a ledge", lambda: point_down_a_ledge(run)),
@@ -4302,6 +4303,22 @@ def assistant_answer(run, nonce):
     m = mark()
     key("ctrl+shift+l")
     run.expect("Control+Shift+L copies it whole, saying how many words", [f"Copied the assistant's last answer, {words} words"], m, 4)
+    back_to_chat()
+    # as a note in a route being recorded (a tour's descriptions): typed, as it is; by Shift+N, hers to change first
+    say_in_app("//record")
+    m = mark()
+    say_in_app("//record answer")
+    run.expect("//record answer: the assistant's last answer kept as a note", [f"The assistant's words kept as a note, after step 1: {words} words"], m, 5)
+    key("f3")
+    wait_focus(lambda d: d["id"] == "walkPad", 5)
+    key("shift+n")
+    if run.check("Shift+N: the same, in a box to change", wait_focus(lambda d: d["id"] == "answer", 5) and value_of("id=answer") == first + " " + second, focus_label()):
+        key("end")
+        m = mark()
+        key("enter")
+        run.expect("(kept)", [f"{words} words"], m, 5)
+    back_to_chat()
+    say_in_app("//record discard")
     back_to_chat()
     key("alt+r")
     if run.check("the Read-out menu has it", menu_open("Copy the assistant's last answer"), focus_label()):
@@ -15478,6 +15495,13 @@ def teleport(run):
     x, y, z, _ = tester_where()
     off = math.dist((x, y), TP_TO[:2])
     run.check("the tester is there", off < 3, f"at {x:.1f}, {y:.1f}: {off:.1f} m from {TP_TO[:2]}")
+    # one that fails: the reason heard once, not by the command and by a notice (or two) as well (a tester)
+    m = mark()
+    say_in_app("//tp Nosuchplaceatall/10/20/30")
+    run.expect("a teleport that fails says so", ["Teleport didn't work: "], m, 30)
+    time.sleep(3)
+    failed = [e["text"] for e in said_since(m) if re.search(r"didn't work|eleport failed", e.get("text") or "")]
+    run.check("once, and in the person's words", len(failed) == 1 and "failed:" not in failed[0], str(failed))
     time.sleep(2)
     back_to_chat()
     m = mark()
@@ -19977,11 +20001,13 @@ def drive_stop_skipped(run, y, gz):
         run.expect("//route resume while it waits says it's at one of the drive's stops", ["waiting at one of the drive's stops", "//route skip drives on without the wait"], m, 5)
         m = mark()
         say_in_app("//route skip")
-        run.expect("//route skip there leaves out only the wait", ["Skipped the wait; driving on."], m, 5)
+        # (or the kart rolled back a second time just before it, which ends the wait too)
+        got = wait(lambda: next((e["text"] for e in said_since(m) if re.search(r"Skipped the wait; driving on\.|The wait's over: it's driving on already\.", e.get("text") or "")), None), 5)
+        run.check("//route skip there leaves out only the wait", got, got or "not heard")
         done = run.expect("and the drive goes on to its end", [f"Route finished: {name}"], m, 30)
         run.check("the route finished well inside the stop's 30 s", done and time.time() - waited < 25, f"{time.time() - waited:.0f} s after the wait began")
         log = latest_app_log().rsplit("convoy: driving the route", 1)[-1]
-        run.check("the session log has the stop left out by //route skip", "route: the stop at 18 m along left out (//route skip)" in log,
+        run.check("the session log has the stop left out by //route skip", re.search(r"route: the stop at 18 m along left out \((//route skip|going backward)", log),
                   " | ".join(re.findall(r"convoy: route: (?:waiting|the stop|waited).*", log)) or "none")
         # a skip partway along a drive says how much of it goes (her skip at a stuck spot of her sky track left out the
         # last 15.8 of its 51.5 km, said only as "the drive" and "Route finished"): on a fresh kart, the route
@@ -20898,7 +20924,7 @@ def route_says_little(run):
 
 def take_by_name(run):
     """//take NAME (MainForm.Place.cs > TakeWordsAsync; the blind tester's carpet at the end of its route): her block taken
-    into the inventory; rezzed from there and taken again, that copy in the Trash with the first still kept; a second //take finds
+    into the inventory; rezzed from there and taken again, kept too, as she made it (a copy of someone else's goes in the Trash: TakeWordsAsync); a second //take finds
     nothing; //delete asks, then puts one in the Trash; the visitor's isn't hers to take; one she sits on says to stand."""
     back_to_chat()
     go_tp(run, "(on open ground)", *TP_TO)
@@ -20927,7 +20953,7 @@ def take_by_name(run):
         time.sleep(3)
         m = mark()
         say_in_app(f"//take {name}")
-        run.expect("a copy whose original is kept: put away in the Trash", [f"Put away {name}: yours is still in your inventory"], m, 20)
+        run.expect("a copy of something she made, maybe worked on since: kept, not in the Trash", [f"Took {name} into your inventory."], m, 20)
         time.sleep(3)
         m = mark()
         say_in_app(f"//take {name}")
@@ -20950,6 +20976,7 @@ def take_by_name(run):
         say_in_app("//stand")
         v("derez Not Hers", timeout=15)
         delete_by_search(run, name)
+        delete_by_search(run, name)   # (the second one kept)
 
 
 def point_down_a_ledge(run):
@@ -21310,6 +21337,73 @@ def route_other_way(run):
         clear_kart("Way Kart")
         for n in names:
             delete_by_search(run, n)
+
+
+def horse_gait(run):
+    """A rezzed horse driven along a recorded drive slower than its walk (WalkMode.Convoy.cs > ConvoySteps; the blind tester's, which
+    broke into a trot as Up was let go and pressed again): the visitor's kart moved in steps by its script, a gait faster
+    at a double tap of Up. Kept at its walk to the drive's end, no gait changed, and its speed said true. Needs no renderer."""
+    name = f"Horse {uuid.uuid4().hex[:6]}"
+    try:
+        at = border_kart(run, visitor_x=110, row=2, kart="Gait Horse", options="gait 1")
+        if not at:
+            return
+        y, _ = at
+        z = api("TesselAgent", "ground", points=[[230, y]])["heights"][0] + 1
+        notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+        api("TesselInventory", "createNotecard", name=name, folder_id=notes,
+            text=f"Starts in {REGION}, at 222, {y}, {z:.0f}.\n//drive 28 metres, about 18 seconds: 223,{y},0,z{z:.0f} 226,{y},1.5 250,{y},1.5")
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("(driving)", ["driving 30 metres"], m, 15)
+        time.sleep(6)
+        speeds = [api("SojournWalk", "status").get("speed") for _ in range(8) if not time.sleep(0.3)]
+        run.check("its speed as it goes, never 0 between its steps", all(s and 1 < s < 3 for s in speeds), str(speeds))
+        run.expect("to the drive's end", [f"Route finished: {name}"], m, 40)
+        gaits = [t for t in waypoint_texts(m) if re.search(r"gait [23]", t)]
+        run.check("never a gait faster", not gaits, str(gaits))
+        run.check("the log says it moves in steps", "it moves in steps" in latest_app_log(), "")
+        horse_gait_down(run)
+    finally:
+        back_to_chat()
+        say_in_app("//kill")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        clear_kart("Gait Horse")
+        delete_by_search(run, name)
+
+
+def horse_gait_down(run):
+    """One that's in its fastest gait already (the visitor's kart, gait 3): brought down by Down's taps, said, and its drive ridden to
+    its end at a walk. Round a bend and back, for the room (the blind tester's own way of putting hers right)."""
+    say_in_app("//stand")
+    time.sleep(1.5)
+    clear_kart("Gait Horse")
+    name = f"Horse Down {uuid.uuid4().hex[:6]}"
+    try:
+        at = border_kart(run, visitor_x=110, row=-1, kart="Fast Horse", options="gait 3")
+        if not at:
+            return
+        y, _ = at
+        z = api("TesselAgent", "ground", points=[[230, y]])["heights"][0] + 1
+        notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+        api("TesselInventory", "createNotecard", name=name, folder_id=notes,
+            text=f"Starts in {REGION}, at 222, {y}, {z:.0f}.\n//drive 76 metres, about 50 seconds: 223,{y},0,z{z:.0f} 226,{y},1.5 238,{y},1.5 "
+                 f"243,{y + 2},1.5 246,{y + 6},1.5 246,{y + 10},1.5 243,{y + 14},1.5 238,{y + 16},1.5 215,{y + 16},1.5")
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("(driving, in its fastest gait)", ["driving"], m, 15)
+        run.expect("a faster gait than the drive's: said, and brought down", ["faster gait"], m, 30)
+        run.expect("then to the drive's end", [f"Route finished: {name}"], m, 70)
+        gaits = [t for t in waypoint_texts(m) if re.search(r"gait \d", t)]
+        run.check("down through its gaits, none faster again", gaits and "gait 0" in gaits[-1] and not any("gait 3" in g for g in gaits), str(gaits))
+        log = latest_app_log()
+        run.check("brought down once", log.count("a faster gait: ") == 1, str(log.count("a faster gait: ")))
+    finally:
+        say_in_app("//stand")
+        time.sleep(1.5)
+        clear_kart("Fast Horse")
+        delete_by_search(run, name)
 
 
 def waypoints_road(run):

@@ -221,7 +221,7 @@ public sealed class Announcer : IDisposable
     {
         if (HeardOutLeft > 0)
         {
-            Later(text, keep, from, restores);
+            Later(text, keep, from, restores, whole);
             return;
         }
         if (!(WholeAnswers || whole) || text.Length <= MaxLine)
@@ -243,7 +243,10 @@ public sealed class Announcer : IDisposable
     /// a line being heard out.</summary>
     public Func<long> KeyAt { get; set; } = () => 0;
     long _outAt, _outUntil;                                       // the lines being heard out: when the first began, about when they end
-    readonly Dictionary<bool, Item> _later = new();   // said once they have (Answer's restores -> the newest)
+    readonly Dictionary<bool, List<Item>> _later = new();   // said once they have (Answer's restores -> the newest, in its pieces)
+    /// <summary>When Control or Shift was last pressed alone, which tells a reader to be quiet: what waited then isn't said after it (it's in the
+    /// review history). Any other key only ends the line being heard: what waited may be why a route stopped.</summary>
+    public Func<long> SilencedAt { get; set; } = () => long.MinValue / 2;
 
     /// <summary>About how long the reader takes over a line at a middling voice. Too long only makes what follows wait a
     /// little; too short costs nothing either, as the first line after goes in behind it rather than cutting in.</summary>
@@ -284,17 +287,19 @@ public sealed class Announcer : IDisposable
     }
 
     /// <summary>An answer while a line's being heard out: in the review history now, said after it unless a newer one is.</summary>
-    void Later(string text, bool keep, LineFrom from, bool restores)
+    void Later(string text, bool keep, LineFrom from, bool restores, bool whole)
     {
         if (!Active || Quiet()) return;
-        text = Speakable(text, out var quoted);
-        if (text.Length == 0) return;
-        var item = new Item(text, false, false, false, _private is { On: true } p ? Math.Max(1, p.Spell) : 0, Environment.TickCount64, from,
-            Restores: restores, Quoted: quoted);
+        var items = new List<Item>();
+        foreach (var piece in (WholeAnswers || whole) && text.Length > MaxLine ? Pieces(text) : [text])
+            if (Speakable(piece, out var quoted) is { Length: > 0 } said)
+                items.Add(new Item(said, false, false, false, _private is { On: true } p ? Math.Max(1, p.Spell) : 0, Environment.TickCount64, from,
+                    Restores: restores, Quoted: quoted));
+        if (items.Count == 0) return;
         lock (_lock)
         {
-            _later[restores] = item;
-            if (keep) Keep(item);
+            _later[restores] = items;
+            if (keep) items.ForEach(Keep);
         }
     }
 
@@ -303,8 +308,11 @@ public sealed class Announcer : IDisposable
     {
         lock (_lock)
         {
-            if (_later.Count == 0 || HeardOutLeft > 0) return;
-            foreach (var item in _later.Values.OrderBy(l => l.At)) _now.Enqueue(item);
+            // (a key just down may be the one that says quiet, known once it's let go)
+            if (_later.Count == 0 || HeardOutLeft > 0 || Environment.TickCount64 - KeyAt() < 300) return;
+            long silenced = SilencedAt();
+            foreach (var items in _later.Values.OrderBy(l => l[0].At))
+                if (items[0].At > silenced) items.ForEach(_now.Enqueue);
             _later.Clear();
         }
     }
@@ -528,7 +536,7 @@ public sealed class Announcer : IDisposable
         {
             _history.RemoveAll(i => i.Spell != 0);
             _queue.RemoveAll(i => i.Spell != 0);
-            foreach (var k in _later.Where(l => l.Value.Spell != 0).Select(l => l.Key).ToList()) _later.Remove(k);
+            foreach (var k in _later.Where(l => l.Value.Any(i => i.Spell != 0)).Select(l => l.Key).ToList()) _later.Remove(k);
             _recent.Clear();
             _cursor = -1;
             _mark = -1;

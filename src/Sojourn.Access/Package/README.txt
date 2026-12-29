@@ -89,7 +89,7 @@ Keep this folder, and go on opening SojournAccess.exe in it. The folder's name k
 
 Control+Shift+U while it's downloading says how far it is. Typing //update stop in the Say box stops it.
 
-Windows Firewall may ask its question again after your first two updates. As before, either answer is fine.
+Windows Firewall may ask its question again after your first three updates. As before, either answer is fine.
 
 If a new build doesn't start, the one before it starts instead and tells you. If you don't like a new build: Help, then Go back. The login window has a button for it too.
 

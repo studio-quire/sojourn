@@ -7,12 +7,12 @@ namespace Sojourn.Access.Walk;
 /// The loops (or parts) of one card, each under a heading of its own, so one can be played by itself
 /// (docs/access-app.md > `//` commands > One loop of a card). The trail cards made for the blind tester are written so:
 ///
-///     # Nitida Ridge Trail
-///     ## Loop 1: Nitida Breeze (about 1 km)
-///     Starts in Nitida Breeze at 46, 124, 40.
+///     # Ridge Trail
+///     ## Loop 1: Atelier (about 1 km)
+///     Starts in Atelier at 46, 124, 40.
 ///     //go xyz ...
-///     ## Loop 2: Nitida Nova (about 900 m)
-///     Starts in Nitida Nova at 60, 75, 31: teleport there by the region name ...
+///     ## Loop 2: a region (about 900 m)
+///     Starts in a region at 60, 75, 31: teleport there by the region name ...
 ///
 /// Not RouteParts, which is one route cut over several notecards. Written by Claude Opus 5.6.
 /// </summary>
@@ -21,7 +21,7 @@ public static class RouteLoops
     /// <summary>A loop: its heading's words, and its lines (the heading first) from From up to To.</summary>
     public sealed record Loop(string Title, int From, int To)
     {
-        /// <summary>"Loop 2" of "Loop 2: Nitida Nova (about 900 m)".</summary>
+        /// <summary>"Loop 2" of "Loop 2: a region (about 900 m)".</summary>
         public string Short => Title.Split(':')[0].Trim();
     }
 

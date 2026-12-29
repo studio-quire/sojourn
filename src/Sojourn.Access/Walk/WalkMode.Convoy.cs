@@ -87,6 +87,76 @@ public sealed partial class WalkMode
         public bool Rises, Sinks;                     // Page Up seen to raise it, Page Down to lower it (WalkMode.Flight.cs)
         public float? LiftCoast;   // Page Up or Down let go: it goes on for its speed times this (WalkMode.Flight.cs)
         public readonly FlyTurn Turn = new();         // how it turns by its keys, learned in flight (FlySteering.cs)
+        // moved by its script in steps: it goes on, and the region's word on its velocity is 0 at a good part of the looks. Such a
+        // one (the blind tester's rezzed horses) goes at its gait's pace however Up is held, and a let-go and a press close together
+        // is a double tap, the next gait up: three times one day her horse broke from a walk (1.5 m/s) into 3.4 or 4.8, twice
+        // just as the drive had let go of Up for being 0.5 m/s over its pace, or while the window was held, and pressed it again
+        public int StepLooks, StepStill;
+        public bool Steps;
+        /// <summary>It does, or looks so from its first half second.</summary>
+        public bool Stepping => Steps || StepLooks >= 4 && StepStill * 2 >= StepLooks;
+    }
+
+    /// <summary>On something that moves in steps, Up isn't pressed again this soon after it was let go (a double tap).</summary>
+    const long StepUpAgain = 1500;
+
+    // A gait once broken into stays, Up held or let go and pressed again, till Down is tapped: a gait slower each. Her horse went on so for
+    // minutes, stop and go; the drive's one Down put it back twice and not a third time, and her own three taps, a second apart with Up let go,
+    // did (20:55). So where it goes on well over the pace asked, those
+    const int GaitTaps = 3;
+    const long GaitTapEvery = 1000, GaitTapFor = 200, GaitFastFor = 3000, GaitNotAgain = 15_000;
+
+    /// <summary>A gait too fast being brought down: Up let go, Down tapped, and Up again a while after. True while it is.</summary>
+    bool GaitComingDown(Convoy c, long now)
+    {
+        if (c.GaitTapsLeft < 0) return false;
+        c.Fwd = c.Left = c.Right = c.Back = false;
+        if (c.FwdWas) (c.FwdWas, c.FwdOffAt) = (false, now);
+        c.StuckSince = 0;
+        if (c.Route is { } r) r.GotOnAt = now;
+        if (now - c.GaitAt < (c.GaitTapsLeft > 0 ? GaitTapEvery : StepUpAgain)) return true;
+        c.GaitAt = now;
+        if (c.GaitTapsLeft-- <= 0) { c.GaitDoneAt = now; return false; }
+        ConvoyPress(c, up: false, now);
+        Volatile.Write(ref c.PressUntil, now + GaitTapFor);
+        return true;
+    }
+
+    /// <summary>Whether something that moves in steps has been in a faster gait for a few seconds than it was recorded in round here, or
+    /// than the pace asked along a road: then it starts to be brought down, said.</summary>
+    bool GaitTooFast(Convoy c, float target, long now)
+    {
+        float asked = c.Route is { Leg: null } r ? r.Recorded(r.Along) : target;
+        if (!c.Learned.Steps || now - c.CrossedAt < 3000 || !(SeatSpeed(3000) > asked * 1.5f + 0.3f)) { c.GaitFastSince = 0; return false; }
+        if (c.GaitFastSince == 0) c.GaitFastSince = now;
+        if (now - c.GaitFastSince < GaitFastFor || now - c.GaitDoneAt < GaitNotAgain) return false;
+        if (now - c.GaitDoneAt > 120_000) c.GaitRounds = 0;
+        if (c.GaitRounds >= 3) return false;   // (it isn't Down that does it, on this one)
+        c.GaitRounds++;
+        ConvoyLog(Inv($"a faster gait: {SeatSpeed(3000):0.0} m/s where {asked:0.0} is asked; Up let go and Down tapped {GaitTaps} times"));
+        Line("It's gone into a faster gait. Bringing it back down.");
+        (c.GaitTapsLeft, c.GaitAt, c.GaitFastSince) = (GaitTaps, now - GaitTapEvery + 300, 0);
+        return GaitComingDown(c, now);
+    }
+
+    /// <summary>Each decision: whether it moves in steps (at least StepSure looks while it goes on, a quarter of them at a standstill
+    /// by the region's word).</summary>
+    void ConvoySteps(Convoy c)
+    {
+        const int StepSure = 30;
+        var l = c.Learned;
+        if (l.Steps || !(SeatSpeed(700) > 0.8f) || !(SeatSpeed(2000) > 0.8f)) return;
+        if (S.Region is not { } w || S.Client is not { } me || w.AvatarById(me.Self.AgentID) is not { ParentID: not 0 } av || !w.Prims.TryGetValue(av.ParentID, out var seat)) return;
+        l.StepLooks++;
+        var own = S.Objects.RootOf(w, seat).Velocity;
+        if (new Vector2(own.X, own.Y).Length() < 0.05f) l.StepStill++;
+        if (l.StepLooks < StepSure) return;
+        if (l.StepStill * 4 >= l.StepLooks)
+        {
+            l.Steps = true;
+            ConvoyLog($"it moves in steps ({l.StepStill} of {l.StepLooks} looks at a standstill as it goes on): Up kept down, never tapped twice");
+        }
+        else (l.StepLooks, l.StepStill) = (l.StepLooks / 2, l.StepStill / 2);
     }
 
     SeatLearned? _seatLearned;
@@ -101,6 +171,11 @@ public sealed partial class WalkMode
         public readonly UUID Id = id;
         public readonly float Gap = gap;
         public readonly SeatLearned Learned = learned;
+        public bool FwdWas;                           // Up as last decided, and when it was last let go (StepUpAgain)
+        public long FwdOffAt = long.MinValue / 2;
+        public bool UpDue;                            // the guard let go of Up on something that moves in steps: again after StepUpAgain
+        public int GaitTapsLeft = -1, GaitRounds;     // a faster gait being brought down (GaitComingDown), -1: none
+        public long GaitAt, GaitFastSince, GaitDoneAt = long.MinValue / 2;
         public RouteRun? Route;                       // a route's drive: the track in place of someone ahead (WalkMode.Replay.cs)
         public RoadRun? Road;                         // steering along the road: a lane along it in place of someone ahead (WalkMode.RoadDrive.cs)
         /// <summary>"driving after Kestrel", "driving the route", "steering along the road": what it's doing, for its words.</summary>
@@ -402,7 +477,12 @@ public sealed partial class WalkMode
         if (c.Backing) c.BackingSince = now;
         c.KickAt = 0;
         if (c.Route?.Fly is { } fly) fly.PushAt = 0;
-        if (c.UpLetGo) { c.UpLetGo = false; c.StuckSince = 0; }
+        if (c.UpLetGo)
+        {
+            (c.UpLetGo, c.StuckSince, c.FwdWas, c.FwdOffAt) = (false, 0, false, now);
+            // (at a border nothing's decided and Up stays "as it was": pressed again at once, that was one of her horse's gait changes)
+            if (c.Learned.Stepping && c.Fwd) (c.Fwd, c.UpDue) = (false, true);
+        }
         if (Interlocked.Exchange(ref c.LetGoAt, 0) != 0) ConvoyLog($"deciding again, {gap} ms after the last decision");
     }
 
@@ -522,6 +602,7 @@ public sealed partial class WalkMode
             c.Lift = 0;
             if (c.Route?.Fly is { } fly) fly.PushAt = 0;
             c.UpFor = (int)ConvoyGuardAsWas;
+            if (c.UpDue && now - c.FwdOffAt >= StepUpAgain) (c.UpDue, c.Fwd, c.FwdWas) = (false, true, true);
             c.FarSince = 0;   // (her own crossing between two far sightings isn't "on end")
             if (c.Backing) { c.Backing = false; c.BackingSince = 0; }
             if (now - c.DoubtSince < ConvoyDoubtTrust) { }
@@ -571,7 +652,8 @@ public sealed partial class WalkMode
         bool guessing = c.Lost != null;
         // a route's drive climbing steeply: the climb slows it (RouteClimbOver)
         bool climbing = route is { Fly: null } && RouteClimb(c, route, now, me, b.Pos.Z, air) > DriveTrack.SlopeStop;
-        c.UpFor = (int)(air || approach ? ConvoyGuardAsWas : ConvoyGuardAfter);
+        c.UpFor = (int)(air || approach || c.Learned.Stepping ? ConvoyGuardAsWas : ConvoyGuardAfter);
+        c.UpDue = false;
 
         // steered by the way it faces, not the way it's going: travel lags the wheel, and steering by it overshoots into a spin.
         // The offset (a seat turned on its vehicle) learned only while Up drives it and no Down has lately: learned while
@@ -611,6 +693,11 @@ public sealed partial class WalkMode
         // read backward alone pressed Up, and on her scooter one Up press most likely set it going full ahead (at 10:00:17
         // that day, just before the crossing it ran on through). While they disagree it isn't steered either: steering
         // that's right going forward circles in reverse
+        if (GaitComingDown(c, now))
+        {
+            (c.Backing, c.BackingSince, c.LastMe, c.LastMeAt, c.Heading, c.LastPace) = (false, 0, me, now, drive, fwd);
+            return;
+        }
         if (route != null && RouteBackOffTick(c, route, b, now, me, fwdSaid, fwdMoved))
         {
             (c.Backing, c.BackingSince, c.LastMe, c.LastMeAt, c.Heading, c.LastPace) = (false, 0, me, now, drive, 0);
@@ -645,6 +732,8 @@ public sealed partial class WalkMode
         bool slower = mayBrake && (flies is { } fd ? fd.Down : paced
             ? !approach && (fwd > target + (road is { Stopping: true } || route is { Blocked: true } ? 0.8f : 1.5f) || fwd > most + 2f)
             : closing > 1f && dist < c.Gap + room * 0.6f || fwd > most + 2f);
+        // (a Down on something that moves in steps is a gait, or a halt: only to stop, and in GaitComingDown)
+        if (paced && c.Learned.Stepping && flies == null && target >= 0.3f && route is not { Blocked: true } && road is not { Stopping: true }) slower = false;
         // a press, then a wait for its news: longer the slower it goes. A Down only once the last one's effect is in, and only
         // as long as what one takes off leaves a margin (held back: it coasts with Up let go)
         long wait = MathF.Abs(fwdLow) > 6f ? 250 : MathF.Abs(fwdLow) > 3f ? 350 : 450;
@@ -662,6 +751,17 @@ public sealed partial class WalkMode
             : air ? c.Fwd && !backing
             : paced ? !backing && !waiting && (road == null && route?.Leg == null || target >= 0.3f) && fwd < target + (approach ? 1.5f : climbing ? RouteClimbOverPace : 0.3f) && fwdHigh < most
             : !backing && dist > c.Gap + roomUp && fwdHigh < most;
+        ConvoySteps(c);
+        if (c.Learned.Stepping && flies == null)
+        {
+            // its gait's pace is what it goes at: Up stays down while there's anywhere to go, and once let go, not again at once
+            bool on = paced && !backing && !waiting && !air && target >= 0.3f && route is not { Blocked: true } && road is not { Stopping: true };
+            if (on && GaitTooFast(c, target, now)) { (c.LastMe, c.LastMeAt, c.Heading, c.LastPace) = (me, now, drive, fwd); return; }
+            if (on) c.Fwd = true;
+            if (c.Fwd && !c.FwdWas && now - c.FwdOffAt < StepUpAgain) c.Fwd = false;
+        }
+        if (c.FwdWas && !c.Fwd) c.FwdOffAt = now;
+        c.FwdWas = c.Fwd;
         if (c.Back) ConvoyBrake(c, now, fwdSaid, fwdQuick);
         else if (backing && press) ConvoyPress(c, up: true, now);
         (c.LastMe, c.LastMeAt, c.Heading, c.LastPace) = (me, now, drive, fwd);

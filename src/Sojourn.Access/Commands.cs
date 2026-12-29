@@ -74,8 +74,9 @@ public sealed partial class Commands
                 case "join": JoinGroup?.Invoke(); return true;
                 case "block": if (Block != null) await Block(string.Join(" ", rest)); return true;
                 case "rebake" or "stopanimations" or "animations" or "hover" or "displayname" or "maturity" or "rez" or "take" or "delete" or "emptytrash" or "emptylostandfound" or "saveoutfit" or "run" or "walkround" or "audience":
+                    SelfFailed = false;
                     if (Self != null) await Self(verb, string.Join(" ", rest));
-                    return true;
+                    return !SelfFailed;
                 case "profile": if (Profile != null) await Profile(string.Join(" ", rest)); return true;
                 case "notes": if (Notes != null) await Notes(string.Join(" ", rest)); return true;
                 case "friend": if (Friend != null) await Friend(string.Join(" ", rest)); return true;
@@ -280,10 +281,10 @@ public sealed partial class Commands
         ("follow", "//follow NAME | //follow NAME METRES | //follow stop | //follow", "follow someone (ask first), stop, or say who; at the wheel of something steered by the arrows, drive after them, METRES behind if given (10 if not)"),
         ("tp", "//tp list | //tp N | //tp NAME | //tp Region/X/Y/Z | //tp SLURL", "teleport by landmark (Radegast Landmarks folder, else Landmarks), or to a place"),
         ("status", "//status [doing|region|parcel|location|health|money|time|music]", "what you're doing, where you are, your health where damage is on, your L$, the time in Second Life, the music playing"),
-        ("route", "//route NOTECARD | //route NOTECARD, loop 2 | //route (the lines on the clipboard) | //route back NOTECARD | //route back | //route stop | //route resume | //route skip",
-            "play a route, or a group drive's card of waypoints (each point said as you get to it, and driven or walked to where the app can: E in walk mode says how it's going): a notecard's (or the clipboard's) // lines one at a time, each walk finished before the next, other lines read as notes; where a card has several loops or parts, each under a heading, its name and the loop's plays that one alone; back plays it backwards, from its end to its start, the way back; where a step doesn't get there the route pauses, resume tries that step again and skip goes on without it (skip while it plays leaves out the step it's on; while a drive waits at one of its stops, only the wait)"),
-        ("record", "//record | //record note WORDS | //record wait SECONDS | //record undo | //record pause | //record resume | //record drive | //record ride | //record save [NAME] | //record discard",
-            "record a route by walking it (R in walk mode): start, or while recording how it's going; a note here; a wait here, where the played route stands still that long; take back the last point, note or wait; pause recording, and go on (going on where you paused, the route waits there as long as you were paused); record the ride you're on (or the last) as a drive for you to drive yourself on your own vehicle, or as a ride the route sits on and waits for (a ride someone else drives is a drive unless you say); save it as a notecard in Routes; or throw it away"),
+        ("route", "//route NOTECARD | //route NOTECARD, on foot | //route NOTECARD, riding | //route on foot | //route NOTECARD, loop 2 | //route (the lines on the clipboard) | //route back NOTECARD | //route back | //route stop | //route resume | //route skip",
+            "play a route, or a group drive's card of waypoints (each point said as you get to it, and driven or walked to where the app can: E in walk mode says how it's going): a notecard's (or the clipboard's) // lines one at a time, each walk finished before the next, other lines read as notes; on foot walks a route that was ridden or driven (alone, what's left of the one that's paused); a route that was walked takes you along on what you're riding when you play it there, and riding asks for that by name; where a card has several loops or parts, each under a heading, its name and the loop's plays that one alone; back plays it backwards, from its end to its start, the way back; where a step doesn't get there the route pauses, resume tries that step again and skip goes on without it (skip while it plays leaves out the step it's on; while a drive waits at one of its stops, only the wait)"),
+        ("record", "//record | //record note WORDS | //record answer | //record wait SECONDS | //record undo | //record pause | //record resume | //record drive | //record ride | //record save [NAME] | //record discard",
+            "record a route by walking it (R in walk mode): start, or while recording how it's going; a note here; the assistant's last answer as a note here (Shift+N in walk mode, to change it first); a wait here, where the played route stands still that long; take back the last point, note or wait; pause recording, and go on (going on where you paused, the route waits there as long as you were paused); record the ride you're on (or the last) as a drive for you to drive yourself on your own vehicle, or as a ride the route sits on and waits for (a ride someone else drives is a drive unless you say); save it as a notecard in Routes; or throw it away"),
         ("road", "//road | //road off",
             "have the app steer what you drive along the road, while you set the pace and pick the way at junctions (walk mode's Shift+E); while it steers, how it's going; off gives you the wheel"),
         ("drive", "//drive POINTS",
@@ -2016,14 +2017,14 @@ public sealed partial class Commands
             r = await _ops.DoAsync("LLAgent", "requestTeleport", new JsonObject
             {
                 ["regionname"] = me.Region, ["x"] = (double)at.X, ["y"] = (double)at.Y, ["z"] = (double)at.Z,
-                ["skip_confirmation"] = true, ["timeout"] = 20,
+                ["skip_confirmation"] = true, ["timeout"] = 20, ["told"] = true,
             });
         }
         finally { OwnTeleportDone(); }
         if (PersonOps.Error(r) is { } e)
         {
             _missed = (target, Environment.TickCount64, "it didn't work");
-            return $"Teleport didn't work: {e}";
+            return TeleportWrong(e, target);
         }
         await Task.Delay(1000);   // (the region's word on where it put the avatar)
         if (_ops.Me() is { } now && Flat(now.Pos, at) is var off && off > 3)
@@ -2953,15 +2954,17 @@ public sealed partial class Commands
         void Progress(object? _, TeleportEventArgs e)
         {
             if (e.Status == TeleportStatus.Finished) done.TrySetResult(null);
-            else if (e.Status is TeleportStatus.Failed or TeleportStatus.Cancelled) done.TrySetResult(string.IsNullOrWhiteSpace(e.Message) ? "it failed" : e.Message);
+            else if (e.Status is TeleportStatus.Failed or TeleportStatus.Cancelled) done.TrySetResult(string.IsNullOrWhiteSpace(e.Message) ? "it failed" : TeleportWatch.Plain(e.Message));
         }
         // where it points: a teleport within the region may never report finishing (LibreMetaverse, as with
         // AgentSession.TeleportAsync), so being there counts as arrived too
         var where = await _ops.ReadAsync("TesselInventory", "landmark", new JsonObject { ["item_id"] = item.ToString() });
         var target = where["pos"] is JsonArray tp && tp.Count >= 2 ? new Vector2((float)(Json.AsDouble(tp[0]) ?? 0), (float)(Json.AsDouble(tp[1]) ?? 0)) : (Vector2?)null;
+        var height = where["pos"] is JsonArray { Count: >= 3 } th ? (float?)Json.AsDouble(th[2]) : null;
         var region = where.Str("region");
         var from = _ops.Me()?.Pos;
         c.Self.TeleportProgress += Progress;
+        var quietly = _s.Teleports.Quietly();
         try
         {
             var r = await _ops.DoAsync("TesselAgent", "teleportLandmark", new JsonObject { ["item_id"] = item.ToString() });
@@ -2976,7 +2979,12 @@ public sealed partial class Commands
                     done.TrySetResult(null);
             }
             if (!done.Task.IsCompleted) { _say("Still on the way."); return false; }
-            if (done.Task.Result is { } why) { _say($"Teleport didn't work: {why}"); return false; }
+            if (done.Task.Result is { } why)
+            {
+                bool here = target != null && region != null && string.Equals(_ops.Me()?.Region, region, StringComparison.OrdinalIgnoreCase);
+                _say(TeleportWrong(why, here ? new Vector3(target!.Value.X, target.Value.Y, height ?? _ops.Me()!.Value.Pos.Z) : null));
+                return false;
+            }
             _s.Places.TeleportArrived(c);   // (for the history: one counted by being there may never report finishing)
             await Task.Delay(500);
             _say(ArrivedLine());
@@ -2985,6 +2993,7 @@ public sealed partial class Commands
         finally
         {
             c.Self.TeleportProgress -= Progress;
+            quietly.Dispose();
             OwnTeleportDone();
         }
     }
@@ -2993,6 +3002,14 @@ public sealed partial class Commands
     public string ArrivedLine() => _ops.Me() is { } me
         ? string.Create(CultureInfo.InvariantCulture, $"Arrived in {me.Region}, at {Math.Round(me.Pos.X):0}, {Math.Round(me.Pos.Y):0}, {Math.Round(me.Pos.Z):0}.")
         : "Arrived.";
+
+    /// <summary>The line for a teleport that didn't work, and where the place is when it's one she's as near to as a teleport
+    /// gets (<paramref name="there"/>, in her region).</summary>
+    string TeleportWrong(string why, Vector3? there)
+    {
+        why = System.Text.RegularExpressions.Regex.Replace(why, @"^teleport to .+? failed: ", "").TrimEnd('.');
+        return $"Teleport didn't work: {why}{(why == TeleportWatch.CantGetCloser && there is { } p && _ops.Where(p) is { } where ? $". It's {where}" : "")}.";
+    }
 
     /// <summary>Teleport to a place (an SLurl, Region/x/y/z): said as it goes, with what it is when there's more to say
     /// ("Teleporting to Pier Party, an event on now: Bay City 62, 58, 24."), and the arrival with where.
@@ -3007,9 +3024,13 @@ public sealed partial class Commands
         {
             var r = await _ops.DoAsync("LLAgent", "requestTeleport", new JsonObject
             {
-                ["regionname"] = place.Region, ["x"] = place.X, ["y"] = place.Y, ["z"] = place.Z, ["skip_confirmation"] = true, ["timeout"] = 45,
+                ["regionname"] = place.Region, ["x"] = place.X, ["y"] = place.Y, ["z"] = place.Z, ["skip_confirmation"] = true, ["timeout"] = 45, ["told"] = true,
             });
-            if (PersonOps.Error(r) is { } e) { say($"Teleport didn't work: {e}"); return false; }
+            if (PersonOps.Error(r) is { } e)
+            {
+                say(TeleportWrong(e, string.Equals(_ops.Me()?.Region, place.Region, StringComparison.OrdinalIgnoreCase) ? new Vector3((float)place.X, (float)place.Y, (float)place.Z) : null));
+                return false;
+            }
             if (r["teleported"] is not null) { say(ArrivedLine()); return true; }
             say("Still on the way.");
             return false;
@@ -3106,6 +3127,8 @@ public sealed partial class Commands
     /// <summary>`//update`'s words (MainForm.Updates.cs).</summary>
     public Func<string, Task>? Update { get; set; }
     public Func<string, string, Task>? Self { get; set; }
+    /// <summary>The last of those didn't do it (`//take`, a route's step: it pauses there).</summary>
+    public volatile bool SelfFailed;
     public Func<string, Task>? Friend { get; set; }
     public Func<string, Task>? Unblock { get; set; }
     public Func<string, Task>? Pay { get; set; }
@@ -3770,6 +3793,7 @@ public sealed partial class Commands
             // a drive at one of its stops on the way: only the wait goes, and it drives on (on her sky track's drive, most
             // stops were where she waited for another person, recorded behind him)
             if (_driving && WalkMode?.SkipRouteWait() == true) { _say("Skipped the wait; driving on."); return; }
+            if (_driving && WalkMode?.RouteWaitJustOver == true) { _say("The wait's over: it's driving on already."); return; }
             // (typed for a wait that had just run out, it left out a whole flight and stood her up 60 m in the air)
             long now = Environment.TickCount64;
             if (_driving && now - _skipAsked > 15_000 && WalkMode?.RouteLeft is > SkipAsks and var left)

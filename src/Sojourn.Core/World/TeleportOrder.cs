@@ -38,6 +38,10 @@ public static class TeleportOrder
         return false;
     }
 
+    /// <summary>A teleport of ours is over, however it ended: some end with no word of it (a local one reported failed as it
+    /// arrives, a call that threw), and every teleport after was refused as "still on its way" for Longest.</summary>
+    public static void Done(GridClient c) => Volatile.Write(ref _ended.GetOrCreateValue(c).At, Environment.TickCount64);
+
     /// <summary>Whether a teleport is on its way: begun, and no end heard of it in Longest.</summary>
     public static bool Going(GridClient c) => _ended.TryGetValue(c, out var ended) && Volatile.Read(ref ended.GoingAt) is var going
         && going > Volatile.Read(ref ended.At) && Environment.TickCount64 - going < Longest.TotalMilliseconds;

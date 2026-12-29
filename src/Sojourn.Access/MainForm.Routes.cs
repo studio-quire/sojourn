@@ -127,6 +127,7 @@ public sealed partial class MainForm
         {
             Item("&Start, or how it's going", "R in walk mode", () => _ = RecordWordsAsync("", key: true)),
             Item("A &note here", "N in walk mode", () => _ = RecordWordsAsync("note", key: true)),
+            Item("The assistant's last &answer as a note here", "Shift+N in walk mode", () => _ = RecordWordsAsync("answer", key: true)),
             Item("A &wait here", "Shift+P in walk mode", () => _ = RecordWordsAsync("wait", key: true)),
             Item("Take &back the last point, note or wait", "Backspace in walk mode", () => _ = RecordWordsAsync("undo", key: true)),
             Item("&Pause recording, or go on", "P in walk mode", () => _ = RecordWordsAsync("pause", key: true)),
@@ -207,6 +208,20 @@ public sealed partial class MainForm
                 }
                 rec.Note(text);
                 Answer($"Note kept, after step {rec.CountSteps()}: {text}");
+                return;
+            }
+            // the assistant's last answer as a note, hers to trim first: a tour's descriptions, which took describing, copying the
+            // answer, N and pasting it (the blind tester's tour)
+            case "answer":
+            {
+                if (Host == null || LastAssistantAnswer() is not { } said) { Answer($"The assistant hasn't answered anything yet. Describe a place first, then {K("Shift+N", "//record answer")} puts what it said in the route."); return; }
+                var one = string.Join(" ", said.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));   // (a note is one line)
+                var text = key ? Dialogs.Ask(this, "The assistant's last answer, as a note in the route", "Note, read out where the route is played. Change what you like; Enter keeps it", one) : one;
+                if (string.IsNullOrWhiteSpace(text)) { Answer("No note."); return; }
+                text = text.Trim();
+                rec.Note(text);
+                int count = text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+                Answer($"The assistant's words kept as a note, after step {rec.CountSteps()}: {count} {(count == 1 ? "word" : "words")}.");
                 return;
             }
             case "undo" or "back":

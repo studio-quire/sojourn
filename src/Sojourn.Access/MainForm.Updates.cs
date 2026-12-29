@@ -179,6 +179,11 @@ public sealed partial class MainForm
         if (_uploading) return "an upload is under way";
         if (Host?.Session.Private.On == true) return "you're incognito, which a restart would end";
         if (Host?.Assistant.Panel.Read(p => p.Working) == true) return "the assistant is working";
+        // (asked straight, as UnderWay gives one reason and another can stand before it: a window held a moment, and an update
+        // would have ended a route being recorded)
+        if (_route is { On: true } || _rides is { On: true }) return "you're recording";
+        if (_cmd.RoutePlaying || _cmd.Following || _walk?.DrivingWords != null || _walk?.LegName != null) return "you're on the move";
+        if (Host?.Assistant.Panel.Read(p => p.Confirm != null) == true) return "a question waits for your answer";
         return UnderWay() is "moving in the last half minute" or "driving after someone" or "following" or "walking" or "a route playing"
             or "a route being recorded" or "a ride being recorded" ? "you're on the move" : null;
     }

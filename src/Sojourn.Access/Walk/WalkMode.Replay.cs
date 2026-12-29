@@ -68,6 +68,7 @@ public sealed partial class WalkMode
         public float[] S => Track.S;
         public float Along, Off, Target;   // how far along it she is and how far off it; the pace asked for (the log)
         public int Waited = -1;            // the last stop on the way waited out (its point)
+        public long WaitOverAt;           // when a stop's wait last ended
         public int StopAt = -1;            // the stop on the way the pace asked is 0 for now (waiting, or there to wait), else -1
         public int RolledAt = -1, Rolled;  // the stop it last went backward at, and how many times there
         public float GotOn = float.NegativeInfinity;   // the furthest along it has got, by RouteGotOn steps, and when
@@ -247,8 +248,22 @@ public sealed partial class WalkMode
         {
             float at = StopAt >= 0 ? S[StopAt] : Along;
             while (Waited + 1 < P.Length && S[Waited + 1] <= MathF.Max(Along, at) + RouteWaitWithin) Waited++;
-            (WaitUntil, StopAt, GotOnAt) = (0, -1, Environment.TickCount64);
+            (WaitUntil, StopAt) = (0, -1);
+            WaitOverAt = GotOnAt = Environment.TickCount64;
             return at;
+        }
+
+        /// <summary>The pace it was recorded at round here, by the time it took over 100 m: a horse's steps are recorded as anything
+        /// from its walk to twice that, and TargetAt takes the most of what's ahead (2.4 asked of one recorded at 1.6).</summary>
+        public float Recorded(float s)
+        {
+            float took = 0, went = 0;
+            for (int i = Math.Max(1, SegmentAt(MathF.Max(0, s - 40))); i < P.Length && S[i] < s + 60; i++)
+            {
+                float d = S[i] - S[i - 1];
+                (went, took) = (went + d, took + d / MathF.Max(RouteFloor, _v[i]));
+            }
+            return took > 0 ? went / took : TargetAt(s, 0);
         }
 
         /// <summary>The pace asked for here, going at <paramref name="speed"/>: the fastest recorded over the next 3 m and
@@ -434,7 +449,7 @@ public sealed partial class WalkMode
             }
             else if (r.WaitUntil != 0 && now >= r.WaitUntil)
             {
-                (r.Waited, r.WaitUntil, r.StopAt, r.GotOnAt) = (w, 0, -1, now);
+                (r.Waited, r.WaitUntil, r.StopAt, r.GotOnAt, r.WaitOverAt) = (w, 0, -1, now, now);
                 // another stop where she is (one crept on from is kept as two, a few metres apart): waited from the next
                 // tick, Up not held between (TargetAt looks only ahead: at a deck's end her bike was given Up for a tick
                 // between two such, went to 3.5 m/s and coasted on past where the track turned round)
@@ -473,6 +488,10 @@ public sealed partial class WalkMode
         RouteWaitEnded(r, "//route skip");
         return true;
     }
+
+    /// <summary>A route's drive went on from one of its stops by itself just now: a //route skip typed for the wait comes too late,
+    /// and would take the rest of the drive (on the test's kart, rolled back on a stop, 2026-12-28).</summary>
+    public bool RouteWaitJustOver => _convoy?.Route is { WaitOverAt: > 0 and var on } && Environment.TickCount64 - on < 5000;
 
     // How far a route's drive is, said by itself this often: on a horse at a walk, the blind tester heard nothing for minutes
     // at a time and thought it stuck, stopping and starting it five times
