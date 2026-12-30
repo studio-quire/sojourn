@@ -9,8 +9,13 @@ namespace Sojourn.Access;
 /// Help > Send a log (//sendlog): a session's log sent to Studio Quire through its relay with the person's Studio Quire
 /// token, with a note on what happened, other people's words left out and their names made stand-ins
 /// (Sojourn.Session/LogShare.cs; sent by LogSend.cs, which the VR client's reports share). A small window of standard
-/// controls, opened by the person's own key, the focus in its note; what's sent can be read before sending; the outcome is said. Without a token it says that sending needs
-/// one, and where problems can be reported instead. docs/access-app.md > Sending a log. Written by Claude Opus 5.5, 2026-10-31.
+/// controls, opened by the person's own key, the focus in its note; what's sent can be read before sending. Send closes it
+/// at once and the log goes on its own, off the window (LogSendJob: filtered, packed and posted, 20 to 45 s on the blind
+/// tester's PC), while she goes on; the outcome is said through her reader when it's done, the focus left where it is (her
+/// ask: the window held her up to 44 s). One at a time; the note of one that wasn't sent is in the window again.
+/// Quitting, logging out or an update's restart waits for it (up to 30 s; MainForm.WaitForLogSendAsync), and an update
+/// waits to be started while one is on its way (InTheMiddle). Without a token it says that sending needs one, and where
+/// problems can be reported instead. docs/access-app.md > Sending a log. Written by Claude Opus 5.5.
 /// </summary>
 public sealed partial class MainForm
 {
@@ -20,6 +25,11 @@ public sealed partial class MainForm
     /// blind tester's PC, short of memory, that held the window a second and more.)</summary>
     async void SendLog()
     {
+        if (_logSend is { IsCompleted: false })
+        {
+            Answer("Your log is still on its way to Studio Quire. I'll say when it's gone; then you can send another.");
+            return;
+        }
         if (ProviderKeys.RelayToken() is null)
         {
             Answer("Sending a log needs a token from Studio Quire, pasted into the key row in Alt+0's Assistant group. "
@@ -33,10 +43,98 @@ public sealed partial class MainForm
         var current = Host?.SessionLogPath is { } p ? Path.GetFullPath(p) : null;
         RealInput.Ours(() =>
         {
-            using var f = new SendLogForm(logs, current, all.Count - logs.Count, Host?.Log);
+            using var f = new SendLogForm(logs, current, all.Count - logs.Count, _unsentNote);
             f.ShowDialog(this);
-            if (f.Said is { } said) Answer(said);
+            if (f.Job is { } job) StartLogSend(job);
         });
+    }
+
+    /// <summary>The log being sent (its words once it's gone), or the last one; one at a time.</summary>
+    Task? _logSend;
+    /// <summary>The note of a log that wasn't sent, for the window next time.</summary>
+    string? _unsentNote;
+
+    /// <summary>Off the window: said as it starts and as it ends, the focus left alone.</summary>
+    void StartLogSend(LogSendJob job)
+    {
+        Answer("Sending your log. I'll say when it's gone.");
+        _unsentNote = null;
+        var log = Host?.Log;
+        _logSend = Task.Run(async () =>
+        {
+            var (words, sent) = await job.RunAsync(log);
+            if (!sent) _unsentNote = job.Note.Length > 0 ? job.Note : null;
+            // (said by the reader, which reads over any window; the window gone, the log has it)
+            try { if (!IsDisposed) BeginInvoke(() => Answer(words)); }
+            catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException) { log?.LogInformation("sendlog: done, the window gone: {Words}", words); }
+        });
+    }
+
+    /// <summary>For quitting, logging out and an update's restart: a log on its way is waited for, up to 30 s, and said
+    /// (the window still up to say it). False if it was still going when the wait ran out.</summary>
+    async Task<bool> WaitForLogSendAsync()
+    {
+        if (_logSend is not { IsCompleted: false } sending) return true;
+        Answer("Your log is still on its way to Studio Quire: waiting for it, up to 30 seconds.");
+        Host?.Log.LogInformation("sendlog: waiting for the log on its way before the session ends");
+        var done = await Task.WhenAny(sending, Task.Delay(30_000)) == sending;
+        if (!done) Host?.Log.LogWarning("sendlog: the session ended with the log still on its way: most likely not sent");
+        else await Task.Delay(1500);   // (time to hear how it went)
+        return done;
+    }
+
+    /// <summary>For the quit and log out questions: a sentence on a log on its way, or nothing.</summary>
+    string LogSendWords(string doing) =>
+        _logSend is { IsCompleted: false } ? $"Your log is still on its way to Studio Quire; {doing} waits for it, up to 30 seconds. " : "";
+}
+
+/// <summary>A log chosen to send, with its note and the token, sent off the window: filtered (other people's words left
+/// out), packed and posted, returning what to say and whether it went. Lives apart from the window, which is gone by the
+/// time it runs.</summary>
+sealed record LogSendJob(LogShare.Session Chosen, string Note, string Token, bool Current)
+{
+    public async Task<(string Words, bool Sent)> RunAsync(ILogger? log)
+    {
+        const string Again = " Help, Send a log, tries again.";
+        try
+        {
+            var (filtered, why) = SendLogForm.Filtered(Chosen);
+            if (filtered is not { } r) return (why!, false);
+            var (body, cut) = LogSend.Pack(r.Text, text => new JsonObject
+            {
+                ["v"] = 1, ["app"] = $"Sojourn Access {AppInfo.Version}", ["commit"] = AppInfo.Commit,
+                ["session"] = Chosen.Started.ToString("yyyy-MM-dd HH:mm:ss"), ["current"] = Current,
+                ["note"] = Note, ["lines"] = r.Lines, ["left_out"] = r.LeftOutLines, ["log"] = text,
+            });
+            // (the test's: held a while before it's posted, to act while one's on its way)
+            if (int.TryParse(Environment.GetEnvironmentVariable("SOJOURN_SENDLOG_WAIT"), out var wait) && wait > 0)
+                await Task.Delay(TimeSpan.FromSeconds(Math.Min(wait, 60)));
+            var res = await LogSend.PostAsync(body, Token, $"SojournAccess/{AppInfo.Version}");
+            if (res.Unreached is { } unreached)
+            {
+                log?.LogWarning("sendlog: {Msg}", unreached);
+                return ($"Your log wasn't sent: Studio Quire couldn't be reached ({unreached}).{Again}", false);
+            }
+            if (res.Ok)
+            {
+                log?.LogInformation("sendlog: {File} sent ({Lines} lines, {Out} with words left out, {Kb} KB{Cut})", Path.GetFileName(Chosen.Path),
+                    r.Lines, r.LeftOutLines, body.Length / 1024, cut ? ", cut to fit: its start and as much of its end as fits" : "");
+                return ("Log sent to Studio Quire. Thank you." + (cut ? " It was long, so its start and as much of its end as fits were sent, without the part between." : ""), true);
+            }
+            var told = res.Message;
+            log?.LogWarning("sendlog: the relay answered {Status}: {Msg}", res.Status, told ?? "");
+            return (res.Status switch
+            {
+                401 => "Studio Quire didn't accept your token, so your log wasn't sent. The key row in Alt+0's Assistant group takes a new one.",
+                429 => told ?? "Too many logs sent today, so this one wasn't. Try again tomorrow.",
+                _ => $"Your log wasn't sent: {told ?? $"Studio Quire's server had a problem ({res.Status})"}.{Again}",
+            }, false);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            log?.LogWarning(e, "sendlog: failed");
+            return ($"Your log wasn't sent: something went wrong inside Sojourn Access (the log has the details).{Again}", false);
+        }
     }
 }
 
@@ -44,19 +142,18 @@ sealed class SendLogForm : Form
 {
     readonly List<LogShare.Session> _logs;
     readonly string? _current;
-    readonly ILogger? _log;
     readonly ComboBox _which;
     readonly TextBox _note;
     readonly Button _send, _review, _cancel;
 
-    /// <summary>What to say once the window has closed (the outcome), or null.</summary>
-    public string? Said { get; private set; }
+    /// <summary>The log to send, once Send was pressed (the window closed then): sent off the window (MainForm.StartLogSend).</summary>
+    public LogSendJob? Job { get; private set; }
 
-    public SendLogForm(List<LogShare.Session> logs, string? current, int older, ILogger? log)
+    /// <param name="note">The note of a log that wasn't sent, to send again.</param>
+    public SendLogForm(List<LogShare.Session> logs, string? current, int older, string? note = null)
     {
         _logs = logs;
         _current = current;
-        _log = log;
         Name = "sendLog";
         Text = AccessibleName = "Send a log to Studio Quire";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -69,7 +166,7 @@ sealed class SendLogForm : Form
         _note = new TextBox
         {
             Name = "sendLogNote", AccessibleName = "What happened", Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical,
-            Width = 440, Height = 110, MaxLength = 4000,
+            Width = 440, Height = 110, MaxLength = 4000, Text = note ?? "",
             AccessibleDescription = "Optional: what you were doing and what went wrong. Other people's words are left out of the log.",
         };
         _which = new ComboBox { Name = "sendLogSession", AccessibleName = "Session", DropDownStyle = ComboBoxStyle.DropDownList, Width = 440 };
@@ -105,17 +202,9 @@ sealed class SendLogForm : Form
         ActiveControl = _note;
 
         _review.Click += async (_, _) => await ReviewAsync();
-        _send.Click += async (_, _) => await SendAsync();
-        // Cancel (its button, Escape, Alt+F4) while sending: closing would have let the send go on unheard, the log sent
-        // though she said not to. Before it's on its way it stops there; once it is, it can't be called back.
-        FormClosing += (_, e) =>
-        {
-            // (Windows shutting down, or the app quitting, closes it whatever's on the way)
-            if (!_sending || DialogResult == DialogResult.OK || e.CloseReason is not (CloseReason.UserClosing or CloseReason.None)) return;
-            e.Cancel = true;
-            if (!_stop) Speak(_posting ? "It's already on its way to Studio Quire, so it can't be stopped now." : "Stopping.");
-            _stop = true;
-        };
+        _send.Click += (_, _) => Send();
+        // (the note kept from one that wasn't sent: the caret at its end, to add to it)
+        Shown += (_, _) => { _note.SelectionStart = _note.TextLength; _note.SelectionLength = 0; };
     }
 
     string Words(LogShare.Session s) =>
@@ -136,32 +225,32 @@ sealed class SendLogForm : Form
 
     /// <summary>The chosen log with other people's words left out, worked out off the window's thread: on the blind
     /// tester's PC the filter held the window over 2 s, with nothing read meanwhile.</summary>
-    async Task<(LogShare.Result? Result, string? Why)> FilteredAsync(LogShare.Session chosen)
+    static Task<(LogShare.Result? Result, string? Why)> FilteredAsync(LogShare.Session chosen) => Task.Run(() => Filtered(chosen));
+
+    /// <summary>The filter itself (the sending job runs it off the window too), or why not.</summary>
+    internal static (LogShare.Result? Result, string? Why) Filtered(LogShare.Session chosen)
     {
-        return await Task.Run(() =>
+        try
         {
-            try
-            {
-                var r = LogShare.Filter(LogShare.Read(chosen.Path), chosen.Started);
-                return (r, r is null ? "That log is from an older version and can't be sent." : null);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                return ((LogShare.Result?)null, $"That log couldn't be read ({e.Message}).");
-            }
-        });
+            var r = LogShare.Filter(LogShare.Read(chosen.Path), chosen.Started);
+            return (r, r is null ? "That log is from an older version and can't be sent." : null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return (null, $"That log couldn't be read ({e.Message}).");
+        }
     }
 
     /// <summary>The filtered text in a read-only window, as F1's keys are shown; Escape closes it.</summary>
     async Task ReviewAsync()
     {
         // (the buttons left as they are: one disabled under the focus would move it, and the reader with it)
-        if (_sending || _reviewing) return;
+        if (_reviewing) return;
         _reviewing = true;
         (LogShare.Result? Result, string? Why) got;
         try { got = await FilteredAsync(Chosen); }
         finally { _reviewing = false; }
-        if (IsDisposed || _sending) return;
+        if (IsDisposed || Job != null) return;
         if (got.Result is not { } r) { Speak(got.Why!); return; }
         using var f = new Form
         {
@@ -186,89 +275,19 @@ sealed class SendLogForm : Form
         f.ShowDialog(this);
     }
 
-    bool _sending, _reviewing, _posting, _stop;
+    bool _reviewing;
 
-    /// <summary>A send that didn't go, said: in the window, or once it's closed when Cancel was pressed meanwhile (said
-    /// before the window closed, the reader would stop mid-line as the focus moved).</summary>
-    void Failed(string words)
-    {
-        if (_stop) Said = words;
-        else Speak(words);
-    }
-
-    /// <summary>Cancel pressed while it was getting ready: closed, nothing sent.</summary>
-    bool Stopped()
-    {
-        if (!_stop) return false;
-        Said = "Not sent.";
-        _sending = false;
-        DialogResult = DialogResult.Cancel;
-        return true;
-    }
-
-    async Task SendAsync()
+    /// <summary>Send: the log as chosen and the note as written at the press, handed over, and the window closed at once.
+    /// Review still getting it ready: Send waits for it.</summary>
+    void Send()
     {
         if (_reviewing) { Speak("Still getting the log ready to review: press Send after."); return; }
-        if (_sending) return;
+        if (Job != null) return;
         if (ProviderKeys.RelayToken() is not { } token) { Speak("The Studio Quire token isn't kept any more: the key row in Alt+0's Assistant group takes it."); return; }
-        _sending = true;
-        _send.Enabled = _review.Enabled = false;
-        Speak("Sending.");
-        try
-        {
-            // (the log as chosen at the press: the list could be moved while it's filtered)
-            var chosen = Chosen;
-            var (filtered, why) = await FilteredAsync(chosen);
-            if (Stopped()) return;
-            if (filtered is not { } r) { Speak(why!); return; }
-            // (packed off the window's thread too: gzip at its smallest, again for each cut while it's too long)
-            var note = _note.Text.Trim();
-            var (body, cut) = await Task.Run(() => Pack(chosen, r, note));
-            if (Stopped()) return;
-            _posting = true;
-            var res = await LogSend.PostAsync(body, token, $"SojournAccess/{AppInfo.Version}");
-            _posting = false;
-            if (res.Unreached is { } unreached)
-            {
-                _log?.LogWarning("sendlog: {Msg}", unreached);
-                Failed($"Not sent: Studio Quire couldn't be reached ({unreached}).");
-                return;
-            }
-            if (res.Ok)
-            {
-                _log?.LogInformation("sendlog: {File} sent ({Lines} lines, {Out} with words left out, {Kb} KB{Cut})", Path.GetFileName(chosen.Path),
-                    r.Lines, r.LeftOutLines, body.Length / 1024, cut ? ", cut to fit: its start and as much of its end as fits" : "");
-                Said = "Log sent to Studio Quire. Thank you." + (cut ? " It was long, so its start and as much of its end as fits were sent, without the part between." : "");
-                DialogResult = DialogResult.OK;
-                return;
-            }
-            var told = res.Message;
-            _log?.LogWarning("sendlog: the relay answered {Status}: {Msg}", res.Status, told ?? "");
-            Failed(res.Status switch
-            {
-                401 => "Studio Quire didn't accept your token. Nothing was sent.",
-                429 => told ?? "Too many logs sent today. Try again tomorrow.",
-                _ => $"Not sent: {told ?? $"Studio Quire's server had a problem ({res.Status})"}.",
-            });
-        }
-        finally
-        {
-            _sending = _posting = false;
-            // Cancel pressed while it was on its way, and it didn't go (why said once it's closed): closed now, as asked
-            if (_stop && DialogResult != DialogResult.OK && !IsDisposed && Visible) DialogResult = DialogResult.Cancel;
-            else if (!IsDisposed && DialogResult != DialogResult.OK) _send.Enabled = _review.Enabled = true;
-        }
+        var chosen = Chosen;
+        Job = new LogSendJob(chosen, _note.Text.Trim(), token, Words(chosen).StartsWith("This session", StringComparison.Ordinal));
+        DialogResult = DialogResult.OK;
     }
-
-    /// <summary>The note and the filtered log as gzipped JSON (LogSend.Pack: a log too long for the relay loses lines
-    /// from its middle, saying so in the log).</summary>
-    (byte[] Body, bool Cut) Pack(LogShare.Session chosen, LogShare.Result r, string note) =>
-        LogSend.Pack(r.Text, text => new JsonObject
-        {
-            ["v"] = 1, ["app"] = $"Sojourn Access {AppInfo.Version}", ["commit"] = AppInfo.Commit,
-            ["session"] = chosen.Started.ToString("yyyy-MM-dd HH:mm:ss"), ["current"] = Words(chosen).StartsWith("This session"),
-            ["note"] = note, ["lines"] = r.Lines, ["left_out"] = r.LeftOutLines, ["log"] = text,
-        });
 
     /// <summary>Said through the person's screen reader (the main window's announcer, which reads over any window).</summary>
     void Speak(string text) => (Owner as MainForm)?.Answer(text);

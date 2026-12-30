@@ -1962,6 +1962,7 @@ def session(run, procs):
         env["SOJOURN_KEYS"] = str(OUT / "keys")
         (OUT / "app" / "vr-settings.json").write_text(json.dumps({"assistantProvider": "relay"}), encoding="utf-8")
         env["SOJOURN_BUILDERS_POLL"] = "3"   # the builders' tab asks the relay every 3 s, not every minute
+        env["SOJOURN_SENDLOG_WAIT"] = "6"    # a log sent is held 6 s before it's posted, for "a log sent while she goes on"
         if builders_wanted():
             builders_before_launch(nonce)
     else:
@@ -2233,6 +2234,7 @@ def step_list(run, nonce, tester_id, procs):
         ("chat logs", lambda: chat_logs(run, nonce, tester_id)),
         ("small things from the gaps", lambda: small_gaps(run, nonce, tester_id)),
         ("the session itself: its log, the cache, another window", lambda: session_tools(run, procs)),
+        ("a log sent while she goes on", lambda: log_sent_meanwhile(run)),
         ("the window held", lambda: window_held(run)),
         ("search's further pages, people further off, links in words", lambda: search_more_and_links(run, nonce, tester_id)),
         ("more commands", lambda: more_commands(run)),
@@ -2296,6 +2298,7 @@ def step_list(run, nonce, tester_id, procs):
         ("road warnings while driving on a test road", lambda: road_warnings(run)),
         ("steering along a test road", lambda: road_steering(run)),
         ("steering onto a road from a lay-by", lambda: road_layby(run)),
+        ("a route driven along the road's lane, not its weaving", lambda: route_lane(run)),
         ("ban lines: said ahead, a drive stopped before, a walk and a sit over the border", lambda: ban_lines(run)),
         ("a seat letting go of the keys", lambda: seat_keys(run)),
         ("a seat's script starting over at a border", lambda: seat_restart(run)),
@@ -21728,6 +21731,34 @@ def ban_lines(run):
             say_in_app(f"//sit {BAN_SIT_KART}")
             run.expect("a sit on it from Atelier: it's over the border, and a seat is sat on from its own region",
                        [f"Couldn't sit on {BAN_SIT_KART}", f"over the border in {COURSE_REGION}", "from the region it's in"], m, 12)
+
+        # her own walking at it (walk mode, Up held): the first warning, then the short near one, in time to turn
+        m = mark()
+        # (along the kart's row, which it drove clear: a scene box stands at 240 on the row 4 m north; let go by 254, before
+        # the kart left at the border)
+        say_in_app(f"//tp {REGION}/232/{y}/{gz + 1.5:.0f}")
+        run.expect("(in Atelier again, west of the border)", ["Arrived", REGION], m, 40)
+        time.sleep(2)
+        say_in_app("//face 0")   # (east, as Second Life counts)
+        time.sleep(21)   # (the last warning of it 20 s gone: a new approach)
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        m = mark()
+        u("keydown focus | 38")
+        try:
+            short_said = lambda: any(re.fullmatch(r"Ban line, \d+ metres?, [a-z]+ o'clock\.", e.get("text") or "") for e in said_since(m))
+            wait(lambda: short_said() or atelier_x() > 254 or None, 15, 0.1)
+        finally:
+            u("keyup focus | 38")
+        said = [e.get("text") or "" for e in said_since(m)]
+        first = next((t for t in said if t.startswith("Ban line,") and BAN_NAME in t), None)
+        short = next((t for t in said if re.fullmatch(r"Ban line, \d+ metres?, [a-z]+ o'clock\.", t)), None)
+        print(f"     (walking by hand: {first}; then {short}; stopped by hand at {atelier_x():.1f})")
+        run.check("walking at it by hand: its first warning, then a short one near it", first and short and first in said and said.index(first) < said.index(short),
+                  " | ".join(t for t in said if "Ban line" in t) or "neither")
+        far = re.search(r"Ban line, (\d+) metre", short or "")
+        run.check("(the short one within 3 s of her pace, 10 m at most)", far and int(far.group(1)) <= 10, short or "")
+        back_to_chat()
     finally:
         back_to_chat()
         say_in_app("//stand")
@@ -21890,6 +21921,9 @@ def road_warnings_drive(run, start):
     key("esc")
     wait_focus(lambda d: d["id"] == "chatInput", 5)
     api("SojournSettings", "set", walk_road="both")
+    # (the drive runs the diagonal's right edge, then off the road and back, on purpose: kept to its own line, not the road's
+    # lane, as a route along a road now is: Walk/WalkMode.RouteLane.cs)
+    api("SojournSettings", "set", walk_route_lane=False)
     try:
         m = mark()
         m_log = len(latest_app_log())
@@ -21942,6 +21976,7 @@ def road_warnings_drive(run, start):
         run.check("no warnings pass failed", not lines, " | ".join(lines)[:300])
     finally:
         api("SojournSettings", "set", walk_road="off")
+        api("SojournSettings", "set", walk_route_lane=True)
 
 
 def road_steering(run):
@@ -22010,6 +22045,120 @@ def road_layby(run):
             v(f"tp {REGION} 242 80 23", timeout=40)
             time.sleep(1.5)
             v(f"derez {name}", timeout=15)
+    test_road(run, drive)
+
+
+def route_lane_track():
+    """A drive written to weave along the test road, in Atelier East's frame: 1.6 m either side of Route Nine's middle every
+    30 m, from the kart's place at its west end over the border, through both bends and down to the T; left there onto the
+    east arm, weaving less, then off the road to the south (a driveway) onto the open ground, where it ends. Each point
+    (x, y, pace), the pace 5 m/s but 0 at the ends."""
+    def along_middle(pts, step):
+        out, carry = [], 0.0
+        for a, b in zip(pts, pts[1:]):
+            length = math.dist(a, b)
+            ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+            d = carry
+            while d < length:
+                out.append((a[0] + ux * d, a[1] + uy * d, ux, uy))
+                d += step
+            carry = d - length
+        return out
+    way, s = [], 0.0
+    for x, y, ux, uy in along_middle([(-24, 64), (6, 64), (20, 50), (20, 46)], 2.0):
+        e = 1.6 * math.sin(2 * math.pi * s / 30)   # right of the middle, by the way it runs
+        way.append((x + uy * e, y - ux * e))
+        s += 2.0
+    # the T taken left (east), the east arm with less weave, then south off it onto the ground
+    way += [(20.3, 44.0), (21.0, 42.3), (22.3, 41.0), (24.0, 40.3), (26.0, 40.0)]
+    way += [(28 + 2 * k, 40 - 0.8 * math.sin(2 * math.pi * k / 6)) for k in range(5)]
+    way += [(38.5, 39.0), (40.0, 37.0), (41.0, 34.0), (41.3, 31.0), (41.3, 28.0)]
+    return [(x, y, 0 if i in (0, len(way) - 1) else 5) for i, (x, y) in enumerate(way)]
+
+
+def route_lane(run):
+    """A route's drive along the road's lane (Walk/WalkMode.RouteLane.cs; the blind tester's ask: a route a friend
+    recorded weaving on a motorbike, made smoother without recording it again) on the test road (`test_road`): a //drive line
+    written to weave from side to side along Route Nine (`route_lane_track`: 1.6 m either side of the middle every 30 m), over
+    the border, through both bends, left at the T, along the east arm and off the road to the south onto the open ground.
+    Driven in the visitor's kart at 5 m/s with walk_route_lane on (the default): along the first stretch and the diagonal,
+    past the easing on, the kart keeps to the lane (2 m right of the middle on the 8 m road), not the weave; the T is taken
+    left as the track goes, given back to the track before it; off the road where the track goes, to its end; and the log
+    says when the lane was taken and given back, and why. Then a fresh kart and the same with walk_route_lane off: the
+    kart follows the weave, as before. Needs no renderer."""
+    track = route_lane_track()
+    line = "//drive " + " ".join(f"{x + 256:.1f},{y:.1f},{v}" for x, y, v in track)   # (Atelier's frame: she starts there)
+
+    def middle_lateral(x, y):
+        lat, along, corner = road_lateral(x, y, ROAD_MIDDLE)
+        return lat, along, corner
+
+    def drive_it(label):
+        p = api("LLAgent", "getPosition")
+        east = (p["global"][0] - p["region"][0] + 256, p["global"][1] - p["region"][1])
+        # (only what's logged after this drive is sent: the last drive's end is still the newest "driving the route" till this
+        # one starts)
+        start = len(latest_app_log())
+        drives = lambda: latest_app_log()[start:]
+        say_in_app(line)
+        seen = []
+        def look():
+            g = api("LLAgent", "getPosition")["global"]
+            seen.append((g[0] - east[0], g[1] - east[1]))
+            return re.search(r"the drive's end reached|ended driving the route: .*", drives())
+        done = wait(look, 60, 0.15)
+        end = done[0] if done else "not done: " + drives()[-300:]
+        lines = re.findall(r"convoy: (route: (?:onto the road's lane|back on the track|a model has|the next model|on the road's lane for).*)", drives())
+        print(f"     ({label}: " + " | ".join(lines)[:2500] + ")")
+        # along the first stretch and the diagonal, away from the bends (6 m) and past the easing on: against the middle, and
+        # the track's own place across there
+        straight = []
+        for x, y in seen:
+            lat, along, corner = middle_lateral(x, y)
+            # (past the easing on, which is over 20 m from the start at -24, and 4 m from the bends)
+            if x < -4 or y < 52 or corner < 4:
+                continue
+            k = min(range(len(track)), key=lambda i: math.dist((x, y), track[i][:2]))
+            tlat = middle_lateral(*track[k][:2])[0]
+            straight.append((lat, tlat))
+        kart_still(15)
+        return seen, end, lines, straight
+
+    def drive(start):
+        try:
+            seen, end, lines, straight = drive_it("the lane")
+            run.check("the route's drive goes to its end", "end reached" in end, end)
+            lane = sorted(abs(lat - 2.0) for lat, _ in straight) or [99]
+            weave = [tl for _, tl in straight]
+            print(f"     (on the straights, {len(straight)} places: off the lane a median {lane[len(lane) // 2]:.2f} m, nine in ten within "
+                  f"{lane[int(len(lane) * 0.9)]:.2f}; the track there {min(weave, default=0):+.1f} to {max(weave, default=0):+.1f} m from the middle)")
+            run.check("along the first stretch and the diagonal it keeps to the lane, 2 m right of the middle, not the weave",
+                      len(straight) >= 12 and lane[len(lane) // 2] < 0.6 and lane[int(len(lane) * 0.9)] < 1.0,
+                      f"{len(straight)} places; " + " ".join(f"{lat:+.1f}/{tl:+.1f}" for lat, tl in straight[::3])[:400])
+            run.check("the log: onto the road's lane, and back to the track before the T and where it leaves the road",
+                      any(l.startswith("route: onto the road's lane") for l in lines) and any(l.startswith("route: back on the track") for l in lines),
+                      " | ".join(lines)[:600])
+            arm = [q for q in seen if q[0] > 27 and 35 < q[1] < 45]
+            west = [q for q in seen if q[0] < 15 and q[1] < 46]
+            run.check("the T taken left, as the track goes", arm and not west, f"east arm {len(arm)}, west {len(west)}")
+            last = seen[-1] if seen else (0, 0)
+            run.check("off the road where the track goes, to its end", math.dist(last, track[-1][:2]) < 4,
+                      f"stopped at {last[0]:.1f},{last[1]:.1f}, the track's end {track[-1][0]},{track[-1][1]}")
+            drive_way = [abs(road_lateral(q[0], q[1], [p[:2] for p in track[-6:]])[0]) for q in seen if q[1] < 34]
+            run.check("and down the driveway on the track", drive_way and max(drive_way) < 2.0, f"{max(drive_way, default=99):.1f} m at most")
+            run.check("the log says how much of it was on the lane", any(l.startswith("route: on the road's lane for") for l in lines), "")
+            # before: the same drive with the lane off, a fresh kart where it began
+            api("SojournSettings", "set", walk_route_lane=False)
+            if not road_kart(run):
+                return
+            seen, end, lines, straight = drive_it("the track")
+            follow = sorted(abs(lat - tl) for lat, tl in straight) or [99]
+            print(f"     (lane off, on the straights: off the track's place across a median {follow[len(follow) // 2]:.2f} m, nine in ten within {follow[int(len(follow) * 0.9)]:.2f})")
+            run.check("with walk_route_lane off, it follows the recording's weave", "end reached" in end and follow[len(follow) // 2] < 0.8
+                      and not any(l.startswith("route: onto the road's lane") for l in lines), f"{end}; " + " | ".join(lines)[:300])
+        finally:
+            api("SojournSettings", "set", walk_route_lane=True)
+            back_to_chat()
     test_road(run, drive)
 
 
@@ -25593,6 +25742,53 @@ def relay_steps(run, name):
         relaymod.push_tokens(reg)
     back_to_chat()
     send_log_steps(run, relaymod)
+
+
+def log_sent_meanwhile(run):
+    """With ACCESS_RELAY: Help > Send a log sent while she goes on (SendLog.cs, LogSendJob; the blind tester's ask, the window having held her 20 to 45 s on her PC): Send closes the window at once, the focus back in Say,
+    "Sending your log. I'll say when it's gone." said; while it's on its way (held 6 s by SOJOURN_SENDLOG_WAIT) a line
+    in Say goes out to the visitor, and //sendlog again says one's on its way, opening nothing; then "Log sent to Studio
+    Quire" comes by itself, the focus still in Say, and the relay has it with its note (deleted after). Without
+    ACCESS_RELAY there's no token to send with: nothing to check."""
+    if not RELAY:
+        print("     (no relay token without ACCESS_RELAY: nothing to check)", flush=True)
+        return
+    import relay as relaymod
+    nonce = uuid.uuid4().hex[:6]
+    secret = relaymod.admin_secret()
+    back_to_chat()
+    say_in_app("//sendlog")
+    d = wait_focus(lambda d: d["id"] == "sendLogNote", 5)
+    if not run.check("(//sendlog opens the window, the focus in What happened)", d, label(d) if d else focus_label()):
+        back_to_chat()
+        return
+    type_text(f"a log sent meanwhile {nonce}", "id=sendLogNote")
+    m = mark()
+    t0 = time.time()
+    key("alt+n")
+    back = wait_focus(lambda d: d["id"] == "chatInput", 3)
+    took = time.time() - t0
+    run.check("Send closes the window at once, the focus back in Say", back and took < 2.5, f"{took:.1f} s: {label(back) if back else focus_label()}")
+    run.expect("and says it's on its way", ["Sending your log", "I'll say when it's gone"], m, 3)
+    line = f"chatting while it goes {nonce}"
+    n = visitor_n()
+    say_in_app(line)
+    run.heard_by_visitor("a line said meanwhile goes out", lambda d: d["msg"] == line and d["from"] == TNAME, n, 8, line)
+    m2 = mark()
+    say_in_app("//sendlog")
+    run.expect("//sendlog again meanwhile: one's on its way, nothing opened", ["still on its way", "then you can send another"], m2, 4)
+    time.sleep(0.5)
+    run.check("(and no window opened)", (focused() or {}).get("id") == "chatInput", focus_label())
+    run.check("(nothing said sent yet)", not any("Log sent" in (e.get("text") or "") for e in said_since(m)), "")
+    got = run.expect("then it says it's sent, by itself", ["Log sent to Studio Quire", "Thank you"], m, 60)
+    run.check("the focus still in Say", (focused() or {}).get("id") == "chatInput", focus_label())
+    print(f"     (sent in {time.time() - t0:.0f} s from the press, 6 of them held)")
+    st, listed, _ = relaymod.admin_call("GET", "/relay/admin/logs", secret)
+    mine = [l for l in (listed.get("logs", []) if isinstance(listed, dict) else []) if nonce in (l.get("note") or "")]
+    if run.check("the relay has it, with the note", st == 200 and mine, f"{st}, {len(mine)} found"):
+        for l in mine:
+            relaymod.admin_call("DELETE", f"/relay/admin/logs/{l['id']}", secret)
+    back_to_chat()
 
 
 def send_log_steps(run, relaymod):

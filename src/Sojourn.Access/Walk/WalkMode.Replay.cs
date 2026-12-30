@@ -113,6 +113,8 @@ public sealed partial class WalkMode
         }
 
         public bool Flown;                    // recorded in flight, whether or not this vehicle can fly it (its words)
+        public RouteLane? Lane;               // along the road's lane where the track runs along it (WalkMode.RouteLane.cs)
+        public float Began;                   // how far along it started
 
         public RouteRun(DriveTrack track)
         {
@@ -346,7 +348,7 @@ public sealed partial class WalkMode
             return null;
         }
         if (start.Along >= played.Length - RouteEndWithin) return Task.FromResult(new RouteDriveEnd(null, played.Length, true));
-        run.Along = start.Along;
+        run.Along = run.Began = start.Along;
         // (stops behind her are past; resumed, so is one she's stopped at, as a wait is waited from up to 6 m before its
         // point: she most likely took the wheel to cut it short, and going on waited it all again)
         float past = from != null ? start.Along + RouteWaitWithin : start.Along - 2;
@@ -499,7 +501,8 @@ public sealed partial class WalkMode
         else RouteProgress(r, b, now);
         if (r.Fly is { } fly && !FlyTick(c, r, fly, b, now, ground, atEnd, ref target, ref waiting)) return false;
         r.Target = target;
-        aim = r.At(along + reach);
+        // (along the road's lane where the track runs along it: WalkMode.RouteLane.cs)
+        aim = RouteLaneAim(r, b, now, along, along + reach, ground, air);
         return true;
     }
 
@@ -547,6 +550,7 @@ public sealed partial class WalkMode
         float speed = Going(b);
         double secs = r.SecsFrom(r.Along);
         string how = r.WaitUntil != 0 ? "Waiting, as recorded" : SeatInDoubt(b) ? "Crossing a border" : speed < 0.2f ? "Not moving just now" : $"Driving at {SpeedWords(speed)}";
+        if (how.StartsWith("Driving at", StringComparison.Ordinal) && LaneWords(r) is { } keeping) how += $", {keeping}";
         return $"{how}, {DriveTrack.LengthWords(r.Along)} of {DriveTrack.LengthWords(r.S[^1])}, about {RouteRecorder.WaitWords(Math.Max(1, (int)Math.Round(secs)))} to go.";
     }
 
@@ -605,6 +609,7 @@ public sealed partial class WalkMode
         _convoy = null;
         _convoyEndedAt = now;
         ConvoyLog($"route: the drive's end reached, {r.Along:0} m along of {r.S[^1]:0}, {r.Off:0.0} m off it, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0}");
+        RouteLaneSummary(r, r.Along - r.Began);
         string? not = Moving(b) ? StartVehicleStop(b, "the drive's end", heldUp: true) : null;
         if (not != null) ConvoyLog($"route: at its end the stop didn't press: {not}");
         _routeEnding = (r, now);
@@ -622,7 +627,8 @@ public sealed partial class WalkMode
     static string RouteState(RouteRun r, bool approach, bool air, bool waiting) =>
         $"route: {r.Along:0} m along of {r.S[^1]:0}, {r.Off:0.0} m off it, the pace asked {r.Target:0.0} m/s"
         + (r.Fly?.State ?? "")
-        + (r.Fly is { Hold: true } ? "" : waiting ? ", waiting" : r.BackOffSince != 0 ? ", backing off" : air ? r.ByMark ? ", in the air as recorded" : ", in the air" : approach ? ", coming to a jump" : "");
+        + (r.Fly is { Hold: true } ? "" : waiting ? ", waiting" : r.BackOffSince != 0 ? ", backing off" : air ? r.ByMark ? ", in the air as recorded" : ", in the air" : approach ? ", coming to a jump" : "")
+        + (r.Lane is { } lane ? LaneState(lane) : "");
 
     /// <summary>A route's drive not moving with Up held: a little way back by Down, then on, aimed at the track again,
     /// twice about one place (against a wall, the Up that held it there never would). True while backing off, the keys

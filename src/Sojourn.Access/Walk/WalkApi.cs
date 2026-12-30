@@ -61,7 +61,7 @@ public sealed class WalkApi : LeapApi
 
     JsonNode Status(WalkMode.Body? me) => new JsonObject
     {
-        ["speed"] = me is { } going ? Math.Round(_walk.Going(going), 1) : null, ["route_drive"] = _walk.RouteLine(),
+        ["speed"] = me is { } going ? Math.Round(_walk.Going(going), 1) : null, ["route_drive"] = _walk.RouteLine(), ["route_lane"] = _walk.RouteLaneStatus(),
         ["on"] = _walk.On, ["surface"] = _walk.Surface, ["cues_played"] = _walk.Sounds.Played, ["last_line"] = _walk.LastLine,
         ["last_cue"] = _walk.Sounds.Last is { } l ? l.Cue.ToString() : null,
         ["last_cue_ms_ago"] = _walk.Sounds.Last is { } la ? Environment.TickCount64 - la.At : null,

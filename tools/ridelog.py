@@ -568,6 +568,14 @@ def driven_section(log, seat, evs):
             drive["along"].append((int(m[1]), int(m[2]), e.t))
             drive["off"].append(float(m[3]))
             drive["pace"].append(float(m[4]))
+            # (along the road's lane, from 0.1.0.1935: Walk/WalkMode.RouteLane.cs; her place across the road by the model)
+            lane = "on" if ", on the road's lane," in x else "easing" if " of the way onto the road's lane" in x else "track" if re.search(r", the track\b", x) else None
+            if lane:
+                drive.setdefault("lane", []).append(lane)
+            if a2 := re.search(r"; on the road, ([\d.]+) m (right|left) of its middle, ([\d.]+) m wide", x):
+                drive.setdefault("across", []).append(float(a2[1]) * (1 if a2[2] == "right" else -1))
+        elif drive and (m := re.match(r"^route: (onto the road's lane .*|back on the track .*|on the road's lane for .*)$", x)):
+            drive.setdefault("stops", []).append(f"{hms(e.t)} {m[1]}")
         elif drive and (m := re.match(r"^([\d.]+) m from .*?\bat ([\d.]+) m/s", x)):
             drive["off"].append(float(m[1]))
             drive["pace"].append(float(m[2]))
@@ -589,6 +597,14 @@ def driven_section(log, seat, evs):
             reached = next(a[2] for a in d["along"] if a[0] == furthest)
             if d["along"][-1][2] - reached > 20:
                 line += f"; no further along after {hms(reached)}"
+            if d.get("lane"):
+                ln = d["lane"]
+                line += (f"; on the road's lane at {100 * ln.count('on') // len(ln)}% of its looks, easing {100 * ln.count('easing') // len(ln)}%, "
+                         f"the track {100 * ln.count('track') // len(ln)}%")
+            if len(d.get("across", [])) >= 5:
+                ac = sorted(d["across"])
+                line += (f"; across the road by the model (right of its middle) {ac[len(ac) // 10]:+.1f} / {med(ac):+.1f} / "
+                         f"{ac[len(ac) * 9 // 10]:+.1f} m, tenth / middle / ninetieth")
         elif d["off"]:
             line += f"; the gap to them a median {med(d['off']):.1f} m, {max(d['off']):.1f} at most; up to {max(d['pace']):.0f} m/s"
         if d["ended"]:

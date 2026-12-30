@@ -206,7 +206,7 @@ public sealed partial class WalkMode
         bool another = false;   // (seated again after such a moment, on something else)
         if (b.Sitting != _seatTracked)
         {
-            _seatTrack.Clear();
+            lock (_seatTrack) _seatTrack.Clear();
             _seatTracked = b.Sitting;
             another = b.Sitting && _wasSitting && b.SeatName is { } on && _seatName is { } was && on != was;
         }
@@ -216,8 +216,11 @@ public sealed partial class WalkMode
         if (b.Sitting)
         {
             var g = new Vector2((b.Region >> 32) + b.Pos.X, (b.Region & 0xFFFFFFFF) + b.Pos.Y);
-            if (_seatTrack.Count == 0 || _seatTrack.Last().P != g || now - _seatTrack.Last().T > 250) _seatTrack.Add((now, g));
-            while (_seatTrack.Count > 0 && now - _seatTrack[0].T > 3000) _seatTrack.RemoveAt(0);
+            lock (_seatTrack)
+            {
+                if (_seatTrack.Count == 0 || _seatTrack.Last().P != g || now - _seatTrack.Last().T > 250) _seatTrack.Add((now, g));
+                while (_seatTrack.Count > 0 && now - _seatTrack[0].T > 3000) _seatTrack.RemoveAt(0);
+            }
         }
         ThrottleTick(b, now);
         while (_heardLines.TryDequeue(out var h)) TrackEndHeard(b, h, now);
@@ -695,11 +698,18 @@ public sealed partial class WalkMode
 
     // --- the seat's own track: ground speed from positions, apart from the speed announcer's ---------------------------
 
+    // (changed on the window's thread, and locked there, as SeatMove reads it from the agent API's too: SojournWalk status's
+    // speed, which a test's drive found reading past the list's end as the window trimmed it, 2026-12-29)
     readonly List<(long T, Vector2 P)> _seatTrack = new();
 
     /// <summary>How far the seat moved over about the last <paramref name="ms"/> (global metres), once the track is two
-    /// thirds that long.</summary>
+    /// thirds that long. Safe from any thread.</summary>
     Vector2? SeatMove(long ms)
+    {
+        lock (_seatTrack) return SeatMoveHeld(ms);
+    }
+
+    Vector2? SeatMoveHeld(long ms)
     {
         if (_seatTrack.Count < 2) return null;
         var (t1, p1) = _seatTrack[^1];

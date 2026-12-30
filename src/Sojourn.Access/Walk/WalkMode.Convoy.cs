@@ -503,7 +503,7 @@ public sealed partial class WalkMode
         if (c.Route?.Fly is { } flew) FlyLooked(flew);
         ConvoyLog($"ended {c.Doing}: {line ?? "quietly"}{(why != null ? $" ({why})" : "")}{(c.Road is { } rr ? Inv($", {rr.Driven:0} m driven") : "")}");
         if (c.Route?.Leg != null || c.Road?.Leg != null) LegLetGo(line);
-        else if (c.Route is { } r) r.Done.TrySetResult(new RouteDriveEnd(line, r.Along, false));
+        else if (c.Route is { } r) { RouteLaneSummary(r, r.Along - r.Began); r.Done.TrySetResult(new RouteDriveEnd(line, r.Along, false)); }
         else if (line != null) Line(line);
     }
 

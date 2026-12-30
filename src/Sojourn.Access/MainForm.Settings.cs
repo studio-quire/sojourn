@@ -132,6 +132,8 @@ public sealed partial class MainForm
             ("walk_road_volume", "Road warnings' volume"),
             ("walk_road_steer", "Steering along roads for you (walk mode, Shift+E)"),
             ("walk_road_keep", "Side of a wide road that steering keeps to"),
+            // (the blind tester's ask: a route recorded weaving, made smoother without recording it again)
+            ("walk_route_lane", "Routes along a road keep to its lane, not the recording's weaving"),
         }),
         new("People and offers", "how names are said, who can reach you, what's turned away or kept, auto responses, arrivals and departures", new (string, string?)[]
         {

@@ -280,6 +280,10 @@ public sealed class AccessSettings
     /// <summary>Where on the road it steers: right (the default: keep right on roads 7 m wide or more, the middle on
     /// narrower), middle, or left (the same, mirrored). The blind tester's to choose once it reaches her.</summary>
     public string WalkRoadKeep => Walk.TryGetValue("road_keep", out var v) && v is "middle" or "left" ? v : "right";
+    /// <summary>A route's drive keeps to the road's lane where its recorded track runs along a road the road model reads
+    /// (Walk/WalkMode.RouteLane.cs), not to the recording's own line: a recording that weaves is driven straight. The blind
+    /// tester's ask, of a route another tester recorded on a motorbike, weaving.</summary>
+    public bool WalkRouteLane => !Walk.TryGetValue("route_lane", out var v) || v == "on";
     public bool WalkTeleportFallback => !Walk.TryGetValue("teleport_fallback", out var v) || v == "on";
     /// <summary>A seated crossing that held says the seat too ("Now in Region 32, still on Yule Flyer."); off, the region's
     /// name alone, the seat said only when the crossing went wrong (the blind tester's ask, #420).</summary>
@@ -546,6 +550,11 @@ public sealed class AccessSettings
             + "road: right keeps to the right on roads 7 m wide or more and to the middle on narrower ones; middle, always the middle; "
             + "left, as right mirrored", string.Join(", ", roadKeeps), () => WalkRoadKeep,
             SettingsApi.Choice("walk_road_keep", roadKeeps, i => { Walk["road_keep"] = roadKeeps[i]; Save(); changed(); })));
+        api.Add("walk_route_lane", new SettingsApi.Setting("access", "Sojourn Access: a recorded route's drive, where its track runs "
+            + "along a road, keeps to the road's lane (the side walk_road_keep says) rather than the recording's own line, so a "
+            + "recording that weaves is driven straight; where the track turns off at a junction, leaves the road or jumps, and where "
+            + "the road isn't known, it follows the recording as ever. off: always the recording's line", "on, off", () => WalkRouteLane,
+            SettingsApi.Switch("walk_route_lane", on => { Walk["route_lane"] = on ? "on" : "off"; Save(); changed(); })));
         api.Add("walk_crossing_seat", new SettingsApi.Setting("access", "Sojourn Access: crossing a border seated, also say you're "
             + "still on your seat (\"Now in Region 32, still on Yule Flyer.\"); off, only the region's name, and the seat only when the "
             + "crossing left you standing or unsure", "on, off", () => WalkCrossingSeat,

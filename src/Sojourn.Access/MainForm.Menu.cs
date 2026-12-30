@@ -245,7 +245,7 @@ public sealed partial class MainForm
     /// form filled in, the password typed again. Asked first, as quitting is: Enter goes, Escape stays.</summary>
     void AskLogOut()
     {
-        if (QuitDialog.Ask(this, LosesEdits("Logging out") + "Log out and go back to the login window?", "Log out?", "&Log out")) LogOutAsked?.Invoke();
+        if (QuitDialog.Ask(this, LosesEdits("Logging out") + LogSendWords("logging out") + "Log out and go back to the login window?", "Log out?", "&Log out")) LogOutAsked?.Invoke();
         else Reader?.Answer("Still here.", keep: false);
     }
 

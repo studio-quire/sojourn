@@ -161,6 +161,9 @@ def scene(log, t0, t1, shapes=None):
                 met.add((ac["region"], p["root"] if p and p["root"] else local))
     prims = []
     for (r, i), p in log.prims.items():
+        # (a region whose own line the log didn't write, past the road lines' cap, can't be placed)
+        if r not in log.regions:
+            continue
         tex = TEXTURE.search(p["rest"])
         root = log.prims.get((r, p["root"])) if p["root"] else None
         phantom = ", phantom" in p["rest"] or "physics none" in p["rest"]
@@ -203,7 +206,8 @@ def scene(log, t0, t1, shapes=None):
         z = at["z"] if at else default + 2.4
         # (the nearest `at` line is a second or so off, 10 m along a ramp at her pace: what was under her seat there and how
         # far under, for the replay to find her floor where the model line had her: Walk/RoadReplay.cs)
-        under = int(at["prim"]) if at and at["prim"] else None
+        # (a neighbour's part, "4171^N", isn't one of her region's: no hint, the floor nearest the line's is taken)
+        under = int(at["prim"]) if at and at["prim"] and "^" not in at["prim"] else None
         below = at["below"] if at and not math.isnan(at["below"]) else None
         poses.append(dict(t=m["t"], region=m["region"], x=m["x"], y=m["y"], z=z, heading=m["heading"], speed=m["speed"], under=under, below=below))
     # the log's cross-sections, cast again in the scene (how far it agrees with what her rays met)

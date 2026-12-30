@@ -177,6 +177,7 @@ public sealed partial class MainForm
         if (Application.OpenForms.OfType<Form>().Any(f => f.Modal)) return "a window is open";
         if (Voice?.CallNow != null) return "you're in a voice call";
         if (_uploading) return "an upload is under way";
+        if (_logSend is { IsCompleted: false }) return "your log is still on its way to Studio Quire";
         if (Host?.Session.Private.On == true) return "you're incognito, which a restart would end";
         if (Host?.Assistant.Panel.Read(p => p.Working) == true) return "the assistant is working";
         // (asked straight, as UnderWay gives one reason and another can stand before it: a window held a moment, and an update

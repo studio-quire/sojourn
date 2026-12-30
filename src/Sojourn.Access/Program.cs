@@ -19,6 +19,9 @@ static class Program
         }
         // the road model run again over a drive's scene from a log (tools/roadreplay.py): no window, no session
         if (args.Length > 0 && args[0] == Walk.RoadReplay.Arg) return Walk.RoadReplay.Run(args);
+        // a route's drive along the road's lane run over a ride from a log (tools/routelane.py): no window, no session
+        if (args.Length > 0 && args[0] == Walk.WalkMode.LaneReplayArg) return Walk.WalkMode.LaneReplay(args);
+        if (args.Length > 0 && args[0] == Walk.WalkMode.LaneCheckArg) return Walk.WalkMode.LaneCheck();
         var opt = AccessOptions.Parse(args);
         ApplicationConfiguration.Initialize();
         AppIcon.Apply();

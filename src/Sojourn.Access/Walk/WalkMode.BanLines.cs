@@ -17,6 +17,8 @@ namespace Sojourn.Access.Walk;
 ///   Each metre of it under the land's reach (BanLand.Closed.Reach) is looked up, the parcels she's in now excepted;
 ///   land not yet described there is asked about (BanLand.Ask), 30 m further on too. What her heading meets counts once
 ///   it's met at two looks running.
+/// - Near, for her own driving and walking only: "Ban line, 6 metres, twelve o'clock." once it's within 3 s of her (6 m at
+///   least), where the first was said further off (BanNear).
 /// - Said once an approach (walk_bans): "Ban line, 30 metres, 12 o'clock: Hedge Garden in the next region; only its group
 ///   may enter." Again only once it hasn't been ahead for 20 s. With the sound on, the blocked sound from that way.
 /// - The app's drive is held to a pace it can stop from 5 m before the land (the road's braking), and ends there once
@@ -56,7 +58,9 @@ public sealed partial class WalkMode
     public string? BanLastWarning { get; private set; }
 
     volatile BanHit? _banDrive;
-    readonly Dictionary<(ulong, int), (long Said, long Ahead)> _banTold = new();
+    /// <summary>What's been said of a parcel this approach: when, how far off, when it was last ahead, the near one said.</summary>
+    sealed class BanTold { public long Said, Ahead; public float SaidAlong; public bool Near; }
+    readonly Dictionary<(ulong, int), BanTold> _banTold = new();
     volatile HashSet<(ulong, int)> _banInside = new();
     (ulong Region, int Id, long At, bool Unsure)? _banStop;
     long _banAt, _banWalkAt, _banTurnAt, _banWatchAt;
@@ -142,6 +146,8 @@ public sealed partial class WalkMode
         if (c.Route is { } r)
         {
             if (r.P.Length < 2) return null;
+            // (eased toward the road's lane where the track runs along it, as the drive aims: WalkMode.RouteLane.cs)
+            if (r is { Lane: not null, Fly: null, Leg: null }) { RouteLaneWay(r, me, way); return way.Count > 1 ? way : null; }
             int i = r.SegmentAt(r.Along);
             bool flown = r.Fly != null;
             way.Add((me, flown ? b.Pos.Z : null));
@@ -207,8 +213,9 @@ public sealed partial class WalkMode
     {
         var key = (h.Land.Region, h.Land.Id);
         bool again = !_banTold.TryGetValue(key, out var told) || now - told.Ahead > BanAgain;
-        _banTold[key] = (again ? now : told.Said, now);
-        if (!again) return;
+        if (again) _banTold[key] = told = new BanTold { Said = now, SaidAlong = h.Along };
+        told!.Ahead = now;
+        if (!again) { BanNear(h, b, told, now); return; }
         var line = BanWords(h, b);
         bool driving = h.Way != "ahead";
         BanLastWarning = driving ? line + " I'll stop before it." : line;
@@ -217,14 +224,38 @@ public sealed partial class WalkMode
         if (_set.WalkText("bans")) Line(driving ? line + " I'll stop before it." : line, history: false);
     }
 
+    /// <summary>Her own driving or walking (not the app's: its drives and walks stop by themselves): a short one again
+    /// once it's within 3 s of her, 6 m at least, where the first was said further off than that, so she still has time
+    /// to turn (her ask). Once an approach, as the first.</summary>
+    void BanNear(BanHit h, Body b, BanTold told, long now)
+    {
+        // (nor just after the app's walk was stopped before it: that said why, and its walk is let go of then)
+        if (told.Near || h.Way != "ahead" || Walking?.Invoke() != null || now - _banWalkAt < 5000) return;
+        float near = BanNearAt(MathF.Max(Speed(b), SeatSpeed(1000) ?? 0));
+        if (h.Along > near || told.SaidAlong <= near * 1.3f) return;
+        told.Near = true;
+        var line = $"Ban line, {RoadWarnings.Metres(h.Along)}, {BanClock(h, b)}.";
+        BanLastWarning = line;
+        Note(Inv($"ban lines: near: {h.Land.Log}, {h.Along:0.0} m ahead along her heading (first said {told.SaidAlong:0} m off, {(now - told.Said) / 1000.0:0.0} s before), at {Where(h.At)}; she at {b.RegionName} {b.Pos.X:0.0},{b.Pos.Y:0.0},{b.Pos.Z:0.0} at {Speed(b):0.0} m/s{(b.Sitting ? $" on {b.SeatName ?? "a seat"}" : "")}"));
+        if (_set.WalkSound("bans")) Sounds.Play(CueSounds.Cue.Blocked, _set.WalkLevel("bans"), Around(b, MathF.Atan2(h.At.Y - Global(b).Y, h.At.X - Global(b).X)));
+        if (_set.WalkText("bans")) Line(line, history: false);
+    }
+
+    /// <summary>How near the short second warning comes: 3 s of her speed, 6 m at least.</summary>
+    static float BanNearAt(float speed) => MathF.Max(6f, speed * 3f);
+
     /// <summary>"Ban line, 30 metres, 12 o'clock: Hedge Garden in Eastmoor; only its group may enter." (the region named
     /// where it's not hers)</summary>
-    string BanWords(BanHit h, Body b)
+    string BanWords(BanHit h, Body b) =>
+        $"Ban line{(h.Way == "ahead" ? "" : " on the way")}, {RoadWarnings.Metres(h.Along, true)}, {BanClock(h, b)}: {LandWords(h.Land, b.Region)}; {h.Land.WhoMay}.";
+
+    /// <summary>Where the way meets it, by the clock from where she faces.</summary>
+    string BanClock(BanHit h, Body b)
     {
         var me = Global(b);
         double toward = Bearings.Compass(me.X, me.Y, h.At.X, h.At.Y);
         double facing = Compass(b.Yaw + (b.Sitting ? LearnedFacing(b) ?? 0 : 0));
-        return $"Ban line{(h.Way == "ahead" ? "" : " on the way")}, {RoadWarnings.Metres(h.Along, true)}, {Bearings.Clock(toward - facing)}: {LandWords(h.Land, b.Region)}; {h.Land.WhoMay}.";
+        return Bearings.Clock(toward - facing);
     }
 
     /// <summary>The land by its name, and its region where that isn't hers: "Hedge Garden in Eastmoor", "land with no name".</summary>

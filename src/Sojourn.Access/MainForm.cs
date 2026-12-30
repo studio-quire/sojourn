@@ -462,13 +462,15 @@ public sealed partial class MainForm : Form
     {
         if (_ended) { base.OnFormClosing(e); return; }
         // Alt+F4 is next to Alt+4 (the inventory): in world, quitting asks, Enter quits and Escape stays
-        if (_closeByHand && !_quitAsked && Host?.Session.Online == true && !QuitDialog.Ask(this, LosesEdits("Quitting") + "Log out and quit?"))
+        if (_closeByHand && !_quitAsked && Host?.Session.Online == true && !QuitDialog.Ask(this, LosesEdits("Quitting") + LogSendWords("quitting") + "Log out and quit?"))
         {
             e.Cancel = true;
             Reader?.Answer("Still here.", keep: false);
             return;
         }
         e.Cancel = true;
+        // (a log on its way: waited for while the window's still up to say how it went: SendLog.cs)
+        await WaitForLogSendAsync();
         Hide();
         await EndSessionAsync();
         // Taking the window apart disconnects each control's UI Automation provider, waiting on every reader listening: the
@@ -480,6 +482,9 @@ public sealed partial class MainForm : Form
     /// <summary>Logs out and stops the session's parts (at most ~12 s: the grid may not answer the logout).</summary>
     public async Task EndSessionAsync()
     {
+        if (_ended) return;
+        // (logging out and an update's restart come this way: a log on its way waited for first, up to 30 s)
+        await WaitForLogSendAsync();
         if (_ended) return;
         _ended = true;
         _tick.Stop();
