@@ -46,7 +46,7 @@ public sealed partial class Commands
         if (SaveBeside == null || _ops.Client is not { } c) { _say("Not in a region yet."); return; }
         if (old.Id == made.Id) { _say($"{old.Name} can't be joined to itself."); return; }
         var texts = new List<List<string>>();
-        var at = new List<(uint X, uint Y, Place Start)>();
+        var at = new List<(uint X, uint Y, Place Start, float? Z)>();   // (Z: the start's height, where its line gives one)
         foreach (var card in new[] { old, made })
         {
             var r = await _ops.ReadAsync("TesselInventory", "readNotecard", new JsonObject { ["item_id"] = card.Id.ToString() });
@@ -59,10 +59,10 @@ public sealed partial class Commands
             var start = StartPlace(starts);
             if (await CornerAsync(c, start.Region) is not { } corner) { _say($"The map doesn't have {start.Region}, where {card.Name} starts."); return; }
             texts.Add(lines);
-            at.Add((corner.Item1, corner.Item2, start));
+            at.Add((corner.Item1, corner.Item2, start, starts.Groups[4].Success ? (float)start.Z : null));
         }
         var to = at[1];
-        var kept = await Task.Run(() => Walk.RouteJoin.Cut(texts[0], at[0].X, at[0].Y, to.X + to.Start.X, to.Y + to.Start.Y, (float)to.Start.Z));
+        var kept = await Task.Run(() => Walk.RouteJoin.Cut(texts[0], at[0].X, at[0].Y, to.X + to.Start.X, to.Y + to.Start.Y, to.Z));
         WalkNote($"route: join: {(kept.Lines == null ? kept.Why : $"cut in step {kept.Step}, {kept.Metres:0} of {kept.Whole:0} m kept, the new start {kept.Off:0.0} m off")}");
         if (kept.Lines is not { } o) { _say($"{old.Name} and {made.Name} can't be joined. {kept.Why}"); return; }
         o.Add(Walk.RouteParts.GoesOn(made.Name));

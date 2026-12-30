@@ -216,6 +216,8 @@ public sealed partial class MainForm
             case "answer":
             {
                 if (Host == null || LastAssistantAnswer() is not { } said) { Answer($"The assistant hasn't answered anything yet. Describe a place first, then {K("Shift+N", "//record answer")} puts what it said in the route."); return; }
+                // (still answering, the last answer is as far as it's got, or the one before: a note is heard each time the route is played)
+                if (Host.Assistant.Panel.Read(p => p.Working)) { Answer($"The assistant's still answering. Once it's done, {K("Shift+N", "//record answer")} puts what it said in the route."); return; }
                 var one = string.Join(" ", said.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));   // (a note is one line)
                 var text = key ? Dialogs.Ask(this, "The assistant's last answer, as a note in the route", "Note, read out where the route is played. Change what you like; Enter keeps it", one) : one;
                 if (string.IsNullOrWhiteSpace(text)) { Answer("No note."); return; }

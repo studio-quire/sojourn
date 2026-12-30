@@ -292,16 +292,33 @@ public sealed class LLAgent : SessionApi
             c.Self.SitOnGround();
             return new JsonObject();
         }
-        var p = Target(a, true) ?? throw new LeapError("requestSit could not find the sit target");
+        // a seat in a region beside mine, not this one: the region I'm in can't seat me on it (SitFailNotSameRegion)
+        var p = Target(a, true);
+        if (p == null && a.Uuid("obj_uuid") is { } there && Neighbouring(there) is var (nw, _))
+            throw new LeapError($"it's over the border in {nw.Name}, and a seat can be sat on only from the region it's in");
+        if (p == null) throw new LeapError("requestSit could not find the sit target");
         if (S.RlvActive && S.RlvRefused(S.Rlv.CanSit(p.ID, S.RlvObject(p.ID)?.Position)) is { } rlv) throw new LeapError(rlv);
         S.SitAsked();
-        c.Self.RequestSit(p.ID, Vector3.Zero);   // the region's answer is taken up in AgentSession (AvatarSitResponse -> Sit)
-        // seated on it, not merely on something: from one seat onto another, the old seat answered at once, so "Sitting
-        // on Keys Kart." was said while the region stood her up off the other and, at times on OpenSim, left her
-        // standing there (the scripted test)
+        // the region's word that it's in another region: a copy of it here can stay a while after it crossed (the blind
+        // tester's horse went on over a border without her, and her sits waited 5 s for "too far away")
+        bool elsewhere = false;
+        void Alert(object? _, AlertMessageEventArgs e) { if (e.NotificationId == "SitFailNotSameRegion") elsewhere = true; }
+        c.Self.AlertMessage += Alert;
         var root = S.Objects.RootOf(W, p).ID;
         bool OnIt() => c.Self.SittingOn != 0 && W is var w && w.Prims.TryGetValue(c.Self.SittingOn, out var seat) && S.Objects.RootOf(w, seat).ID == root;
-        for (var i = 0; i < 25 && !OnIt(); i++) await Task.Delay(200, ct);
+        try
+        {
+            c.Self.RequestSit(p.ID, Vector3.Zero);   // the region's answer is taken up in AgentSession (AvatarSitResponse -> Sit)
+            // seated on it, not merely on something: from one seat onto another, the old seat answered at once, so "Sitting
+            // on Keys Kart." was said while the region stood her up off the other and, at times on OpenSim, left her
+            // standing there (the scripted test)
+            for (var i = 0; i < 25 && !OnIt() && !elsewhere; i++) await Task.Delay(200, ct);
+        }
+        finally { c.Self.AlertMessage -= Alert; }
+        if (elsewhere && !OnIt())
+            throw new LeapError(Neighbouring(p.ID) is var (ew, _)
+                ? $"it's over the border in {ew.Name} now, and a seat can be sat on only from the region it's in"
+                : "it's in another region now, and a seat can be sat on only from the region it's in");
         if (!OnIt())
             throw new LeapError(c.Self.SittingOn != 0 ? "the region kept me on what I was sitting on" : "the region didn't seat me there (too far away, or no room to sit on it)");
         return new JsonObject { ["sitting_on"] = p.ID.ToString() };

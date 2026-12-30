@@ -106,18 +106,33 @@ public sealed partial class MainForm
         if (_ops.Client is { } c && Host?.Session.Region is { } w && c.Self.SittingOn != 0 && w.PrimById(thing.Id) is { } prim
             && w.Prims.TryGetValue(c.Self.SittingOn, out var seat) && _ops.Session.Objects.RootOf(w, seat).ID == _ops.Session.Objects.RootOf(w, prim).ID)
         {
+            _cmd.SelfFailed = true;   // (in a route, paused there: it's still out)
             Answer($"You're sitting on {thing.Name}: //stand first.");
             return;
         }
         if (delete)
         {
-            if (await ConfirmedAsync("TesselBuild", "delete", new JsonObject { ["ids"] = new JsonArray(thing.Id.ToString()) }) is not { } d) return;
-            Answer(PersonOps.Error(d) is { } no ? $"{Cap(thing.Name)} not deleted: {Theirs(no)}" : $"Deleted {thing.Name} (in the Trash).");
+            // (declined or refused, a route pauses there, as for anything else of hers not done)
+            if (await ConfirmedAsync("TesselBuild", "delete", new JsonObject { ["ids"] = new JsonArray(thing.Id.ToString()) }) is not { } d) { _cmd.SelfFailed = true; return; }
+            var no = PersonOps.Error(d);
+            _cmd.SelfFailed = no != null;
+            Answer(no != null ? $"{Cap(thing.Name)} not deleted: {Theirs(no)}" : $"Deleted {thing.Name} (in the Trash).");
             return;
         }
         var trash = _ops.Session.Inventory.FolderFor(FolderType.Trash);
         var maker = Host?.Session.Region?.PrimById(thing.Id)?.Properties?.CreatorID ?? UUID.Zero;
-        bool InATrash(InventoryItem i) => store.Contains(i.ParentUUID) && store[i.ParentUUID] is InventoryFolder { PreferredType: FolderType.Trash };
+        // (a copy of someone else's that she may have changed out here goes in the Trash too, Neon's audit of one day thought
+        // wrong: weighed, and kept. Nothing tells a changed copy from one that wasn't, she's told it's in the Trash, and it's there
+        // till that's emptied; taken into Objects, each flight of a route ending in //take leaves another copy)
+        // (in a Trash anywhere above it: the Trash itself is left out of the walk, and a second folder of the Trash's kind can
+        // have folders in it)
+        bool InATrash(InventoryItem i)
+        {
+            var p = i.ParentUUID;
+            for (int up = 0; up < 64 && p != UUID.Zero && store.Contains(p) && store[p] is InventoryFolder f; up++, p = f.ParentUUID)
+                if (f.PreferredType == FolderType.Trash) return true;
+            return false;
+        }
         bool kept = thing.MayCopy && trash != UUID.Zero && RealInput.Acting && maker != UUID.Zero && maker != _ops.Client?.Self.AgentID && await Task.Run(() =>
         {
             bool any = false;

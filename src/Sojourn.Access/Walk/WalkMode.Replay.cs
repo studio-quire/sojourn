@@ -33,8 +33,12 @@ public sealed partial class WalkMode
     // with Up let go, rolled to a stop 3 m before its end and stood there for good, no key held, resumed into the same
     const long RouteMarkTrust = 600;
     const float RouteMarkPace = 2f;
-    // Off the track's height by more than RouteFallen for RouteFallenFor, not in the air: fallen off it (a raised track)
-    const float RouteFallen = 5f;
+    // Off the track's height by more than RouteFallen for RouteFallenFor, not in the air: fallen off it (a raised track).
+    // Not where the seat's on something (not in the air, at most RouteOnWithin over the floor) and the track on the ground
+    // comes back within RouteFallen of her height within RouteFallenAhead along: beside it on a way of its own, as a horse
+    // played backwards up a ramp where the recording had swum in the water beside it, the track 6 m under her and back at her
+    // height 15 m on (the blind tester: told it was 6 m below her, she could only skip the 3 km left)
+    const float RouteFallen = 5f, RouteFallenAhead = 30f, RouteOnWithin = 3f;
     const long RouteFallenFor = 1500;
     // Not moving with Up held for RouteStuckFor: backed off by Down, held till it's gone RouteBackOff (half as far again
     // the second time) or RouteBackFor is up, then on; twice within RouteStuckAgain of one place, then let go as before.
@@ -74,6 +78,7 @@ public sealed partial class WalkMode
         public float GotOn = float.NegativeInfinity;   // the furthest along it has got, by RouteGotOn steps, and when
         public long GotOnAt = Environment.TickCount64;
         public long WaitUntil, OffSince, AirUntil, FallenSince;
+        public bool Rejoins;               // off its height, not counted as fallen: the track comes back to hers ahead (RouteRejoins; the log)
         public float StartOff;             // how far off it began (a resume beside the track), till it's back within RouteWide
         public readonly Queue<(long T, Vector2 P, float Z)> Rise = new();   // the seat on the ground lately, for how steeply it climbs
         public long MarkedSince, MarkedFor;   // on a stretch recorded in the air since (0: not), and how long it was there
@@ -361,6 +366,21 @@ public sealed partial class WalkMode
         return run.Done.Task;
     }
 
+    /// <summary>Off the track's height but not fallen from it (RouteFallenAhead): the seat on something, and where along the track,
+    /// within RouteFallenAhead ahead, it's on the ground within RouteFallen of her height <paramref name="z"/>; null where it isn't.
+    /// Something fallen into a hole beside the way, or off a raised one, has the way still over it ahead, and stops as before. On
+    /// something: not in the air nor known to be over RouteOnWithin above the floor (not known at all on a busy PC, where the
+    /// collision model's slow to answer), nor going down fast. It holds only while the track ahead comes back to her height, which
+    /// her going on along it soon settles one way or the other; one held up beside it is the stuck rule's (RouteStuckFor).</summary>
+    float? RouteRejoins(RouteRun r, float along, Body b)
+    {
+        if (_airSince != 0 || SeatClear > RouteOnWithin || b.Vel.Z < -2f) return null;
+        float z = b.Pos.Z;
+        for (float s = along, end = MathF.Min(along + RouteFallenAhead, r.S[^1]); s <= end; s += 1f)
+            if (!r.AirAt(s) && r.Level(s, z)) return s;
+        return null;
+    }
+
     /// <summary>The route playing it stopped (//route stop, //route skip, //kill; her keys and Space have ended the drive
     /// already): a drive under way ends, the vehicle stopped by its controls if it's moving, as Space would.</summary>
     public void EndRouteDrive()
@@ -407,7 +427,19 @@ public sealed partial class WalkMode
             return false;
         }
         bool flying = r.Fly == null && _airSince != 0 && now - _airSince < RouteAirFor;
-        if (r.Fly == null && r.Z(along) is { } level && !flying && !r.AirAt(along) && now - c.CrossedAt > 2000 && MathF.Abs(level - b.Pos.Z) > RouteFallen)
+        bool offLevel = r.Fly == null && r.Z(along) is { } lz && !flying && !r.AirAt(along) && now - c.CrossedAt > 2000 && MathF.Abs(lz - b.Pos.Z) > RouteFallen;
+        if (offLevel && RouteRejoins(r, along, b) is { } back)
+        {
+            if (!r.Rejoins)
+            {
+                float by = b.Pos.Z - r.Z(along)!.Value;
+                ConvoyLog(Inv($"route: {MathF.Abs(by):0.0} m {(by > 0 ? "over" : "under")} the track's height at {along:0} m along, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0},{b.Pos.Z:0}, ")
+                    + Inv($"on something, and the track's at that height {back - along:0} m on: driving on"));
+            }
+            (r.Rejoins, offLevel) = (true, false);
+        }
+        else r.Rejoins = false;
+        if (offLevel && r.Z(along) is { } level)
         {
             if (r.FallenSince == 0) r.FallenSince = now;
             else if (now - r.FallenSince > RouteFallenFor)

@@ -41,10 +41,15 @@ public sealed partial class AgentSession
                 return (true, "");
             }
             // LibreMetaverse sometimes reports a local teleport failed ("Teleport started", "Teleport finished") as it
-            // arrives (seen on the local grid, 2026-10-29): in that region, at the place asked within 3 s, it arrived
+            // arrives (seen on the local grid): in that region, at the place asked within 3 s, it arrived.
+            // Unless the grid said no, looked at first: "could not teleport closer" comes where she's already near the
+            // place, and was taken for arriving within 5 m. Its message is handled on a thread of its own, so it can
+            // come a moment after LibreMetaverse's answer: a look only after the first 100 ms.
             if (string.Equals(from?.Name, region, StringComparison.OrdinalIgnoreCase))
                 for (int i = 0; i < 30; i++)
                 {
+                    await Task.Delay(100);
+                    if (Teleports.RefusedSince(asked) != null) break;   // (the grid said no: nothing on its way)
                     if (ReferenceEquals(c.Network.CurrentSim, from)
                         && Vector2.Distance(new Vector2(c.Self.SimPosition.X, c.Self.SimPosition.Y), new Vector2(pos.X, pos.Y)) < 5)
                     {
@@ -52,8 +57,6 @@ public sealed partial class AgentSession
                         Places.TeleportArrived(c);   // (no Finished comes for these, which is what the history records by)
                         return (true, "");
                     }
-                    if (Teleports.RefusedSince(asked) != null) break;   // (the grid said no: nothing on its way)
-                    await Task.Delay(100);
                 }
             var why = Teleports.RefusedSince(asked)
                 ?? (string.IsNullOrWhiteSpace(c.Self.TeleportMessage) ? $"couldn't reach {region}" : TeleportWatch.Plain(c.Self.TeleportMessage));

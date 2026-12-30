@@ -69,20 +69,25 @@ public sealed partial class Commands
         await PlayOnFootAsync(at.Name, rest, at.Frame);
     }
 
-    async Task PlayOnFootAsync(string name, List<string> lines, ulong frame = 0)
+    /// <summary>A route walked; <paramref name="after"/>: the part before it, walked so too (its last line said so: RouteParts.OnFoot),
+    /// said as it starts. The part after it, if any, is walked as well.</summary>
+    async Task PlayOnFootAsync(string name, List<string> lines, ulong frame = 0, string? after = null)
     {
         if (_ops.Client?.Self.SittingOn is not (null or 0) && WalkMode?.ReadyToDrive == true) { _say("You're riding. Stand up first, and the same again walks it."); return; }
         var on = await Task.Run(() => Walk.RouteOtherWay.Walked(lines));
+        string playing = after != null ? $"Finished {after}; going on with" : "Playing";
         if (on.Lines is not { } walks)
         {
-            if (Walk.RouteOtherWay.Drives(lines)) { _say($"{name} can't be walked. {on.Why}"); return; }
-            await PlayAsync(name, lines, 0, frame);
+            if (Walk.RouteOtherWay.Drives(lines)) { _say($"{(after != null ? $"Finished {after}. " : "")}{name} can't be walked. {on.Why}"); return; }
+            int n = lines.Count(IsCommand);
+            await PlayAsync(name, Walk.RouteParts.OnFoot(lines), 0, frame,
+                opening: after == null ? null : $"{playing} {name}: {n} {(n == 1 ? "step" : "steps")}. //route stop stops.");
             return;
         }
         int steps = walks.Count(IsCommand);
         WalkNote($"route: on foot, {steps} steps from {lines.Count(IsCommand)}, {on.Metres:0} m of drives walked, {on.Jumps} jumps");
         var jumps = on.Jumps == 0 ? "" : $" It has {(on.Jumps == 1 ? "a jump" : $"{on.Jumps} jumps")}, which a walk may not get over.";
-        await PlayAsync($"{name} on foot", walks, 0, frame, opening: $"Playing {name} on foot: {steps} steps, {Walk.DriveTrack.LengthWords(on.Metres)} of it a drive, about "
+        await PlayAsync($"{name} on foot", Walk.RouteParts.OnFoot(walks), 0, frame, opening: $"{playing} {name} on foot: {steps} steps, {Walk.DriveTrack.LengthWords(on.Metres)} of it a drive, about "
             + $"{Walk.RouteRecorder.WaitWords(Math.Max(60, (int)Math.Round(on.Metres / 2.7 / 60) * 60))} to walk.{jumps} //route stop stops.");
     }
 
@@ -120,6 +125,11 @@ public sealed partial class Commands
             then = $" The rest, from step {on}, needs you on foot: stand up, and //route resume goes on with it.";
             note += $" From step {on} it needs you on foot.";
         }
+        // (a route in parts, or joined: its points are this card's alone, and a ride's end can't play the next on by itself. It ended
+        // there without a word of the next. Said with the command for it, not left for //route resume: ended early by //route stop,
+        // a resume would skip the rest of the ride)
+        else if (Walk.RouteParts.GoesOnFrom(lines) is { } goes)
+            then = $" It goes on in {goes.Card}: //route {(goes.Back ? "back " : "")}{goes.Card} plays it.";
         walk.LegStart(name, new Walk.WaypointCard { Points = ride.Points, NearSaid = true }, note, route: true, then: then);
         return true;
     }

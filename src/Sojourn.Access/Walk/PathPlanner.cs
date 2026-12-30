@@ -94,6 +94,8 @@ public sealed class PathPlanner
         public bool Beneath { get; init; }
         /// <summary>Stuck spots of ours (Block) that counted as walls in this plan, where each was marked.</summary>
         public IReadOnlyList<Vector2> Spots { get; init; } = Array.Empty<Vector2>();
+        /// <summary>How many of its nodes were land she may not enter (BanLines), counted as walls.</summary>
+        public int ShutLand { get; init; }
         /// <summary>The way ends where the goal's floor meets hers by steps she may well climb (asked for by wayOn),
         /// not at the spot nearest the goal: a walk going on by the region from there sets out up those steps.</summary>
         public bool AtMeeting { get; init; }
@@ -142,6 +144,10 @@ public sealed class PathPlanner
     /// there, until they expire or she plans a way in another; with a height (the
     /// avatar's middle where it stuck), only on the floor it was walking.</summary>
     readonly List<(Vector2 At, float R, float? Z, long Until, ulong Region)> _blocked = new();
+
+    /// <summary>Land she may not enter for certain (Walk/BanLand.cs SureIn), by region: a test of a point of its frame at
+    /// a floor's height, counted as walls in a plan (never where she stands); null: none known there.</summary>
+    public Func<ulong, Func<Vector2, float, bool>?>? BanLines { get; set; }
 
     public void Block(Vector2 at, float radius, TimeSpan forHowLong, float? z = null)
     {
@@ -279,7 +285,7 @@ public sealed class PathPlanner
         if (plan.Around.Count > 0) line += $"; round {plan.Around.Count} of them";
         if (plan.Beneath) line += "; beneath the goal: no way";
         if (plan.Narrow) line += "; planned for a narrower body, the planner's own having no way onto the goal's floor (its why line says why)";
-        return line + $"; {floors}{SpotsSaid(plan.Spots)}";
+        return line + $"; {floors}{SpotsSaid(plan.Spots)}" + (plan.ShutLand > 0 ? $"; land she may not enter counted as walls ({plan.ShutLand * Cell * Cell:0} square metres)" : "");
     }
 
     /// <summary>Stuck spots of ours that counted as walls in a plan, for its line (none: nothing).</summary>
@@ -563,6 +569,18 @@ public sealed class PathPlanner
                 if (counted) stuckSpots.Add(spot);
             }
         }
+        // land she may not enter (a ban line), as walls: the region would push her back at its edge (Walk/BanLand.cs)
+        var closed = new bool[nodes];
+        int closedNodes = 0;
+        if (BanLines?.Invoke(solids.Region) is { } shutLand)
+            for (int j = 0; j < ny; j++)
+                for (int i = 0; i < nx; i++)
+                {
+                    var cc = Centre(i, j);
+                    if (Vector2.Distance(cc, from) <= Body + Cell) continue;
+                    for (int m = fl.First[j * nx + i]; m < fl.First[j * nx + i + 1]; m++)
+                        if (!solid[m] && shutLand(cc, floor[m])) { solid[m] = closed[m] = true; closedNodes++; }
+                }
 
         // people on a floor (their middle within a body's height of it, standing or sitting): that floor's nodes under
         // each one's disc
@@ -788,7 +806,7 @@ public sealed class PathPlanner
         {
             var list = new List<string>();
             for (int m = fl.First[k]; m < fl.First[k + 1]; m++)
-                list.Add(FormattableString.Invariant($"{floor[m]:0.00}") + (spotted[m] ? " (a stuck spot of ours)" : solid[m] ? " (something in the way over it)"
+                list.Add(FormattableString.Invariant($"{floor[m]:0.00}") + (spotted[m] ? " (a stuck spot of ours)" : closed[m] ? " (land she may not enter)" : solid[m] ? " (something in the way over it)"
                     : !open[m] ? (hard[m] ? " (too tight)" : " (cut off)") : " (open)"));
             return list;
         }
@@ -801,7 +819,8 @@ public sealed class PathPlanner
             int kk = j * nx + i, m = fl.Next[n * 4 + d];
             float f = floor[n];
             if (m >= 0)
-                return solid[m] && !spotted[m] ? ("beside something in the way", Spans(kk, floor[m] + Knee, floor[m] + Head)) : null;
+                return closed[m] ? ("beside land she may not enter", new List<Surface>())
+                    : solid[m] && !spotted[m] ? ("beside something in the way", Spans(kk, floor[m] + Knee, floor[m] + Head)) : null;
             if (m != Floors.None) return null;
             // (the lowest floor too high to step up onto, else the highest under the drop)
             float up = float.PositiveInfinity, down = GroundAt(kk) is { } g && g < f - Drop ? g : float.NegativeInfinity;
@@ -831,6 +850,7 @@ public sealed class PathPlanner
                     null, Spans(k, meetFloor - 0.05f, meetFloor));
             }
             if (spotted[n]) return new Shut(at, floor[n], "a stuck spot of ours", null, new List<Surface>());
+            if (closed[n]) return new Shut(at, floor[n], "land she may not enter", null, new List<Surface>());
             if (solid[n]) return new Shut(at, floor[n], "something in the way over it", null, Spans(k, floor[n] + Knee, floor[n] + Head));
             if (hard[n])
             {
@@ -1042,7 +1062,7 @@ public sealed class PathPlanner
             {
                 StartFloor = startFloor, GoalFloor = floor[goal], FloorKnown = !level, Around = around, InWay = inWay,
                 OnGoalFloor = level || (under is { } uf ? MathF.Abs(floor[goal] - uf) < Same : toZ is not { } tzf || StandsOn(tzf, floor[goal])),
-                Meets = meets * Cell, Beneath = beneath, Spots = stuckSpots, AtMeeting = atMeeting,
+                Meets = meets * Cell, Beneath = beneath, Spots = stuckSpots, AtMeeting = atMeeting, ShutLand = closedNodes,
                 Lows = lows ?? pts.Select(_ => MathF.Min(startFloor, floor[goal])).ToList(), Under = under,
             };
         bool Roomy(int m, float need) => !blocked[m] && (clear[m] >= need || NearEnd(m));

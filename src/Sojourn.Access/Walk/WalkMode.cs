@@ -59,6 +59,7 @@ public sealed partial class WalkMode
         ApplyFootsteps();
         HookChat();
         HookWalkNews();
+        Bans = new BanLand(host.Session, Note);
     }
 
     /// <summary>The own footsteps are ours (by surface) unless the steps cue is off or text only.</summary>
@@ -323,6 +324,7 @@ public sealed partial class WalkMode
         _rays.Riding = b.Sitting && Speed(b) > 3f ? b.Vel : null;
         StopTick(b, now);
         AirTick(b, now);
+        BanTick(b, now);
         ConvoyTick(b, now);
         HandLiftTick(b, now);
         RouteEndTick(now);

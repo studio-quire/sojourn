@@ -219,6 +219,10 @@ public sealed partial class MainForm : Form
         _walkPad.Walk = _walk;
         _cmd.WalkMode = _walk;
         _walk.Walking = () => _cmd.Heading;
+        // land she may not enter (Walk/WalkMode.BanLines.cs): walls to the planner, and the app's walk stopped before it
+        planner.BanLines = region => _walk.Bans.SureIn(region, _walk.BanInside);
+        _walk.BanStopWalk = line => _cmd.StopForBanLine(line);
+        _walk.RoutePlaying = () => _cmd.RoutePlaying;
         _walk.WalkTo = (at, what, level) => _cmd.WalkForAsync(new LibreMetaverse.Vector3(at.X, at.Y, at.Z), what, level);
         _walk.Quote = text => Answer(text, LineFrom.People);
         _walk.InTurn = text => Announce(text, LineFrom.People);
@@ -262,7 +266,8 @@ public sealed partial class MainForm : Form
         host.ScreenReader.Shape = Shape;
         host.ScreenReader.Announcer.Spoke = Spoke;
         host.ScreenReader.Announcer.CutIn = CutIn;
-        host.ScreenReader.Announcer.KeyAt = () => RealInput.LastKeyAt;
+        // (a lone Control or Shift still down is a key being pressed, till it's let go and known for a quiet or not)
+        host.ScreenReader.Announcer.KeyAt = () => RealInput.LoneModifierHeld ? Environment.TickCount64 : RealInput.LastKeyAt;
         host.ScreenReader.Announcer.SilencedAt = () => RealInput.SilencedAt;
         host.ScreenReader.WholeReplies = true;   // rich descriptions run past the announcer's length
         host.ScreenReader.Announcer.WholeAnswers = true;   // so do F1's keys, //help, a long outfit or parcel list

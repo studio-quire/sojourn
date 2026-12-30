@@ -153,6 +153,9 @@ public sealed class AccessSettings
         // (driving along roads, the blind tester's ask: off until the road model has read her roads right)
         ("road", "off", "driving along roads: the road's edge near, coming off it and back on, bends and junctions ahead "
             + "(E says where you are on the road)"),
+        // (the blind tester put off her horse at a ban line: Walk/WalkMode.BanLines.cs)
+        ("bans", "both", "ban lines: land ahead you may not enter, said once as you head for it (the app's own driving stops "
+            + "before it either way)"),
     };
     public static readonly string[] WalkModes = { "both", "text", "sound", "off" };
     public static readonly string[] WalkLevels = { "quiet", "medium", "loud", "full" };

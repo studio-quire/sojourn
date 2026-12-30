@@ -503,6 +503,8 @@ public sealed partial class Commands
             what = $"{Bearings.MetresTenths(metres)} {(a.Count > 1 ? "to the " + Bearings.Point(bearing) : "ahead")}";
         }
         else { Help("go"); return false; }
+        // (land she may not enter there: said why, not walked or teleported toward: Commands.BanLines.cs)
+        if (BanRefused(target, what) is { } refused) { _say(refused); return false; }
 
         // (over the end of a flown drive, on something hung there since: down to where it would have landed, not along the top of it)
         bool down = landed && !tp && kind == "xyz" && me.Pos.Z - target.Z > 2 && TeleportFallback() && !Beyond(target) && TeleportWontLand(target) == null;
@@ -558,6 +560,7 @@ public sealed partial class Commands
             hint = $"//go tp object {t.Name}";
         }
         else throw new Sojourn.Core.Leap.LeapError("to: no one and nothing with that id is in view");
+        if (BanRefused(target, what) is { } refused) throw new Sojourn.Core.Leap.LeapError(refused);
         double distance = Math.Round(Flat(me.Pos, target), 1);
         if (teleport)
         {
@@ -2451,7 +2454,7 @@ public sealed partial class Commands
         if (t == null) { _say($"Nothing called {name} nearby."); return; }
         _sitAskedAt = Environment.TickCount64;
         var r = await _ops.DoAsync("LLAgent", "requestSit", new JsonObject { ["obj_uuid"] = t.Id.ToString() });
-        _say(PersonOps.Error(r) is { } e ? $"Couldn't sit on {t.Name}: {e}" : $"Sitting on {t.Name}.");
+        _say(PersonOps.Error(r) is { } e ? $"Couldn't sit on {t.Name}: {e}{SeatLandWords(t.Id)}" : $"Sitting on {t.Name}.");
     }
 
     async Task StandAsync()
@@ -2995,6 +2998,9 @@ public sealed partial class Commands
             c.Self.TeleportProgress -= Progress;
             quietly.Dispose();
             OwnTeleportDone();
+            // (over, by its end or by her being there: one counted by being there may never have said it's finished, and was
+            // taken as on its way for 90 s, every teleport by region refused meanwhile, as AgentSession.TeleportAsync's are not)
+            if (done.Task.IsCompleted) Sojourn.Core.World.TeleportOrder.Done(c);
         }
     }
 
@@ -3752,7 +3758,7 @@ public sealed partial class Commands
     /// plays it, its "Starts in" line naming where this one ended; backwards, the part before played backwards. Said as
     /// it goes on; the notecard missing or unreadable, said with how to go on by hand. Stopped meanwhile, it's paused at
     /// this part's end, and `//route resume` goes on.</summary>
-    async Task GoOnAsync(string name, List<string> lines, ulong frame, (string Card, bool Back) on, CancellationTokenSource stop)
+    async Task GoOnAsync(string name, List<string> lines, ulong frame, (string Card, bool Back, bool OnFoot) on, CancellationTokenSource stop)
     {
         var next = on.Back ? $"{on.Card} backwards" : on.Card;
         var card = await FindNotecardAsync(on.Card, contains: false, exact: true);
@@ -3773,6 +3779,7 @@ public sealed partial class Commands
         WalkNote($"route: {name} finished, going on in {on.Card}{(on.Back ? " backwards" : "")}");
         var text = r!.Str("text") ?? "";
         if (on.Back) await PlayRouteBackAsync(on.Card, text, after: name);
+        else if (on.OnFoot) await PlayOnFootAsync(on.Card, RouteLines(text), after: name);
         else await PlayRouteAsync(on.Card, text, after: name);
     }
 

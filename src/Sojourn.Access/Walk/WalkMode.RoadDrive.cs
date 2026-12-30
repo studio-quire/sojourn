@@ -89,7 +89,7 @@ public sealed partial class WalkMode
         public long OffSince, NoLaneSince, StartedAt;
         public bool Hinted, StopTold, Fresh;
         public long Doubted;                   // the model held back as saying the road ends much sooner (its At), 0 none
-        public bool Stopping => Limit is "the stop" or "the junction" or "something in the road" or "the road's end" or "the open area";
+        public bool Stopping => Limit is "the stop" or "the junction" or "something in the road" or "the road's end" or "the open area" or "the ban line";
         public readonly Dictionary<(char, long, long), long> Told = new();
     }
 

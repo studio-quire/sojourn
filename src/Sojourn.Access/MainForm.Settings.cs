@@ -85,6 +85,9 @@ public sealed partial class MainForm
             ("walk_openings_volume", "Openings' volume"),
             ("walk_edges", "Drops and water ahead (walk mode)"),
             ("walk_edges_volume", "Drops' volume"),
+            // (the blind tester put off her horse at a ban line over a border)
+            ("walk_bans", "Ban lines ahead: land you may not enter, walking or driving"),
+            ("walk_bans_volume", "Ban lines' volume"),
             ("walk_turns", "Turns: where you face after one (walk mode)"),
             ("walk_turns_volume", "Turns' volume"),
             ("walk_sonar", "Sonar sweep (walk mode, S)"),

@@ -30,14 +30,26 @@ public static class RouteParts
     public const int MostBytes = 64_000;
     const int StartsAtMost = 160;   // a part's "Starts in" line, at most (a region's name is 35 characters at most in SL)
 
-    static readonly Regex GoesOnLine = new(@"^Goes on in (.+?)(, backwards)?\.$", RegexOptions.CultureInvariant);
+    static readonly Regex GoesOnLine = new(@"^Goes on in (.+?)(, backwards)?(, on foot)?\.$", RegexOptions.CultureInvariant);
     static readonly Regex ComesAfterLine = new(@"^Comes after (.+)\.$", RegexOptions.CultureInvariant);
 
     public static string PartName(string name, int k) => $"{name} part {k}";
 
     /// <summary>The line a route ends with to go on in <paramref name="card"/> when it finishes (backwards: that card's
-    /// route played backwards).</summary>
-    public static string GoesOn(string card, bool backwards = false) => $"Goes on in {card}{(backwards ? ", backwards" : "")}.";
+    /// route played backwards; on foot: walked, as `//route NAME, on foot` plays it, written only into lines being played so).</summary>
+    public static string GoesOn(string card, bool backwards = false, bool onFoot = false) =>
+        $"Goes on in {card}{(backwards ? ", backwards" : "")}{(onFoot ? ", on foot" : "")}.";
+
+    /// <summary>The lines played on foot (Commands.PlayOnFootAsync): their last line, where it says where they go on, says that's
+    /// walked too, so the next part isn't played as written, its drive with her standing (a joined route's new piece, ridden as
+    /// it was recorded). In the lines, so a pause and a resume keep it.</summary>
+    public static List<string> OnFoot(List<string> lines)
+    {
+        if (GoesOnFrom(lines) is not { Back: false, OnFoot: false } on) return lines;
+        var o = new List<string>(lines);
+        o[o.FindLastIndex(l => l.Trim().Length > 0)] = GoesOn(on.Card, onFoot: true);
+        return o;
+    }
 
     /// <summary>Line i is a part's line saying where it goes on (the route's last) or which part comes before it (before
     /// its first step): not a note to read out.</summary>
@@ -57,14 +69,14 @@ public static class RouteParts
         return false;
     }
 
-    /// <summary>The notecard a route goes on in when it finishes (its last line), and whether backwards; null for none.</summary>
-    public static (string Card, bool Back)? GoesOnFrom(IReadOnlyList<string> lines)
+    /// <summary>The notecard a route goes on in when it finishes (its last line), and whether backwards, or on foot; null for none.</summary>
+    public static (string Card, bool Back, bool OnFoot)? GoesOnFrom(IReadOnlyList<string> lines)
     {
         for (int i = lines.Count - 1; i >= 0; i--)
         {
             var t = lines[i].Trim();
             if (t.Length == 0) continue;
-            return GoesOnLine.Match(t) is { Success: true } m ? (m.Groups[1].Value, m.Groups[2].Success) : null;
+            return GoesOnLine.Match(t) is { Success: true } m ? (m.Groups[1].Value, m.Groups[2].Success, m.Groups[3].Success) : null;
         }
         return null;
     }

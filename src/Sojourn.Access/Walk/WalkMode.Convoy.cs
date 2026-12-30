@@ -140,7 +140,11 @@ public sealed partial class WalkMode
     }
 
     /// <summary>Each decision: whether it moves in steps (at least StepSure looks while it goes on, a quarter of them at a standstill
-    /// by the region's word).</summary>
+    /// by the region's word). (Weighed one day: an audit found a car's dead stop or two early on can read as stepping, and Up is
+    /// then held through turns with no braking. Two mends that held a look at a standstill till the seat had gone on each made the
+    /// scripted horse slower to be known in its first seconds, and one could miss a horse that steps smoothly. Kept as it is, as
+    /// it knew the tester's horse, till a mend passes both the scripted horse and a car's dead stop; her bike and cars have shown
+    /// no stepping in her logs.)</summary>
     void ConvoySteps(Convoy c)
     {
         const int StepSure = 30;
@@ -647,6 +651,8 @@ public sealed partial class WalkMode
         }
         else if (road != null) { if (!RoadAim(c, road, b, now, me, ground, reach, out aim, out target, out waiting)) return; }
         else if (!ConvoyAim(c, b, now, me, ground, reach, gx, gy, out aim, out _, out dist)) return;
+        // (land she may not enter on its way: held to stop before it, ended there: WalkMode.BanLines.cs)
+        if (!BanHold(c, b, me, ground, now, ref target, ref waiting)) return;
         // (a route's drive and steering along the road go at a pace asked, not after someone)
         bool paced = route != null || road != null;
         bool guessing = c.Lost != null;

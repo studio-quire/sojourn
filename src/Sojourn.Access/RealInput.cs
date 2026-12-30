@@ -68,6 +68,12 @@ public sealed class RealInput : IMessageFilter
     public static long SilencedAt { get; private set; }
     int _loneModifier;
 
+    /// <summary>Control or Shift down by itself and not let go yet: it may be saying quiet (SilencedAt, known once it's let go), so
+    /// what waits for a line heard out waits for it too. Held 300 ms or more and under the keyboard's repeat delay (half a second
+    /// by default), the answers waiting were said before it was let go (Neon's audit, 2026-12-29). Only while the key is down
+    /// (GetAsyncKeyState), so one let go in another window holds nothing back. Any thread.</summary>
+    public static bool LoneModifierHeld => Volatile.Read(ref Filter._loneModifier) is var vk and not 0 && (GetAsyncKeyState(vk) & 0x8000) != 0;
+
     /// <summary>On the window's thread, before the first window: the hook's thread (its hook on while the app is in
     /// front) and this thread's watch on focus and activation.</summary>
     public static void Start()
@@ -302,6 +308,7 @@ public sealed class RealInput : IMessageFilter
     [DllImport("user32.dll")] static extern bool GetCurrentInputMessageSource(out InputMessageSource source);
     [DllImport("user32.dll")] static extern uint InSendMessageEx(nint reserved);
     [DllImport("user32.dll")] static extern int GetMessageTime();
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
     [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
     [DllImport("user32.dll")] static extern nint GetAncestor(nint hwnd, int flags);
     [DllImport("user32.dll")] static extern nint SetWindowsHookEx(int id, HookProc proc, nint module, uint thread);

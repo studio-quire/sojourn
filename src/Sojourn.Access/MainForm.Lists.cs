@@ -329,7 +329,7 @@ public sealed partial class MainForm
     async Task ThingOpAsync(string op, PersonOps.Thing t, string done)
     {
         var r = await _ops.DoAsync("LLAgent", op, new JsonObject { ["obj_uuid"] = t.Id.ToString() });
-        Answer(PersonOps.Error(r) is { } e ? $"Didn't work: {e}" : done);
+        Answer(PersonOps.Error(r) is { } e ? $"Didn't work: {e}{(op == "requestSit" ? _cmd.SeatLandWords(t.Id) : "")}" : done);
         if (op == "requestTouch" && PersonOps.Error(r) is null && !t.Hud && t.WornBy == UUID.Zero) _route?.Touched(t.Name);   // (a route being recorded keeps it)
     }
 

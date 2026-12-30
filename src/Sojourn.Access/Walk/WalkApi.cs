@@ -20,6 +20,9 @@ public sealed class WalkApi : LeapApi
         _walk = walk;
         _onWindow = onWindow;
         Op("status", "-> {speed (how fast she's really going, m/s: say this one, and that she's moving when it's over 0.3), route_drive (a recorded route's drive under way: how it's going, in words), on, held, surface, pos, global, vel (of this instant: 0 between the steps of a horse or anything its script moves), reported: {pos, vel}, cues_played, last_line, last_cue, sound}: whether walk mode has the keys, where it has her and where the region last said, what it last said and played", _ => Status());
+        Op("bans", "-> {regions, parcels, closed: [{region, id, name, who (group, list, banned), regions_word (the region said, else by "
+            + "its flags), sure, passes, reach (m over the ground)}], last_warning}: land she may not enter (ban lines) as the session has "
+            + "learned it, and the last warning of one ahead", _ => Bans());
         Op("sweep", "-> {words, distances}: the sonar sweep (as S in walk mode: walls on four sides, openings by clock face, doors near), said to the person too",
             async (_, ct) =>
             {
@@ -41,6 +44,20 @@ public sealed class WalkApi : LeapApi
     }
 
     JsonNode Status() => Status(_walk.Me());
+
+    JsonNode Bans()
+    {
+        var (regions, parcels, shut) = _walk.Bans.Summary();
+        return new JsonObject
+        {
+            ["regions"] = regions, ["parcels"] = parcels, ["last_warning"] = _walk.BanLastWarning,
+            ["closed"] = new JsonArray(shut.Select(c => (JsonNode?)new JsonObject
+            {
+                ["region"] = c.RegionName, ["id"] = c.Id, ["name"] = c.Name, ["who"] = c.Kind.ToString().ToLowerInvariant(),
+                ["regions_word"] = c.RegionSaid, ["sure"] = c.Sure, ["passes"] = c.Passes, ["reach"] = c.Reach,
+            }).ToArray()),
+        };
+    }
 
     JsonNode Status(WalkMode.Body? me) => new JsonObject
     {

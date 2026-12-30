@@ -516,7 +516,7 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
     Check("18. one drive cut, the bike's, twice or more", split.DrivesCut == 1 && parts.Count(p => p.Count(l => l == "//sit Bike") > 0 && p.Where(Cmd).First() == "//sit Bike" && p.Any(l => l.StartsWith("Comes after"))) >= 2, $"{split.DrivesCut}");
     Check("18. part 1 begins as the route did", parts[0][0] == fwd[0], parts[0][0]);
     bool marked = Enumerable.Range(0, parts.Count).All(k =>
-        (k == parts.Count - 1 ? RouteParts.GoesOnFrom(parts[k]) == null : RouteParts.GoesOnFrom(parts[k]) == ($"Evening part {k + 2}", false))
+        (k == parts.Count - 1 ? RouteParts.GoesOnFrom(parts[k]) == null : RouteParts.GoesOnFrom(parts[k]) == ($"Evening part {k + 2}", false, false))
         && (k == 0 ? RouteParts.ComesAfterOf(parts[k]) == null : RouteParts.ComesAfterOf(parts[k]) == $"Evening part {k}"));
     Check("18. each part goes on in the next and comes after the one before", marked, string.Join(" / ", parts.Select(p => $"{p.FirstOrDefault(l => l.StartsWith("Comes"))} .. {p[^1]}")));
     Check("18. a part after the first begins with where it starts", parts.Skip(1).All(p => StartsRe.IsMatch(p[0])), string.Join(" / ", parts.Select(p => p[0][..Math.Min(60, p[0].Length)])));
@@ -883,6 +883,12 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
     Check("27. a drive cut over the border, where the new one starts", cut.Lines is { Count: 3 } c1 && c1[0] == old[0] && c1[1] == old[1] && End(c1) is var e1 && Math.Abs(e1.X - AX - 317) < 0.6 && Math.Abs(e1.Y - AY - 100) < 0.2, Shown(cut.Lines) + cut.Why);
     Check("27. how much is kept, and how far off", cut.Metres is > 116 and < 118 && cut.Whole is > 200 and < 280 && cut.Off is > 1.9 and < 2.1 && cut.Step == 2, $"{cut.Metres} of {cut.Whole}, {cut.Off} off, step {cut.Step}");
     Check("27. on a road above it: not that one", RouteJoin.Cut(old, AX, AY, AX + 317, AY + 102, 50) is { Lines: null, Why: not null } or { Metres: < 100 or > 130 }, "");
+    var high = RouteJoin.Cut(old, AX, AY, AX + 317, AY + 102, 50);
+    Check("27. near it only at another height: said so", high is { Lines: null, Why: { } w0 } && w0.Contains("below it") && w0.Contains("within 6 metres"), high.Why ?? "");
+    List<string> joined = [.. old, RouteParts.GoesOn("The new piece")];
+    var walked = RouteParts.OnFoot(joined);
+    Check("27. walked, its go-on line says the next is walked too", RouteParts.GoesOnFrom(walked) == ("The new piece", false, true) && RouteParts.Marker(walked, walked.Count - 1)
+        && RouteParts.GoesOnFrom(joined) == ("The new piece", false, false) && RouteParts.OnFoot(old) == old, walked[^1]);
     Check("27. too far off its way", RouteJoin.Cut(old, AX, AY, AX + 317, AY + 160, 36) is { Lines: null, Why: { } w1 } && w1.Contains("has to start within 25"), "");
     Check("27. where the old one starts, nothing would be left", RouteJoin.Cut(old, AX, AY, AX + 201, AY + 100, 30) is { Lines: null, Why: { } w2 } && w2.Contains("nothing of it"), "");
 

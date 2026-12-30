@@ -2296,6 +2296,7 @@ def step_list(run, nonce, tester_id, procs):
         ("road warnings while driving on a test road", lambda: road_warnings(run)),
         ("steering along a test road", lambda: road_steering(run)),
         ("steering onto a road from a lay-by", lambda: road_layby(run)),
+        ("ban lines: said ahead, a drive stopped before, a walk and a sit over the border", lambda: ban_lines(run)),
         ("a seat letting go of the keys", lambda: seat_keys(run)),
         ("a seat's script starting over at a border", lambda: seat_restart(run)),
         ("stopping a train just over a border", lambda: border_stop(run)),
@@ -18339,6 +18340,7 @@ def links(run):
     the history's line opens the first on it; Control+Shift+K lists both, the newest first, and Enter there opens the
     one selected. No browser comes up (SOJOURN_NO_BROWSER)."""
     back_to_chat()
+    near_visitor()   # (in the visitor's chat range: the step before may have left her anywhere, a ban line's far off)
     m = mark()
     v("say a page https://example.com/some/page, and that's it.")
     run.expect("(the web link said)", ["example.com"], m, 10)
@@ -21579,6 +21581,165 @@ def road_off_middle(p, region):
         return math.hypot(x - a[0] - t * dx, y - a[1] - t * dy)
     off = min(seg(a, b) for a, b in list(zip(ROAD_MIDDLE, ROAD_MIDDLE[1:])) + [tuple(ROAD_CROSS)])
     return off, min(math.dist((x, y), v) for v in ROAD_MIDDLE + ROAD_CROSS)
+
+
+BAN_NAME = "Hedge Garden"          # the ban lines step's parcel, only its list may enter, in Atelier East by the border
+BAN_KART, BAN_SIT_KART = "Ban Kart", "Ban Sit Kart"
+
+
+def ban_lines(run):
+    """Ban lines (Walk/WalkMode.BanLines.cs, Walk/BanLand.cs; the blind tester put off her horse at a group's land over a
+    border): a parcel only its list may enter (UseAccessList, nobody on it) in Atelier East, from 4 m past the
+    border with Atelier, divided off, named Hedge Garden and shut by Estate Keeper (a second bot), across the row of
+    Atelier's east strip the tester's kart is on (`border_kart`). From Atelier, seated: a //drive east into it says the
+    ban line on the way, by name and region with who may enter by its flags (the neighbour asked about its land), and that
+    it'll stop; held and stopped about 5 m before it, still in Atelier, still seated, said why and how to go on; the log
+    has the warning, the hold and the stop. Standing, a //go east toward it says it ahead again from what the session
+    knows. From inside Atelier East: a //go into it, where OpenSim sends its own word (within some 6 m, as Second Life
+    does), stopped before it and said why; a //go there again refused with why, nothing walked; the agent API's
+    `SojournWalk bans` has it as the region's word. A //sit from Atelier on a kart standing in Atelier East says it's over
+    the border. Undone after: both karts, the land joined back into one (the grid console's land clear). Needs no
+    renderer."""
+    clear_land(COURSE_REGION)
+    for k in (BAN_KART, BAN_SIT_KART):
+        clear_kart(k)
+    proc = None
+    try:
+        at = border_kart(run, visitor_x=44, row=-2, kart=BAN_KART)
+        if not at:
+            return
+        y = at[0]
+        gz = api("TesselAgent", "ground", points=[[230, y]])["heights"][0] or 22.0
+        proc = keeper_login((COURSE_REGION, 30, 30, 23))
+        if not run.check("(Estate Keeper logged in for the land)", proc, "" if proc else "the account in use (another step, tools/land.py), or it didn't come up"):
+            return
+        w, sth = 4, (y - 8) // 4 * 4
+        e, n = 16, sth + 16
+        cx, cy = (w + e) / 2, (sth + n) / 2
+        try:
+            keeper(f"land divide {w} {sth} {e} {n}")
+        except ToolError as x:
+            print(f"     (divide: {x})")
+        shown = wait(lambda: f"area {(e - w) * (n - sth)} " in keeper(f"land show {cx} {cy}") or None, 30, 1)
+        if not run.check(f"(a parcel {w},{sth} to {e},{n} divided off in {COURSE_REGION})", shown, keeper(f"land show {cx} {cy}")):
+            return
+        named = keeper(f"land name {cx} {cy} {BAN_NAME}")
+        if f"name {BAN_NAME}" not in named:
+            named = wait(lambda: f"name {BAN_NAME}" in keeper(f"land show {cx} {cy}") or None, 8, 1) or named
+        got = keeper(f"land access {cx} {cy} on")
+        if not run.check("(named, and only its list may enter: ban lines)", "flags" in got and int(got.rsplit("0x", 1)[1], 16) & 0x200 and BAN_NAME in got, got):
+            return
+        keeper_logout(proc)
+        proc = None
+
+        # the drive into it, from Atelier: warned, held, stopped before it
+        st0 = api("SojournWalk", "status")
+        ox = st0["global"][0] - st0["pos"][0]   # (Atelier's west edge in the grid's metres)
+
+        def atelier_x():
+            return api("SojournWalk", "status")["global"][0] - ox
+        start = len(latest_app_log())
+        m = mark()
+        say_in_app(f"//drive 222,{y},0 226,{y},6 268,{y},6 272,{y},0")
+        warned = run.expect("a drive into it: the ban line on the way, by name and region, who may enter, and that it'll stop",
+                            ["Ban line on the way", f"{BAN_NAME} in {COURSE_REGION}", "only those on its list may enter", "I'll stop before it"], m, 30)
+        stopped = run.expect("stopped before it, said why", ["Stopped", "before", BAN_NAME, "only those on its list may enter", "let go of the keys"], m, 40)
+        run.check("(and how to go on: in again if she's on its list, or round it)", stopped and ("the same //drive again goes into it" in stopped["text"]
+                  or "Drive round it yourself" in stopped["text"]), stopped["text"] if stopped else "")
+        time.sleep(2)
+        st = api("SojournWalk", "status")
+        kx = atelier_x()
+        print(f"     (stopped at {kx:.1f} in Atelier's metres, the land from {256 + w}; the warning: {warned['text'] if warned else None})")
+        run.check("(and stood 2.5 m or more short of it, still seated)", st.get("seated") and kx < 256 + w - 2.5, json.dumps({"x": round(kx, 1), "seated": st.get("seated")}))
+        log = latest_app_log()[start:]
+        bans = re.findall(r"ban lines: (.*)", log)
+        for l in bans:
+            print(f"     (log: {l[:220]})")
+        run.check("the log: the warning, the hold and the stop, each with the parcel and where she was",
+                  any(l.startswith(f"warned of {BAN_NAME} (") and "she at Atelier " in l for l in bans)
+                  and any(l.startswith("holding the drive") and BAN_NAME in l for l in bans)
+                  and any(l.startswith("stopped the drive") and BAN_NAME in l and "she at Atelier" in l for l in bans), " | ".join(bans)[:600] or "none")
+
+        # standing in Atelier, a walk toward it: said ahead again (once the last warning is 20 s gone); one on past it, over
+        # the border, stopped before it
+        say_in_app("//stand")
+        time.sleep(1.5)
+        m = mark()
+        say_in_app(f"//tp {REGION}/232/{y + 4}/{gz + 1.5:.0f}")
+        run.expect("(standing in Atelier, west of the border)", ["Arrived", REGION], m, 40)
+        time.sleep(17)
+        m = mark()
+        say_in_app(f"//go xyz 250,{y + 4}")
+        run.expect("a walk toward it: its ban line said ahead, by name, region and who may enter",
+                   ["Ban line,", "o'clock", f"{BAN_NAME} in {COURSE_REGION}", "only those on its list may enter"], m, 20)
+        walk_said(m, ["Finished walking"], 15)
+        time.sleep(1)
+        m = mark()
+        say_in_app(f"//go xyz 280,{y + 4}")
+        run.expect("a walk on past it, over the border: stopped before it, said why", ["Stopped before", BAN_NAME, "just ahead", "only those on its list may enter"], m, 20)
+        time.sleep(3)
+        wx = atelier_x()
+        run.check("(and she's not in it)", wx < 256 + w, f"at {wx:.1f} in Atelier's metres")
+
+        # inside Atelier East: a walk to its far side goes round it; a go into it refused
+        m = mark()
+        say_in_app(f"//tp {COURSE_REGION}/28/{y}/24")
+        run.expect("(into Atelier East, east of the land)", ["Arrived", COURSE_REGION], m, 40)
+        time.sleep(2)
+        g2 = api("TesselAgent", "ground", points=[[26, y + 14]])["heights"][0] or 21.5
+        start = len(latest_app_log())
+        m = mark()
+        say_in_app(f"//go xyz 1,{y}")
+        inside, samples, t0 = [], 0, time.time()
+        while time.time() - t0 < 45 and not walk_said(m, ["Finished walking"], 0.01) and not walk_said(m, ["No way"], 0.01):
+            p = api("SojournWalk", "status").get("pos") or [99, 0]
+            samples += 1
+            if w + 0.3 < p[0] < e - 0.3 and sth + 0.3 < p[1] < n - 0.3:
+                inside.append([round(p[0], 1), round(p[1], 1)])
+            time.sleep(0.3)
+        here = api("SojournWalk", "status").get("pos") or [99, 0]
+        plan = re.findall(r"go: .*land she may not enter counted as walls.*", latest_app_log()[start:])
+        print(f"     (the plan: {plan[0][:300] if plan else 'none counting it'}; ended at {here})")
+        run.check("a walk to its far side, in its region: planned round it, counting it as walls", plan, "no plan line counting it")
+        run.check("(and never in it on the way, and there)", not inside and here[0] < 3, f"{len(inside)} of {samples} places in it: {inside[:5]}; ended at {here}")
+        known = api("SojournWalk", "bans")
+        mine = [c for c in known.get("closed") or [] if c.get("name") == BAN_NAME]
+        run.check("SojournWalk bans: it's shut to her, by the region's word, sure", mine and mine[0].get("regions_word") and mine[0].get("sure") and mine[0].get("who") == "list",
+                  json.dumps(mine or known)[:300])
+        m = mark()
+        before = api("SojournWalk", "status").get("pos")
+        say_in_app(f"//go xyz {cx:.0f},{y}")
+        run.expect("a go into it: refused, said why", [f"{cx:.0f}, {y} is in {BAN_NAME}", "only those on its list may enter", "can't take you there"], m, 10)
+        time.sleep(2)
+        after = api("SojournWalk", "status").get("pos")
+        run.check("(and nothing walked)", before and after and abs(after[0] - before[0]) < 1 and abs(after[1] - before[1]) < 1, f"{before} then {after}")
+
+        # a sit from Atelier on a kart over the border
+        v(f"tp {COURSE_REGION} 30 {y + 14} 22.5", timeout=40)
+        time.sleep(1.5)
+        made = v(f"kart {BAN_SIT_KART} 26 {y + 14} {g2 + 0.4} facing 0", timeout=60)
+        v(f"tp {COURSE_REGION} 44 {y} 22.5", timeout=40)
+        if run.check("(the visitor's second kart, in Atelier East)", made.startswith("kart"), made):
+            m = mark()
+            say_in_app(f"//tp {REGION}/246/{y + 14}/{gz + 1.5:.0f}")
+            run.expect("(back in Atelier, beside the border)", ["Arrived", REGION], m, 40)
+            time.sleep(3)
+            m = mark()
+            say_in_app(f"//sit {BAN_SIT_KART}")
+            run.expect("a sit on it from Atelier: it's over the border, and a seat is sat on from its own region",
+                       [f"Couldn't sit on {BAN_SIT_KART}", f"over the border in {COURSE_REGION}", "from the region it's in"], m, 12)
+    finally:
+        back_to_chat()
+        say_in_app("//stand")
+        time.sleep(1.5)
+        if proc:
+            keeper_logout(proc)
+        try:
+            for k in (BAN_KART, BAN_SIT_KART):
+                clear_kart(k)
+            clear_land(COURSE_REGION)
+        except Exception as x:
+            print(f"     (the karts taken and Atelier East's land joined back: {x})")
 
 
 def clear_kart(name):

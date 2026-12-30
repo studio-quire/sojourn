@@ -31,13 +31,21 @@ public static class RouteJoin
         int at = -1;
         float onLeg = 0;
         (double X, double Y, float? Z) cut = default;
+        // (the nearest left out for its height, and how far the new start is over it: under it, a tunnel below the old way)
+        double other = double.MaxValue;
+        float over = 0;
         void Near(int k, double ax, double ay, float? az, double bx, double by, float? bz, float from)
         {
             double dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
             double t = len2 < 1e-6 ? 0 : Math.Clamp(((x - ax) * dx + (y - ay) * dy) / len2, 0, 1);
             double px = ax + t * dx, py = ay + t * dy, off = Math.Sqrt((x - px) * (x - px) + (y - py) * (y - py));
             float? pz = az is { } a && bz is { } b ? a + (float)t * (b - a) : az ?? bz;
-            if (off >= best || z is { } want && pz is { } has && Math.Abs(want - has) > Level) return;
+            if (off >= best) return;
+            if (z is { } want && pz is { } has && Math.Abs(want - has) > Level)
+            {
+                if (off < other) (other, over) = (off, want - has);
+                return;
+            }
             (best, at, cut, onLeg) = (off, k, (px, py, pz), from + (float)(t * Math.Sqrt(len2)));
             along = whole + onLeg;
         }
@@ -58,6 +66,10 @@ public static class RouteJoin
                 whole += Math.Sqrt((p.X - was.X) * (p.X - was.X) + (p.Y - was.Y) * (p.Y - was.Y));
             }
         }
+        // (near enough only at another height: said so, not that it has no way, nor how far the way at its height is)
+        if (other <= Within && best > Within)
+            return new(null, $"Where the new one starts, the old one's way is {DriveTrack.LengthWords(Math.Abs(over))} {(over > 0 ? "below" : "above")} it, "
+                + $"and they have to be within {Level:0} metres of each other's height to be joined.", Off: other);
         if (at < 0) return new(null, "It has no way whose places can be read.");
         if (best > Within) return new(null, $"The new one starts {DriveTrack.LengthWords(best)} from the nearest place on its way, and has to start within {Within:0}.", Off: best);
         if (along < 5) return new(null, "The new one starts where it does, so nothing of it would be left: play the new one by itself.", Off: best);
