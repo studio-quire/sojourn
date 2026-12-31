@@ -13,17 +13,31 @@ namespace Sojourn.Access;
 public sealed partial class Commands
 {
     /// <summary>The app's walk (a //go, a follow, a route's walk) stopped before land she may not enter: the line why,
-    /// then the walk ended as by a person's own key would (a route says it stopped, with how to go on).</summary>
+    /// then the walk ended as by a person's own key would (a route says it stopped, with how to go on, after this line in
+    /// the same breath: said apart, its "Route stopped" cut this off at once. Neon's audit).</summary>
     public void StopForBanLine(string line)
     {
-        _say(line);
-        _route?.Cancel();
+        if (_route is { IsCancellationRequested: false } route)
+        {
+            var mine = _banStopped = new BanStop(line);
+            route.Cancel();
+            // (a step that doesn't end at once, the route's word not come: said alone)
+            _ = Task.Delay(2000).ContinueWith(_ => { if (ReferenceEquals(Interlocked.CompareExchange(ref _banStopped, null, mine), mine)) _say(line); }, TaskScheduler.Default);
+        }
+        else _say(line);
         StopWalking();
         EndFollowSaid();
     }
 
+    sealed record BanStop(string Line);
+    BanStop? _banStopped;
+
+    /// <summary>For the route's own stop (PlayLinesAsync): the ban line it was stopped for just now, to say first, else "".</summary>
+    string BanStoppedWords() => Interlocked.Exchange(ref _banStopped, null) is { } b ? b.Line + " " : "";
+
     /// <summary>Where a //go is to (her region's frame) is land she may not enter for certain, she not in it now: the line
-    /// why, else null. Land only its list may enter by its flags alone is gone to (she may be on it): the region decides.</summary>
+    /// why, else null. Land closed by its flags alone, a list's or a group's, is gone to (she may be on its list): the
+    /// region decides.</summary>
     string? BanRefused(LibreMetaverse.Vector3 target, string what)
     {
         if (WalkMode is not { } walk || _ops.Client?.Network.CurrentSim is not { } sim) return null;

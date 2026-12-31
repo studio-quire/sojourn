@@ -835,6 +835,12 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
     Check("25. and so is the way between them", worst < 1.4, $"{worst:0.0} m off");
     Check("25. its end, and the walk after it, as they were", Near((went[^2].X, went[^2].Y), (AX + 320, AY + 180)) && Near((went[^1].X, went[^1].Y), (AX + 256 + 70, AY + 185)), $"{Pt((went[^2].X, went[^2].Y))} {Pt((went[^1].X, went[^1].Y))}");
     Check("25. the climb in its heights", made.Any(l => l.EndsWith(",40") || l.Contains(",180,4") || l.Contains(",180,39")), Show(made));
+    // a jump: 6 m in the air over a 12 m gap, the track at 30 m either side
+    var hop = new List<DriveTrack.Point>();
+    for (int i = 0; i <= 60; i++) hop.Add(new(AX + 100 + i, AY + 50, 12f, Air: i is > 24 and < 36, Z: i is > 24 and < 36 ? 30 + 6 * MathF.Sin((i - 24) / 12f * MathF.PI) : 30));
+    var hopped = RouteOtherWay.Walked(["Starts in Atelier, at 99, 50, 30.", "//sit Bike", new DriveTrack(hop).Line(A), "//stand"]);
+    var heights = (hopped.Lines ?? []).Where(l => l.StartsWith("//go xyz ")).Select(l => l[9..].Split(',') is [_, _, var z] ? float.Parse(z, CultureInfo.InvariantCulture) : (float?)null).ToList();
+    Check("25. a jump walked: no point at the height it flew", hopped.Jumps == 1 && heights.All(z => z is null or < 31), Show(hopped.Lines ?? []));
     Check("25. a route on foot has nothing to turn", RouteOtherWay.Walked(["//go xyz 1,2", "//go xyz 9,9"]).Lines == null, "");
     var air = new DriveTrack(pts.Select(q => q with { Fly = true }).ToList());
     Check("25. nor one flown", RouteOtherWay.Walked([air.Line(A)]) is { Lines: null, Why: { } w } && w.Contains("flown"), "");

@@ -17,11 +17,14 @@ namespace Sojourn.Access.Walk;
 ///   median 7.6 m, never from a neighbour): banned, not on its allowed list, not in its group. Certain.
 /// - else its flags (the same parcel, described for any ask, a neighbour's too: neighbours answered for 1246 of 1768 of
 ///   the road log's regions in her logs): public access off (UseAccessList) and she isn't its owner, nor in its group where
-///   it lets its group in (UseAccessGroup), which her groups tell. A group's land is as good as certain; land only its list
-///   may enter can't say whether she's on that list, so it's said so. In her logs every parcel the region said shut had
-///   these flags (268 not in its group with both, 20 not on its list with the list's alone).
+///   it lets its group in (UseAccessGroup), which her groups tell. Flags can't say whether she's on its allowed list, which
+///   lets people in beside its group (a group's land closed to the public has both flags: Neon's audit), so
+///   it's said so, warned of and stopped before when the app drives, but not refused or planned round. In her logs every
+///   parcel the region said shut had these flags (268 not in its group with both, 20 not on its list with the list's alone).
 /// - a ban list alone says nothing about her (only the owner sees it): open, till the region says.
-/// - land she's stood in for 3 s, under its reach, is open to her whatever its flags said (she's on its list).
+/// - land she's stood in for 3 s, under its reach, is open to her whatever its flags or the region said before (she's on
+///   its list, or it's been opened); the region's word again closes it. The region's word on a list or a group is let go
+///   of where a description since has public access back on; a ban stays till she's stood in it.
 /// How high it reaches (the SL wiki's Banlist: over the terrain where she'd be): 50 m for a list's or a group's, 5000 m
 /// for a ban, or for anyone's where the region blocks flying over parcels (REGION_FLAGS_BLOCK_FLYOVER, as the viewer
 /// draws its ban lines: ParcelLines).
@@ -42,17 +45,17 @@ public sealed class BanLand
         /// <summary>Its name, or "land" where it has none.</summary>
         public string Called => Name.Length > 0 ? Name : "land with no name";
 
-        /// <summary>Certain enough for the app to stop before it and walks to go round it: the region said, or a group's
-        /// land and she's not in the group. Land only its list may enter, by its flags alone, she may be on.</summary>
-        public bool Sure => RegionSaid || Kind is Who.Group or Who.Banned;
+        /// <summary>Certain enough for a //go to be refused, walks to go round it and the app's walk to stop before it: the
+        /// region said. By its flags alone she may be on its allowed list (a group's land lets that list in too).</summary>
+        public bool Sure => RegionSaid;
 
         /// <summary>Who may enter, in her words: "only its group may enter", "you're banned from it".</summary>
         public string WhoMay => (Kind switch
         {
             Who.Banned => "you're banned from it",
-            Who.Group => "only its group may enter",
+            Who.Group => RegionSaid ? "only its group may enter" : "only its group and those on its list may enter, and I can't tell whether you're on it",
             _ => RegionSaid ? "only those on its list may enter" : "only those on its list may enter, and I can't tell whether you're on it",
-        }) + (Passes && Kind != Who.Banned ? Kind == Who.List && !RegionSaid ? "; it sells passes" : ", or anyone with a pass" : "");
+        }) + (Passes && Kind != Who.Banned ? !RegionSaid ? "; it sells passes" : ", or anyone with a pass" : "");
 
         /// <summary>For the log: the parcel, why, and on whose word.</summary>
         public string Log => string.Create(CultureInfo.InvariantCulture,
@@ -141,6 +144,14 @@ public sealed class BanLand
             if (!l.Parcels.TryGetValue(p.LocalID, out var k)) l.Parcels[p.LocalID] = k = new Known { Id = p.LocalID };
             k.Name = string.IsNullOrWhiteSpace(p.Name) ? "" : p.Name.Trim();
             k.DescribedAt = Environment.TickCount64;
+            // (the region's word on a list or a group, where public access has come back on since: opened to all. Only from
+            // the flags it was said with, as other denials, a parcel's payment or age rules, could come without the list's)
+            if (k.Said is ParcelLines.CollisionNotOnList or ParcelLines.CollisionNotInGroup && (k.Flags & ParcelFlags.UseAccessList) != 0
+                && (p.Flags & ParcelFlags.UseAccessList) == 0)
+            {
+                said = $"ban lines: {(k.Name.Length > 0 ? k.Name : "unnamed")} ({k.Id}) in {sim.Name} is open to the public now: the region's word that she may not enter let go of";
+                k.Said = 0;
+            }
             k.Flags = p.Flags;
             (k.Group, k.Owner, k.GroupOwned) = (p.GroupID, p.OwnerID, p.IsGroupOwned);
             if (seq is ParcelLines.CollisionBanned or ParcelLines.CollisionNotOnList or ParcelLines.CollisionNotInGroup)
@@ -231,7 +242,8 @@ public sealed class BanLand
 
     /// <summary>Each region's parcel overlay, looked at now and then (the window's tick, once a second): where it has
     /// changed since it was last seen (a parcel divided, joined, sold), every parcel of it counts as not described, to
-    /// be asked about again as it comes ahead.</summary>
+    /// be asked about again as it comes ahead. The region's word on one isn't let go of here (a divided parcel keeps its
+    /// access): its description again does that where it's open now, or is hers (Took, ClosedOf).</summary>
     public void Watch(GridClient c, long now)
     {
         List<Simulator> sims;
@@ -293,6 +305,9 @@ public sealed class BanLand
     Closed? ClosedOf(Land l, Known k)
     {
         bool blockFly = (l.RegionFlags & BlockFlyover) != 0;
+        // (hers, bought since the region said: open)
+        var me = _s.Client?.Self.AgentID ?? UUID.Zero;
+        if (k.Owner == me && me != UUID.Zero) return null;
         if (k.Said != 0)
         {
             var kind = k.Said == ParcelLines.CollisionBanned ? Who.Banned : k.Said == ParcelLines.CollisionNotInGroup ? Who.Group : Who.List;
@@ -302,17 +317,15 @@ public sealed class BanLand
                 kind == Who.Banned || blockFly ? BanReach : ListReach);
         }
         if (k.Entered || k.LetThrough || (k.Flags & ParcelFlags.UseAccessList) == 0) return null;
-        var me = _s.Client?.Self.AgentID ?? UUID.Zero;
-        if (k.Owner == me && me != UUID.Zero) return null;
         bool inGroup = k.Group != UUID.Zero && _s.State.Groups.ContainsKey(k.Group);
         if (inGroup && ((k.Flags & ParcelFlags.UseAccessGroup) != 0 || k.GroupOwned)) return null;
         var who = (k.Flags & ParcelFlags.UseAccessGroup) != 0 ? Who.Group : Who.List;
         return new Closed(l.Handle, l.Name, k.Id, k.Name, who, false, (k.Flags & ParcelFlags.UsePassList) != 0, blockFly ? BanReach : ListReach);
     }
 
-    /// <summary>The parcels she's in now (by her place in the grid and height), each closed to her by its flags alone
-    /// taken as open once she's been in it 3 s under its reach (logged); those the region said she may not enter stay
-    /// so. The window's tick, a few times a second.</summary>
+    /// <summary>The parcels she's in now (by her place in the grid and height), each closed to her taken as open once
+    /// she's been in it 3 s under its reach (logged): by its flags, she's on its list; by the region's word (the ground
+    /// there known), it's been opened to her since. The window's tick, a few times a second.</summary>
     public HashSet<(ulong, int)> Inside(Vector2 global, float z, long now)
     {
         var inside = new HashSet<(ulong, int)>();
@@ -329,13 +342,14 @@ public sealed class BanLand
             if (id == 0 || !l.Parcels.TryGetValue(id, out var here)) return inside;
             inside.Add((h, id));
             var closed = ClosedOf(l, here);
-            bool under = ground is not { } g || float.IsNaN(g) || z <= g + (closed?.Reach ?? ListReach);
-            if (closed is { RegionSaid: false } && under)
+            // (the region's word let go of only where the ground's known: over ground not come yet she may be above its reach)
+            bool under = ground is { } g && !float.IsNaN(g) ? z <= g + (closed?.Reach ?? ListReach) : closed is { RegionSaid: false };
+            if (closed != null && under)
             {
                 if (here.InSince == 0) here.InSince = now;
                 else if (now - here.InSince >= InFor)
                 {
-                    here.Entered = true;
+                    (here.Entered, here.Said) = (true, 0);
                     _version++;
                     opened = string.Create(CultureInfo.InvariantCulture,
                         $"ban lines: she's been in {closed.Log} for {InFor / 1000} s, at {p.X:0.0},{p.Y:0.0},{z:0.0}: open to her");

@@ -23,8 +23,9 @@ namespace Sojourn.Access.Walk;
 ///   may enter." Again only once it hasn't been ahead for 20 s. With the sound on, the blocked sound from that way.
 /// - The app's drive is held to a pace it can stop from 5 m before the land (the road's braking), and ends there once
 ///   it's stopped (or if it's under 2.5 m and still moving, with the vehicle stopped by its controls), saying why and how
-///   to go on: a route's paused with its own words after; land only its list may enter by its flags, she may be on it,
-///   so a drive started again within 3 minutes of such a stop goes in (BanLand.LetThrough), unless the region says no.
+///   to go on: a route's paused with its own words after; land closed by its flags alone she may be on the list of, so a
+///   drive started again within 3 minutes of such a stop, its way going into that land, goes in (BanLand.LetThrough),
+///   unless the region says no.
 /// - The app's walk, standing, is stopped 3.5 m before land it's certain of (Closed.Sure; walks plan round it first:
 ///   PathPlanner.BanLines), and says why (BanStopWalk).
 /// Every warning, hold and stop goes in the session log (`ban lines: ...`), with the land, how far, along what, and where
@@ -82,23 +83,32 @@ public sealed partial class WalkMode
         var me = Global(b);
         _banInside = Bans.Inside(me, b.Pos.Z, now);
         if (now - _banWatchAt >= 1000 && S.Client is { } wc) { _banWatchAt = now; Bans.Watch(wc, now); }
-        // (a drive started again soon after a stop before land only its list may enter: she's on its list, as she was told)
+        // (a drive started again soon after a stop before land closed by its flags alone: she's on its list, as she was told,
+        // where its way goes on into that land; one started after she drove round it by hand doesn't, and it stays closed:
+        // let through for the session, the app would drive into it on the way back. Neon's audit)
         bool convoy = _convoy != null;
-        if (convoy && !_banConvoyWas && _banStop is { Unsure: true } st && now - st.At < BanLetFor)
+        (ulong Region, int Id, long At)? letIf = null;
+        if (convoy && !_banConvoyWas)
         {
-            Bans.LetThrough(st.Region, st.Id);
-            Note(Inv($"ban lines: a drive started {(now - st.At) / 1000.0:0} s after stopping before parcel {st.Id}, land only its list may enter by its flags: let through"));
+            if (_banStop is { Unsure: true } st && now - st.At < BanLetFor) letIf = (st.Region, st.Id, st.At);
             _banStop = null;
         }
         _banConvoyWas = convoy;
         float speed = Speed(b), reach = BanReach(MathF.Max(speed, SeatSpeed(1000) ?? 0));
         var client = S.Client;
-        float ground = Bans.GroundAt(me) ?? b.Pos.Z;
-        float over = MathF.Max(0, b.Pos.Z - ground);
+        // (her height over the ground, where her region's terrain has come; else the way's looked at at her own height: taken
+        // as 0, a sky track's way was looked at on the ground below, Neon's audit)
+        float? over = Bans.GroundAt(me) is { } g0 ? MathF.Max(0, b.Pos.Z - g0) : null;
         BanHit? hit = null;
         if (_convoy is { } c && DriveWay(c, b, me) is { } way)
         {
             hit = FirstClosed(way, reach, "drive", c.Doing, b, me, over, now, client);
+            if (letIf is { } li)
+            {
+                bool into = hit is { } lh && lh.Land.Region == li.Region && lh.Land.Id == li.Id;
+                if (into) { Bans.LetThrough(li.Region, li.Id); hit = null; }
+                Note(Inv($"ban lines: a drive started {(now - li.At) / 1000.0:0} s after stopping before parcel {li.Id}, land closed by its flags: {(into ? "its way goes into it: let through" : "its way doesn't go into it first: not let through")}"));
+            }
             _banDrive = hit;
         }
         else
@@ -138,8 +148,8 @@ public sealed partial class WalkMode
         if (_banTold.Count > 64) foreach (var old in _banTold.Where(kv => now - kv.Value.Ahead > 10 * 60_000).Select(kv => kv.Key).ToList()) _banTold.Remove(old);
     }
 
-    /// <summary>The app's drive's way on from her (the grid's metres; a height where it's held to one, else null: on the
-    /// ground at her height over it), or null where it has none.</summary>
+    /// <summary>The app's drive's way on from her (the grid's metres; a height where it's held to one or a route's track
+    /// has its own, else null: on the ground at her height over it), or null where it has none.</summary>
     List<(Vector2 P, float? Z)>? DriveWay(Convoy c, Body b, Vector2 me)
     {
         var way = new List<(Vector2, float?)>();
@@ -147,14 +157,17 @@ public sealed partial class WalkMode
         {
             if (r.P.Length < 2) return null;
             // (eased toward the road's lane where the track runs along it, as the drive aims: WalkMode.RouteLane.cs)
-            if (r is { Lane: not null, Fly: null, Leg: null }) { RouteLaneWay(r, me, way); return way.Count > 1 ? way : null; }
+            if (r is { Lane: not null, Fly: null, Leg: null }) { RouteLaneWay(r, b, me, way); return way.Count > 1 ? way : null; }
             int i = r.SegmentAt(r.Along);
             bool flown = r.Fly != null;
-            way.Add((me, flown ? b.Pos.Z : null));
+            // (a track recorded with its heights goes at them, on the ground too: off a hill onto a high bridge, her height over
+            // the hill isn't the bridge's over the valley)
+            bool heights = !flown && r.Z(r.Along) != null;
+            way.Add((me, flown || heights ? b.Pos.Z : null));
             for (int k = i + 1; k < r.P.Length; k++)
             {
                 if (r.S[k] - r.Along > BanMost + BanAskBeyond) break;
-                float? z = !flown ? null : r.Track.Points[k].Z is { } tz ? tz
+                float? z = !flown ? r.Track.Points[k].Z : r.Track.Points[k].Z is { } tz ? tz
                     : r.LegHigh is { } lh && k < lh.Length && Bans.GroundAt(r.P[k]) is { } g ? g + lh[k] : b.Pos.Z;
                 way.Add((r.P[k], z));
             }
@@ -185,7 +198,7 @@ public sealed partial class WalkMode
 
     /// <summary>The first closed land along a way within reach, the parcels she's in now excepted; on the way, the first
     /// place not yet known (within reach and 30 m on) asked about.</summary>
-    BanHit? FirstClosed(List<(Vector2 P, float? Z)> way, float reach, string kind, string? doing, Body b, Vector2 me, float over, long now, LibreMetaverse.GridClient? client)
+    BanHit? FirstClosed(List<(Vector2 P, float? Z)> way, float reach, string kind, string? doing, Body b, Vector2 me, float? over, long now, LibreMetaverse.GridClient? client)
     {
         float along = 0;
         bool tried = false;
@@ -198,7 +211,7 @@ public sealed partial class WalkMode
             for (float t = i == 0 ? 0.5f : 0f; t < len && along + t <= reach + BanAskBeyond; t += 1f)
             {
                 var p = Vector2.Lerp(a, e, t / len);
-                float z = za is { } z0 && ze is { } z1 ? z0 + (z1 - z0) * t / len : Bans.GroundAt(p) is { } g ? g + over : b.Pos.Z;
+                float z = za is { } z0 && ze is { } z1 ? z0 + (z1 - z0) * t / len : over is { } o && Bans.GroundAt(p) is { } g ? g + o : b.Pos.Z;
                 if (along + t <= reach && Bans.At(p, z, _banInside) is { } land)
                     return new BanHit(land, along + t, p, doing ?? kind, now, me);
                 if (!tried && client != null && !Bans.KnownAt(p)) { tried = true; Bans.Ask(client, p, now); }

@@ -36,9 +36,29 @@ public sealed partial class Commands
 
         public void SetsOut(Vector3 her)
         {
-            (Stuck, Fell) = (false, false);
+            (Stuck, Fell, CameDownFast, _z) = (false, false, false, float.NaN);
             Low = Math.Min(her.Z, toGiven ? To.Z : her.Z - 1) - FellBy;
         }
+
+        /// <summary>She's come down faster than FallRate since setting out, as off an edge, not walking down a slope. Under
+        /// Low without it, she's only walked lower than the line's heights say: on a copy on foot of a motorbike's sky track
+        /// (whose heights are the rider's, a metre or more over a walker's middle) nine of the twelve "came down off an
+        /// edge" of the blind tester's walk were her walking down the track at walking pace, each paused.</summary>
+        public bool CameDownFast;
+        float _z = float.NaN;
+        long _zAt;
+        const float FallRate = 3.5f;
+
+        /// <summary>Where she is now, and how fast the region says she's going up (negative, down).</summary>
+        public void Saw(Vector3 her, float up)
+        {
+            long now = Environment.TickCount64;
+            if (up < -FallRate || !float.IsNaN(_z) && now > _zAt && (_z - her.Z) * 1000f / (now - _zAt) > FallRate) CameDownFast = true;
+            (_z, _zAt) = (her.Z, now);
+        }
+
+        /// <summary>Off the way: under Low, having come down fast to get there.</summary>
+        public bool Below(Vector3 her) => her.Z < Low && CameDownFast;
 
         /// <summary>Whether a walk that stopped at <paramref name="her"/>, <paramref name="off"/> across, is short of the
         /// point: 2 m, as a planned walk's stick within that of its end ends it, or a metre under or over a point given with
@@ -157,7 +177,8 @@ public sealed partial class Commands
             {
                 long now = Environment.TickCount64;
                 if (Flat(at, last) > 0.3f) (last, movedAt) = (at, now);
-                if (at.Z < way.Low) { way.Fell = true; CancelAutoPilot(); return true; }
+                way.Saw(at, c.Self.Velocity.Z);
+                if (way.Below(at)) { way.Fell = true; CancelAutoPilot(); return true; }
                 var look = await DropAsync(at, way.To);
                 if (ct.IsCancellationRequested) return false;
                 if (look.Deep <= OnFromDrop)

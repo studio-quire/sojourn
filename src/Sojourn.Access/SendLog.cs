@@ -71,10 +71,20 @@ public sealed partial class MainForm
     }
 
     /// <summary>For quitting, logging out and an update's restart: a log on its way is waited for, up to 30 s, and said
-    /// (the window still up to say it). False if it was still going when the wait ran out.</summary>
-    async Task<bool> WaitForLogSendAsync()
+    /// (the window still up to say it), once a send: quitting waits for it, then ends the session, which waits too, and
+    /// each had its own 30 s (Neon's audit, 2026-12-30). False if it was still going when the wait ran out.</summary>
+    Task<bool> WaitForLogSendAsync()
     {
-        if (_logSend is not { IsCompleted: false } sending) return true;
+        if (_logSend is not { IsCompleted: false } sending) return Task.FromResult(true);
+        if (_logWaitFor != sending) (_logWaitFor, _logWait) = (sending, WaitForLogAsync(sending));
+        return _logWait!;
+    }
+
+    Task? _logWaitFor;
+    Task<bool>? _logWait;
+
+    async Task<bool> WaitForLogAsync(Task sending)
+    {
         Answer("Your log is still on its way to Studio Quire: waiting for it, up to 30 seconds.");
         Host?.Log.LogInformation("sendlog: waiting for the log on its way before the session ends");
         var done = await Task.WhenAny(sending, Task.Delay(30_000)) == sending;

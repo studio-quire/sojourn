@@ -335,7 +335,7 @@ public sealed partial class MainForm : Form
         _walk?.Tick();
         NoticeCutOff();
         LinesCutOff();
-        if (Host?.Chat.QuitRequested == true && !_ended) { _quitAsked = true; Close(); }   // the assistant, asked to quit
+        if (Host?.Chat.QuitRequested == true && !_ended && !_closing) { _quitAsked = true; Close(); }   // the assistant, asked to quit
     }
 
     void Slow()
@@ -438,7 +438,7 @@ public sealed partial class MainForm : Form
         finally { _parcelAsking = false; }
     }
 
-    bool _closeByHand, _quitAsked;
+    bool _closeByHand, _quitAsked, _closing;
 
     /// <summary>Alt+F4 and the window's close button come as SC_CLOSE (a program's WM_CLOSE doesn't): those ask first.</summary>
     protected override void WndProc(ref Message m)
@@ -461,6 +461,14 @@ public sealed partial class MainForm : Form
     protected override async void OnFormClosing(FormClosingEventArgs e)
     {
         if (_ended) { base.OnFormClosing(e); return; }
+        // (quitting already, waiting for a log: the assistant's quit asked each tick, or Alt+F4 pressed again, started
+        // another beside it, each saying it waited. Neon's audit, 2026-12-30)
+        if (_closing)
+        {
+            e.Cancel = true;
+            if (_closeByHand) Reader?.Answer("Quitting once your log has gone, up to 30 seconds.", keep: false);
+            return;
+        }
         // Alt+F4 is next to Alt+4 (the inventory): in world, quitting asks, Enter quits and Escape stays
         if (_closeByHand && !_quitAsked && Host?.Session.Online == true && !QuitDialog.Ask(this, LosesEdits("Quitting") + LogSendWords("quitting") + "Log out and quit?"))
         {
@@ -469,6 +477,7 @@ public sealed partial class MainForm : Form
             return;
         }
         e.Cancel = true;
+        _closing = true;
         // (a log on its way: waited for while the window's still up to say how it went: SendLog.cs)
         await WaitForLogSendAsync();
         Hide();
@@ -479,8 +488,13 @@ public sealed partial class MainForm : Form
         Environment.Exit(0);
     }
 
-    /// <summary>Logs out and stops the session's parts (at most ~12 s: the grid may not answer the logout).</summary>
-    public async Task EndSessionAsync()
+    /// <summary>Logs out and stops the session's parts (at most ~12 s: the grid may not answer the logout). One end, however
+    /// many ask (a logout waiting for a log, and a quit meanwhile: the second had found it ended and quit under the first).</summary>
+    public Task EndSessionAsync() => _ending ??= EndAsync();
+
+    Task? _ending;
+
+    async Task EndAsync()
     {
         if (_ended) return;
         // (logging out and an update's restart come this way: a log on its way waited for first, up to 30 s)

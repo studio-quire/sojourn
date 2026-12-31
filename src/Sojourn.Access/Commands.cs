@@ -615,6 +615,16 @@ public sealed partial class Commands
     /// 2.5 m), however it ended. A walk's own finish is under a metre, often 1.1 to 1.2 m on Second Life.</summary>
     const float RoutePointOff = 2.5f;
 
+    /// <summary>How far over her a route's point with nothing at its height may be and still count as got to, in the air
+    /// (PointMissedAsync): a vehicle's jump, its rider seated a metre or two over a walker's middle.</summary>
+    const float InTheAir = 4f;
+
+    /// <summary>The region the route playing (or paused) last got to a point in: one there with nothing at its height isn't
+    /// another region's (PointMissedAsync). 0 from a route's top until its first.</summary>
+    ulong _reachedIn;
+    /// <summary>The route playing is a drive walked: played on foot, or a copy saved so ("NAME on foot", RouteOtherWay).</summary>
+    bool _routeOnFoot;
+
     /// <summary>A route's step to a point that ended off it, though the walk called it done ("as near as the way goes", trusted
     /// to the region, on straight): 2.5 m or more across, or with the point's height given, on another floor (2 m over or
     /// under). Her routes' points are where she walked to recording them, so one ended well off means something went wrong,
@@ -628,11 +638,25 @@ public sealed partial class Commands
         var missed = off >= RoutePointOff ? $"it ended {Bearings.Metres(off)} short of its point"
             : e.Level && OtherFloor(at, e.Point) ? $"it ended {Bearings.Metres(Math.Abs(up))} {(up < 0 ? "under" : "over")} its point"
             : null;
-        // (nothing there at its height, everything around having come: most likely written for another region. The blind tester's
-        // loops of one day, whose cards don't say which region they're in, paused so again and again in the one beside it)
-        if (off < RoutePointOff && missed != null && Environment.TickCount64 - _s.RegionSince > JustIn && WalkMode is { } walk
-            && await walk.FloorByAsync(new(e.Point.X, e.Point.Y, e.Point.Z)) == false)
-            missed += $", and there's nothing to stand on at that height here. The route may be written for another region than {_ops.Me()?.Region ?? "this one"}";
+        bool? floor = off < RoutePointOff && missed != null && Environment.TickCount64 - _s.RegionSince > JustIn && WalkMode is { } walk
+            ? await walk.FloorByAsync(new(e.Point.X, e.Point.Y, e.Point.Z)) : null;
+        bool reached = _reachedIn != 0 && _reachedIn == Here();
+        // (nothing there at its height, just over her, in a region whose points she's been getting to, on a drive walked: where
+        // the vehicle was in the air, over a jump, and done. Copies on foot of a drive kept such points until lately, when
+        // the blind tester's walk of a motorbike's sky track paused at a dozen of them, 2 or 3 m under. Not in a route walked
+        // as recorded, whose point a storey up may be a floor the model lacks)
+        if (floor == false && reached && _routeOnFoot && up < 0 && up > -InTheAir)
+        {
+            WalkNote(string.Create(CultureInfo.InvariantCulture,
+                $"route: a step to {e.Point.X:0.00},{e.Point.Y:0.00},{e.Point.Z:0.00} ended {-up:0.0} m under it, with nothing to stand on at its height: a point in the air, done"));
+            return null;
+        }
+        // (nothing there at its height, everything around having come, and no point in this region got to yet: most likely
+        // written for another region. The blind tester's loops of one day, whose cards don't say which region they're in,
+        // paused so again and again in the one beside it)
+        if (floor == false)
+            missed += reached ? ", and there's nothing to stand on at that height"
+                : $", and there's nothing to stand on at that height here. The route may be written for another region than {_ops.Me()?.Region ?? "this one"}";
         if (missed != null)
             WalkNote(string.Create(CultureInfo.InvariantCulture,
                 $"route: a step to {e.Point.X:0.00},{e.Point.Y:0.00}{(e.Level ? $",{e.Point.Z:0.00}" : "")} walked as done, but ended at {at.X:0.00},{at.Y:0.00},{at.Z:0.00}, {off:0.0} m off across and {up:+0.0;-0.0} up: the route paused"));
@@ -2154,7 +2178,8 @@ public sealed partial class Commands
             var off = new Vector2(target.X - me.Pos.X, target.Y - me.Pos.Y).Length();
             offLast = off;
             long still = now - stillSince;
-            if (recorded != null && me.Pos.Z < recorded.Low)
+            recorded?.Saw(me.Pos, c.Self.Velocity.Z);
+            if (recorded != null && recorded.Below(me.Pos))
             {
                 recorded.Fell = true;
                 CancelAutoPilot();
@@ -3208,10 +3233,20 @@ public sealed partial class Commands
     CancellationTokenSource? _route;
     /// <summary>A route paused or stopped: its lines, the line it goes on from, and the region whose coordinates that
     /// line is in (where its step began: a `//go xyz` is in the frame of the region the step before it ended in); and the
-    /// height that line was taken at, when its line gives none (PlayLinesAsync's carry), and how many such in a row.</summary>
-    (string Name, List<string> Lines, int Next, ulong Frame, (float Z, int Count)? Carry)? _routeAt;
-    /// <summary>The last route put away by //route stop, for //route resume.</summary>
-    (string Name, List<string> Lines, int Next, ulong Frame, (float Z, int Count)? Carry)? _routeWas;
+    /// height that line was taken at, when its line gives none (PlayLinesAsync's carry), and how many such in a row.
+    /// Kept on disk as it changes (Commands.RouteKept.cs).</summary>
+    (string Name, List<string> Lines, int Next, ulong Frame, (float Z, int Count)? Carry)? _routeAt
+    {
+        get => _routeAtNow;
+        set { _routeAtNow = value; KeepRoute(); }
+    }
+    /// <summary>The last route put away by //route stop, for //route resume; kept on disk too.</summary>
+    (string Name, List<string> Lines, int Next, ulong Frame, (float Z, int Count)? Carry)? _routeWas
+    {
+        get => _routeWasNow;
+        set { _routeWasNow = value; KeepRoute(); }
+    }
+    (string Name, List<string> Lines, int Next, ulong Frame, (float Z, int Count)? Carry)? _routeAtNow, _routeWasNow;
     /// <summary>The route playing now and the step it's on (//threads).</summary>
     volatile string? _playing;
     public bool RoutePlaying => _route != null;
@@ -3261,6 +3296,11 @@ public sealed partial class Commands
                 return;
             }
             if ((_routeAt ?? _routeWas) is not { } at) { _say("No route to resume."); return; }
+            // (logged in elsewhere since, or teleported away: there first, Commands.RouteKept.cs; stopped, skipped or
+            // played again meanwhile, that's what goes)
+            var before = (_routeAtNow, _routeWasNow);
+            if (!await ToStepAsync(at.Lines, at.Next, at.Frame) || _route != null || !Nullable.Equals(_routeAtNow, before._routeAtNow)
+                || !Nullable.Equals(_routeWasNow, before._routeWasNow)) return;
             await PlayAsync(at.Name, at.Lines, at.Next, at.Frame, carry: at.Carry);
             return;
         }
@@ -3550,6 +3590,8 @@ public sealed partial class Commands
         _route?.Cancel();
         var stop = _route = new CancellationTokenSource();
         _routeAt = _routeWas = null;   // (playing, nothing's paused)
+        if (from == 0) _reachedIn = 0;
+        _routeOnFoot = name.Contains(" on foot", StringComparison.OrdinalIgnoreCase);
         int steps = lines.Count(IsCommand);
         int step = lines.Take(from).Count(IsCommand);
         _playing = $"the route {name}";
@@ -3572,7 +3614,7 @@ public sealed partial class Commands
         void Stopped(int i, ulong at, string said)
         {
             _routeAt = (name, lines, i, at, Carried());
-            if (!_skipping) _say(said);
+            if (!_skipping) _say(BanStoppedWords() + said);   // (a walk stopped for a ban line: why, first)
         }
         ulong before = frameBefore;   // (the frame the step before was read in)
         try
@@ -3670,6 +3712,7 @@ public sealed partial class Commands
                     WalkNote($"route: line {i + 1} ({line.Trim()}) read in the frame of the step before, as the route was recorded through 0.1.0.1527 and its point is far off here and a few metres off there");
                     at = before;
                 }
+                if (_route == stop) KeepPlaying((name, lines, i, at, Carried()));   // (closed now, it's paused here)
                 bool gentle = !drive && way?.Gentle(i) == true;
                 bool flowing = !drive && FlowsOn(lines, i, gentle);
                 _flowOn = flowing ? way?.FlowWithin(i) ?? Walk.RouteWay.FlowMost : 0;
@@ -3728,6 +3771,7 @@ public sealed partial class Commands
                         : $"{reason}Route paused at step {step} of {steps}{(missed != null ? $": {missed}" : "")}. //route resume tries it again; //route skip goes on without it; //route stop ends it.{walk}");
                     return;
                 }
+                if (point) _reachedIn = Here();
                 // the next line is in the coordinates of the region this step left her in, as Radegast reads it in the
                 // one she's in (a wait while seated on a ride counts, carried across a border)
                 // (sitting or standing where she is takes her nowhere: a route begun from the region next door, on the horse she was
@@ -3751,7 +3795,7 @@ public sealed partial class Commands
             if (Walk.RouteParts.GoesOnFrom(lines) is { } on) { await GoOnAsync(name, lines, frame, on, stop); return; }
             _say($"Route finished: {name}.");
         }
-        finally { if (_route == stop) { _route = null; _playing = null; } }
+        finally { if (_route == stop) { _route = null; _playing = null; KeepPlaying(null); } }
     }
 
     /// <summary>A part of a route saved in parts finished (Walk/RouteParts.cs): the next played on, as `//route NAME`
@@ -3918,7 +3962,15 @@ public sealed partial class Commands
             _say(said + $" That was its last step, so {name} ends here.");
             return;
         }
-        await PlayAsync(name, lines, next, frame, said, frameBefore);
+        // (the lines after it without a height taken at the skipped point's, as after it walked, not hers: on her walk of a
+        // motorbike's sky track, a skip from 3 m under a point had the next taken at her height, the model had nothing there,
+        // and the teleport for no way dropped her 57 m to the turn below)
+        // (a walk's point, not a teleport's, whose numbers PointHeight doesn't read; past a move of another kind, none)
+        (float Z, int Count)? carry = next == i + 1 && WalkToPoint(line, out bool skippedLevel) && skippedLevel && PointHeight(line) is { } skippedZ ? (skippedZ, 0)
+            : Moves(line) && !WalkToPoint(line, out _) ? null : paused.Carry;
+        // (logged in elsewhere since, or teleported away: to the next step's point first, Commands.RouteKept.cs)
+        if (!await ToStepAsync(lines, next, frame, frameBefore)) { _routeAt = (name, lines, next, frame, carry); return; }
+        await PlayAsync(name, lines, next, frame, said, frameBefore, carry);
     }
 
     ulong Here() => _ops.Client?.Network.CurrentSim?.Handle ?? 0;

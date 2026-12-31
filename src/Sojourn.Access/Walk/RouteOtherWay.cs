@@ -20,6 +20,10 @@ public static class RouteOtherWay
     // Walked: a point where the straight line would stray more than Stray from the track, or Climb from its height, and at
     // least one each MostApart. The track itself strays half a metre from where it went (DriveTrack), and a road's a few wide
     const double Stray = 0.8, Climb = 1.2, MostApart = 60;
+    // Walked: how much lower a walker's middle is than a rider's, which is what a drive's track has (on the blind tester's
+    // motorbike, as she walked its sky track, the points were 0.5 to 2 m over her: one day). Short of the most, as a
+    // point a little under her is reached and one too far over her isn't
+    const float SeatOver = 1f;
     // Ridden: a vehicle cuts corners a walk doesn't, so fewer points; how near one counts, and the least between two
     const double RideStray = 1.0;
     const float RideWithin = 5f;
@@ -59,10 +63,14 @@ public static class RouteOtherWay
             var from = places[k - 1];
             double fx = RouteReverse.Region(from.X), fy = RouteReverse.Region(from.Y);
             float? told = null;
-            foreach (var q in Thinned(track.Points, Stray, Climb, MostApart))
+            // (where the vehicle was in the air, over a jump, its height is none a walk can reach: written without one, nor
+            // kept for it. The blind tester's walk of a motorbike's sky track paused at jump after jump, 2 or 3 m under the
+            // point with nothing there to stand on)
+            var ground = track.Points.Select(q => q.Air ? q with { Z = null } : q).ToList();
+            foreach (var q in Thinned(ground, Stray, Climb, MostApart))
             {
                 bool level = q.Z is { } z && (told is not { } was || Math.Abs(z - was) > 1);
-                o.Add($"//go xyz {N(q.X - fx)},{N(q.Y - fy)}" + (level ? $",{N(q.Z!.Value)}" : ""));
+                o.Add($"//go xyz {N(q.X - fx)},{N(q.Y - fy)}" + (level ? $",{N(q.Z!.Value - SeatOver)}" : ""));
                 if (level) told = q.Z;
                 (fx, fy) = (RouteReverse.Region(q.X), RouteReverse.Region(q.Y));
             }

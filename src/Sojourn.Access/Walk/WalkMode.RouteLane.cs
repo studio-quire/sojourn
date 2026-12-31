@@ -222,10 +222,11 @@ public sealed partial class WalkMode
         return new LaneCell(true, at, across, width, "");
     }
 
-    /// <summary>The target for how far onto the lane the aim at s is: 1 where the track agrees with it for ease metres either way,
-    /// falling to 0 at the nearest metre ahead of her that a model said doesn't agree; a metre no model has reached (or past the
-    /// track's end) only once it's within LaneUnread of the aim, as the newest trace reaches further each second; with the first
-    /// such metre for the log.</summary>
+    /// <summary>The target for how far onto the lane the aim at s is: 1 where the track agrees with it for ease metres ahead of
+    /// the aim, falling to 0 as the aim reaches the nearest metre ahead of her that a model said doesn't agree, and 0 while that
+    /// metre is still ahead of her (past it, it eases back from there); a metre no model has reached (or past the track's end)
+    /// only once it's within LaneUnread of the aim, as the newest trace reaches further each second; with the first such metre
+    /// for the log.</summary>
     static float LaneTarget(RouteRun r, RouteLane lane, float along, float s, float ease, out int stop)
     {
         float target = 1;
@@ -238,7 +239,9 @@ public sealed partial class WalkMode
             bool known = k <= r.S[^1] && lane.Cells.TryGetValue(k, out c);
             if (known && c.Agree) continue;
             if (stop < 0) stop = k;
-            target = MathF.Min(target, known ? MathF.Abs(k - s) / ease : MathF.Max(0, k - s) / LaneUnread);
+            // (a metre the aim has passed and she hasn't keeps it on the track: eased back as the aim went past, the drive
+            // turned back toward a lane with something on it, or land she may not enter, before reaching it. Neon's audit)
+            target = MathF.Min(target, known ? MathF.Max(0, k - s) / ease : MathF.Max(0, k - s) / LaneUnread);
             if (k > s && !known) break;
         }
         return MathF.Min(1, target);
@@ -314,23 +317,24 @@ public sealed partial class WalkMode
     }
 
     /// <summary>Where a route's drive will go from her on (the ban lines' look ahead, WalkMode.BanLines.cs), a few metres at a
-    /// time as far as the lane is laid, then the track's own points: eased toward the lane as LaneAim would.</summary>
-    void RouteLaneWay(RouteRun r, Vector2 me, List<(Vector2 P, float? Z)> way)
+    /// time as far as the lane is laid, then the track's own points: eased toward the lane as LaneAim would; at the track's
+    /// heights where it was recorded with them (else null: her height over the ground).</summary>
+    void RouteLaneWay(RouteRun r, Body b, Vector2 me, List<(Vector2 P, float? Z)> way)
     {
         var lane = r.Lane!;
         float along = r.Along, ease = LaneEaseFor(r.Target), last = along;
-        way.Add((me, null));
+        way.Add((me, r.Z(along) != null ? b.Pos.Z : null));
         for (float s = along + 2; s <= MathF.Min(r.S[^1], along + LaneAhead); s += 2)
         {
             float w = MathF.Min(lane.Ease, LaneTarget(r, lane, along, s, ease, out _));
             var shift = lane.Cells.TryGetValue((int)MathF.Floor(s), out var c) && c.Agree ? c.Lane - r.At(MathF.Floor(s)) : lane.Shift;
-            way.Add((r.At(s) + shift * Smooth(w), null));
+            way.Add((r.At(s) + shift * Smooth(w), r.Z(s)));
             last = s;
         }
         for (int k = r.SegmentAt(last) + 1; k < r.P.Length; k++)
         {
             if (r.S[k] - along > BanMost + BanAskBeyond) break;
-            way.Add((r.P[k], null));
+            way.Add((r.P[k], r.Track.Points[k].Z));
         }
     }
 

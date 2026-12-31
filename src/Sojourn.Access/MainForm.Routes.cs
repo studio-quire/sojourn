@@ -28,6 +28,7 @@ public sealed partial class MainForm
         _cmd.SaveBeside = (card, text, name) => (Task<(string, string?)>)Invoke(() => SaveBesideAsync(card, text, name));
         _cmd.Record = words => (Task)Invoke(() => RecordWordsAsync(words, key: false));
         LoadRouteFromBefore();
+        _cmd.KeepRoutesIn(Host!.Session.StateDir);
     }
 
     // --- kept on disk while it records ------------------------------------------------------------------------------
@@ -64,8 +65,9 @@ public sealed partial class MainForm
     /// <summary>Said once, a little after arriving: a route from before that wasn't saved, and how to save or drop it.</summary>
     async Task SayRouteFromBeforeAsync()
     {
-        if (_routeBefore is not { } text) return;
         await Task.Delay(TimeSpan.FromSeconds(6));   // (after what comes with arriving)
+        if (!IsDisposed && _cmd.KeptRouteWords() is { } kept) Announce(kept);   // (a route played: Commands.RouteKept.cs)
+        if (_routeBefore is not { } text) return;
         if (IsDisposed || _routeBefore == null) return;
         var (steps, region) = RouteWords(text);
         Announce($"A route you were recording wasn't saved when Sojourn Access closed ({Steps(steps)}{(region != null ? $", from {region}" : "")}). "

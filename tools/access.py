@@ -2317,6 +2317,7 @@ def step_list(run, nonce, tester_id, procs):
         ("favorites in the inventory", lambda: favorites(run, nonce)),
         # (last: they log out and in again, from the login form)
         ("a route kept from before the app closed", lambda: route_from_before(run, procs)),
+        ("a route played kept when the app closes", lambda: route_played_kept(run, procs)),
         ("the login form for somebody new", lambda: newcomer_login(run, procs)),
         ("remembering the password at login", lambda: remember_password(run, procs)),
         ("nearby chat muted, said at login", lambda: muted_at_login(run, procs)),
@@ -5652,6 +5653,77 @@ def route_from_before(run, procs):
     for k, c in enumerate(cards, 1):
         if c:
             delete_by_search(run, f"{name} part {k}")
+
+
+def route_played_kept(run, procs):
+    """A route played kept on disk (Commands.RouteKept.cs; route-kept.json in the account's state dir) so //route resume goes
+    on with it after the app has closed, as the blind tester's 2294-step walk wasn't: a notecard's route of 13
+    points north along Atelier East's east edge, played; while it plays, the file says it's playing at the step it's on;
+    //route stop at step 4 or so, and the file says paused there. The app closed and started again, logged in by Enter: said
+    once that the route was paused at that step when the app closed, with //route resume; //route resume goes on from that
+    step and finishes; the file is gone."""
+    state = OUT / "app" / "state" / f"127.0.0.1_{GRID_PORT}" / f"{TESTER[0]}.{TESTER[1]}".lower() / "route-kept.json"
+    def kept():
+        try:
+            return json.loads(state.read_text(encoding="utf-8")) if state.exists() else None
+        except (OSError, ValueError):
+            return None
+    name = f"Kept {uuid.uuid4().hex[:6]}"
+    x0, ys = 236, list(range(216, 253, 3))
+    notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+    text = "\n".join([f"Starts in {COURSE_REGION}, at {x0}, {ys[0]}, 22."] + [f"//go xyz {x0},{y}" for y in ys])
+    if not run.check("(the route's notecard)", api("TesselInventory", "createNotecard", name=name, text=text, folder_id=notes).get("item_id"), name):
+        return
+    try:
+        m = mark()
+        say_in_app(f"//tp {COURSE_REGION}/{x0}/{ys[0]}/25")
+        run.expect("(to the route's start)", ["Arrived", COURSE_REGION], m, 40)
+        time.sleep(2)
+        here = api("LLAgent", "getPosition")["global"]
+        corner = (here[0] - here[0] % 256, here[1] - here[1] % 256)
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("(it plays)", [f"Playing {name}: {len(ys)} steps"], m, 15)
+        playing = wait(lambda: (lambda k: k if k and k.get("How") == "playing" and k.get("Next", 0) >= 3 else None)(kept()), 40, 0.3)
+        run.check("while it plays, the file says so, at the step it's on", playing and playing.get("Name") == name and len(playing.get("Lines", [])) == len(ys) + 1,
+                  json.dumps(playing)[:300] if playing else json.dumps(kept())[:300])
+        m = mark()
+        say_in_app("//route stop")
+        stopped = run.expect("//route stop part way", ["Route stopped at step"], m, 10)
+        step = next((int(n[1]) for e in said_since(m) if (n := re.search(r"Route stopped (?:at|before) step (\d+) of", e.get("text") or ""))), None)
+        paused = wait(lambda: (lambda k: k if k and k.get("How") == "paused" else None)(kept()), 5, 0.3)
+        run.check("and the file says paused there", stopped and paused and step and sum(1 for l in paused["Lines"][:paused["Next"]] if l.startswith("//")) + 1 == step,
+                  f"step {step}; " + (json.dumps({k: v for k, v in paused.items() if k != "Lines"}) if paused else "no file"))
+        if not (paused and step):
+            return
+        if relaunch(run, procs) is None:
+            return
+        m = mark()
+        key("enter")
+        st = wait(lambda: (lambda s: s if s.get("connected") else None)(status()), LOGIN_SECS, 1)
+        if not run.check("(logged in again)", st, "connected" if st else "not connected"):
+            return
+        try:
+            u(f"activate {APP_PID}")
+        except ToolError:
+            pass
+        run.expect("said once after arriving: the route was paused at that step when the app closed, and //route resume",
+                   [f"{name} was paused at step {step} of {len(ys)} when Sojourn Access closed", "//route resume goes on with it"], m, 30)
+        wait_focus(lambda d: d["id"] == "chatInput", 15)
+        m = mark()
+        say_in_app("//route resume")
+        run.expect("//route resume goes on from that step", [f"Resuming {name} at step {step} of {len(ys)}"], m, 10)
+        done = run.expect("and finishes", [f"Route finished: {name}."], m, 90)
+        time.sleep(1)
+        here = api("LLAgent", "getPosition")["global"]
+        off = math.dist(here[:2], (corner[0] + x0, corner[1] + ys[-1]))
+        run.check("(at its last point)", done and off < 3, f"{off:.1f} m from it")
+        run.check("and the file is gone", wait(lambda: not state.exists(), 5, 0.3), json.dumps(kept())[:200] if state.exists() else "")
+    finally:
+        try:
+            delete_by_search(run, name)
+        except ToolError as x:   # (a dialog on the PC's desktop in the way: the card's left, nothing checked hangs on it)
+            print(f"     (cleanup: {name} not deleted: {x})")
 
 
 def saved_accounts(run, procs, store):
