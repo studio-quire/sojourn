@@ -1,11 +1,15 @@
 // Route pages: the other half of the Route recorder HUD (recorder.lsl, in the same prim). Gives the route it recorded
 // as a web page of plain text, to copy into a notecard: the recorder's "Get route" asks for it, and the page opens in
-// the viewer's browser. A page holds about 10,000 characters, what a script's memory can send at once; a longer route
-// comes as several, each a //drive line of its own, pasted into the notecard one after another, each on its own line.
-// Written by Claude Opus 5.5, 2026-12-31.
+// the viewer's browser. A page holds about 8,000 characters of points (the recorder's PAGE), 10,000 at most where its
+// end runs on along a border: a script's strings are two bytes a character, and put together a page is two copies at
+// once, some 40 KB at the most of the 64 KB a script has on Second Life. A longer route comes as several, each a
+// //drive line of its own, pasted into the notecard one after another, each on its own line; Sojourn Access drives
+// them as one (DriveTrack.JoinMeeting).
+// Written by Claude Opus 5.5, 2026-12-31; tested on the local grid by tools/routehud.py.
 
 string url;
 integer secure = TRUE;
+integer DEBUG = FALSE;      // what it sent, said to the wearer (the test's copy)
 
 string page(integer p)
 {
@@ -14,11 +18,11 @@ string page(integer p)
     list m = llParseStringKeepNulls(llLinksetDataRead("rr:p" + (string)p), ["|"], []);
     integer a = llList2Integer(m, 0);
     integer b = llList2Integer(m, 1);
-    string t = "";
-    if (p == 1) t = llLinksetDataRead("rr:start") + "\n";
-    t += llList2String(m, 2);
+    string t = llList2String(m, 2);
     m = [];
-    for (; a <= b; ++a) t += llLinksetDataRead("rr:c" + (string)a);
+    if (p == 1) t = llLinksetDataRead("rr:start") + "\n" + t;
+    integer i;
+    for (i = a; i <= b; ++i) t += llLinksetDataRead("rr:c" + (string)i);
     return t + "\n";
 }
 
@@ -69,15 +73,20 @@ default
         if (method == URL_REQUEST_DENIED)
         {
             if (secure) { secure = FALSE; ask(); return; }
-            llOwnerSay("The region gave no web address for the route's pages: " + body);
+            llOwnerSay("This region won't give the HUD a web address just now, so the route can't be shown here. Try again in a while, or in another region.");
             return;
         }
         if (method != "GET") { llHTTPResponse(id, 405, "Only GET."); return; }
+        // (a browser asks for its icon too)
+        string path = llGetHTTPHeader(id, "x-path-info");
+        if (path != "" && path != "/") { llHTTPResponse(id, 404, "Not here."); return; }
         string q = llGetHTTPHeader(id, "x-query-string");
         integer p = 1;
         if (llGetSubString(q, 0, 1) == "p=") p = (integer)llGetSubString(q, 2, -1);
         string t = page(p);
         if (t == "") { llHTTPResponse(id, 404, "No such page."); return; }
         llHTTPResponse(id, 200, t);
+        if (DEBUG) llOwnerSay("rr debug: page " + (string)p + ", " + (string)llStringLength(t) + " characters; memory " + (string)llGetUsedMemory()
+            + " used, " + (string)llGetFreeMemory() + " free");
     }
 }

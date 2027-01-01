@@ -4,53 +4,71 @@
 // prim. Wear the prim as a HUD, sit on the vehicle, touch the HUD and choose Start; drive the route; touch it and choose
 // Stop. Get route then opens the route's text as a web page, to copy into a notecard.
 //
-// What it keeps, as the app's recorder does: where the seat went and how fast, a point wherever the line between
-// points would stray more than half a metre from the way driven or about 0.8 m/s from its speed, at least every 30 m;
-// a stop of 2 seconds or more as a wait (",wN"); the height where it changes by a whole metre (",zN"). Not kept: jumps
-// (",a"), flights, teleports (one ends the recording), or walking (recording waits while you're not seated).
-// Written by Claude Opus 5.5, 2026-12-31.
+// What it keeps, as the app's recorder does: where the seat went and how fast (over the second round each sample), a
+// point wherever the line between points would stray more than half a metre from the way driven or about 0.8 m/s from
+// its speed, at least every 30 m; a stop of 2 seconds or more as a wait (",wN"); the height where it changes by a whole
+// metre (",zN"). Not kept: jumps (",a"), flights, teleports (one ends the recording). Standing up, recording waits till
+// the wearer sits again, the time stood left out; taken off, the route ends where it got to when the HUD is worn again.
+// The times are the wall clock's: a script's own clock stops while the HUD crosses a border (on OpenSim it starts over).
+// Written by Claude Opus 5.5; tested on the local grid by tools/routehud.py.
+//
+// Setting it up: rez a box, make two new scripts in its contents, "Route recorder" with this text and "Route pages" with
+// pages.lsl's, take the box and wear it on a HUD point. To record: sit on the vehicle at the route's start, touch the HUD,
+// Start, drive, touch it, Stop, then Get route. The page (or pages, for a long route: paste each at the end of the
+// notecard on a line of its own, in order) is the notecard's text: select all, copy, paste into a new notecard, save,
+// and give it to her. She sits on her own vehicle at the route's start and plays it with //route and the notecard's name.
+// Nothing leaves the HUD but the page, whose web address is told to the wearer alone and lasts till the HUD changes
+// region; Start forgets the route recorded before.
 
-float TICK = 0.25;          // a sample this often, seconds
+float TICK = 0.25;          // a sample this often, seconds (OpenSim's timers go no faster than 0.5)
 float TOL = 0.5;            // the line between points strays no more than this from the way, metres
 float SPEED_W = 0.6;        // a metre a second counts as this many metres of straying
 float HEIGHT_W = 0.25;      // a metre of height as this many
 float APART = 30.0;         // a point at least this often, metres
 float STILL = 1.5;          // a stop: within this of one place, metres ...
 float STILL_FOR = 2.0;      // ... for this long, seconds
+integer MOST_WAIT = 3600;   // a stop is an hour at most, as the app reads one
+float AROUND = 0.5;         // a sample's speed: along the samples this far either side of it, seconds
 integer MAX_BUF = 80;       // samples weighed at once at most (a point kept when there are more)
-integer PAGE = 10000;       // characters on a page: what the pages script can send at once
+integer PAGE = 8000;        // characters on a page, about (up to a quarter more along a border): what the pages script sends at once
 integer MOST = 62000;       // a notecard holds 64 KB: recording stops here
 float EDGE = 20.0;          // a page ends this far inside a region at least (the next page's drive is read in it)
+float FAR = 60.0;           // no vehicle goes faster than this, m/s: a place further on is a crossing's moment ...
+float FAR_FOR = 3.0;        // ... waited out this long at most, seconds
+float AWAY_FOR = 2.0;       // not seated this long before recording waits (a border can unseat for a moment)
+integer DEBUG = FALSE;      // what it did, said to the wearer (the test's copy)
 
 integer chan;
 integer listening;
 integer recording;
 integer paused;
-vector base;                // the first region's corner: every place is kept in metres from it
-vector stoodAt;             // where recording paused, standing up
-
-// the raw samples: the last five [t, x, y, z]; a sample's speed is over the second round it, so it's weighed two late
-list raw;
+integer full;               // the linkset's store refused a chunk
+vector origin;              // the first region's corner: every place is kept in metres from it
+float clock0;               // the day's seconds (UTC) when recording started
+float shift;                // seconds left out of the times: standing, while recording waited
+float awayAt = -1.0;        // when the wearer was first seen standing (-1: seated)
+float farAt = -1.0;         // when a place too far from the last was first seen (-1: none)
+float rt; float rx; float ry;   // the last sample taken: when, where
+integer haveR;
 integer taken;
-integer done;
-float rt;                   // the last sample's time ...
-float rx;
-float ry;                   // ... and place
-integer rejects;
-float clockOffset;
-float clockLast;
+integer skipped;
+
+// the samples round the next to weigh, [t, x, y, z] each: a sample's speed waits for the samples AROUND after it
+list raw;
+integer next;
 
 // the line so far: the last point kept, and the samples since
 float ax; float ay; float az; float av;
 integer haveA;
 list buf;                   // [x, y, z, v] each
 
-// a stop
-float x0; float y0;         // where the drive began (no stop counts till it's left)
-integer moved;
-float sx; float sy; float st;
+// a stop: where it may be stopping (the first sample of those within STILL of it) and when, the samples since, held
+// till it's known (a stop of STILL_FOR drops them, its point where it came to stand, as the app's), and the stop
+float sx; float sy; float sz; float st;
+integer first;              // that's where the drive began (a stop there has no wait)
+list held;                  // [x, y, z, v] each
 integer stopped;
-float px; float py; float pz;
+integer waits;              // the stop has a wait, written as it moves off
 
 // the text: chunks of about 900 characters in the linkset's data ("rr:c1" ...), a page a //drive line ("rr:p1": its
 // first and last chunk and the words before its points), "rr:start" its first line, "rr:pages" how many
@@ -59,8 +77,9 @@ integer chunks;
 integer pages;
 integer pageFirst;
 integer pageChars;
+integer pagePoints;
 integer total;
-float fx; float fy;         // the page's frame (the corner of the region its drive is read in, from base)
+float fx; float fy;         // the page's frame (the corner of the region its drive is read in, from origin)
 float lx; float ly; float lv;
 integer lz;
 integer anyPoint;
@@ -68,12 +87,18 @@ integer points;
 float pageLen; float pageSecs;
 float allLen; float allSecs;
 
+float day()
+{
+    string s = llGetTimestamp();   // 2026-12-31T23:59:59.123456Z
+    return (float)llGetSubString(s, 11, 12) * 3600.0 + (float)llGetSubString(s, 14, 15) * 60.0 + (float)llGetSubString(s, 17, -2);
+}
+
+// seconds since recording started, the time it waited left out
 float now()
 {
-    float t = llGetTime() + clockOffset;
-    if (t < clockLast) { clockOffset += clockLast - t + TICK; t = clockLast + TICK; }   // (the script's clock started over)
-    clockLast = t;
-    return t;
+    float t = day() - clock0;
+    if (t < -60.0) t += 86400.0;   // (past midnight)
+    return t - shift;
 }
 
 string f1(float f)
@@ -115,16 +140,11 @@ integer seated()
     return (llGetAgentInfo(llGetOwner()) & AGENT_ON_OBJECT) != 0;
 }
 
-vector here()
-{
-    return llGetRegionCorner() - base + llList2Vector(llGetObjectDetails(llGetOwner(), [OBJECT_POS]), 0);
-}
-
 flush()
 {
     if (chunk == "") return;
-    ++chunks;
-    if (llLinksetDataWrite("rr:c" + (string)chunks, chunk)) llOwnerSay("The HUD's store is full: the route is cut short here.");
+    if (llLinksetDataWrite("rr:c" + (string)(chunks + 1), chunk)) full = TRUE;
+    else ++chunks;
     chunk = "";
 }
 
@@ -146,6 +166,7 @@ newPage(float x, float y)
     lz = -1;
     anyPoint = FALSE;
     pageChars = 0;
+    pagePoints = 0;
     pageLen = 0.0;
     pageSecs = 0.0;
 }
@@ -170,6 +191,7 @@ write(float x, float y, float z, float v, integer wait)
     pageChars += n;
     total += n;
     ++points;
+    ++pagePoints;
     lx = x; ly = y; lv = v;
     anyPoint = TRUE;
     if (llStringLength(chunk) >= 900) flush();
@@ -179,10 +201,12 @@ write(float x, float y, float z, float v, integer wait)
 point(float x, float y, float z, float v, integer wait)
 {
     write(x, y, z, v, wait);
-    if (pageChars < PAGE || wait) return;
-    float cx = x - fx - llFloor((x - fx) / 256.0) * 256.0;
-    float cy = y - fy - llFloor((y - fy) / 256.0) * 256.0;
-    if (cx < EDGE || cx > 256.0 - EDGE || cy < EDGE || cy > 256.0 - EDGE) return;
+    if (pageChars < PAGE || wait || pagePoints < 2) return;
+    float cx = x - llFloor(x / 256.0) * 256.0;
+    float cy = y - llFloor(y / 256.0) * 256.0;
+    float edge = EDGE;
+    if (pageChars > PAGE + PAGE / 4) edge = 2.0;   // (a long way along a border: ended wherever it's clear of one)
+    if (cx < edge || cx > 256.0 - edge || cy < edge || cy > 256.0 - edge) return;
     endPage();
     newPage(x, y);
     write(x, y, z, v, 0);
@@ -228,70 +252,95 @@ sample(float x, float y, float z, float v, integer force)
     buf += [x, y, z, v];
 }
 
-// a stop of STILL_FOR within STILL of a place is one point, written with its wait as the drive moves off
+// the samples held where it might have stopped, weighed as they came: it didn't
+release()
+{
+    integer n = llGetListLength(held);
+    integer i;
+    for (i = 0; i < n; i += 4) sample(llList2Float(held, i), llList2Float(held, i + 1), llList2Float(held, i + 2), llList2Float(held, i + 3), FALSE);
+    held = [];
+}
+
+// a stop of STILL_FOR within STILL of a place is one point there, where it came to stand, the samples after it dropped
+// (as the app's FromSamples); its wait is written as the drive moves off (none where the drive began, nor at its end)
 weigh(float x, float y, float z, float v, float t)
 {
-    if (!moved && (x - x0) * (x - x0) + (y - y0) * (y - y0) > STILL * STILL) moved = TRUE;
     if ((x - sx) * (x - sx) + (y - sy) * (y - sy) <= STILL * STILL)
     {
         if (stopped) return;
-        if (moved && t - st >= STILL_FOR)
-        {
-            stopped = TRUE;
-            px = x; py = y; pz = z;
-            sample(x, y, z, 0.0, TRUE);
-            return;
-        }
-        sample(x, y, z, v, FALSE);
+        if (t - st < STILL_FOR) { held += [x, y, z, v]; return; }
+        stopped = TRUE;
+        waits = !first;
+        held = [];
+        // (on the way, forced: the line to it weighed now, it written with its wait; at the start, the drive's first point)
+        sample(sx, sy, sz, 0.0, waits);
         return;
     }
-    if (stopped) { stopped = FALSE; point(px, py, pz, 0.0, llRound(t - st)); }
-    sx = x; sy = y; st = t;
-    sample(x, y, z, v, FALSE);
+    if (stopped)
+    {
+        stopped = FALSE;
+        integer w = llRound(t - st);
+        if (w > MOST_WAIT) w = MOST_WAIT;
+        if (waits) point(sx, sy, sz, 0.0, w);
+    }
+    else release();
+    sx = x; sy = y; sz = z; st = t; first = FALSE;
+    held = [x, y, z, v];
 }
 
-// the raw sample at the ring's index m, its speed over the samples two either side of it
-proc(integer m)
+// the speed at raw's sample m: along the samples within AROUND either side of it, and the next either side at least,
+// over the time between, as the app's. (At 2 samples a second, as on OpenSim, one AROUND off is in or out by a few
+// milliseconds: a window of one side only read a hard stop's last metres at a crawl, 2.5 m at 0.3 to 1.3 m/s.)
+float speedAt(integer m)
 {
     integer n = llGetListLength(raw) / 4;
-    integer lo = m - 2;
-    if (lo < 0) lo = 0;
-    integer hi = m + 2;
-    if (hi > n - 1) hi = n - 1;
+    float t = llList2Float(raw, m * 4);
+    integer lo = m;
+    while (lo > 0 && llList2Float(raw, lo * 4 - 4) >= t - AROUND) --lo;
+    if (lo == m && m > 0) lo = m - 1;
+    integer hi = m;
+    while (hi < n - 1 && llList2Float(raw, hi * 4 + 4) <= t + AROUND) ++hi;
+    if (hi == m && m < n - 1) hi = m + 1;
     float len = 0.0;
     integer i;
     for (i = lo + 1; i <= hi; ++i)
     {
         float dx = llList2Float(raw, i * 4 + 1) - llList2Float(raw, i * 4 - 3);
         float dy = llList2Float(raw, i * 4 + 2) - llList2Float(raw, i * 4 - 2);
-        float dz = llList2Float(raw, i * 4 + 3) - llList2Float(raw, i * 4 - 1);
-        len += llSqrt(dx * dx + dy * dy + dz * dz);
+        len += llSqrt(dx * dx + dy * dy);
     }
     float dt = llList2Float(raw, hi * 4) - llList2Float(raw, lo * 4);
-    float v = 0.0;
-    if (dt > 0.0) v = len / dt;
-    weigh(llList2Float(raw, m * 4 + 1), llList2Float(raw, m * 4 + 2), llList2Float(raw, m * 4 + 3), v, llList2Float(raw, m * 4));
-    ++done;
+    if (dt > 0.0) return len / dt;
+    return 0.0;
 }
 
-take(float t, vector g)
+// the samples whose speed can be told weighed (all of them, at the end), and those no longer needed let go
+weighReady(integer all)
 {
-    raw += [t, g.x, g.y, g.z];
-    ++taken;
-    if (llGetListLength(raw) > 20) raw = llDeleteSubList(raw, 0, 3);
-    if (taken - done > 2) proc(done - (taken - llGetListLength(raw) / 4));
+    integer n = llGetListLength(raw) / 4;
+    float last = llList2Float(raw, -4);
+    while (next < n && (all || llList2Float(raw, next * 4) + AROUND < last))
+    {
+        integer j = next * 4;
+        weigh(llList2Float(raw, j + 1), llList2Float(raw, j + 2), llList2Float(raw, j + 3), speedAt(next), llList2Float(raw, j));
+        ++next;
+    }
+    float from = last;
+    if (next < n) from = llList2Float(raw, next * 4);
+    while (next > 1 && llList2Float(raw, 4) < from - AROUND) { raw = llDeleteSubList(raw, 0, 3); --next; }
 }
 
-start()
+start(vector p)
 {
     llLinksetDataDeleteFound("^rr:", "");
-    base = llGetRegionCorner();
-    vector p = here();
+    origin = llGetRegionCorner();
     llLinksetDataWrite("rr:start", "Starts in " + llGetRegionName() + ", at " + (string)llRound(p.x) + ", " + (string)llRound(p.y) + ", " + (string)llRound(p.z) + ".");
-    raw = []; taken = 0; done = 0; rt = 0.0; rejects = 0;
+    clock0 = day(); shift = 0.0; awayAt = -1.0; farAt = -1.0;
+    rt = 0.0; rx = p.x; ry = p.y; haveR = FALSE; taken = 0; skipped = 0;
+    raw = []; next = 0;
     haveA = FALSE; buf = [];
-    x0 = p.x; y0 = p.y; sx = p.x; sy = p.y; st = now(); moved = FALSE; stopped = FALSE;
-    chunk = ""; chunks = 0; pages = 0; total = 0; points = 0; allLen = 0.0; allSecs = 0.0;
+    sx = p.x; sy = p.y; sz = p.z; st = 0.0; first = TRUE; held = []; stopped = FALSE; waits = FALSE;
+    chunk = ""; chunks = 0; pages = 0; total = 0; points = 0; allLen = 0.0; allSecs = 0.0; full = FALSE;
     newPage(p.x, p.y);
     recording = TRUE;
     paused = FALSE;
@@ -303,26 +352,34 @@ finish(string why)
 {
     llSetTimerEvent(0.0);
     recording = FALSE;
-    integer n = llGetListLength(raw) / 4;
-    while (done < taken) proc(done - (taken - n));
-    if (stopped) point(px, py, pz, 0.0, 0);
-    else if (llGetListLength(buf) >= 4)
+    if (llGetListLength(raw)) weighReady(TRUE);
+    // (the end is written as it is: a page isn't ended at it)
+    if (stopped) { if (waits) write(sx, sy, sz, 0.0, 0); }
+    else
     {
-        // the last sample is the drive's end: the samples before it weighed against the line to it first
-        integer k = llGetListLength(buf) - 4;
-        float x = llList2Float(buf, k); float y = llList2Float(buf, k + 1); float z = llList2Float(buf, k + 2); float v = llList2Float(buf, k + 3);
-        buf = llDeleteSubList(buf, k, k + 3);
-        sample(x, y, z, v, TRUE);
-        point(x, y, z, v, 0);
+        release();
+        if (llGetListLength(buf) >= 4)
+        {
+            // the last sample is the drive's end: the samples before it weighed against the line to it first
+            integer k = llGetListLength(buf) - 4;
+            float x = llList2Float(buf, k); float y = llList2Float(buf, k + 1); float z = llList2Float(buf, k + 2); float v = llList2Float(buf, k + 3);
+            buf = llDeleteSubList(buf, k, k + 3);
+            sample(x, y, z, v, TRUE);
+            write(x, y, z, v, 0);
+        }
     }
-    buf = []; raw = [];
+    buf = []; raw = []; held = []; next = 0;
+    if (DEBUG) llOwnerSay("rr debug: " + (string)taken + " samples, " + (string)skipped + " passed over as too far, " + (string)points
+        + " points, " + (string)total + " characters; memory " + (string)llGetUsedMemory() + " used, " + (string)llGetFreeMemory() + " free");
     if (points < 2) { llLinksetDataDeleteFound("^rr:", ""); llOwnerSay(why + "Nothing was driven, so nothing is kept."); return; }
-    endPage();
-    string p = " in 1 page";
-    if (pages > 1) p = " in " + (string)pages + " pages, each a drive of its own";
+    // (a page begun at the last point kept has nothing of its own: the one before ends there)
+    if (pagePoints < 2) { chunk = ""; --pages; }
+    else endPage();
+    string p = "";
+    if (pages > 1) p = ", in " + (string)pages + " pages, to paste one after another into the notecard";
     integer secs = llRound(allSecs);
     if (secs < 1) secs = 1;
-    llOwnerSay(why + "Recorded " + lengthWords(allLen) + ", about " + waitWords(secs) + ", " + (string)points + " points" + p + ". Touch me and choose Get route for the text to copy into a notecard.");
+    llOwnerSay(why + "Recorded " + lengthWords(allLen) + ", about " + waitWords(secs) + p + ". Touch me and choose Get route for the text to copy into a notecard.");
 }
 
 hear()
@@ -379,38 +436,61 @@ default
 
     listen(integer c, string name, key id, string m)
     {
-        if (m == "Start")
+        if (m == "Start" && !recording)
         {
-            if (!seated()) { llOwnerSay("Sit on the vehicle first, at the route's start, then choose Start."); return; }
-            start();
+            list d = llGetObjectDetails(llGetOwner(), [OBJECT_POS]);
+            if (!seated() || !llGetListLength(d)) { llOwnerSay("Sit on the vehicle first, at the route's start, then choose Start."); return; }
+            start(llList2Vector(d, 0));
         }
         else if (m == "Stop" && recording) finish("");
-        else if (m == "Get route") llMessageLinked(LINK_THIS, 0, "pages", NULL_KEY);
+        else if (m == "Get route" && !recording) llMessageLinked(LINK_THIS, 0, "pages", NULL_KEY);
     }
 
     timer()
     {
         if (!recording) { llSetTimerEvent(0.0); return; }
+        if (full) { finish("The HUD is full, so the route ends here; record the rest as another route from here. "); return; }
+        // (the wearer not in this region yet: a crossing's moment)
+        list d = llGetObjectDetails(llGetOwner(), [OBJECT_POS]);
+        if (!llGetListLength(d)) return;
+        float t = now();
         if (!seated())
         {
-            if (!paused) { paused = TRUE; stoodAt = here(); llOwnerSay("You're not sitting on anything: recording waits till you sit again."); }
+            if (paused) return;
+            if (awayAt < 0.0) awayAt = t;
+            if (t - awayAt < AWAY_FOR) return;
+            // standing: what was taken so far weighed, so a speed isn't told across the time stood
+            paused = TRUE;
+            if (llGetListLength(raw)) weighReady(TRUE);
+            raw = []; next = 0;
+            llOwnerSay("You're not sitting on anything: recording waits till you sit again.");
             return;
         }
-        vector g = here();
+        awayAt = -1.0;
+        vector g = llGetRegionCorner() - origin + llList2Vector(d, 0);
         if (paused)
         {
+            // (the time stood isn't a stop on the way)
             paused = FALSE;
-            float off = llVecDist(<g.x, g.y, 0.0>, <stoodAt.x, stoodAt.y, 0.0>);
+            shift += t - rt - TICK;
+            t = rt + TICK;
+            haveR = FALSE;
+            float off = llVecDist(<g.x, g.y, 0.0>, <rx, ry, 0.0>);
             if (off > 5.0) llOwnerSay("Recording again. The drive goes straight from where you stood up to here, " + (string)llRound(off) + " metres.");
             else llOwnerSay("Recording again.");
-            rt = 0.0;
         }
-        float t = now();
-        // (a place much further than any vehicle goes is a region crossing's moment in the wrong frame: waited out, 3 s at most)
-        if (rt > 0.0 && llVecDist(<g.x, g.y, 0.0>, <rx, ry, 0.0>) > 60.0 * (t - rt) + 5.0 && rejects < 12) { ++rejects; return; }
-        rejects = 0;
+        // (a place much further than any vehicle goes is a crossing's moment in the wrong frame: waited out, FAR_FOR at most)
+        if (haveR && llVecDist(<g.x, g.y, 0.0>, <rx, ry, 0.0>) > FAR * (t - rt) + 5.0)
+        {
+            if (farAt < 0.0) farAt = t;
+            if (t - farAt < FAR_FOR) { ++skipped; return; }
+        }
+        farAt = -1.0;
+        haveR = TRUE;
         rt = t; rx = g.x; ry = g.y;
-        take(t, g);
+        raw += [t, g.x, g.y, g.z];
+        ++taken;
+        weighReady(FALSE);
         if (total >= MOST) finish("The route is as long as a notecard holds, so it ends here; record the rest as another route from here. ");
     }
 }

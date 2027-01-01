@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The app's own DriveTrack.FromSamples and JoinMeeting, for tools/routehud/offline/check.py: built against the
+       Release build's assemblies as they are (python tools/access.py build first), so it builds nothing of the app's. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AppBin>$(MSBuildThisFileDirectory)..\..\..\src\Sojourn.Access\bin\Release\net10.0-windows10.0.22621.0\</AppBin>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(AppBin)SojournAccess.dll" />
+    <Reference Include="$(AppBin)Sojourn.Core.dll" />
+    <Reference Include="$(AppBin)Sojourn.Session.dll" />
+    <Reference Include="$(AppBin)LibreMetaverse*.dll" />
+  </ItemGroup>
+</Project>
