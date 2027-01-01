@@ -83,6 +83,8 @@ Either kind:
 - **The PC's monitor**: in the headset the window shows a dark fill instead of the mirrored eyes and their menus
   while either kind is on (`Window/Presenter.Blank`; the menus' copies for it aren't made then either). The screen
   reader's side: `docs/screen-reader.md` > Incognito.
+- Sojourn Access's own files keep nothing of a spell: its chat logs leave it out, and so do the route it keeps for
+  `//route resume` and the route being recorded, kept against a crash (`docs/access-app.md` > Incognito).
 - Not covered: pages' browser profile (`local/*/media`) keeps what a page opened during a spell stores, as at any
   time; the file tools never read it.
 

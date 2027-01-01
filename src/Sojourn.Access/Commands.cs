@@ -73,7 +73,7 @@ public sealed partial class Commands
                 case "chatlog" or "chatlogs": ChatLog?.Invoke(string.Join(" ", rest)); return true;
                 case "join": JoinGroup?.Invoke(); return true;
                 case "block": if (Block != null) await Block(string.Join(" ", rest)); return true;
-                case "rebake" or "stopanimations" or "animations" or "hover" or "displayname" or "maturity" or "rez" or "take" or "delete" or "emptytrash" or "emptylostandfound" or "saveoutfit" or "run" or "walkround" or "audience":
+                case "rebake" or "stopanimations" or "animations" or "hover" or "displayname" or "maturity" or "rez" or "take" or "delete" or "emptytrash" or "emptylostandfound" or "saveoutfit" or "run" or "walkround" or "audience" or "music":
                     SelfFailed = false;
                     if (Self != null) await Self(verb, string.Join(" ", rest));
                     return !SelfFailed;
@@ -116,6 +116,10 @@ public sealed partial class Commands
                 case "doubtconvoy" when Environment.GetEnvironmentVariable("SOJOURN_TEST_CONVOY_BLIND") == "1":
                     // (the scripted test's: the next crossing's seat counted as not sent for a while)
                     WalkMode?.DoubtConvoy(double.Parse(rest[0], System.Globalization.CultureInfo.InvariantCulture));
+                    return true;
+                case "frameborder" when Environment.GetEnvironmentVariable("SOJOURN_TEST_CONVOY_BLIND") == "1":
+                    // (the scripted test's: her seat's place at a border said in the next region's metres)
+                    WalkMode?.FrameBorderFor(double.Parse(rest[0], System.Globalization.CultureInfo.InvariantCulture), rest.Count > 1 && rest[1] == "raw");
                     return true;
                 case "slowborder" when Environment.GetEnvironmentVariable("SOJOURN_TEST_CONVOY_BLIND") == "1":
                     // (the scripted test's: the next region slow to take the vehicle, WalkMode.Convoy.cs > HeldAtEdge)
@@ -347,6 +351,8 @@ public sealed partial class Commands
         ("run", "//run | //run on | //run off", "always run, or walk again: walking, //go and following all run while it's on"),
         ("walkround", "//walkround | //walkround on | //walkround off", "walks by //go, Walk to and the assistant go round people in the way, or straight again"),
         ("audience", "//audience | //audience on | //audience off", "at a show, a teleport to someone up on a stage, or their teleport offer, sets you down among the audience; or beside them again"),
+        ("music", "//music | //music off | //music on | //music down | //music up | //music N",
+            "the parcel's music: alone, how loud it is and what's playing; off (F7 too), its volume kept for when it's on again; on; a step quieter or louder (down or up); or a volume from 0 to 3.3, 1 as loud as other viewers start it"),
         ("profile", "//profile | //profile NAME", "your own profile, to read and change; or anyone's, by name"),
         ("notes", "//notes NAME", "your own notes on someone, by name, in their profile: only you see them"),
         ("friend", "//friend NAME", "offer anyone friendship, by name"),
@@ -3238,15 +3244,18 @@ public sealed partial class Commands
     (string Name, List<string> Lines, int Next, ulong Frame, (float Z, int Count)? Carry)? _routeAt
     {
         get => _routeAtNow;
-        set { _routeAtNow = value; KeepRoute(); }
+        set { _routeAtNow = value; _routeAsked++; KeepRoute(); }
     }
     /// <summary>The last route put away by //route stop, for //route resume; kept on disk too.</summary>
     (string Name, List<string> Lines, int Next, ulong Frame, (float Z, int Count)? Carry)? _routeWas
     {
         get => _routeWasNow;
-        set { _routeWasNow = value; KeepRoute(); }
+        set { _routeWasNow = value; _routeAsked++; KeepRoute(); }
     }
     (string Name, List<string> Lines, int Next, ulong Frame, (float Z, int Count)? Carry)? _routeAtNow, _routeWasNow;
+    /// <summary>Counted on by whatever changes what a route does next (a pause or stop kept, a play begun, a resume or skip
+    /// asked): one teleporting to its step goes on there only if nothing has meanwhile (ToStepAsync).</summary>
+    int _routeAsked;
     /// <summary>The route playing now and the step it's on (//threads).</summary>
     volatile string? _playing;
     public bool RoutePlaying => _route != null;
@@ -3277,6 +3286,9 @@ public sealed partial class Commands
                 // (put away, but //route resume still finds it: the blind tester, stopping her bike, typed it once more than she
                 // thought and had lost her place 18.5 km along)
                 if (_routeAt is { } paused) { (_routeWas, _routeAt) = (paused, null); _say($"Route ended: {paused.Name}. //route resume still goes on with it."); }
+                // (one put away, resumed by teleport to its step: it doesn't go on once she's there. It said "No route playing."
+                // and went on, Neon's audit)
+                else if (_toStep is { } toStep) { _routeAsked++; _say($"Route ended: {toStep.Name}. //route resume still goes on with it."); }
                 else _say("No route playing.");
                 return;
             }
@@ -3295,13 +3307,17 @@ public sealed partial class Commands
                     : $"Still playing {_playing ?? "a route"}. //route skip leaves out the step it's on; //route stop stops it.");
                 return;
             }
+            if (_toStep is { } toStep)
+            {
+                _say($"Already on the way to step {toStep.Step} of {toStep.Name}, by teleport; it goes on from there. //route stop ends it instead.");
+                return;
+            }
             if ((_routeAt ?? _routeWas) is not { } at) { _say("No route to resume."); return; }
             // (logged in elsewhere since, or teleported away: there first, Commands.RouteKept.cs; stopped, skipped or
             // played again meanwhile, that's what goes)
-            var before = (_routeAtNow, _routeWasNow);
-            if (!await ToStepAsync(at.Lines, at.Next, at.Frame) || _route != null || !Nullable.Equals(_routeAtNow, before._routeAtNow)
-                || !Nullable.Equals(_routeWasNow, before._routeWasNow)) return;
-            await PlayAsync(at.Name, at.Lines, at.Next, at.Frame, carry: at.Carry);
+            int asked = ++_routeAsked;
+            if (await ToStepAsync(at.Name, at.Lines, at.Next, at.Frame, 0, at.Carry?.Z, asked) is not { } sure || _routeAsked != asked) return;
+            await PlayAsync(at.Name, at.Lines, at.Next, at.Frame, carry: at.Carry, sure: sure);
             return;
         }
         if (arg.Equals("skip", StringComparison.OrdinalIgnoreCase) || arg.Equals("next", StringComparison.OrdinalIgnoreCase))
@@ -3381,7 +3397,7 @@ public sealed partial class Commands
         if (at < 0 || arg[..at].ToLowerInvariant() is not ("stop" or "pause" or "resume" or "again" or "skip" or "next")) return null;
         var name = arg[at..].Trim();
         bool Is(string? going) => going != null && going.Contains(name, StringComparison.OrdinalIgnoreCase);
-        return Is(_playing) || Is(_routeAt?.Name) || Is(WalkMode?.LegName) ? arg[..at] : null;
+        return Is(_playing) || Is(_routeAt?.Name) || Is(_toStep?.Name) || Is(WalkMode?.LegName) ? arg[..at] : null;
     }
 
     /// <summary>`//route`'s words for a route backwards: what's left once a first word back, backwards or reverse (or a
@@ -3570,12 +3586,13 @@ public sealed partial class Commands
         return (x, y);
     }
 
-    static List<string> RouteLines(string text) => text.Replace("\r\n", "\n").Split('\n')
-        .Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+    // (drives that meet one after another as one: a route recorder HUD's pages, DriveTrack.JoinMeeting)
+    static List<string> RouteLines(string text) => Walk.DriveTrack.JoinMeeting(text.Replace("\r\n", "\n").Split('\n')
+        .Select(l => l.Trim()).Where(l => l.Length > 0).ToList());
 
     Task PlayAsync(string name, List<string> lines, int from, ulong frame = 0, string? opening = null, ulong frameBefore = 0,
-        (float Z, int Count)? carry = null) =>
-        _played = PlayLinesAsync(name, lines, from, frame, opening, frameBefore, carry);
+        (float Z, int Count)? carry = null, ulong sure = 0) =>
+        _played = PlayLinesAsync(name, lines, from, frame, opening, frameBefore, carry, sure);
 
     /// <param name="frame">The region whose coordinates the line at <paramref name="from"/> is in; 0, hers.</param>
     /// <param name="opening">Said first, instead of that it's playing or resuming.</param>
@@ -3583,8 +3600,10 @@ public sealed partial class Commands
     /// frame on past it (InFrameBefore); 0, none.</param>
     /// <param name="resumed">Resumed: the height the line at <paramref name="from"/> was taken at when it paused, its
     /// line giving none, and how many in a row.</param>
+    /// <param name="sure">A frame the first step's line is read in though its region isn't in view (LineFrame): the one its
+    /// point was found by as she was taken there, or found near (ToStepAsync); 0, none.</param>
     async Task PlayLinesAsync(string name, List<string> lines, int from, ulong frame, string? opening, ulong frameBefore = 0,
-        (float Z, int Count)? resumed = null)
+        (float Z, int Count)? resumed = null, ulong sure = 0)
     {
         WalkMode?.LegEnd();   // (one thing played at a time)
         _route?.Cancel();
@@ -3731,8 +3750,8 @@ public sealed partial class Commands
                 (string Text, long At)? lastSaid = null;
                 var overheard = _overhear.Value;
                 _overhear.Value = t => { lastSaid = (t, Environment.TickCount64); overheard?.Invoke(t); };
-                try { ok = drive ? await DriveAsync(Split(line.TrimStart()[2..].TrimStart('/')).Skip(1).ToList(), at, driveFrom) : await RunAsync(line, LineFrame(at)); }
-                finally { (_flowOn, _flowLevel, _crossLater) = (0, false, false); (_routeZ, _walkedFrom) = (null, null); _overhear.Value = overheard; }
+                try { ok = drive ? await DriveAsync(Split(line.TrimStart()[2..].TrimStart('/')).Skip(1).ToList(), at, driveFrom) : await RunAsync(line, LineFrame(at, sure)); }
+                finally { (_flowOn, _flowLevel, _crossLater) = (0, false, false); (_routeZ, _walkedFrom) = (null, null); _overhear.Value = overheard; sure = 0; }
                 string reason = !ok && lastSaid is { } ls && Environment.TickCount64 - ls.At < 2500 ? ls.Text.TrimEnd() + " " : "";
                 if (reason.Length > 0 && !".!?".Contains(reason[^2])) reason = reason.TrimEnd() + ". ";
                 // a wait lasts till the notes before it have been read: they're what it was written for
@@ -3859,6 +3878,7 @@ public sealed partial class Commands
             finally { _skipping = false; }
         }
         if (_routeAt is not { } paused) { _say("No route playing or paused, so no step to skip."); return; }
+        int asked = ++_routeAsked;
         var (name, lines, i, frame, _) = paused;
         // (stopped between steps: the notes before the next are read, as resuming would)
         for (; i < lines.Count && !IsCommand(lines[i]); i++)
@@ -3968,9 +3988,15 @@ public sealed partial class Commands
         // (a walk's point, not a teleport's, whose numbers PointHeight doesn't read; past a move of another kind, none)
         (float Z, int Count)? carry = next == i + 1 && WalkToPoint(line, out bool skippedLevel) && skippedLevel && PointHeight(line) is { } skippedZ ? (skippedZ, 0)
             : Moves(line) && !WalkToPoint(line, out _) ? null : paused.Carry;
-        // (logged in elsewhere since, or teleported away: to the next step's point first, Commands.RouteKept.cs)
-        if (!await ToStepAsync(lines, next, frame, frameBefore)) { _routeAt = (name, lines, next, frame, carry); return; }
-        await PlayAsync(name, lines, next, frame, said, frameBefore, carry);
+        // (logged in elsewhere since, or teleported away: to the next step's point first, Commands.RouteKept.cs. Stopped, skipped
+        // again or another played while it teleports, that's what goes: until Neon's audit, 2026-12-31, the skip played on over it)
+        if (await ToStepAsync(name, lines, next, frame, frameBefore, carry?.Z, asked) is not { } sure)
+        {
+            if (_routeAsked == asked) _routeAt = (name, lines, next, frame, carry);
+            return;
+        }
+        if (_routeAsked != asked) return;
+        await PlayAsync(name, lines, next, frame, said, frameBefore, carry, sure);
     }
 
     ulong Here() => _ops.Client?.Network.CurrentSim?.Handle ?? 0;
@@ -4163,9 +4189,11 @@ public sealed partial class Commands
     }
 
     /// <summary>The frame a route's line is run in (RunAsync): the region whose coordinates it's in, when she's in another
-    /// and that one is in view (a neighbour); 0 otherwise, the line taken in hers, as before (gone far, by a teleport
-    /// since it paused, a point there would be far off).</summary>
-    ulong LineFrame(ulong frame) => frame != 0 && frame != Here() && _s.VisibleRegions().Any(w => w.Handle == frame) ? frame : 0;
+    /// and that one is in view (a neighbour), or is <paramref name="sure"/>; 0 otherwise, the line taken in hers, as before
+    /// (gone far, by a teleport since it paused, a point there would be far off). Sure: a resume or skip took her to the
+    /// step's point by that frame, into the region next to it, whose neighbours come a moment after she arrives: read in
+    /// hers meanwhile, a point 4 m over the border was walked to 256 m on (Neon's audit).</summary>
+    ulong LineFrame(ulong frame, ulong sure = 0) => frame != 0 && frame != Here() && (frame == sure || _s.VisibleRegions().Any(w => w.Handle == frame)) ? frame : 0;
 
     /// <summary>A `//` line's command word, as RunAsync reads it.</summary>
     static string LineVerb(string line)

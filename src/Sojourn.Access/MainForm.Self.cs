@@ -33,6 +33,7 @@ public sealed partial class MainForm
             case "run": AlwaysRunWords(words); break;
             case "walkround": WalkRoundWords(words); break;
             case "audience": AudienceWords(words); break;
+            case "music": await MusicWordsAsync(words); break;
             case "saveoutfit": await SaveOutfitAsync(words); break;
         }
     }

@@ -284,6 +284,10 @@ public sealed class AccessSettings
     /// (Walk/WalkMode.RouteLane.cs), not to the recording's own line: a recording that weaves is driven straight. The blind
     /// tester's ask, of a route another tester recorded on a motorbike, weaving.</summary>
     public bool WalkRouteLane => !Walk.TryGetValue("route_lane", out var v) || v == "on";
+    /// <summary>Road warnings of the edge while the app has the wheel (a route's drive, the road, following, waypoints): off
+    /// by default, the blind tester's wish (487 "Edge on the right" and 121 "The road ends ahead" on one car ride, the app
+    /// steering).</summary>
+    public bool WalkRoadAppSteering => Walk.TryGetValue("road_app_steering", out var v) && v == "on";
     public bool WalkTeleportFallback => !Walk.TryGetValue("teleport_fallback", out var v) || v == "on";
     /// <summary>A seated crossing that held says the seat too ("Now in Region 32, still on Yule Flyer."); off, the region's
     /// name alone, the seat said only when the crossing went wrong (the blind tester's ask, #420).</summary>
@@ -555,6 +559,10 @@ public sealed class AccessSettings
             + "recording that weaves is driven straight; where the track turns off at a junction, leaves the road or jumps, and where "
             + "the road isn't known, it follows the recording as ever. off: always the recording's line", "on, off", () => WalkRouteLane,
             SettingsApi.Switch("walk_route_lane", on => { Walk["route_lane"] = on ? "on" : "off"; Save(); changed(); })));
+        api.Add("walk_road_app_steering", new SettingsApi.Setting("access", "Sojourn Access walk mode: road warnings of the road's edge "
+            + "and its end ahead also while the app has the wheel (a route's drive, steering along the road, following someone, driving to "
+            + "points), not only when you drive yourself. off: quiet while the app steers, as it keeps to the road itself", "on, off", () => WalkRoadAppSteering,
+            SettingsApi.Switch("walk_road_app_steering", on => { Walk["road_app_steering"] = on ? "on" : "off"; Save(); changed(); })));
         api.Add("walk_crossing_seat", new SettingsApi.Setting("access", "Sojourn Access: crossing a border seated, also say you're "
             + "still on your seat (\"Now in Region 32, still on Yule Flyer.\"); off, only the region's name, and the seat only when the "
             + "crossing left you standing or unsure", "on, off", () => WalkCrossingSeat,

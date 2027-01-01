@@ -1194,6 +1194,15 @@ public sealed partial class RoadModel
         return Vector2.Normalize(Turned(d, ((lo + hi) / 2f - m) * 5));
     }
 
+    /// <summary>Whether the road stops just ahead: from its middle nothing runs on as far as it's wide, ahead or to either
+    /// side (at a bend it does, one way).</summary>
+    bool DeadEnd(Vector2 at, Vector2 d, float width)
+    {
+        for (int k = -90; k <= 90; k += 10)
+            if (RunOn(at, Turned(d, k), width) >= width - 0.3f) return false;
+        return true;
+    }
+
     (float L, float R)? Cross(Vector2 c, Vector2 d)
     {
         if (!D(c)) return null;
@@ -1251,6 +1260,7 @@ public sealed partial class RoadModel
         float along = 0;
         var widths = new List<float>();
         string ends = "";
+        bool dead = false;   // the road stops just ahead (DeadEnd)
         for (int guard = 0; guard < 80; guard++)
         {
             if (along > MaxAhead) { ends = "the trace's reach"; break; }
@@ -1276,6 +1286,8 @@ public sealed partial class RoadModel
                 float offset = (left - right) / 2;   // right of the middle positive
                 position = new RoadPosition(true, offset, left + right, left, right, Angle(d, heading), null, null);
             }
+            // (a dead end's last cells, its edge cut slantwise by the raster: part of the road's width, its middle to one side)
+            if (dead && w < wRef * 0.7f) { ends = Untold(c, d) ? NotToldYet : "the road known ends"; break; }
             if (!wide)
             {
                 var m = c + n * ((r - l) / 2);
@@ -1284,7 +1296,11 @@ public sealed partial class RoadModel
                 if (widths.Count > 6) widths.RemoveAt(0);
                 // (with the road ending within the look ahead, the longest runs lean into its corners: across, it's narrowest
                 // along its way)
-                d = RunOn(m, d, 16) >= 15 ? Axis(m, d, 40, 16) : Narrowest(m, d, 40);
+                // (and in its last few metres straight on: across a corner of a dead end is narrower than across the road, and from
+                // over half the places on the test road's arm the last middles went into it, up to 3 m aside, and the lane with them)
+                bool far = RunOn(m, d, 16) >= 15;
+                dead = !far && DeadEnd(m, d, MathF.Min(w, wRef));   // (the road's width, not a T's top's)
+                d = far ? Axis(m, d, 40, 16) : dead ? d : Narrowest(m, d, 40);
                 c = m + d * TraceStep;
                 along += TraceStep;
                 continue;
@@ -1383,12 +1399,25 @@ public sealed partial class RoadModel
     {
         var raw = RawWays(j, reach);
         int back = Back(raw, j, last, d);
-        var others = raw.Where((_, i) => i != back).ToList();
+        // (nor any other pointing back within 30 degrees of the way she comes: a short stem with a bend behind it can come out
+        // as two, a run up its corner just reaching WayRun beside the one up the road before the bend, and the second, taken
+        // for a way out, drew the middle 5 m along the T's top, its ways "bearing left and sharp right")
+        var toward = Toward(j, last, d);
+        var others = raw.Where((w, i) => i != back && Vector2.Dot(w.Raw, toward) < 0.87f).ToList();
         Vector2? moved = null;
-        if (others.Count >= 2 && others.Any(w => MathF.Abs(Cross2(w.Dir, others[0].Dir)) > 0.3f)) moved = Meet(others);
+        // (a T's arms: one line within 30 degrees, running opposite ways)
+        if (others.Count >= 2 && others.All(w => MathF.Abs(Cross2(w.Dir, others[0].Dir)) <= 0.5f) && others.Any(w => Vector2.Dot(w.Dir, others[0].Dir) < 0))
+        {
+            // its foot from the last middle, on the line through the arms' middles a little way out, not along either's own way,
+            // which leans near an arm's end (17 to 20 degrees: where two such lines met was 7 m along the T's top)
+            var far = others.MaxBy(w => Vector2.DistanceSquared(w.Mid, others[0].Mid));
+            var top = Vector2.Distance(far.Mid, others[0].Mid) > 1f ? Vector2.Normalize(far.Mid - others[0].Mid) : far.Dir;
+            moved = far.Mid + top * Vector2.Dot(last - far.Mid, top);
+        }
+        else if (others.Count >= 2 && others.Any(w => MathF.Abs(Cross2(w.Dir, others[0].Dir)) > 0.3f)) moved = Meet(others);
         else if (others.Count >= 1)
         {
-            // one line (a T's arms, or a bend's one way): its foot from the last middle, or with the way she comes, where they meet
+            // one line (a bend's one way): its foot from the last middle, or with the way she comes, where they meet
             var w = others[0];
             if (others.Count == 1 && back >= 0) moved = Meet([raw[back] with { Mid = last }, w]);
             moved ??= w.Mid + w.Dir * Vector2.Dot(last - w.Mid, w.Dir);
@@ -1415,13 +1444,16 @@ public sealed partial class RoadModel
     /// degrees, or -1.</summary>
     static int Back(List<RawWay> raw, Vector2 j, Vector2 last, Vector2 d)
     {
-        var toward = Vector2.Distance(last, j) > 1f ? Vector2.Normalize(last - j) : -d;
+        var toward = Toward(j, last, d);
         int back = -1;
         float best = MathF.Cos(MathF.PI / 4);
         for (int i = 0; i < raw.Count; i++)
             if (Vector2.Dot(raw[i].Raw, toward) is var dot && dot > best) (back, best) = (i, dot);
         return back;
     }
+
+    /// <summary>The way back to the last middle traced; back along d when that's under a metre off.</summary>
+    static Vector2 Toward(Vector2 j, Vector2 last, Vector2 d) => Vector2.Distance(last, j) > 1f ? Vector2.Normalize(last - j) : -d;
 
     static float Cross2(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
 

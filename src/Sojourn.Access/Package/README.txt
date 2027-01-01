@@ -42,12 +42,13 @@ F3: walk mode. The arrows walk and turn, with a sound for each step and spoken w
 F8: into the page of a screen playing here, and back; Shift+F8 stops it.
 F4 held: talk in voice chat.
 F6: mute what's read out, and again to turn it back on.
+F7: the parcel's music off, and again to turn it back on.
 Control+R repeats the last thing read out; Control+1 to Control+9 read the last nine messages, 1 the newest.
 //about: which version this is.
 
 Sound
 
-World sounds and the parcel's music start quieter than in other viewers, so they don't drown your screen reader. Alt+0 (settings), in the Sounds group, changes their levels.
+World sounds and the parcel's music start quieter than in other viewers, so they don't drown your screen reader. Alt+0 (settings), in the Sounds group, changes their levels. If a place's music is still too loud, F7 turns it off, and //music down and //music up make it quieter and louder.
 
 If Sojourn Access says at login that sounds can't play because Windows' media features are missing, your Windows is an N edition, which leaves them out. Add them, then restart Sojourn Access. On Windows 11: Settings, System, Optional features, View features, then Media Feature Pack. On Windows 10: Settings, Apps, Apps and features, Optional features, Add a feature, then Media Feature Pack. Without them everything works but sound: no world sounds, music, voice chat or walk mode's sounds.
 

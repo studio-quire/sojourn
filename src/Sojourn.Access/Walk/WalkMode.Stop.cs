@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using LibreMetaverse;
 using Microsoft.Extensions.Logging;
 using Sojourn.Core.Agents;
@@ -78,11 +79,12 @@ public sealed partial class WalkMode
         public float SampleAlong, PrevAlong;
         public System.Numerics.Vector3 SampleVel, SamplePos;
         public string Why = "";
-        // the last press or Down tap begun, its speed along the way then, and how fast that was rising before it (by the
-        // seat's moves; null: not known): Down speeding it up ends the stop
+        // the last press or Down tap begun, its speed along the way then by the region's word and by the seat's moves over a
+        // quarter second, and how fast that was rising before it (by the seat's moves; null: not known): Down speeding it up
+        // ends the stop
         public long KickAt;
         public float KickV;
-        public float? KickGain;
+        public float? KickGain, KickMoves;
     }
 
     VehicleStop? _vstop;
@@ -291,12 +293,14 @@ public sealed partial class WalkMode
         // going (a train just opened gains on after a tap that leaves it under its new speed). Within a second: coasting
         // downhill gains more slowly than that
         if (!s.Reading && s.KickAt > 0 && s.KickGain is { } gain && s.Dir != Vector2.Zero && now - s.KickAt >= 300 && now - s.KickAt <= 1000
-            && fresh && s.SampleAt - s.KickAt >= 250 && SeatVelocity(250) is { } quick
-            && along > s.KickV + MathF.Max(0f, gain) * (now - s.KickAt) / 1000f + Math.Max(0.5f, 0.1f * Math.Abs(s.KickV))
-            && Vector2.Dot(quick, s.Dir) > s.KickV + 0.3f)
+            && fresh && s.SampleAt - s.KickAt >= 250 && SeatAlong(s.Dir) is { } moves
+            && SpeedsItUp(s.KickV, s.KickMoves, gain, (now - s.KickAt) / 1000f, along, moves))
         {
             if (s.Down) lock (_controlsLock) s.Down = false;
-            Log($"stop +{now - s.Start}: {along:F2} along, from {s.KickV:F2} at the press {now - s.KickAt} ms before, gaining {gain:F1} m/s² then: Down speeds it up");
+            string why = Inv($"{along:F2} along by the region's word and {moves:F2} by its moves, from {s.KickV:F2} and {s.KickMoves ?? float.NaN:F2} at the press {now - s.KickAt} ms before, gaining {gain:F1} m/s² then");
+            Log($"stop +{now - s.Start}: {why}: Down speeds it up");
+            // (in the session log too: the one the blind tester heard wrongly at a route's end, couldn't be read from hers)
+            S.Log.LogInformation("stop {Why}: {Line}: Down speeds it up", s.Why, why);
             EndStop(s, $"Let go: Down speeds it up. It's moving at {SpeedWords(along)}.");
             return;
         }
@@ -598,7 +602,7 @@ public sealed partial class WalkMode
         s.TapTimes.Add(now);
         (s.LastTapAt, s.LastTapShown, s.TapReading) = (now, false, reading);
         ThrottleEdge(up ? 1 : -1, now);
-        if (!up) (s.KickAt, s.KickV, s.KickGain) = (now, s.SampleAlong, SeatGain(s.Dir));
+        if (!up) (s.KickAt, s.KickV, s.KickGain, s.KickMoves) = (now, s.SampleAlong, SeatGain(s.Dir), SeatAlong(s.Dir));
         s.NextAt = now + StopTapDown;
         Volatile.Write(ref s.PressUntil, now + StopTapDown + 100);
         s.TapDown = s.Down = true;
@@ -609,7 +613,7 @@ public sealed partial class WalkMode
     void Press(VehicleStop s, long now, long len, float v)
     {
         (s.PressAt, s.PressLen, s.PressV, s.Measured, s.Released, s.CoastAt, s.UpTap) = (now, len, v, false, false, 0, false);
-        (s.KickAt, s.KickV, s.KickGain) = (now, v, SeatGain(s.Dir));
+        (s.KickAt, s.KickV, s.KickGain, s.KickMoves) = (now, v, SeatGain(s.Dir), SeatAlong(s.Dir));
         Volatile.Write(ref s.PressUntil, now + (len > 0 ? len : BlindLen(v)));
         s.Edges++;
         s.TapTimes.Add(now);
@@ -753,6 +757,19 @@ public sealed partial class WalkMode
         return SeatAlongOver(now - 600, now - 300, dir) is { } early && SeatAlongOver(now - 300, now, dir) is { } late ? (late - early) / 0.3f : null;
     }
 
+    /// <summary>The seat's speed along dir by its moves over the last quarter second (the stop's measure of a press); null without them.</summary>
+    float? SeatAlong(Vector2 dir) => SeatVelocity(250) is { } quick ? Vector2.Dot(quick, dir) : null;
+
+    /// <summary>Whether a press or Down tap sped it up: <paramref name="secs"/> after it, faster along its way than at the press,
+    /// by more than it was gaining before it and 0.5 m/s (a tenth of its speed, if more), by the region's word; and by the seat's
+    /// moves over a quarter second, 0.3 m/s faster than those moves were at the press. Each against its own: the moves lag a
+    /// hard slowing, and against the word at the press, moves still at 8 m/s from a Down the drive pressed just before read as
+    /// sped up, the word at 4 against 3: "Let go: Down speeds it up" at a route's end, the car stopped a second later (the blind
+    /// tester). Moves not known at the press: against the word there, as before.</summary>
+    internal static bool SpeedsItUp(float wordThen, float? movesThen, float gain, float secs, float word, float moves) =>
+        word > wordThen + MathF.Max(0f, gain) * secs + Math.Max(0.5f, 0.1f * Math.Abs(wordThen))
+        && moves > (movesThen ?? wordThen) + 0.3f;
+
     /// <summary>The seat's speed along dir between two times by its track's places nearest them; null with under 0.15 s between.</summary>
     float? SeatAlongOver(long t0, long t1, Vector2 dir)
     {
@@ -792,16 +809,32 @@ public sealed partial class WalkMode
             if (e.SourceType == ChatSourceType.Object && e.OwnerID == c.Self.AgentID && e.Type is not (ChatType.StartTyping or ChatType.StopTyping or ChatType.Debug)) LegHear(e.Message);
             if (e.SourceType != ChatSourceType.Object || e.Type is ChatType.StartTyping or ChatType.StopTyping or ChatType.Debug) return;
             if (ThrottleIn(e.Message) is { } thr) _thrLinesHeard.Enqueue((e.SourceID, e.FromName ?? "", thr));
+            GearHeard(e.SourceID, e.FromName ?? "", e.Message);
+            if (PageUpFliesIn(e.Message)) _pageUpFlies[e.SourceID] = e.FromName ?? "";
             if (!IsTrackEnd(e.Message)) return;
             _heardLines.Enqueue(new HeardLine(e.SourceID, e.OwnerID, e.FromName ?? "", e.Message, e.Type == ChatType.OwnerSay));
         };
         c.Self.IM += (_, e) =>
         {
             if (e.IM.Dialog == InstantMessageDialog.MessageFromObject && e.IM.FromAgentID == c.Self.AgentID) LegHear(e.IM.Message);
+            if (e.IM.Dialog == InstantMessageDialog.MessageFromObject && PageUpFliesIn(e.IM.Message)) _pageUpFlies[e.IM.IMSessionID] = e.IM.FromAgentName ?? "";
             if (e.IM.Dialog != InstantMessageDialog.MessageFromObject || !IsTrackEnd(e.IM.Message)) return;
             _heardLines.Enqueue(new HeardLine(e.IM.IMSessionID, e.IM.FromAgentID, e.IM.FromAgentName ?? "", e.IM.Message, true));
         };
     }
+
+    // Things that have said Page Up flies them (a riding horse's "Hold PgUp to fly; press PgUp and PgDn at once to stop flying"),
+    // by id and the name they spoke under: for those Page Up isn't a gear to try (SaysPageUpFlies)
+    readonly ConcurrentDictionary<UUID, string> _pageUpFlies = new();
+    static readonly Regex PageUpFliesWords = new(@"\b(pg ?up|page ?up)\b[^.;!?]{0,24}\bfl(y|ies|ying)\b|\bfl(y|ies|ying)\b[^.;!?]{0,24}\b(pg ?up|page ?up)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Whether a line says Page Up flies the thing that said it (tools/routecheck, 28).</summary>
+    public static bool PageUpFliesIn(string? text) => text != null && PageUpFliesWords.IsMatch(text);
+
+    /// <summary>Whether the seat has said Page Up flies it: a part of it, or something speaking under its name.</summary>
+    bool SaysPageUpFlies(Body b) => _pageUpFlies.Any(kv => S.Region?.PrimById(kv.Key) is { } p && b.Linkset?.Contains(p.LocalID) == true
+        || b.SeatName is { } n && kv.Value.Trim().Equals(n.Trim(), StringComparison.OrdinalIgnoreCase));
 
     bool IsTrackEnd(string? text)
     {

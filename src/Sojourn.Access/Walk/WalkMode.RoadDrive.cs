@@ -26,7 +26,8 @@ public sealed partial class WalkMode
     // the lane kept right of the middle on roads this wide or more, a quarter of the width over
     const float RoadKeepFrom = 7f;
     // bends: no faster than this much acceleration across (m/s²), nor slower than RoadCurveFloor where the road goes on
-    const float RoadLatAcc = 2.5f, RoadCurveFloor = 2.5f;
+    internal const float RoadLatAcc = 2.5f;
+    const float RoadCurveFloor = 2.5f;
     // off the road by more than RoadOffBy for RoadOffFor: stopped and let go, as a route's drive running wide
     const float RoadOffBy = 3f;
     const long RoadOffFor = 1500;
@@ -57,6 +58,8 @@ public sealed partial class WalkMode
 
     /// <summary>Steering along the road is under way (RoadWarnings leaves its own words to it meanwhile).</summary>
     public bool RoadSteering => _convoy?.Road != null;
+    /// <summary>The app has the wheel: a route's drive, the road, following someone or driving to points.</summary>
+    public bool AppSteering => _convoy != null;
 
     long _roadLooking;     // till when the road is being looked for, for an ask to steer along it (SteerRoad)
     float _roadTestLane;   // the scripted test's (//roadtest lane METRES): the lane moved that far right, to run off the road

@@ -56,6 +56,8 @@ internal static class RoadReplay
                 o["origin"] = new JsonArray(snap.Origin.X, snap.Origin.Y);
                 o["labels"] = Convert.ToBase64String(snap.Labels);
                 o["floor"] = snap.Floor;
+                // (the middle traced, every point: x, y, the way it runs there, the width; the line has every other one)
+                o["middle"] = new JsonArray(snap.Line.Select(p => (JsonNode?)new JsonArray(p.At.X, p.At.Y, p.Dir.X, p.Dir.Y, p.Left + p.Right)).ToArray());
                 o["surfaces"] = new JsonArray(model.Surfaces().Select(s => (JsonNode?)new JsonObject
                 {
                     ["region"] = world.Name(s.Region), ["id"] = s.Local, ["cells"] = s.Cells, ["land"] = s.LandCells,

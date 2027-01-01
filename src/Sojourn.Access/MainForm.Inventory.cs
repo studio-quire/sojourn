@@ -13,7 +13,7 @@ namespace Sojourn.Access;
 /// Inventory (Alt+4): a tree of folders and items, each item's name with its type and whether it's worn ("Red Dress,
 /// skirt, worn"; "Hair, object, worn on Skull"), a search box and a Show choice (everything, worn, recent) that list
 /// what matches flat, with where each lives. Space marks items (in the item's own words: "..., marked"), and what's
-/// marked is what the actions take; nothing marked, the selected one. Enter does the obvious thing (wears, opens a
+/// marked is what the actions take, on one of them; on anything else, that one alone. Enter does the obvious thing (wears, opens a
 /// notecard or script in an edit control, teleports by a landmark); the Applications key lists every action: wear, add,
 /// take off, replace or add to the outfit, rez on the ground or where the person says, unbox, give (confirmed), cut,
 /// copy, paste, rename, new folder or notecard, details, delete (confirmed). Control+X, C, V, Delete and F2 work on the
@@ -845,12 +845,17 @@ public sealed partial class MainForm
 
     List<TreeNode> Marked(InvPane p) => Descendants(p.Tree.Nodes).Where(n => n.Tag is InventoryBase && p.Marked.Contains(n.Name)).ToList();
 
-    /// <summary>The marked nodes, else the selected one.</summary>
+    /// <summary>What an action takes: the marked nodes when the selected one is among them (or nothing is selected), else
+    /// the selected one alone. A mark left elsewhere doesn't take over the item she's on: the blind tester's Space on a
+    /// landmark after teleporting by it ("1 marked.") gave the route she'd just saved, three minutes later and in
+    /// another folder, the landmark's menu (Teleport there, no Open or Play as a route) through an F5, until she logged in
+    /// again; nothing on the route's row or in its menu said anything was marked.</summary>
     List<InventoryBase> Chosen(InvPane p)
     {
         var marked = Marked(p);
-        if (marked.Count > 0) return marked.Select(n => (InventoryBase)n.Tag).ToList();
-        return p.Tree.SelectedNode?.Tag is InventoryBase b ? new() { b } : new();
+        var at = p.Tree.SelectedNode;
+        if (marked.Count > 0 && (at?.Tag is not InventoryBase || marked.Contains(at))) return marked.Select(n => (InventoryBase)n.Tag).ToList();
+        return at?.Tag is InventoryBase b ? new() { b } : new();
     }
 
     void Unmark(InvPane p)
@@ -1053,7 +1058,10 @@ public sealed partial class MainForm
         list.Add(new("&Delete", () => _ = DeleteAsync(p), "Delete"));
         if (chosen.All(InTrash)) list.Add(new("E&mpty the Trash", () => _ = EmptyTrashAsync(), "//emptytrash"));
         if (chosen.All(InLostAndFound)) list.Add(new("E&mpty Lost and Found", () => _ = EmptyLostAndFoundAsync(), "//emptylostandfound"));
-        if (Marked(p).Count > 0) list.Add(new("Unmark a&ll", () => { Unmark(p); Reader?.Answer("Nothing marked.", keep: false); }));
+        // (on something not marked, the menu is its own: the marks elsewhere are said here, so they aren't forgotten)
+        if (Marked(p) is { Count: > 0 } marks)
+            list.Add(new(marks.Contains(p.Tree.SelectedNode!) ? "Unmark a&ll" : $"Unmark a&ll ({marks.Count} marked elsewhere)",
+                () => { Unmark(p); Reader?.Answer("Nothing marked.", keep: false); }));
         // what Enter does, the first action, says so (one item chosen: Enter acts on the selected one)
         if (one && list.Count > 0 && list[0].Text != "-") list[0] = list[0] with { Key = "Enter" };
         return list;
@@ -1552,7 +1560,7 @@ public sealed partial class MainForm
         RefreshInventory(folder.UUID);
     }
 
-    /// <summary>Control+M (or the menu's Move to and Copy to): what's marked in this pane, else what's selected, into the
+    /// <summary>Control+M (or the menu's Move to and Copy to): what's chosen in this pane (Chosen), into the
     /// folder the other pane points at (the folder selected there, or the one its selected item is in).</summary>
     async Task ToOtherPaneAsync(InvPane p, bool copy)
     {

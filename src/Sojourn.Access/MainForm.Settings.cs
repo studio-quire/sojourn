@@ -132,6 +132,8 @@ public sealed partial class MainForm
             ("walk_road_volume", "Road warnings' volume"),
             ("walk_road_steer", "Steering along roads for you (walk mode, Shift+E)"),
             ("walk_road_keep", "Side of a wide road that steering keeps to"),
+            // (the blind tester's wish: the edge said hundreds of times while the app drove her route)
+            ("walk_road_app_steering", "Road edge warnings while the app steers"),
             // (the blind tester's ask: a route recorded weaving, made smoother without recording it again)
             ("walk_route_lane", "Routes along a road keep to its lane, not the recording's weaving"),
         }),
@@ -576,8 +578,14 @@ public sealed partial class MainForm
         _ => value.Replace('_', ' '),
     };
 
-    /// <summary>The setting's next value (dir 1: Enter or Space) or the one before (-1: with Shift), round the ends. One
-    /// with no steps (a number in a range, a word) is typed: Enter or Space asks for it.</summary>
+    /// <summary>A volume row's steps (world audio's 0-2), and the music's, on to the viewer's loudest (//music's too).</summary>
+    static readonly string[] VolumeSteps = { "0", "0.15", "0.25", "0.5", "0.75", "1", "1.5", "2" },
+        MusicSteps = { "0", "0.15", "0.25", "0.5", "0.75", "1", "1.5", "2", "2.5", "3.3" };
+
+    /// <summary>The setting's next value (dir 1: Enter or Space) or the one before (-1: with Shift), round the ends, but
+    /// a volume stops at them: Shift+Enter past 0 went on to the loudest, the music's 3.3, until 2026-12-31 (a blind
+    /// newcomer's music, stepped down over NVDA by Shift+Enter, took several tries). One with no steps (a number in a
+    /// range, a word) is typed: Enter or Space asks for it.</summary>
     async Task NextValueAsync(string name, int dir = 1, bool typing = false)
     {
         var one = (await SettingsOp(new JsonObject { ["name"] = name }, "get"))["settings"]?[name] as JsonObject;
@@ -590,9 +598,7 @@ public sealed partial class MainForm
         double was = 0;
         bool isNumber = one["value"] is JsonValue num && double.TryParse(num.ToJsonString(), System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out was) && (one.Str("values") ?? "") is "0-2" or "0-3.3";
-        if (isNumber) values = (one.Str("values") ?? "") == "0-3.3"
-            ? new[] { "0", "0.15", "0.25", "0.5", "0.75", "1", "1.5", "2", "2.5", "3.3" }
-            : new[] { "0", "0.15", "0.25", "0.5", "0.75", "1", "1.5", "2" };
+        if (isNumber) values = (one.Str("values") ?? "") == "0-3.3" ? MusicSteps : VolumeSteps;
         if (values.Length < 2)
         {
             if (typing) await TypedValueAsync(name, one, now);
@@ -605,7 +611,13 @@ public sealed partial class MainForm
             // the next step above (or below) the value as it is, which needn't be a step
             double V(string x) => double.Parse(x, System.Globalization.CultureInfo.InvariantCulture);
             int at = dir > 0 ? Array.FindIndex(values, x => V(x) > was + 0.001) : Array.FindLastIndex(values, x => V(x) < was - 0.001);
-            next = values[at >= 0 ? at : dir > 0 ? 0 : values.Length - 1];
+            if (at < 0)
+            {
+                var row = Shown.FirstOrDefault(s => s.Name == name).Label ?? name;
+                Reader?.Answer($"{row}: {ValueWords(name, now)}, the {(dir > 0 ? "loudest" : "quietest")}.");
+                return;
+            }
+            next = values[at];
         }
         else
         {

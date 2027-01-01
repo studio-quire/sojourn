@@ -272,6 +272,7 @@ public sealed partial class MainForm : Form
         host.ScreenReader.WholeReplies = true;   // rich descriptions run past the announcer's length
         host.ScreenReader.Announcer.WholeAnswers = true;   // so do F1's keys, //help, a long outfit or parcel list
         host.ScreenReader.MusicMuted = () => _set.MuteAll;
+        host.ScreenReader.MusicTip = TakeMusicTip;   // (F7's, with the first song: MainForm.Music.cs)
         host.ScreenReader.ReadMine = () => _set.ReadMine;
         host.ScreenReader.Actions.ConfirmKeys = "Enter confirms, Escape cancels.";
         host.ScreenReader.Actions.ConfirmListKey = "Control N, then Tab: the whole list.";
@@ -353,6 +354,7 @@ public sealed partial class MainForm : Form
         KeepStartPlaces();
         KeepAlwaysRun();
         WatchMusicTitle();
+        WatchMusicTip();
         WatchAnimatedBy();
         KeepRouteRecording();
         WatchMedia();
@@ -833,6 +835,10 @@ public sealed partial class MainForm : Form
         Control+Shift+T: times in the histories
         Control+Shift+A: arrivals and departures read out
 
+        Music
+        F7: the parcel's music off, and on again
+        //music down and //music up: quieter and louder; //music alone: how loud it is and what's playing
+
         Describing
         Control+D: what's selected, or where you are
         Control+Shift+D: you and what you're wearing
@@ -1048,6 +1054,7 @@ public sealed partial class MainForm : Form
             case Keys.Control | Keys.Shift | Keys.S: ToggleAutoSit(); return true;   // auto-sit (MainForm.AutoSit.cs; Radegast issue #156's key)
             case Keys.F6: MuteAll(); return true;
             case Keys.Shift | Keys.F6: MuteSource(); return true;
+            case Keys.F7: _ = ToggleMusicAsync(); return true;   // the parcel's music off and on again (MainForm.Music.cs)
             case Keys.Control | Keys.OemOpenBrackets: Reader?.Older(); return true;
             case Keys.Control | Keys.OemCloseBrackets: Reader?.Newer(); return true;
             case Keys.Control | Keys.R: Reader?.Repeat(); return true;
@@ -1164,7 +1171,7 @@ public sealed partial class MainForm : Form
             return Host?.Session.Online == true ? SoundWords.Missing(Host) ?? "Sounds are off in this session (--no-sounds), music too." : null;
         var m = audio.Music;
         if (m.ParcelUrl.Length == 0) return null;
-        if (!Host.Settings.Music) return "This parcel has music; it's turned off (Alt+0, Sounds, Parcel's music).";
+        if (!Host.Settings.Music) return "This parcel has music; it's turned off: F7 or //music on plays it.";
         return m.State switch
         {
             "playing" => m.Title is { Length: > 0 } t ? $"Playing: {t}." : "Music playing, no title given.",

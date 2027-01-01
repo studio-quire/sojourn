@@ -306,7 +306,7 @@ public sealed partial class MainForm
         // (only NVDA is told what to say whatever window is in front)
         var first = _screenOpenedOnce ? "" : Reader?.Reader == "NVDA" ? " You'll still hear chat there, and Alt+Tab comes back." : " Alt+Tab comes back.";
         _screenOpenedOnce = true;
-        var music = Host?.Settings.Music == true && Host.Audio?.Music.State == "playing" ? " The parcel's music plays on: Alt+0, Sounds, Parcel's music turns it off." : "";
+        var music = Host?.Settings.Music == true && Host.Audio?.Music.State == "playing" ? " The parcel's music plays on: F7 turns it off." : "";
         Browse(u, first + music);
     }
 

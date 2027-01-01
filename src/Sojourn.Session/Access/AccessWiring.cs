@@ -119,6 +119,10 @@ public sealed class AccessWiring : IDisposable
     /// that arrives; the feed's lines go through <see cref="Shape"/>). Null: always said.</summary>
     public Func<bool>? MusicMuted { get; set; }
 
+    /// <summary>Words said after a song's title, asked only when the title is to be said (Sojourn Access: "F7 turns the
+    /// music off." with the first song of a newcomer's first sessions with music). Off the main thread. Null: none.</summary>
+    public Func<string?>? MusicTip { get; set; }
+
     /// <summary>The person's own lines read back too, nearby once the region has echoed them (so it's heard that they
     /// were sent), IMs as they go (the grid echoes none). Null: never (the VR client, where the person sees them).</summary>
     public Func<bool>? ReadMine { get; set; }
@@ -250,7 +254,12 @@ public sealed class AccessWiring : IDisposable
     {
         if (_music == null) return;
         var title = _music.On && _music.State == "playing" ? _music.Title : null;
-        if (!string.IsNullOrWhiteSpace(title) && !Audio.MusicStream.SameSong(title, _title) && MusicMuted?.Invoke() != true) Announcer.Say(AnnounceKind.Music, Lang.F("Now playing: {0}", title));
+        if (!string.IsNullOrWhiteSpace(title) && !Audio.MusicStream.SameSong(title, _title) && MusicMuted?.Invoke() != true)
+        {
+            var line = Lang.F("Now playing: {0}", title.Trim());
+            if (St.Wants(AnnounceKind.Music) && MusicTip?.Invoke() is { Length: > 0 } tip) line += (".!?".Contains(line[^1]) ? " " : ". ") + tip;
+            Announcer.Say(AnnounceKind.Music, line);
+        }
         if (title != null) _title = title;
     }
 

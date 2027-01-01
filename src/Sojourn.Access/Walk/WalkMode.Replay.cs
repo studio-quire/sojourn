@@ -55,6 +55,7 @@ public sealed partial class WalkMode
     // A stop on the way: waited from up to RouteWaitWithin before its point; while waiting, steered as long as it's still
     // going faster than RouteWaitSteer (a stop come to at speed, past its point)
     const float RouteWaitWithin = 6f, RouteWaitSteer = 2f;
+    const long RouteWaitAgain = 1500;   // a wait begun this soon after one ended is the same stop's
     // Not got on along the track by RouteGotOn in RouteGotOnFor (since its start, or a wait's end): slow, that's not moving
     // (WalkMode.Convoy.cs, by the stuck check)
     const float RouteGotOn = 0.5f;
@@ -113,8 +114,17 @@ public sealed partial class WalkMode
         }
 
         public bool Flown;                    // recorded in flight, whether or not this vehicle can fly it (its words)
+        public TrackBends Bends => _bends ??= new TrackBends(At, S[^1]);   // its bends' pace (TrackBends.cs)
+        TrackBends? _bends;
+        public bool NoBends;                  // the recording's pace alone (the offline check's)
+        public bool ForBend;                  // the pace asked is a bend's, or a border's by one (the log)
         public RouteLane? Lane;               // along the road's lane where the track runs along it (WalkMode.RouteLane.cs)
         public float Began;                   // how far along it started
+        // going down, off the pace and how it coasts (WalkMode.RoutePace.cs): Up let go this much under the pace asked, the
+        // track ahead falling so steeply (the log)
+        public float Early, Falls;
+        public readonly OffPace Pace = new();
+        public readonly RouteSlopes Slopes = new();
 
         public RouteRun(DriveTrack track)
         {
@@ -277,8 +287,21 @@ public sealed partial class WalkMode
         /// a second (so a start from standing asks for the pace it set off to), at least RouteFloor, and no faster than what's
         /// ahead allows, braking at ConvoyBraking after 0.3 s: each point's speed (RouteFloor at least), a stop not yet
         /// waited out and the end 0, looking no further than a jump's takeoff (a jump is taken at the speed it was, whatever
-        /// came after it).</summary>
-        public float TargetAt(float s, float speed)
+        /// came after it); and no faster than its bends are taken at (BendPace).</summary>
+        public float TargetAt(float s, float speed) => MathF.Min(AsRecorded(s, speed), BendPace(s, speed));
+
+        /// <summary>The pace for the track's bends ahead and a border by one (TrackBends): on the ground, not to a card's waypoints
+        /// (its pace is hers), nor coming to a jump or in the air, and looking no further than a jump's run-up.</summary>
+        public float BendPace(float s, float speed)
+        {
+            float run = MathF.Max(12f, speed * 2);
+            if (Fly != null || Leg != null || NoBends || AirAt(s) || TakeoffWithin(s, run)) return float.MaxValue;
+            float to = s + 80;
+            for (int i = SegmentAt(s) + 1; i < P.Length && S[i] <= to + run; i++) if (Takeoff(i)) { to = S[i] - run; break; }
+            return Bends.Pace(s, to, speed * 0.3f);
+        }
+
+        float AsRecorded(float s, float speed)
         {
             var pts = Track.Points;
             float reach = 3 + speed, v = MathF.Max(V(s), V(s + reach));
@@ -479,7 +502,11 @@ public sealed partial class WalkMode
             {
                 r.WaitUntil = now + secs * 1000L;
                 ConvoyLog($"route: waiting {secs} s at {r.S[w]:0} m along, as recorded");
-                if (secs >= 5) Line($"Waiting {RouteRecorder.WaitWords(secs)}, as recorded.{(secs >= 30 ? " //route skip drives on." : "")}");
+                // (every one: said only from 5 s until lately, the blind tester's 4 s at a border went silent, and on her
+                // pickup she took it for a stall and pressed Down, which took the wheel. A stop crept on from, kept as two a few
+                // metres apart, is said once as their total, as a run of //pause lines is)
+                if (now - r.WaitOverAt > RouteWaitAgain && WaitsFrom(r, w) is var all)
+                    Line($"Waiting {RouteRecorder.WaitWords(all)}, as recorded.{(all >= 30 ? " //route skip drives on." : "")}");
             }
             else if (r.WaitUntil != 0 && now >= r.WaitUntil)
             {
@@ -501,6 +528,7 @@ public sealed partial class WalkMode
         else RouteProgress(r, b, now);
         if (r.Fly is { } fly && !FlyTick(c, r, fly, b, now, ground, atEnd, ref target, ref waiting)) return false;
         r.Target = target;
+        r.ForBend = target > 0 && target >= r.BendPace(along, ground) - 0.01f;
         // (along the road's lane where the track runs along it: WalkMode.RouteLane.cs)
         aim = RouteLaneAim(r, b, now, along, along + reach, ground, air);
         return true;
@@ -610,6 +638,7 @@ public sealed partial class WalkMode
         _convoyEndedAt = now;
         ConvoyLog($"route: the drive's end reached, {r.Along:0} m along of {r.S[^1]:0}, {r.Off:0.0} m off it, in {b.RegionName} {b.Pos.X:0},{b.Pos.Y:0}");
         RouteLaneSummary(r, r.Along - r.Began);
+        RoutePaceSummary(r);
         string? not = Moving(b) ? StartVehicleStop(b, "the drive's end", heldUp: true) : null;
         if (not != null) ConvoyLog($"route: at its end the stop didn't press: {not}");
         _routeEnding = (r, now);
@@ -625,7 +654,8 @@ public sealed partial class WalkMode
 
     /// <summary>For the log: a route drive's state.</summary>
     static string RouteState(RouteRun r, bool approach, bool air, bool waiting) =>
-        $"route: {r.Along:0} m along of {r.S[^1]:0}, {r.Off:0.0} m off it, the pace asked {r.Target:0.0} m/s"
+        $"route: {r.Along:0} m along of {r.S[^1]:0}, {r.Off:0.0} m off it, the pace asked {r.Target:0.0} m/s" + (r.ForBend ? " for a bend" : "")
+        + (r.Early > 0 ? $", Up let go {r.Early:0.0} under it, the track going down {r.Falls * 100:0}%" : "")
         + (r.Fly?.State ?? "")
         + (r.Fly is { Hold: true } ? "" : waiting ? ", waiting" : r.BackOffSince != 0 ? ", backing off" : air ? r.ByMark ? ", in the air as recorded" : ", in the air" : approach ? ", coming to a jump" : "")
         + (r.Lane is { } lane ? LaneState(lane) : "");

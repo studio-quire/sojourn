@@ -64,6 +64,8 @@ public sealed partial class WalkMode
     readonly Dictionary<(ulong, int), BanTold> _banTold = new();
     volatile HashSet<(ulong, int)> _banInside = new();
     (ulong Region, int Id, long At, bool Unsure)? _banStop;
+    /// <summary>A drive started again soon after a stop before land closed by its flags alone, till its way is known.</summary>
+    (ulong Region, int Id, long At)? _banLetIf;
     long _banAt, _banWalkAt, _banTurnAt, _banWatchAt;
     bool _banConvoyWas, _banBlocked;
     float _banTurnWas, _banTurn;            // the way she was going at the last look (radians), and how fast it turns
@@ -86,13 +88,16 @@ public sealed partial class WalkMode
         // (a drive started again soon after a stop before land closed by its flags alone: she's on its list, as she was told,
         // where its way goes on into that land; one started after she drove round it by hand doesn't, and it stays closed:
         // let through for the session, the app would drive into it on the way back. Neon's audit)
+        // (weighed once the drive has a way: steering along the road has none till its first decision lays the lane, nor driving
+        // after someone till they're seen. Looked at before that, about one start in five, the stop went unweighed and she was
+        // stopped there again: Neon's audit)
         bool convoy = _convoy != null;
-        (ulong Region, int Id, long At)? letIf = null;
         if (convoy && !_banConvoyWas)
         {
-            if (_banStop is { Unsure: true } st && now - st.At < BanLetFor) letIf = (st.Region, st.Id, st.At);
+            _banLetIf = _banStop is { Unsure: true } st && now - st.At < BanLetFor ? (st.Region, st.Id, st.At) : null;
             _banStop = null;
         }
+        else if (!convoy) _banLetIf = null;
         _banConvoyWas = convoy;
         float speed = Speed(b), reach = BanReach(MathF.Max(speed, SeatSpeed(1000) ?? 0));
         var client = S.Client;
@@ -103,8 +108,9 @@ public sealed partial class WalkMode
         if (_convoy is { } c && DriveWay(c, b, me) is { } way)
         {
             hit = FirstClosed(way, reach, "drive", c.Doing, b, me, over, now, client);
-            if (letIf is { } li)
+            if (_banLetIf is { } li)
             {
+                _banLetIf = null;
                 bool into = hit is { } lh && lh.Land.Region == li.Region && lh.Land.Id == li.Id;
                 if (into) { Bans.LetThrough(li.Region, li.Id); hit = null; }
                 Note(Inv($"ban lines: a drive started {(now - li.At) / 1000.0:0} s after stopping before parcel {li.Id}, land closed by its flags: {(into ? "its way goes into it: let through" : "its way doesn't go into it first: not let through")}"));

@@ -347,6 +347,58 @@ public sealed class DriveTrack
         return (o, drives, stops, secs, driveSecs);
     }
 
+    /// <summary>Consecutive `//drive` lines where the second begins where the first ends, within a metre, as one line, so a
+    /// drive given as several drives on through where one meets the next instead of stopping there: the route recorder
+    /// HUD's pages (tools/routehud, for a friend who can see to record one), each a drive a script's memory could send.
+    /// The second is read in the region the first ends in, as a route reads the step after a drive, so its points are
+    /// moved into the first's frame by that region's corner. Flown drives are left as they are.</summary>
+    public static List<string> JoinMeeting(List<string> lines)
+    {
+        static string[]? DriveWords(string line)
+        {
+            var t = line.TrimStart();
+            if (!t.StartsWith("//")) return null;
+            var w = t[2..].TrimStart('/').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            return w.Length > 1 && w[0].TrimEnd(':').Equals("drive", StringComparison.OrdinalIgnoreCase) ? w : null;
+        }
+        var o = new List<string>(lines.Count);
+        foreach (var line in lines)
+        {
+            if (o.Count > 0 && DriveWords(o[^1]) is { } a && DriveWords(line) is { } b
+                && a.LastOrDefault(w => PointWord.IsMatch(w)) is { } aw && b.Skip(1).Where(w => PointWord.IsMatch(w)).ToList() is { Count: >= 2 } bp
+                && !a.Any(w => PointWord.IsMatch(w) && w.Contains(",f")) && !bp[0].Contains(",f"))
+            {
+                var am = PointWord.Match(aw);
+                var bm = PointWord.Match(bp[0]);
+                double ax = double.Parse(am.Groups[1].Value, CultureInfo.InvariantCulture), ay = double.Parse(am.Groups[2].Value, CultureInfo.InvariantCulture);
+                double sx = Math.Floor(ax / 256) * 256, sy = Math.Floor(ay / 256) * 256;
+                double bx = double.Parse(bm.Groups[1].Value, CultureInfo.InvariantCulture) + sx, by = double.Parse(bm.Groups[2].Value, CultureInfo.InvariantCulture) + sy;
+                if (Dist(ax, ay, bx, by) <= 1)
+                {
+                    var sb = new StringBuilder(o[^1].TrimEnd());
+                    // (the second's height at its first point, where it differs from the first's there, carried onto its next
+                    // point if that has none of its own)
+                    static string? ZOf(string w) => PointWord.Match(w).Groups[4].Value.Split(',', StringSplitOptions.RemoveEmptyEntries).LastOrDefault(f => f[0] == 'z');
+                    string? z = ZOf(bp[0]);
+                    if (z == a.Where(w => PointWord.IsMatch(w)).Select(ZOf).LastOrDefault(f => f != null)) z = null;
+                    foreach (var w in bp.Skip(1))
+                    {
+                        var m = PointWord.Match(w);
+                        string flags = m.Groups[4].Value;
+                        if (z != null && !flags.Contains(",z")) flags += "," + z;
+                        z = null;
+                        sb.Append(' ').Append(N(double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) + sx)).Append(',')
+                          .Append(N(double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) + sy)).Append(',').Append(m.Groups[3].Value).Append(flags);
+                    }
+                    o[^1] = sb.ToString();
+                    continue;
+                }
+            }
+            o.Add(line);
+        }
+        return o;
+    }
+
     /// <summary>The points with the stops at <paramref name="stops"/> (indices) taken out: no wait, and each one's dip
     /// lifted (above). A dip is found for every stop, the others' too (a wait, or standing still), so none of them counts
     /// as how fast the track takes a bend.</summary>

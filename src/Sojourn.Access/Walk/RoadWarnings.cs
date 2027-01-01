@@ -105,7 +105,10 @@ public sealed class RoadWarnings
         bool steering = _walk.RoadSteering;
         if (steering) Reset();
         else OnAndOff(snap, p, heading, b, snap.Labels[k] == RoadModel.Road, now);
-        if (!steering && _on == true && speed >= MinSpeed) Edge(snap, p, vel, heading, b, now);
+        // (nor the edge while the app drives anything, unless asked for: 487 "Edge on the right" and 121 "The road ends ahead"
+        // on the blind tester's car ride of a route, the app steering; walk_road_app_steering)
+        bool quiet = _walk.AppSteering && !_set.WalkRoadAppSteering;
+        if (!steering && !quiet && _on == true && speed >= MinSpeed) Edge(snap, p, vel, heading, b, now);
         Ahead(snap, p, speed, heading, b, now, junctions: !steering);
         foreach (var old in _called.Where(kv => now - kv.Value > CalledFor).Select(kv => kv.Key).ToList()) _called.Remove(old);
     }

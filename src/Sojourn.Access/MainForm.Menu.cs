@@ -66,6 +66,7 @@ public sealed partial class MainForm
             Item("Who's in &voice", "Control+Shift+V", SayVoice),
             _voicePeopleItem = Later("People in voice, to act on...", $"Control+{KeyName}", ShowVoicePeople),   // (no mnemonic: its letters are taken)
             _micItem = Item("&Open mic", "Shift+F4", ToggleVoiceMode),
+            _musicItem = Item("Music", "F7", () => _ = ToggleMusicAsync()),   // (no mnemonic: its letters are taken in World)
             OutputMenu());
         world.DropDownOpening += (_, _) => WorldShown();
         _gesturesItem.DropDownItems.Add(new ToolStripMenuItem("(none yet)"));   // a submenu needs an item to open
@@ -201,6 +202,7 @@ public sealed partial class MainForm
         _flyItem.Enabled = !sitting;
         _runItem.Checked = _set.WalkAlwaysRun;
         _roundItem.Checked = _set.WalkRoundPeople;
+        _musicItem.Checked = Host?.Settings.Music == true;
         _awayItem.Checked = Host?.Session.Presence is { Away: true, AwayIsAuto: false };   // (her own Away: what picking it turns off)
         _dndItem.Checked = Host?.Session.Presence.DoNotDisturb == true;
         _incognitoItem.Checked = Host?.Session.Private.On == true;

@@ -1,6 +1,7 @@
 // tools/routecheck: a route played backwards (src/Sojourn.Access/Walk/RouteReverse.cs), and one too long for a notecard cut
 // into parts (Walk/RouteParts.cs, sections 18-19), and what a recorded route says of the way between its points
-// (Walk/RouteWay.cs, section 20), and a drive's card of waypoints read (Walk/WaypointCard.cs, section 22), over routes the recorder writes
+// (Walk/RouteWay.cs, section 20), and a drive's card of waypoints read (Walk/WaypointCard.cs, section 22), and the height a
+// step far off is teleported to (Commands.StepHeight, section 28), over routes the recorder writes
 // (RouteRecorder.LinesOf) and a few written by hand. Exit code: the number of failed checks. With a path: that route
 // printed backwards, or a card's points as they're read. Written by Claude Opus 5.5, 2026-12-16.
 using System.Globalization;
@@ -904,6 +905,72 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
     on = RouteJoin.Cut(walk, AX, AY, AX + 248, AY + 51, null);
     Check("27. what's done after the cut isn't kept", on.Lines != null && !on.Lines.Any(l => l.Contains("touch") || l.Contains("gate")), Shown(on.Lines));
     Check("27. past a teleport elsewhere it can't be told", RouteJoin.Cut(["Starts in Atelier, at 10, 10, 30.", "//go xyz 40,10", "//tp Bay City/50/50/30", "//go xyz 90,50"], AX, AY, BX + 80, BY + 50, null) is { Lines: null }, "");
+}
+
+// 28. The height a step far off is teleported to, resumed or skipped to from another region (Commands.StepHeight), over
+// routes as the recorder writes them: a height only where it changes, so a walk's point without one is at the last given.
+{
+    float? H(List<string> l, int i, float? carry = null) => Sojourn.Access.Commands.StepHeight(l, i, carry);
+    string Hs(float? h) => h is { } v ? v.ToString("0.0", CultureInfo.InvariantCulture) : "none";
+    // up on a platform, flat: no walk gives a height, the start does
+    var sky = RouteRecorder.LinesOf([Go(A, 100, 100, 2000), Go(A, 120, 100, 2000), Go(A, 140, 110, 2000.3f), Go(A, 160, 130, 2000)]);
+    Check("28. a flat route up on a platform: the start's height", H(sky, sky.Count - 1) is 2000, $"{Hs(H(sky, sky.Count - 1))}: {Show(sky)}");
+    // a skybox, a step down, a teleport elsewhere to the ground, flat walks there: the teleport's, not the skybox's
+    var down = RouteRecorder.LinesOf([Go(A, 100, 100, 2000), Go(A, 110, 100, 1990), Go(A, 120, 100, 1990), S(K.Teleport, Bay, 50, 60, 25), Go(Bay, 70, 60, 25), Go(Bay, 90, 60, 25.5f)]);
+    Check("28. after a teleport elsewhere: its height", H(down, down.Count - 1) is 25, $"{Hs(H(down, down.Count - 1))}: {Show(down)}");
+    Check("28. before it, the step down's", H(down, 3) is 1990, $"{Hs(H(down, 3))}: {Show(down)}");
+    // a teleport within the region (//go tp xyz), then flat
+    var within = RouteRecorder.LinesOf([Go(A, 100, 100, 22), Go(A, 110, 100, 22), S(K.Teleport, A, 50, 50, 300), Go(A, 60, 50, 300)]);
+    Check("28. after a teleport within the region: its height", H(within, within.Count - 1) is 300, $"{Hs(H(within, within.Count - 1))}: {Show(within)}");
+    // a point with its own, and one without it paused with a carried height
+    Check("28. a point with its own height: that", H(down, 2) is 1990 && down[2].EndsWith(",1990"), $"{Hs(H(down, 2))}: {Show(down)}");
+    Check("28. paused with a height carried for its line: that", H(sky, sky.Count - 1, 2001.5f) is 2001.5f, Hs(H(sky, sky.Count - 1, 2001.5f)));
+    // driven, stood up, walked on: the drive's end
+    var hill = new DriveTrack([new(AX + 100, AY + 100, 0, Z: 22), new(AX + 140, AY + 100, 8, Z: 30), new(AX + 180, AY + 100, 0, Z: 41)]);
+    var drove = RouteRecorder.LinesOf([Go(A, 98, 100, 22), S(K.Sit, A, 99, 100, 22.5f, "Kart"), S(K.Drive, A, 180, 100, 41.5f, "Kart", track: hill),
+        S(K.Stand, A, 181, 101, 41), Go(A, 190, 101, 41)]);
+    Check("28. driven up a hill and stood up: the drive's end", H(drove, drove.Count - 1) is 41, $"{Hs(H(drove, drove.Count - 1))}: {Show(drove)}");
+    // a later loop's own start, written by hand; a hand-written route; a landmark's teleport
+    List<string> loops = ["Starts in Atelier, at 10, 10, 22.", "//go xyz 20,10", "Starts in Concinna, at 30, 30, 40.", "//go xyz 40,30", "//go xyz 50,30"];
+    Check("28. in a later loop: its start's height", H(loops, 4) is 40 && H(loops, 1) is 22, $"{Hs(H(loops, 4))}, {Hs(H(loops, 1))}");
+    List<string> hand = ["//go xyz 20,10", "//go xyz 40,30"], mark = ["Starts in Atelier, at 10, 10, 22.", "//go xyz 20,10", "//tp Home", "//go xyz 50,30"];
+    Check("28. a hand-written route, or past a landmark's teleport: none (her own)", H(hand, 1) == null && H(mark, 3) == null, $"{Hs(H(hand, 1))}, {Hs(H(mark, 3))}");
+}
+
+// 29. Drives that meet one after another, as one (DriveTrack.JoinMeeting): the route recorder HUD's pages (tools/routehud),
+// the second read in the region the first ended in.
+{
+    List<string> pages =
+    [
+        "Starts in Atelier, at 200, 100, 30.",
+        "//drive 120 metres, about 20 seconds: 200,100,0,z30 250,100,6 300,100,6.2,z31 320,110,6",
+        "//drive 90 metres, about 15 seconds: 64,110,6,z31 90,120,5.5 150,130,6,z33",
+        "A note.",
+        "//drive 20 metres, about 4 seconds: 150,130,0 170,130,5",
+    ];
+    var j = DriveTrack.JoinMeeting(pages);
+    var one = j.Count > 1 ? DriveTrack.Parse(j[1].Split(' ').Skip(1), A) : null;
+    Check("29. two pages that meet are one drive; a note between keeps the next apart", j.Count == 4 && j[2] == "A note." && j[3] == pages[4], string.Join(" | ", j));
+    Check("29. the second page's points moved into the first's region", j.Count > 1 && j[1].EndsWith(" 320,110,6 346,120,5.5 406,130,6,z33") && one is { Points.Count: 6 }
+        && one.Points[^1].X == AX + 406 && one.Points[^1].Z == 33, j.Count > 1 ? j[1] : "");
+    List<string> apart = ["//drive 50 metres, about 9 seconds: 10,10,0 60,10,6", "//drive 50 metres, about 9 seconds: 64,10,0 110,10,6"];
+    Check("29. drives that don't meet stay two", DriveTrack.JoinMeeting(apart).SequenceEqual(apart), "");
+    List<string> flownPair = ["//drive 50 metres, about 9 seconds: 10,10,0,f 60,10,6", "//drive 50 metres, about 9 seconds: 60,10,6 110,10,6"];
+    Check("29. a flown drive isn't joined", DriveTrack.JoinMeeting(flownPair).Count == 2, "");
+    List<string> height = ["//drive 50 metres, about 9 seconds: 10,10,0,z20 60,10,6", "//drive 50 metres, about 9 seconds: 60,10,6,z24 110,10,6"];
+    Check("29. the second's height carried onto its next point", DriveTrack.JoinMeeting(height) is [var h] && h.EndsWith(" 60,10,6 110,10,6,z24"), string.Join(" | ", DriveTrack.JoinMeeting(height)));
+}
+
+// 30. A seat that says Page Up flies it (WalkMode.PageUpFliesIn): the blind tester's riding horse said so as she sat on it, and
+// "Page Up on many vehicles" for a gear sent it up in the air at 30 m/s. Others' words for it, and a car's gears.
+{
+    string[] flies = ["Please turn off your AO. Press accept to wear the HUD. Click to adjust position, change seats, or change driver. Hold PgUp to fly; press PgUp and PgDn at once to stop flying.",
+        "Page Up to fly up, Page Down to come down", "To fly, press PAGE UP", "PgUp: fly", "Tap Pg Up twice to start flying"];
+    string[] not = ["Page Up shifts up a gear, Page Down shifts down", "PgUp gear up / PgDn gear down", "Fly safe! Thanks for riding.",
+        "Press Page Up to start the engine. Enjoy the flight deck tour.", "", "Gear 1"];
+    foreach (var f in flies) Check($"30. says Page Up flies it: {f[..Math.Min(f.Length, 40)]}", WalkMode.PageUpFliesIn(f));
+    foreach (var f in not) Check($"30. doesn't: {f}", !WalkMode.PageUpFliesIn(f));
+    Check("30. nothing at all", !WalkMode.PageUpFliesIn(null));
 }
 
 Console.WriteLine(failed == 0 ? "all passed" : $"{failed} failed");

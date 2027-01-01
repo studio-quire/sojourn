@@ -31,7 +31,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-OUT = ROOT / "local" / "audio"
+# (SOJOURN_LOCAL: the main tree's local/, for a run from a git worktree, which has none: tools/access.py's too)
+OUT = (Path(os.environ["SOJOURN_LOCAL"]) if os.environ.get("SOJOURN_LOCAL") else ROOT / "local") / "audio"
 ASSETS = OUT / "assets"
 DOTNET = Path(os.environ["LOCALAPPDATA"]) / "dotnet-sdk" / "dotnet.exe"
 CLIENT_ROOT = Path(os.environ.get("SOJOURN_CLIENT_ROOT") or ROOT)

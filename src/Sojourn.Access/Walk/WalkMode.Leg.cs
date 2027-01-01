@@ -50,6 +50,10 @@ public sealed partial class WalkMode
     // flight's card, begun on the ground); looked ahead LegLandOver above the way, LegLandHalf to each side, stopped LegLandGap
     // short. A route walked and now ridden sets off by itself at LegRidePace
     const float LegLandMost = 150f, LegLandRise = 12f, LegLandOver = 0.5f, LegLandHalf = 0.7f, LegLandGap = 4f, LegRidePace = 4f;
+    // On the ground: the seat no further than LegAloft over the floor or the water. Further up for LegAloftFor in a drive over the
+    // ground (higher and longer than a horse's jump), it lets go
+    const float LegAloft = 5f;
+    const long LegAloftFor = 2000;
 
     sealed class LegRun
     {
@@ -67,6 +71,7 @@ public sealed partial class WalkMode
         public bool Route;                     // a route's walks, ridden (RouteOtherWay), not a card's points
         public string Then = "";               // said at its end (a route's: what's left of it on foot)
         public bool OverLand;                  // being driven straight over the ground
+        public long AloftSince;                // over the ground, the seat up in the air (LegAloft) since
         public bool Hinted;                    // told that the points go on being said, and how to drive on
         public int Stop = -1;                  // the stop she's at or being taken to (its point), till she goes on
         public Vector2? StopAt;                // where the vehicle stood once there
@@ -328,14 +333,25 @@ public sealed partial class WalkMode
         float floor = MathF.Max(ground, snap is { Region: var sr } && sr == b.Region ? snap.Floor : float.NegativeInfinity);
         float up = p.Z is { } z ? z - b.Pos.Z : 0, off = Vector2.Distance(At(p), Global(b));
         bool onRoad = snap is { Line.Count: > 0 } && (snap.Position is { On: true } || snap.Position is { OffBy: { } by } && by <= RoadOffBy);
-        // (a walk's points are near each other and where the ground is: straight along them, whatever it's on)
-        if (l.Route && !(TakesUpDown && rises && b.Pos.Z - MathF.Max(floor, water) > 5)) return LegWay.Land;
+        // (up in the air over a road, it isn't on it)
+        bool aloft = rises && b.Pos.Z - MathF.Max(floor, water) > LegAloft;
+        // A ground card is driven over the ground, never flown: a route's walks, ridden (near each other and where the ground is:
+        // straight along them, whatever it's on), and a plain card's next point about level with her while she's on the ground.
+        // Page Up raising her horse by hand made both fly: the trail's third point flown to at a pace of 2 m/s on a horse
+        // galloping through the air at 30, a Down sending it backward, and 68 m past the point the drive gave up (the blind
+        // tester). Up in the air already on something that flies, it's hers to bring down first.
+        if (l.Route)
+        {
+            if (!aloft) return LegWay.Land;
+            why = $"{b.SeatName ?? "Your seat"} is up in the air, and the route is on the ground: bring it down first, then {DriveKey} drives on.";
+            return LegWay.None;
+        }
         // (on a road a point further up is a hill, unless it's steeper than any road)
         bool overhead = up > (onRoad ? 30 : 10) && up > off * LegSteep;
         bool onWater = floor < water - 0.5f && b.Pos.Z > water - 1 && b.Pos.Z < water + 4;
-        // (up in the air over a road, it isn't on it)
-        bool aloft = rises && b.Pos.Z - MathF.Max(floor, water) > 5;
-        if (TakesUpDown && (overhead || aloft || !onRoad && !onWater && (rises || b.Pos.Z - MathF.Max(ground, water) > 100))) return LegWay.Air;
+        bool byLand = !l.Hud && !onRoad && !onWater && !overhead && b.Pos.Z - MathF.Max(floor, water) <= LegAloft
+            && off < LegLandMost && MathF.Abs(up) < LegLandRise;
+        if (TakesUpDown && !byLand && (overhead || aloft || !onRoad && !onWater && (rises || b.Pos.Z - MathF.Max(ground, water) > 100))) return LegWay.Air;
         if (overhead) { why = $"The next point is {Bearings.Metres(up)} above you, and {b.SeatName ?? "your seat"} doesn't take Page Up and Page Down, so I can't take it there."; return LegWay.None; }
         if (onRoad)
         {
@@ -444,6 +460,16 @@ public sealed partial class WalkMode
         var l = r.Leg!;
         done = false;
         r.Blocked = false;
+        // over the ground, up in the air further and longer than a jump: let go, hers to bring down (no Down meanwhile, the
+        // convoy's air; on her horse in the air one sent it backward)
+        if (!l.OverLand || !(SeatClear > LegAloft)) l.AloftSince = 0;
+        else if (l.AloftSince == 0) l.AloftSince = now;
+        else if (now - l.AloftSince > LegAloftFor)
+        {
+            LegLog($"up in the air over the ground for {now - l.AloftSince} ms, {SeatClear:0.0} m over the floor: let go");
+            EndConvoy($"{b.SeatName ?? "The vehicle"} is up in the air, and the way to the points is on the ground, so I've let go of the keys. Bring it down, then {DriveKey} drives on.");
+            return false;
+        }
         if (l.Pace == 0)
         {
             (target, waiting, done, r.GotOnAt) = (0, true, true, now);
@@ -578,7 +604,7 @@ public sealed partial class WalkMode
                 var met = shore;
                 CollideHit? hit = null;
                 for (int i = 0; i < batch.Hits.Length; i++)
-                    if (InTheWay(batch.Hits[i]) is { Avatar: false } h && from[i].Along + h.Distance is var s && (met is not { } m || s < m.Along) && !Moves(h))
+                    if (InTheWay(batch.Hits[i]) is { Avatar: false } h && from[i].Along + h.Distance is var s && (met is not { } m || s < m.Along) && !Moves(h) && !Ridden(h))
                         (met, hit) = ((from[i].At + from[i].Dir * h.Distance, "", s), h);
                 var was = _legSeen;
                 _legSeen = met?.At;
@@ -591,6 +617,12 @@ public sealed partial class WalkMode
 
         bool Moves(CollideHit h) => S.VisibleRegions().FirstOrDefault(v => v.Handle == (h.Region != 0 ? h.Region : b.Region)) is { } v
             && v.Prims.TryGetValue(h.LocalId, out var p) && V(S.Objects.RootOf(v, p).Velocity).Length() > 0.5f;
+
+        // someone sitting on it is company, as a person is: a friend's horse standing still 1 m in front of hers, its rider
+        // waiting to go round the trail with her, stopped the trail there (the blind tester's ride with a friend)
+        bool Ridden(CollideHit h) => S.VisibleRegions().FirstOrDefault(v => v.Handle == (h.Region != 0 ? h.Region : b.Region)) is { } v
+            && v.Prims.TryGetValue(h.LocalId, out var p) && S.Objects.RootOf(v, p).LocalID is var root
+            && v.Avatars.Values.Any(a => a.ParentID != 0 && v.Prims.TryGetValue(a.ParentID, out var on) && S.Objects.RootOf(v, on).LocalID == root);
     }
 
     /// <summary>Up and Down while it drives straight: her pace a step, as when it steers along a road; stopped for something

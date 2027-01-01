@@ -574,7 +574,8 @@ def driven_section(log, seat, evs):
                 drive.setdefault("lane", []).append(lane)
             if a2 := re.search(r"; on the road, ([\d.]+) m (right|left) of its middle, ([\d.]+) m wide", x):
                 drive.setdefault("across", []).append(float(a2[1]) * (1 if a2[2] == "right" else -1))
-        elif drive and (m := re.match(r"^route: (onto the road's lane .*|back on the track .*|on the road's lane for .*)$", x)):
+        elif drive and (m := re.match(r"^route: (onto the road's lane .*|back on the track .*|on the road's lane for .*"
+                                      r"|(?:under|over) the pace for .*|going down on .*)$", x)):
             drive.setdefault("stops", []).append(f"{hms(e.t)} {m[1]}")
         elif drive and (m := re.match(r"^([\d.]+) m from .*?\bat ([\d.]+) m/s", x)):
             drive["off"].append(float(m[1]))

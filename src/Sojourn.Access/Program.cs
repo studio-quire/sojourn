@@ -22,6 +22,8 @@ static class Program
         // a route's drive along the road's lane run over a ride from a log (tools/routelane.py): no window, no session
         if (args.Length > 0 && args[0] == Walk.WalkMode.LaneReplayArg) return Walk.WalkMode.LaneReplay(args);
         if (args.Length > 0 && args[0] == Walk.WalkMode.LaneCheckArg) return Walk.WalkMode.LaneCheck();
+        if (args.Length > 0 && args[0] == Walk.WalkMode.BendsCheckArg) return Walk.WalkMode.BendsCheck(args);
+        if (args.Length > 0 && args[0] == Walk.WalkMode.PaceCheckArg) return Walk.WalkMode.PaceCheck(args);
         var opt = AccessOptions.Parse(args);
         ApplicationConfiguration.Initialize();
         AppIcon.Apply();

@@ -231,6 +231,7 @@ public sealed partial class WalkMode
         public string? EdgeIn;
         public long EdgeSince;
         public bool EdgeTold, EdgeSaid;
+        public long LeaptSince;          // her place further on than the vehicle could have gone, since (Leapt; 0: not)
         public long LastMeAt, DoubtSince, MapAt, MapFromAt, MapPressedFor, MapOffAt, MapPaceAt, TestDoubtUntil;
     }
 
@@ -503,7 +504,7 @@ public sealed partial class WalkMode
         if (c.Route?.Fly is { } flew) FlyLooked(flew);
         ConvoyLog($"ended {c.Doing}: {line ?? "quietly"}{(why != null ? $" ({why})" : "")}{(c.Road is { } rr ? Inv($", {rr.Driven:0} m driven") : "")}");
         if (c.Route?.Leg != null || c.Road?.Leg != null) LegLetGo(line);
-        else if (c.Route is { } r) { RouteLaneSummary(r, r.Along - r.Began); r.Done.TrySetResult(new RouteDriveEnd(line, r.Along, false)); }
+        else if (c.Route is { } r) { RouteLaneSummary(r, r.Along - r.Began); RoutePaceSummary(r); r.Done.TrySetResult(new RouteDriveEnd(line, r.Along, false)); }
         else if (line != null) Line(line);
     }
 
@@ -538,6 +539,26 @@ public sealed partial class WalkMode
         return true;
     }
 
+    // A route's drive: her place further from the last than the vehicle could have gone since (LeaptRoom, and LeaptPace or half as
+    // fast again as it went) isn't where she is till it has lasted LeaptFor, as the recorder takes one: a crossing's moment in another
+    // region's metres (WalkMode.SeatFrame.cs, which reads most of them right) read as running wide of the route. Till then, as after a
+    // crossing with the seat not sent
+    const float LeaptRoom = 20f, LeaptPace = 25f;
+    const long LeaptFor = 3000;
+
+    bool Leapt(Convoy c, Body b, long now)
+    {
+        if (c.Route == null || !b.Sitting || c.LastMe is not { } last) { c.LeaptSince = 0; return false; }
+        float went = Vector2.Distance(Global(b), last), secs = (now - c.LastMeAt) / 1000f;
+        if (went <= LeaptRoom + MathF.Max(LeaptPace, c.LastPace * 1.5f) * secs) { c.LeaptSince = 0; return false; }
+        if (c.LeaptSince == 0)
+        {
+            c.LeaptSince = now;
+            ConvoyLog(Inv($"her place {went:0} m from {secs:0.0} s before, in {b.RegionName} {b.Pos.X:0.0},{b.Pos.Y:0.0}, further than it could have gone: not taken till it has lasted {LeaptFor / 1000} s"));
+        }
+        return now - c.LeaptSince < LeaptFor;
+    }
+
     void ConvoyTick(Body b, long now)
     {
         if (_convoy is not { } c) return;
@@ -558,7 +579,7 @@ public sealed partial class WalkMode
             if (_testDoubt > 0) { c.TestDoubtUntil = now + _testDoubt; _testDoubt = 0; }
         }
         c.Region = b.RegionName;
-        doubt |= now < c.TestDoubtUntil || HeldAtEdge(c, b, now);
+        doubt |= now < c.TestDoubtUntil || HeldAtEdge(c, b, now) || Leapt(c, b, now);
         bool crossing = doubt || now - c.CrossedAt < ConvoyCrossingGrace;
         // 0.1.0.996 ended at the first tick of a crossing that read the keys untaken (her scooter into Region 6), and with the old region's word and the new one's crossing on the way, a moment of that is expected
         if (!KeysKept)
@@ -609,7 +630,15 @@ public sealed partial class WalkMode
             if (c.UpDue && now - c.FwdOffAt >= StepUpAgain) (c.UpDue, c.Fwd, c.FwdWas) = (false, true, true);
             c.FarSince = 0;   // (her own crossing between two far sightings isn't "on end")
             if (c.Backing) { c.Backing = false; c.BackingSince = 0; }
-            if (now - c.DoubtSince < ConvoyDoubtTrust) { }
+            // (a route's track that bends at the border: Up not held on into the bend)
+            if (now - c.DoubtSince < ConvoyDoubtTrust)
+            {
+                if (c.Route is { Fly: null, Leg: null } br && c.Fwd && !c.Learned.Stepping && br.Bends.BendsOver(br.Along))
+                {
+                    c.Fwd = false;
+                    ConvoyLog(Inv($"route: the track bends at this border, {br.Along:0} m along: Up let go till the seat's sent"));
+                }
+            }
             else if (c.Route is { } dr) RouteByReckoning(c, dr, now);
             else if (c.Road is { } rr) RoadByReckoning(c, rr, now);
             else ConvoyByMap(c, b, now);
@@ -637,7 +666,8 @@ public sealed partial class WalkMode
         // in the air (a jump) by the seat's height over the floor now, and for a route's drive where its track was too: the
         // wheel straight, Up as it was, no Down and nothing taken for backing (the seat's moves can come seldom and odd).
         // Not in a route's flight, which is off the floor all the way
-        bool air = c.Route?.Fly == null && AirLately(now);
+        // (and a drive to the points over the ground, while the seat's up in the air, LegPace letting go if that lasts)
+        bool air = c.Route?.Fly == null && (AirLately(now) || c.Route?.Leg is { OverLand: true } && SeatClear > LegAloft);
         Vector2 aim;
         float dist = 0, target = 0;
         bool approach = false, waiting = false;
@@ -656,8 +686,12 @@ public sealed partial class WalkMode
         // (a route's drive and steering along the road go at a pace asked, not after someone)
         bool paced = route != null || road != null;
         bool guessing = c.Lost != null;
-        // a route's drive climbing steeply: the climb slows it (RouteClimbOver)
-        bool climbing = route is { Fly: null } && RouteClimb(c, route, now, me, b.Pos.Z, air) > DriveTrack.SlopeStop;
+        // a route's drive climbing steeply: the climb slows it (RouteClimbOver); going down, Up let go sooner (RouteEarly)
+        float? rise = route is { Fly: null } ? RouteClimb(c, route, now, me, b.Pos.Z, air) : null;
+        bool climbing = rise > DriveTrack.SlopeStop;
+        float falls = route is { Fly: null, Leg: null } ? TrackFalls(route, route.Along, ground) : 0;
+        float early = route != null && !approach && !air && !climbing ? RouteEarly(route, falls, target) : 0;
+        if (route != null) RouteSlopeCount(route, early, falls);
         c.UpFor = (int)(air || approach || c.Learned.Stepping ? ConvoyGuardAsWas : ConvoyGuardAfter);
         c.UpDue = false;
 
@@ -751,11 +785,12 @@ public sealed partial class WalkMode
         c.Back = due && ConvoyMayPress(c, fwdLow) && !under;
         if (due && !c.Back) c.HeldBack++;
         // Up: in the air as it was; a route's drive, while under the pace asked for (by 1.5 coming to a jump, so a small
-        // overshoot doesn't cost the jump its speed; by RouteClimbOverPace climbing steeply, which slows it by itself), not
-        // waiting out a stop; driving after someone, while further than the gap and the room to slow
+        // overshoot doesn't cost the jump its speed; by RouteClimbOverPace climbing steeply, which slows it by itself; going
+        // down, let go sooner by what the slope adds), not waiting out a stop; driving after someone, while further than the gap
+        // and the room to slow
         c.Fwd = flies is { } fu ? fu.Up && !backing && !waiting && (route!.Leg == null || target >= 0.3f)
             : air ? c.Fwd && !backing
-            : paced ? !backing && !waiting && (road == null && route?.Leg == null || target >= 0.3f) && fwd < target + (approach ? 1.5f : climbing ? RouteClimbOverPace : 0.3f) && fwdHigh < most
+            : paced ? !backing && !waiting && (road == null && route?.Leg == null || target >= 0.3f) && fwd < target + (approach ? 1.5f : climbing ? RouteClimbOverPace : 0.3f - early) && fwdHigh < most
             : !backing && dist > c.Gap + roomUp && fwdHigh < most;
         ConvoySteps(c);
         if (c.Learned.Stepping && flies == null)
@@ -770,6 +805,7 @@ public sealed partial class WalkMode
         c.FwdWas = c.Fwd;
         if (c.Back) ConvoyBrake(c, now, fwdSaid, fwdQuick);
         else if (backing && press) ConvoyPress(c, up: true, now);
+        if (route != null) RoutePaceTick(c, route, b, now, fwd, target, falls, err, waiting, air, backing, rise);
         (c.LastMe, c.LastMeAt, c.Heading, c.LastPace) = (me, now, drive, fwd);
         // (waiting at a stop, the wheel's left alone once it's slow: one come to at speed, past its point, is still steered
         // while it brakes, or it goes straight on through a bend there, as her bike did off a jump's landing into one at
@@ -803,7 +839,11 @@ public sealed partial class WalkMode
                 // never got going at all, Up held: most likely the vehicle wants something first, which nothing here can
                 // tell (the blind tester's new car, sat on in neutral twice, said nothing of its gear; she found
                 // Page Up in its instructions)
-                string first = c.Furthest < 1 ? " It hasn't moved at all since I took the keys: it may need a gear first (Page Up on many vehicles), or starting." : "";
+                // (not Page Up on a horse, which moves in steps or says Page Up flies it: hers, so told, went up in the air at 30 m/s
+                // and the drive with it; it had stood under Up, hers and the drive's, for minutes)
+                string first = c.Furthest >= 1 ? "" : c.Learned.Stepping || SaysPageUpFlies(b)
+                    ? " It hasn't moved at all since I took the keys: it may need starting, or something of its own may be holding it, such as a follow or stay mode on its menu or HUD."
+                    : " It hasn't moved at all since I took the keys: it may need a gear first (Page Up on many vehicles), or starting.";
                 EndConvoy($"{b.SeatName ?? "The vehicle"} isn't moving, so I've let go of the keys.{first}");
                 return;
             }

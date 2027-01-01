@@ -78,7 +78,7 @@ public sealed partial class WalkMode
     public Body? Me()
     {
         if (S.Client is not { Network.CurrentSim: { } sim } c) return null;
-        var w = S.Region;
+        var w = S.World.Region(S.GridKey, sim.Handle);   // (not S.Region: CurrentSim read again could be the next region)
         var av = w?.AvatarById(c.Self.AgentID);
         float half = av is { Scale.Z: > 1f and < 3.5f } ? av.Scale.Z / 2 : 0.95f;
         // the seat as the current region has the avatar: Self.SittingOn keeps the old region's local id after a
@@ -88,7 +88,7 @@ public sealed partial class WalkMode
         {
             var root = S.Objects.RootOf(w, seat);
             var set = SeatLinkset(w, root.LocalID);
-            var at = w.RegionPosition(av);
+            var at = InItsFrame(c, sim, root.LocalID, w.RegionPosition(av));   // (WalkMode.SeatFrame.cs)
             var rot = w.RegionRotation(av);
             var name = root.Properties?.Name is { Length: > 0 } n && n != "Object" ? n : null;
             var rv = V(root.Velocity);
@@ -319,6 +319,7 @@ public sealed partial class WalkMode
         if (Logging) WatchSelf();
         Track();
         if (Me() is not { } b) { _seatSeen = null; return; }
+        SeatFrameTick(b, now);
         _seatSeen = b.Sitting ? new SeatSeen(b, now, _railTrack != null || Throttle != null, KeysKept) : null;
         Listen(b);
         _rays.Riding = b.Sitting && Speed(b) > 3f ? b.Vel : null;

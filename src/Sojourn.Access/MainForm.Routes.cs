@@ -29,6 +29,8 @@ public sealed partial class MainForm
         _cmd.Record = words => (Task)Invoke(() => RecordWordsAsync(words, key: false));
         LoadRouteFromBefore();
         _cmd.KeepRoutesIn(Host!.Session.StateDir);
+        // (a spell begun while recording: the file is left as it was before it, KeepRouteRecording)
+        Host.Session.Private.Changed += (on, _, _) => { if (on) BeginInvoke(() => { if (rec.On) _routeInSpell = true; }); };
     }
 
     // --- kept on disk while it records ------------------------------------------------------------------------------
@@ -37,6 +39,10 @@ public sealed partial class MainForm
     // login is a route recorded when the app closed (a crash, or quitting while recording), kept as the route from
     // before: said once, saved by //record save NAME, dropped by //record discard, and in the way of starting another
     // until then. An hour's drive on the blind tester's PC lived only in memory until it was saved.
+    // Nothing from an incognito spell is kept (docs/decisions.md > Incognito): once one has been on while it records, the
+    // file isn't written again for that recording, so after a crash only what came before the spell is offered. Saving it
+    // herself (Shift+R, //record save) is her own act, and saves it whole. Until Neon's audit of one day the spell's
+    // steps were written each minute like any others.
 
     const string RouteFileName = "route-recording.txt";
     string _routeFile = "";
@@ -48,6 +54,7 @@ public sealed partial class MainForm
     long _routeKeptAt;
     int _routeKeptSteps = -1;
     string? _routeKeptText;
+    bool _routeInSpell;     // an incognito spell has been on while this recording went on
 
     void LoadRouteFromBefore()
     {
@@ -87,6 +94,8 @@ public sealed partial class MainForm
     void KeepRouteRecording()
     {
         if (_route is not { On: true } rec || _routeFile.Length == 0) return;
+        if (Host?.Session.Private.On == true) _routeInSpell = true;
+        if (_routeInSpell) return;
         long now = Environment.TickCount64;
         int steps = rec.Steps.Count;
         if (steps == _routeKeptSteps && now - _routeKeptAt < 60_000) return;
@@ -189,6 +198,7 @@ public sealed partial class MainForm
         {
             if (rec.On) { Answer(RouteState(rec, key)); return; }
             if (!rec.Start()) { Answer("Not in a region yet."); return; }
+            _routeInSpell = Host?.Session.Private.On == true;
             Answer("Recording a route from here. Walk it however you go: " + K(
                 "R says how it's going, N adds a note, Shift+P a wait, Backspace takes back the last thing kept, P pauses recording, Shift+R saves.",
                 "//record says how it's going, //record note WORDS adds a note, //record wait SECONDS a wait, //record undo takes back the last thing kept, //record pause pauses recording, //record save NAME saves."));
