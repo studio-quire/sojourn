@@ -329,7 +329,7 @@ public sealed partial class WalkMode
         float under = MathF.Max(w.TerrainHeight(b.Pos.X, b.Pos.Y) ?? float.NegativeInfinity, w.Simulator?.WaterHeight ?? float.NegativeInfinity);
         if (!(b.Pos.Z - under > LegAloft)) return "";
         string seat = b.SeatName ?? "It";
-        return SaysBothLand(b) ? $" {seat} may still be flying: its own words say Page Up and Page Down together stop that, so in walk mode hold Page Up, then press Page Down."
+        return SaysBothLand(b) ? $" {seat} may still be flying: its own words say Page Up and Page Down together stop that, so in walk mode press {BothKey}, which sends both."
             : $" {seat} may still be flying.";
     }
 }

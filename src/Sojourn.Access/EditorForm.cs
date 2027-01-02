@@ -310,7 +310,7 @@ public sealed partial class EditorForm : Form
 
     /// <summary>What a control does, said after its name and state: MSAA's description (AccessibleDescription) and UI
     /// Automation's help text (a check box's comes only from QueryAccessibilityHelp), whichever a screen reader reads.</summary>
-    static void Describe(Control c, string words)
+    internal static void Describe(Control c, string words)
     {
         c.AccessibleDescription = words;
         c.QueryAccessibilityHelp += (_, e) => e.HelpString = words;

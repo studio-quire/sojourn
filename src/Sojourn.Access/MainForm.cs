@@ -261,6 +261,7 @@ public sealed partial class MainForm : Form
         AddVoiceSettings(host.SettingsApi);
         StartBuilders();
         StartPointing();
+        StartFriendRights();
         StartPointAt();
         _cmd.Voice = words => (Task)Invoke(() => VoiceWordsAsync(words));
         _cmd.ImSound = words => (Task)Invoke(() => ImSoundWordsAsync(words));

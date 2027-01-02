@@ -5,10 +5,11 @@ using Sojourn.Core;
 namespace Sojourn.Access;
 
 /// <summary>
-/// The people area's other lists (Alt+3, under People nearby): Friends, online first ("Kestrel, online"), and My
-/// groups ("Builders, active"). Enter on a friend opens an IM, on a group its chat; the Applications key has the rest:
-/// a profile (read in its own window, line by line), teleports, pay (confirmed), friendship ended (confirmed), a
-/// group's details, wearing its tag, leaving it (the grid asks in Notices). Profiles open from any list of people.
+/// The people area's other lists (Alt+3, under People nearby): Friends, online first ("Kestrel, online"), the friend's
+/// rights beside it (MainForm.FriendRights.cs), and My groups ("Builders, active"). Enter on a friend opens an IM, on
+/// a group its chat; the Applications key has the rest: a profile (read in its own window, line by line), teleports,
+/// pay (confirmed), friendship ended (confirmed), a group's details, wearing its tag, leaving it (the grid asks in
+/// Notices). Profiles open from any list of people.
 /// </summary>
 public sealed partial class MainForm
 {
@@ -90,10 +91,18 @@ public sealed partial class MainForm
         t.Controls.Add(new Label { Text = "&Nearby", AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Top }, 0, 0);
         t.Controls.Add(_people, 1, 0);
         t.Controls.Add(new Label { Text = "&Friends", AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Top }, 0, 1);
-        t.Controls.Add(_friends, 1, 1);
+        // the friend's rights beside the list, a Tab on from it (MainForm.FriendRights.cs)
+        var friendsRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+        friendsRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        friendsRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        friendsRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        friendsRow.Controls.Add(_friends, 0, 0);
+        friendsRow.Controls.Add(BuildFriendRights(), 1, 0);
+        _friends.TabIndex = 0; _rightsPanel.TabIndex = 1;
+        t.Controls.Add(friendsRow, 1, 1);
         t.Controls.Add(new Label { Text = "&Groups", AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Top }, 0, 2);
         t.Controls.Add(_groups, 1, 2);
-        _people.TabIndex = 0; _friends.TabIndex = 1; _groups.TabIndex = 2;
+        _people.TabIndex = 0; friendsRow.TabIndex = 1; _groups.TabIndex = 2;
         _peoplePage.Controls.Add(t);
     }
 
@@ -118,6 +127,7 @@ public sealed partial class MainForm
             .OrderByDescending(f => f.Online).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToList();
         if (!_friends.Focused || into == _friends)
             Fill(_friends, friends.Select(f => ($"{f.Name}, {(f.Online ? "online" : "offline")}", f.Id.ToString(), (object)f)).ToList(), "No friends yet.");
+        ShowRights();
         var groups = Host!.Session.State.Groups.Values.Select(g => new MyGroup(g.ID, g.Name))
             .OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
         if (!_groups.Focused || into == _groups)

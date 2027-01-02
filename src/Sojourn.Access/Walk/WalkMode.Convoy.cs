@@ -529,9 +529,12 @@ public sealed partial class WalkMode
     // Not moving with Up held on a region's edge it's going out over, or just after crossing one: as likely the crossing held up
     // as anything in its way. The blind tester's car on the Cryphia-Region 27 border sat on the line under Up and the
     // turn 33 s, the region saying 0 m/s (so HeldAtEdge didn't take it), was backed off twice for nothing (Down only brakes that
-    // car) and let go of as stuck, and crossed when the region took it; 6 m into Region 22 another stood 15 s and went on. There
-    // it isn't backed off (RouteBackOffTick): Up stays held, it's said as the crossing after BorderHoldSay, and it's let go of
-    // only after BorderHoldMost.
+    // car) and let go of as stuck, and crossed when the region took it; 6 m into Region 22 another stood 15 s and went on. On the
+    // edge it isn't backed off (RouteBackOffTick): Up stays held, it's said as the crossing after BorderHoldSay, and it's let go
+    // of only after BorderHoldMost. Just over one it's backed off first, and waited so only when that moved nothing
+    // (RouteRun.HeldInto): the local grid's kart stopped 11 m into Atelier East, 2 s after a crossing done in 3 s, was held
+    // 13 s as the crossing till the 15 s ran out, and then a back-off freed it at once, 2.2 m back in a second (the step "a
+    // drive's stops recorded on a border"): something in the way, not the region.
     const float BorderHoldNear = 3f, BorderHoldInto = 12f;
     const long BorderHoldAfter = 15_000, BorderHoldSay = 3000, BorderHoldMost = 45_000;
 
@@ -553,6 +556,17 @@ public sealed partial class WalkMode
         }
         float edge = MathF.Min(MathF.Min(x, w.SizeX - x), MathF.Min(y, w.SizeY - y));
         return now - c.CrossedAt < BorderHoldAfter && edge <= BorderHoldInto ? (b.RegionName ?? "", false) : null;
+    }
+
+    /// <summary>The words a drive let go of as not moving ends with: that it hasn't moved at all, where it hasn't in this
+    /// drive (or <paramref name="never"/>: hasn't got on along its track), with what it may want (a gear, starting, or its own
+    /// mode); else only that it isn't moving.</summary>
+    string NotMoving(Convoy c, Body b, bool never = false)
+    {
+        string first = c.Furthest >= 1 && !never ? "" : c.Learned.Stepping || SaysPageUpFlies(b)
+            ? " It hasn't moved at all since I took the keys: it may need starting, or something of its own may be holding it, such as a follow or stay mode on its menu or HUD."
+            : " It hasn't moved at all since I took the keys: it may need a gear first (Page Up on many vehicles), or starting.";
+        return $"{b.SeatName ?? "The vehicle"} isn't moving, so I've let go of the keys.{first}";
     }
 
     bool HeldAtEdge(Convoy c, Body b, long now)
@@ -878,7 +892,8 @@ public sealed partial class WalkMode
         c.Furthest = MathF.Max(c.Furthest, Vector2.Distance(me, c.StartMe.Value));
         if (c.Fwd && (crawl < 0.3f || route != null && crawl < 0.6f && now - route.GotOnAt > RouteGotOnFor) && c.KeysLostSince == 0)
         {
-            var border = c.StuckSince == 0 ? null : BorderHold(c, b, now);
+            var border = c.StuckSince == 0 ? null : BorderHold(c, b, now) is { Out: true } edge ? edge
+                : route?.HeldInto is { } into ? (into, false) : ((string Into, bool Out)?)null;
             if (c.StuckSince == 0) c.StuckSince = now;
             else if (border is { } bh && now - c.StuckSince <= BorderHoldMost)
             {
@@ -902,14 +917,15 @@ public sealed partial class WalkMode
                 // Page Up in its instructions)
                 // (not Page Up on a horse, which moves in steps or says Page Up flies it: hers, so told, went up in the air at 30 m/s
                 // and the drive with it; it had stood under Up, hers and the drive's, for minutes)
-                string first = c.Furthest >= 1 ? "" : c.Learned.Stepping || SaysPageUpFlies(b)
-                    ? " It hasn't moved at all since I took the keys: it may need starting, or something of its own may be holding it, such as a follow or stay mode on its menu or HUD."
-                    : " It hasn't moved at all since I took the keys: it may need a gear first (Page Up on many vehicles), or starting.";
-                EndConvoy($"{b.SeatName ?? "The vehicle"} isn't moving, so I've let go of the keys.{first}{(flight != null ? FlyingStill(b) : "")}");
+                EndConvoy(NotMoving(c, b) + (flight != null ? FlyingStill(b) : ""));
                 return;
             }
         }
-        else (c.StuckSince, c.BorderSaid) = (0, false);
+        else
+        {
+            (c.StuckSince, c.BorderSaid) = (0, false);
+            if (route != null) route.HeldInto = null;
+        }
 
         if (!paced && _set.WalkText("follow") && !guessing)
         {

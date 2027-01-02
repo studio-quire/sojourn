@@ -120,9 +120,12 @@ public sealed class PeopleWiring : IDisposable
                 var now = f.TheirFriendRights;
                 var want = people.WantedRights(f, a);
                 var parts = new List<string>();
+                // only what changes, when anything does (the viewer's warning short after it: granting edit rights, one press)
+                bool any = want != now;
                 void Line(string what, FriendRights bit)
                 {
                     bool was = (now & bit) != 0, will = (want & bit) != 0;
+                    if (was == will && any) return;
                     parts.Add(was == will ? $"{Lang.T(what)}: {YesNo(will)}" : $"{Lang.T(what)}: {YesNo(was)} → {Lang.T(will ? "YES" : "NO")}");
                 }
                 Line("see you online", FriendRights.CanSeeOnline);

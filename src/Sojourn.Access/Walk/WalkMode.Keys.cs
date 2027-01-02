@@ -16,13 +16,18 @@ public sealed partial class WalkMode
     // send nothing): a short step walking, a nudge of a vehicle's steering
     readonly long[] _until = new long[8];
     readonly Dictionary<Keys, K> _pressedAs = new();
-    bool Down(K k) => (k is K.TurnL or K.TurnR && _seatTurnKey ? SeatTurnDown(k) : _k[(int)k] || Environment.TickCount64 < _until[(int)k])
+    bool Down(K k) => (k is K.TurnL or K.TurnR && _seatTurnKey ? SeatTurnDown(k) : Hers(k, Environment.TickCount64))
         || (k == K.Back && StopHolding) || (k == K.Fwd && StopHoldingUp) || ConvoyDown(k);
     bool Held => Enumerable.Range(0, 8).Any(i => Down((K)i));
     bool HeldMove => Down(K.Fwd) || Down(K.Back) || Down(K.SideL) || Down(K.SideR);
-    /// <summary>Her own press of the key (a tap counting a moment), not a drive's.</summary>
-    bool Hers(K k, long now) => _k[(int)k] || now < _until[(int)k];
+    /// <summary>Her own press of the key (a tap counting a moment, and F counting for both Page keys), not a drive's.</summary>
+    bool Hers(K k, long now) => _k[(int)k] || now < _until[(int)k] || k is K.Up or K.Down && now < _bothUntil;
     bool _bothSent;
+    // F: Page Up and Page Down together in one press, held this long: over the tap's 200 ms, about a deliberate press of both,
+    // so a script that looks at its keys on a timer (a horse moved four times a second) sees them too
+    const Keys BothKey = Keys.F;
+    const long BothFor = 500;
+    long _bothUntil;
     int Get(K k) => Down(k) ? 1 : 0;
 
     float _yaw;
@@ -51,6 +56,7 @@ public sealed partial class WalkMode
         Space: stop; seated on something moving, stop it by its controls (also //stop)
         Seated on a vehicle, the arrows drive it: to the vehicle, Up and Down are W and S, Left and Right are A and D, Page Up and Page Down are E and C
         Seated, Page Up and Page Down held together reach it as both at once (a riding horse that says to press both to stop flying: hold Page Up, then press Page Down)
+        F: seated, Page Up and Page Down together in one press, held for half a second (the same, easier where the Page keys need Fn)
         Driving it, a tap of Left or Right turns it a step, then says where it faces; held, it turns while the key is down (the step: Alt+0, Driving and trains)
         A HUD or anything else that has taken keys gets them here the same way (a HUD that says to press Page Down or C: Page Down)
         Enter: the mouse button, for a vehicle or weapon that takes clicks, held as long as Enter is
@@ -126,6 +132,7 @@ public sealed partial class WalkMode
         bool moving = HeldMove;
         Array.Clear(_k);
         Array.Clear(_until);
+        _bothUntil = 0;
         _pressedAs.Clear();
         _turnSmooth = false;
         if (_seatTurn is { } turn) TurnEnd(turn, "every key let go (walk mode left, the window, or a stop)");
@@ -194,6 +201,7 @@ public sealed partial class WalkMode
                 string name = (shift ? "Shift+" : "") + code, seatName = on.SeatName ?? _seatName ?? "a seat";
                 S.Log.LogInformation("seated key: {Key} on {Seat}", name, seatName);
                 _seatedPressed[code] = (now, name, seatName);
+                if (key is K.Up or K.Down) _pageKeyAt = now;
             }
             if (key is not (K.Up or K.Down) && Me() is { Sitting: true } seated) { KeysPressed(seated, now); SeatKeyPressed(); }
             if (key is K.TurnL or K.TurnR && Me() is { } driven && SeatSteps(driven))
@@ -211,10 +219,11 @@ public sealed partial class WalkMode
             return true;
         }
         if (repeat) return code is Keys.Home or Keys.Space or Keys.H or Keys.V or Keys.L or Keys.A or Keys.S or Keys.T or Keys.D or Keys.O or Keys.B or Keys.M
-            or Keys.R or Keys.N or Keys.P or Keys.Back or Keys.W or Keys.C or Keys.E;
+            or Keys.R or Keys.N or Keys.P or Keys.Back or Keys.W or Keys.C or Keys.E or BothKey;
         switch (code)
         {
             case Keys.Home: ToggleFly(); return true;
+            case BothKey: BothPageKeys(shift); return true;
             case Keys.Space: StopKey(Me()); return true;
             case Keys.H: Heading(); return true;
             case Keys.V when shift: SeatTextLine(); return true;
@@ -249,6 +258,7 @@ public sealed partial class WalkMode
     bool HeldMoveBefore(K pressed) => Enumerable.Range(0, 8).Any(i => i != (int)pressed && (K)i is K.Fwd or K.Back or K.SideL or K.SideR && _k[i]);
 
     readonly Dictionary<Keys, (long At, string Name, string Seat)> _seatedPressed = new();
+    long _pageKeyAt = long.MinValue / 2;   // her last Page Up or Page Down seated (a gear, on many cars: RouteBackOffTick)
 
     void SeatedLetGo((long At, string Name, string Seat) p, string how = "") =>
         S.Log.LogInformation("seated key let go: {Key} on {Seat}, held {Secs} s{How}", p.Name, p.Seat,
@@ -367,6 +377,31 @@ public sealed partial class WalkMode
         Line(fly ? "Flying." : "Not flying: landing.");
     }
 
+    /// <summary>F in walk mode: Page Up and Page Down together for BothFor, as if she held both (DriveFlags sends each), for a
+    /// riding horse's "press PgUp and PgDn at once to stop flying" where holding both is awkward: the blind tester's Page keys
+    /// are Fn with the arrows, and she asked for a key of its own. Both let go at once, too, as fingers may not:
+    /// Page Down let go first leaves Page Up held, which may fly that horse again. A drive going on is ended first, as an arrow
+    /// ends it (her Page keys alone go to the vehicle and the drive goes on, a gear change, but a flight would press Page Up
+    /// again straight after); a vehicle's stop goes on, as under her Page keys.</summary>
+    void BothPageKeys(bool shift)
+    {
+        if (Me() is not { } b) return;
+        if (!Driving(b))
+        {
+            Line($"You're not seated. On a seat, {BothKey} presses Page Up and Page Down together, for a riding horse that says to press both to stop flying."
+                + (b.Flying ? " Flying yourself, Home lands." : ""));
+            return;
+        }
+        if (_convoy is { } convoy) EndConvoy($"Page Up and Page Down together, and the wheel's yours: no longer {convoy.Doing}.");
+        else
+        {
+            if (_vstop == null) { CancelStop(); TakeOver(); }
+            Line("Page Up and Page Down together.");
+        }
+        _bothUntil = Environment.TickCount64 + BothFor;
+        if (b.Sitting) S.Log.LogInformation("seated key: {Key} on {Seat}", (shift ? "Shift+" : "") + BothKey, b.SeatName ?? _seatName ?? "a seat");
+    }
+
     void StopAll(string line = "Stopped.")
     {
         OthersStop();
@@ -416,12 +451,13 @@ public sealed partial class WalkMode
         // her own Page Up and Page Down both down, on something she drives: each flag sent, as the viewer sends them (each
         // key sets its own), for a riding horse's "press PgUp and PgDn at once to stop flying": sent as their difference, they
         // sent nothing, and the blind tester's Teegle stayed 32 m up under 70 Page Downs. Anything else is as it
-        // was: one key, or hers against a drive's own press (a flight's, which lets go while she holds either)
+        // was: one key, or hers against a drive's own press (a flight's, which lets go while she holds either). F is both (BothPageKeys)
         bool both = driving && Hers(K.Up, now) && Hers(K.Down, now);
         if (both != _bothSent)
         {
             _bothSent = both;
-            if (both) S.Log.LogInformation("seated: Page Up and Page Down held together, both sent");
+            if (both && now < _bothUntil) S.Log.LogInformation("seated: Page Up and Page Down together by {Key}, both sent for {Ms} ms", BothKey, BothFor);
+            else if (both) S.Log.LogInformation("seated: Page Up and Page Down held together, both sent");
         }
         mv.UpPos = up > 0 || both; mv.UpNeg = up < 0 || both; mv.FastUp = up != 0 || both;
         mv.NudgeAtPos = mv.NudgeAtNeg = mv.NudgeLeftPos = mv.NudgeLeftNeg = mv.NudgeUpPos = mv.NudgeUpNeg = false;

@@ -90,6 +90,9 @@
 //                                                         both held at once, it stops flying and falls ("landing"),
 //                                                         slowly (a quarter of gravity), as hers fell off a cave's floor;
 //                                                         said as she sits, in her horse's own words;
+//                                                         neutral 1: a car with gears sat on in neutral, Up and Down
+//                                                         moving it nothing till Page Up ("Gear 1"), Page Down back
+//                                                         ("Neutral");
 //                                                         hover 1: shows "Throttle N%" and its speed as floating text;
 //                                                         lose N: every Nth press (forward or back) is ignored, as one
 //                                                         that never reached the script; start P: the throttle at P%
@@ -426,6 +429,11 @@ static class Program
                     var (who, onoff) = Split(rest);
                     client.Friends.GrantRights(UUID.Parse(who), onoff == "on" ? FriendRights.CanSeeOnline | FriendRights.CanModifyObjects : onoff == "map" ? FriendRights.CanSeeOnline | FriendRights.CanSeeOnMap : FriendRights.CanSeeOnline);
                     return "ok";
+                }
+            case "rightsof":   // what a friend lets this bot do, and what it lets them: "has 3 gives 1" (FriendRights bits)
+                {
+                    if (!client.Friends.FriendList.TryGetValue(UUID.Parse(rest.Trim()), out var f)) return "not a friend";
+                    return $"has {(int)f.MyFriendRights} gives {(int)f.TheirFriendRights}";
                 }
             case "pet": return await Pet(rest);
             case "unpet": return Unpet(rest);
@@ -1293,7 +1301,7 @@ static class Program
     /// crossing into a region it stops and asks for the keys again, as at a sit.</summary>
     static async Task<string> Kart(string rest)
     {
-        const string usage = "ERR kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1] [restart 1] [pillion 1] [lift 1|2|3|4|5] [gait 1|3]";
+        const string usage = "ERR kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1] [restart 1] [pillion 1] [lift 1|2|3|4|5] [gait 1|3] [neutral 1]";
         // the options after the place, in any order
         var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
         string Option(string key)
@@ -1335,6 +1343,9 @@ static class Program
         // times a second, at its gait's pace however long Up is held; Up let go and pressed again within 0.8 s is a gait faster
         // (said, "gait 2"), and it goes on by itself in that; Down a gait slower. gait 3: it starts in the third
         int gait = Option("gait") is { } gs && int.TryParse(gs, out var g0) ? g0 : 0;
+        // neutral 1: a car with gears, as the blind tester's, sat on in neutral: Up and Down move it nothing till Page
+        // Up puts it in gear ("Gear 1"), and Page Down back in neutral ("Neutral")
+        bool neutral = Option("neutral") == "1";
         rest = string.Join(" ", words);
         if (NameAndPos(rest, "Walk Kart") is not var (name, pos)) return usage;
         var sim = client.Network.CurrentSim;
@@ -1365,9 +1376,10 @@ static class Program
             + "integer LOSE = " + lose + "; integer START = " + start + "; integer QUIET = " + (quiet ? 1 : 0) + "; integer presses; "
             + "integer RESTART = " + (restart ? 1 : 0) + "; string REG; integer STILL_NO_TURN; integer LIFT = " + lift + "; "
             + "integer GAIT = " + gait + "; integer pace; integer up; float off; float turn; integer FLYING; "
+            + "integer GEARS = " + (neutral ? 1 : 0) + "; integer NEUTRAL = " + (neutral ? 1 : 0) + "; "
             + "default { state_entry() { llSitTarget(<0, 0, 0.75>, ZERO_ROTATION); "
             + "if (HOVER) llSetText(\"Throttle 0%\\nSpeed 0 km/h\", <1, 1, 1>, 1.0); else llSetText(\"\", ZERO_VECTOR, 0); "
-            + "K = CONTROL_FWD | CONTROL_BACK | CONTROL_ROT_LEFT | CONTROL_ROT_RIGHT | CONTROL_LEFT | CONTROL_RIGHT; if (LIFT) K = K | CONTROL_UP | CONTROL_DOWN; "
+            + "K = CONTROL_FWD | CONTROL_BACK | CONTROL_ROT_LEFT | CONTROL_ROT_RIGHT | CONTROL_LEFT | CONTROL_RIGHT; if (LIFT || GEARS) K = K | CONTROL_UP | CONTROL_DOWN; "
             + "llSetVehicleType(VEHICLE_TYPE_CAR); if (LIFT == 1 || LIFT >= 3) { llRemoveVehicleFlags(VEHICLE_FLAG_LIMIT_MOTOR_UP | VEHICLE_FLAG_HOVER_UP_ONLY); llSetVehicleFloatParam(VEHICLE_BUOYANCY, 1.0); } llSetVehicleFloatParam(VEHICLE_LINEAR_MOTOR_TIMESCALE, 0.4); "
             + "llSetVehicleFloatParam(VEHICLE_LINEAR_MOTOR_DECAY_TIMESCALE, 0.6); llSetVehicleFloatParam(VEHICLE_ANGULAR_MOTOR_TIMESCALE, 0.2); "
             + "llSetVehicleFloatParam(VEHICLE_ANGULAR_MOTOR_DECAY_TIMESCALE, 0.3); llSetVehicleVectorParam(VEHICLE_LINEAR_FRICTION_TIMESCALE, <100, 0.5, 100>); "
@@ -1426,6 +1438,8 @@ static class Program
             + "if (TRAIN) { if ((level & edge & CONTROL_FWD) && ticks <= 0) { ticks = TRAIN * 10; "
             + "llSetTimerEvent(0.1); llSay(0, \"kart driving\"); } return; } "
             + "vector m = ZERO_VECTOR; if (level & CONTROL_FWD) m.x = 10; if (level & CONTROL_BACK) m.x = -5; "
+            + "if (GEARS) { if ((level & edge & CONTROL_UP) && NEUTRAL) { NEUTRAL = 0; llSay(0, \"Gear 1\"); } "
+            + "if ((level & edge & CONTROL_DOWN) && !NEUTRAL) { NEUTRAL = 1; llSay(0, \"Neutral\"); } if (NEUTRAL) m.x = 0; } "
             + "if (LIFT == 1) { if (level & CONTROL_UP) m.z = 5; if (level & CONTROL_DOWN) m.z = -5; } "
             + "if (LIFT == 5) { if ((level & CONTROL_UP) && (level & CONTROL_DOWN)) { if (FLYING) { FLYING = FALSE; llSetVehicleFlags(VEHICLE_FLAG_LIMIT_MOTOR_UP); "
             + "llSetVehicleFloatParam(VEHICLE_BUOYANCY, 0.75); llSetVehicleVectorParam(VEHICLE_LINEAR_FRICTION_TIMESCALE, <1, 0.5, 100>); llSay(0, \"landing\"); } } "

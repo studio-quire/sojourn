@@ -22,8 +22,8 @@ Through `Confirmations.Cases` (a kind and a description per op, for any part of 
 - **delete**: `removeFriend`, `removeFavorite` (to Trash), `clearTeleportHistory`, `contactSet {remove}`; `setNotes`
   replacing (or clearing) notes that say something else, the old text's start shown (the person's words would be gone;
   notes where there were none, an append or the same text don't ask).
-- **permissions**: `friendRights` when it changes anything (reading them doesn't ask); the description shows each right
-  as it is and as it'll be, and granting edit rights carries the viewer's GrantModifyRights warning. `setExperience
+- **permissions**: `friendRights` when it changes anything (reading them doesn't ask); the description shows each right that
+  changes, as it is and as it'll be, and granting edit rights carries the viewer's GrantModifyRights warning. `setExperience
   allow`. `moderateGroupChat` (a member's text stopped or allowed for everyone; asked only when the person could:
   their group, its chat on, and not known to lack the power).
 - **words** (a kind of its own): `setResponse` with text, or turning the away reply on; `setResponse` for the reject

@@ -47,6 +47,7 @@ public sealed partial class WalkMode
     // her sky track it backed off 0.6 and 0.4 m, not enough to come free (1.5 m on a resume did)
     const long RouteStuckFor = 2500, RouteBackFor = 3000;
     const float RouteBackOff = 2f, RouteBackPace = 2.5f, RouteStuckAgain = 15f;
+    const float RouteBackNothing = 0.5f;   // a back-off slower than this backward, m/s on average, moved nothing of its own (in neutral: 0 to 0.4)
     // Climbing steeper than DriveTrack.SlopeStop by the seat's own moves over RouteClimbOver ms on the ground (at least
     // RouteClimbRun of them): no Down unless RouteClimbOverPace over the pace asked, and while it slows with Up held, Up let
     // go only that far over it (since then: before, always, and a car that gained on a climb ran on to 11-13 m/s where
@@ -95,6 +96,7 @@ public sealed partial class WalkMode
         public int BackOffs;
         public Vector2 BackFrom;
         public long BackOffSince;             // backing off since (0: not)
+        public string? HeldInto;              // just over a border into it, a back-off moved nothing: waited as the crossing (BorderHold)
         public float BackFar;                 // ... this far, in flight from under something (0: as on the ground)
         public Flight? Fly;                   // flown: its heights followed by Page Up and Page Down (WalkMode.Flight.cs)
         readonly float[] _v;                  // each point's pace, a jump's run-up as fast as it was before (below)
@@ -698,22 +700,48 @@ public sealed partial class WalkMode
             // (only a vehicle that has gone forward for the drive before: one that never moved wants its engine started, not a
             // wall. Seen a few times is enough: waiting for the 10 that teach its forward way, the test's kart, driven 45 m
             // just before, was let go of against a rise it backs off from as often as not, 2026-12-17)
-            // (nor at a border, where the crossing is as likely what holds it, and it's waited: BorderHold)
-            if (c.StuckSince == 0 || now - c.StuckSince < RouteStuckFor || c.Learned.OffsetSeen < 3 || BorderHold(c, b, now) != null) return false;
+            // (nor on a region's edge it's going out over, nor just over one where a back-off has moved nothing: the crossing is
+            // as likely what holds it, and it's waited, BorderHold)
+            if (c.StuckSince == 0 || now - c.StuckSince < RouteStuckFor || c.Learned.OffsetSeen < 3 || r.HeldInto != null
+                || BorderHold(c, b, now) is { Out: true }) return false;
             if (MathF.Abs(r.Along - r.StuckAt) > RouteStuckAgain) r.BackOffs = 0;
             if (r.BackOffs == 2) return false;
             r.BackOffs++;
             (r.StuckAt, r.BackFrom, r.BackOffSince, c.StuckSince) = (r.Along, me, now, 0);
             ConvoyLog($"route: not moving with Up held for {RouteStuckFor / 1000.0:0.0} s at {r.Along:0} m along: backing off ({r.BackOffs} of 2)");
-            if (r.BackOffs == 1) Line("Stuck: backing off a little.");
+            // (a drive that hasn't got on along its track yet: said only if the back-off shows it's not the gear, below)
+            if (r.BackOffs == 1 && r.Along - r.Began >= 1) Line("Stuck: backing off a little.");
         }
         float gone = Vector2.Distance(me, r.BackFrom), far = r.BackFar > 0 ? r.BackFar : RouteBackOff * (r.BackOffs == 2 ? 1.5f : 1);
         float back = -MathF.Min(fwdSaid, fwdMoved ?? fwdSaid);
         c.Fwd = c.Left = c.Right = false;
         if (gone >= far || now - r.BackOffSince > (r.BackFar > 0 ? FlyBackOutFor : RouteBackFor))
         {
-            ConvoyLog($"route: backed off {gone:0.0} m in {now - r.BackOffSince} ms, at {MathF.Max(0, back):0.0} m/s: on again");
+            long began = r.BackOffSince;
+            // (how fast it went backward, on average: in neutral on the test's strip, which rises the way it drives, the kart
+            // rolled back down it 1.4 m in 3 s, 0.4 m/s, while Down did nothing; reversing, the kart goes 2 m in a second, her
+            // motorbike 0.5-0.7 m/s)
+            float backward = -Vector2.Dot(me - r.BackFrom, c.Heading) / MathF.Max(0.5f, (now - began) / 1000f);
+            bool never = r.StuckAt - r.Began < 1;
+            ConvoyLog($"route: backed off {gone:0.0} m in {now - began} ms, at {MathF.Max(0, back):0.0} m/s: on again");
             (r.BackOffSince, r.BackFar) = (0, 0);
+            if (backward < RouteBackNothing && BorderHold(c, b, now) is { Out: false } over)
+            {
+                // just over a border and the back-off moved nothing: the crossing holding it, as likely as not (BorderHold)
+                r.HeldInto = over.Into;
+                ConvoyLog($"route: the back-off moved nothing just into {b.RegionName}: waited as the crossing");
+            }
+            else if (backward < RouteBackNothing && never && _pageKeyAt < began - RouteStuckFor)
+            {
+                // nor anything in this drive: in neutral, or not started, as likely as against something. Till one day the
+                // back-off's "Stuck" was all she heard of it at first, twice more after it; backed off, as a route played
+                // backwards from where its drive ended may need (it starts facing the way it came), and given the gear hint
+                // only when that moves nothing too (her Page Up meanwhile, a gear she's putting in, lets it go on)
+                ConvoyLog(Inv($"route: the back-off moved it nothing backward of its own ({backward:0.0} m/s), and it hasn't got on along the track in this drive: let go, with the gear hint"));
+                EndConvoy(NotMoving(c, b, never: true));
+                return true;
+            }
+            else if (r.BackOffs == 1 && never && backward >= RouteBackNothing) Line("Stuck: backed off a little.");
             return false;
         }
         // (in presses, each let go by its own thread: a vehicle's Down can be a strong reverse)

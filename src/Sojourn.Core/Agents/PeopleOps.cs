@@ -84,6 +84,7 @@ public sealed class PeopleOps
                     // the grid may not echo it (the viewer updates its own copy as it sends); ours follows what was sent
                     confirmed = false;
                     f.TheirFriendRights = want;
+                    RightsChanged?.Invoke(f.UUID);
                 }
             }
             finally { c.Friends.FriendRightsUpdate -= On; }
@@ -96,6 +97,13 @@ public sealed class PeopleOps
         if (changing) o[confirmed ? "changed" : "sent"] = true;
         return o;
     }
+
+    /// <summary>A friend's rights changed, either way: what I give them (the grid's ChangeUserRights, or this op's own copy
+    /// when the grid sent none) or what they give me. On the network's thread.</summary>
+    public event Action<UUID>? RightsChanged;
+
+    /// <summary>The grid's ChangeUserRights, after LibreMetaverse has put it in the friend's FriendInfo.</summary>
+    internal void OnRights(FriendInfo f) => RightsChanged?.Invoke(f.UUID);
 
     /// <summary>Ends a friendship (TerminateFriendship), taking edit rights back first as the viewer's handleRemove does.</summary>
     public async Task<JsonObject> RemoveFriendAsync(JsonObject a, CancellationToken ct)

@@ -96,14 +96,27 @@ public sealed partial class MainForm
         }
         if (_ops.Client is not { } c || !c.Friends.FriendList.TryGetValue(id, out var f)) return;
         var rights = new ToolStripMenuItem("What they ma&y do") { Name = "friendRights" };
-        void Right(string text, FriendRights bit, string arg, string can)
+        // as the boxes beside Friends (MainForm.FriendRights.cs): her own press changes it at once, but for granting edit rights
+        void Right(string text, FriendRights bit, string arg) =>
+            rights.DropDownItems.Add(new ToolStripMenuItem(text, null, (_, _) =>
+            {
+                var how = HowPressed();
+                first?.Invoke();
+                _ = SetGivenRightAsync(f, name, new GivenRight(bit, arg), how);
+            }) { Checked = (f.TheirFriendRights & bit) != 0 });
+        Right("&See when you're online", FriendRights.CanSeeOnline, "online");
+        Right("&Find you on the map", FriendRights.CanSeeOnMap, "map");
+        Right("&Edit your objects", FriendRights.CanModifyObjects, "modify");
+        // a menu takes its letters from the character a key makes, which never counts as her own press (RealInput): here the
+        // letter's key-down runs the item, so it's judged as Enter on it would be
+        rights.DropDown.KeyDown += (_, e) =>
         {
-            bool on = (f.TheirFriendRights & bit) != 0;
-            rights.DropDownItems.Add(new ToolStripMenuItem(text, null, (_, _) => { first?.Invoke(); _ = SetRightAsync(id, name, arg, !on, can); }) { Checked = on });
-        }
-        Right("&See when you're online", FriendRights.CanSeeOnline, "online", "see when you're online");
-        Right("&Find you on the map", FriendRights.CanSeeOnMap, "map", "find you on the map");
-        Right("&Edit your objects", FriendRights.CanModifyObjects, "modify", "edit your objects");
+            if (e.Modifiers != Keys.None || e.KeyCode is < Keys.A or > Keys.Z) return;
+            var letter = (char)('A' + (e.KeyCode - Keys.A));
+            if (rights.DropDownItems.OfType<ToolStripMenuItem>().FirstOrDefault(i => i.Enabled && Control.IsMnemonic(letter, i.Text)) is not { } hit) return;
+            e.Handled = e.SuppressKeyPress = true;
+            hit.PerformClick();
+        };
         menu.Items.Add(rights);
     }
 
@@ -146,12 +159,6 @@ public sealed partial class MainForm
         var r = await _ops.ReadAsync("SojournPeople", "whereFriend", new JsonObject { ["to"] = id.ToString() });
         if (PersonOps.Error(r) is { } e) { Answer($"{name} is online, and not nearby: {e}."); return; }
         Answer($"{name} is in {r.Str("region")}, at {r.Int("x", 0)}, {r.Int("y", 0)}. Request teleport asks them for one.");
-    }
-
-    async Task SetRightAsync(UUID id, string name, string arg, bool on, string can)
-    {
-        if (await ConfirmedAsync("SojournPeople", "friendRights", new JsonObject { ["to"] = id.ToString(), [arg] = on }) is not { } r) return;
-        Answer(PersonOps.Error(r) is { } e ? $"Not changed: {e}" : on ? $"{name} can {can} now." : $"{name} can't {can} now.");
     }
 
     /// <summary>Someone by name, wherever they are: open conversations, friends, people nearby, then the grid's avatar

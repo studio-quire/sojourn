@@ -196,6 +196,7 @@ ROLES = {"settings": {"List", "DataGrid", "Table"}, "settingsGroup": {"ComboBox"
          "landmarks": {"Tree"}, "history": {"List", "DataGrid", "Table"}, "goRegion": {"Edit"},
          "regions": {"List", "DataGrid", "Table"}, "searchWords": {"Edit"}, "searchKind": {"ComboBox"},
          "results": {"List", "DataGrid", "Table"}, "friends": {"List", "DataGrid", "Table"}, "groups": {"List", "DataGrid", "Table"},
+         **{f"friend{w}{r}": {"CheckBox"} for w in ("Gives", "Has") for r in ("Online", "Map", "Edit")},
          "profileText": {"Edit", "Document"}, "keysText": {"Edit", "Document"}}
 
 VK = {"back": 8, "minus": 189, "equals": 187, "tab": 9, "enter": 13, "ctrl": 17, "esc": 27, "space": 32, "del": 46, "oem_open": 219, "oem_close": 221, "f1": 112, "f3": 114, "f4": 115, "f5": 116, "f6": 117, "f7": 118, "f8": 119, "f10": 121, "apps": 93, "alt": 18, "pgup": 33, "pgdn": 34, "multiply": 106,
@@ -2242,6 +2243,7 @@ def step_list(run, nonce, tester_id, procs):
         ("paying and buying things", lambda: paying_and_buying(run, nonce)),
         ("objects: details, the filter, past the nearest, what people wear", lambda: objects_more(run, nonce)),
         ("objects: a friend's thing, taken, deleted, returned", lambda: objects_rights(run, nonce, tester_id)),
+        ("a friend's rights as check boxes", lambda: friend_rights(run, tester_id)),
         ("what a friend points at", lambda: pointing(run, nonce, tester_id)),
         ("pointing at something herself", lambda: own_pointing(run, nonce, tester_id)),
         ("media nearby: screens and web pages", lambda: media_nearby(run, nonce)),
@@ -2281,6 +2283,7 @@ def step_list(run, nonce, tester_id, procs):
         ("a region slow to take a driven vehicle", lambda: slow_border(run)),
         ("a driven route round a corner, and its place said wrong at a border", lambda: drive_bends(run)),
         ("a drive's stops recorded on a border", lambda: drive_border_stops(run)),
+        ("a route's drive on a car in neutral", lambda: drive_in_neutral(run)),
         ("a route chosen while one drives, that can't start there", lambda: route_chosen_driving(run)),
         ("a route played where it finishes", lambda: route_at_end(run)),
         ("a drive's waypoints on foot", lambda: waypoints_on_foot(run)),
@@ -6434,34 +6437,61 @@ def person_actions(run, nonce, tester_id):
     if run.check("(a friend online selected)", wait(lambda: "online" in selection("id=friends"), 6), selection("id=friends")):
         friend = selection("id=friends").split(",")[0]
         friend_id = next((f.get("id") for f in api("TesselAgent", "friends").get("friends", []) if friend in (f.get("display_name"), f.get("username"), f.get("name"))), friend)
-        key("apps")
-        if menu_open("Send IM"):
-            names = offered("Friends", ["Profile", "End friendship", "What they may do", "Start a conference..."])
-            run.check("with no offer of friendship to a friend", "Offer friendship" not in names, "")
-            key("y")
-            if run.check("What they may do opens the three rights", menu_open("Edit your objects"), focus_label()):
-                m = mark()
-                key("e")
-                conf = wait_focus(lambda d: d["id"] == "notices" or d["type"] == "ListItem", 6)
-                run.check("a right waits for her confirmation", conf and "edit" in selection("id=notices").lower(), selection("id=notices"))
-                time.sleep(1.2)
-                key("enter")
-                run.expect("given, said", [friend, "can edit your objects now"], m, 8)
-                wait_focus(lambda d: d["id"] == "friends" or d["type"] == "ListItem", 4)
+        def on_list():
+            return wait_focus(lambda d: d["id"] == "friends" or d["type"] == "ListItem" and "online" in d["name"], 4)
+        done = False
+        try:
+            if api("SojournPeople", "friendRights", to=friend_id).get("rights_given", {}).get("modify"):
+                # left given by an earlier run that stopped part way: taken back first, by her own key (nothing to confirm)
                 key("apps")
                 menu_open("Send IM")
                 key("y")
                 menu_open("Edit your objects")
                 m = mark()
                 key("e")
-                wait_focus(lambda d: d["id"] == "notices" or d["type"] == "ListItem", 6)
-                time.sleep(1.2)
-                key("enter")
-                run.expect("and taken back", [friend, "can't edit your objects now"], m, 8)
-                wait_focus(lambda d: d["id"] == "friends" or d["type"] == "ListItem", 4)
-            else:
-                key("esc")
-                key("esc")
+                run.expect("(edit rights an earlier run left given, taken back first)", [friend, "may no longer edit your objects"], m, 10)
+                on_list()
+                time.sleep(1)
+            key("apps")
+            if menu_open("Send IM"):
+                names = offered("Friends", ["Profile", "End friendship", "What they may do", "Start a conference..."])
+                run.check("with no offer of friendship to a friend", "Offer friendship" not in names, "")
+                key("y")
+                if run.check("What they may do opens the three rights", menu_open("Edit your objects"), focus_label()):
+                    m = mark()
+                    key("e")
+                    conf = wait_focus(lambda d: d["id"] == "notices" or d["type"] == "ListItem", 6)
+                    asked = selection("id=notices") if conf else ""
+                    run.check("a right waits for her confirmation", "edit" in asked.lower(), asked or focus_label())
+                    run.check("(its words the viewer's warning, short: only the right that changes)",
+                              "ANY of your objects" in asked and "see you online" not in asked, asked)
+                    if conf:
+                        time.sleep(1.2)
+                        key("enter")
+                        run.expect("given, said", [friend, "may now edit your objects"], m, 8)
+                        on_list()
+                        # the confirmation leaving Notices is a change every answer waits out (RealInput's 0.7 s settle, noted at
+                        # the next 250 ms poll): a key pressed in that second is told "That changed just as you pressed"
+                        time.sleep(1.5)
+                        key("apps")
+                        menu_open("Send IM")
+                        key("y")
+                        menu_open("Edit your objects")
+                        m = mark()
+                        key("e")
+                        run.expect("taken back by her own key at once, nothing to confirm (as the boxes beside Friends)", [friend, "may no longer edit your objects"], m, 10)
+                        run.check("(no confirmation came up)", not any("onfirm" in (e.get("text") or "") for e in said_since(m)), " | ".join(e.get("text") or "" for e in said_since(m)))
+                        run.check("(back on the list)", on_list(), focus_label())
+                        done = True
+                else:
+                    key("esc")
+                    key("esc")
+        finally:
+            if not done and cancel_confirmation():
+                print("     (a confirmation left waiting was cancelled, so it can't hold every later step)")
+            if not done:
+                key("alt+2")
+                on_list()
         m = mark()
         key("apps")
         menu_open("Send IM")
@@ -7971,6 +8001,24 @@ def confirm_in_notices(run, what, m, answer="enter"):
     run.expect(f"{what}: and is said", [what], m, 4)
     time.sleep(1.2)   # it arms 0.8 s after it's shown
     key(answer)
+
+
+def cancel_confirmation():
+    """A confirmation a step left waiting when it failed part way: the dispatcher holds every op while one waits, so it
+    took every later step with it (2027-01-01, "chatInput not found" from then on). Control+N, where it's first, and
+    Escape on it. Whether there was one."""
+    if find("type=MenuItem"):
+        key("esc")
+        key("esc")
+    key("ctrl+n")
+    if not wait_focus(lambda d: d["id"] == "notices" or d["type"] == "ListItem", 3) or not selection("id=notices").startswith("Confirm"):
+        back_to_chat()
+        return False
+    time.sleep(1.0)   # (its keys arm 0.8 s after it's shown)
+    key("esc")
+    wait(lambda: not selection("id=notices").startswith("Confirm"), 4, 0.2)
+    back_to_chat()
+    return True
 
 
 def told_since(m):
@@ -9960,6 +10008,117 @@ def objects_rights(run, nonce, tester_id):
             tcp(pal, f"rights {tester_id} off", 10)
             tcp(pal, f"derez {box}", 10)
             tcp(pal, "tp %s %d %d %d" % PAL_START, 40)
+        except (OSError, ToolError):
+            pass
+
+
+def friend_rights(run, tester_id):
+    """A friend's rights as check boxes beside Friends (the blind tester: Radegast's are easier to check and
+    set than a menu): a Tab from the list on a friend, her three boxes, named with them, as the grid has them; Space on
+    Find you on the map changes it at once (her own key: nothing to confirm), said once the grid has it, the box
+    following and the friend's side seeing it; Space again takes it back. Granting edit rights waits for her confirmation
+    even from her own key (the viewer asks), its words the viewer's warning; so does a toggle by UI Automation (not her
+    key); Escape leaves each. Then theirs, what they let her do: it changes when they change it, and a
+    Space on it only says it's theirs. The focus stays on the box throughout, but for the confirmation."""
+    pal, name, pal_id = PAL_PORTS[0], " ".join(PALS[0]), account_id(*PALS[0])
+    if not run.check("(a friend is logged in)", pal_up(0), name):
+        return
+    if not run.check("(and is hers)", pal_id in {f["id"] for f in api("TesselAgent", "friends").get("friends", [])},
+                     f"{name} (the friends-online step makes the friendship)"):
+        return
+    def toggled(id_):
+        raw = u(f"get id={id_}")
+        return True if "toggle=On" in raw else False if "toggle=Off" in raw else None
+    def has_from_her():   # what she lets the friend do, as the friend's side has it (FriendRights bits)
+        m = re.search(r"has (\d+)", tcp(pal, f"rightsof {tester_id}", 10))
+        return int(m[1]) if m else None
+    done = False
+    try:
+        tcp(pal, f"rights {tester_id} off", 10)   # (they let her see them online, no more)
+        back_to_chat()
+        in_friends = None
+        for _ in range(3):   # (run alone, straight after the login, the first Alt+2 can come before the window takes keys)
+            key("alt+2")
+            in_friends = wait_focus(lambda d: d["id"] == "friends" or d["type"] == "ListItem" and d["name"].endswith(("online", "offline")), 4)
+            if in_friends:
+                break
+        if not run.check("(in Friends)", in_friends, focus_label()):
+            return
+        if not run.check("(on the friend)", select_in("id=friends", name), selected_text("id=friends")):
+            return
+        key("tab")
+        d = wait_focus(lambda d: d["id"] == "friendGivesOnline", 3)
+        run.check("Tab from the list: her first box, named with them", d and d["type"] == "CheckBox" and d["name"] == f"{name} may see when you're online",
+                  label(d) if d else focus_label())
+        key("tab")
+        d = wait_focus(lambda d: d["id"] == "friendGivesMap", 3)
+        run.check("then Find you on the map", d and d["name"] == f"{name} may find you on the map", label(d) if d else focus_label())
+        given = api("SojournPeople", "friendRights", to=pal_id)["rights_given"]
+        was = toggled("friendGivesMap")
+        run.check("the box as the grid has it", was is not None and was == given["map"] and toggled("friendGivesOnline") == given["online"],
+                  f"box {was}, grid {given}")
+        if not given["online"] or was is None:
+            return
+        for want in (not was, was):
+            m = mark()
+            key("space")
+            words = f"{name} may now find you on the map" if want else f"{name} may no longer find you on the map"
+            run.expect(f"Space: {'given' if want else 'taken back'}, said once the grid has it", [words], m, 10)
+            run.check("(nothing to confirm: no confirmation came up)", not any("onfirm" in (e.get("text") or "") for e in said_since(m)),
+                      " | ".join(e.get("text") or "" for e in said_since(m)))
+            run.check("the box follows", wait(lambda: toggled("friendGivesMap") == want, 3, 0.2), str(toggled("friendGivesMap")))
+            run.check("the friend's side has it", wait(lambda: (lambda h: h is not None and bool(h & 2) == want)(has_from_her()), 10, 0.5),
+                      tcp(pal, f"rightsof {tester_id}", 10))
+            f = focused()
+            run.check("the focus stays on the box", f and f["id"] == "friendGivesMap", label(f) if f else "nothing")
+        # edit rights: granting them is confirmed even from her own key (the viewer's GrantModifyRights), the warning short
+        key("tab")
+        d = wait_focus(lambda d: d["id"] == "friendGivesEdit", 3)
+        run.check("Edit your objects, as the grid has it", d and d["name"] == f"{name} may edit your objects" and toggled("friendGivesEdit") == given["modify"],
+                  f"{label(d)} {toggled('friendGivesEdit')}" if d else focus_label())
+        if not given["modify"]:
+            m = mark()
+            key("space")
+            confirm_in_notices(run, f"Change what {name} may do", m, answer="esc")
+            asked = next((e["text"] for e in said_since(m) if "Change what" in (e.get("text") or "")), "")
+            run.check("(the viewer's warning, and only the right that changes)", "ANY of your objects" in asked and "see you online" not in asked, asked)
+            run.expect("Escape: not given", ["Cancelled"], m, 8)
+            run.check("back on the box, still not given", wait(lambda: focused()["id"] == "friendGivesEdit", 6, 0.2) and toggled("friendGivesEdit") is False
+                      and (lambda h: h is not None and not h & 4)(has_from_her()), f"{focus_label()} {toggled('friendGivesEdit')}")
+        key("shift+tab")
+        wait_focus(lambda d: d["id"] == "friendGivesMap", 3)
+        # not her key (UI Automation's toggle, as a program or a braille display's routing would): her confirmation first
+        m = mark()
+        u("toggle id=friendGivesMap")
+        confirm_in_notices(run, f"Change what {name} may do", m, answer="esc")
+        run.expect("Escape: not changed", ["Cancelled"], m, 8)
+        run.check("back on the box, as the grid has it", wait(lambda: focused()["id"] == "friendGivesMap", 6, 0.2) and toggled("friendGivesMap") == was
+                  and (lambda h: h is not None and bool(h & 2) == was)(has_from_her()), f"{focus_label()} {toggled('friendGivesMap')}")
+        # theirs: what they let her do
+        key("tab")
+        key("tab")
+        d = wait_focus(lambda d: d["id"] == "friendHasOnline", 3)
+        run.check("past Edit your objects, what they let her do", d and d["name"] == f"You may see when {name} is online" and toggled("friendHasOnline"),
+                  f"{label(d)} {toggled('friendHasOnline')}" if d else focus_label())
+        key("tab")
+        d = wait_focus(lambda d: d["id"] == "friendHasMap", 3)
+        run.check("You may find them on the map: not checked", d and d["name"] == f"You may find {name} on the map" and toggled("friendHasMap") is False,
+                  f"{label(d)} {toggled('friendHasMap')}" if d else focus_label())
+        tcp(pal, f"rights {tester_id} map", 10)
+        run.check("they let her find them: the box follows, no relog", wait(lambda: toggled("friendHasMap") is True, 10, 0.3), str(toggled("friendHasMap")))
+        m = mark()
+        key("space")
+        run.expect("Space there only says it's theirs", [f"That's {name}'s to give"], m, 5)
+        run.check("(and it stays)", toggled("friendHasMap") is True, str(toggled("friendHasMap")))
+        f = focused()
+        run.check("the focus still on it", f and f["id"] == "friendHasMap", label(f) if f else "nothing")
+        done = True
+    finally:
+        if not done and cancel_confirmation():
+            print("     (a confirmation left waiting was cancelled, so it can't hold every later step)")
+        back_to_chat()
+        try:
+            tcp(pal, f"rights {tester_id} off", 10)
         except (OSError, ToolError):
             pass
 
@@ -20892,7 +21051,7 @@ def drive_border_stops(run):
     """Stops a recording kept on a region border not made (Walk/DriveTrack.cs > Played; the blind tester's partner's route: stops of 8, 8 and 3 s on the Cryphia-Region 27 line, where her car was stopped and then held, 33 s, and let go
     of as stuck). In the visitor's kart on Atelier's east strip, a typed drive over the border into Atelier East with an 8 s
     stop half a metre before it and a 3 s one 2 m past, and the driver's own 5 s stop 24 m before it: the two at the border
-    left out, by the session log, nothing waited there, over the border at a pace, the own stop waited, driven to its end.
+    left out, by the session log, nothing waited there, the own stop waited, driven to its end.
     Needs no renderer."""
     at = border_kart(run, visitor_x=110, row=-5, kart=DRIVE_KART)
     if not at:
@@ -20914,8 +21073,67 @@ def drive_border_stops(run):
         run.check("the two stops at the border left out, by the session log", re.search(r"2 stops at a border not made \(a crossing held up, most likely\): 8 s at 3\d m along, 3 s at 3\d m along", log), log[:400])
         run.check("... nothing waited there, the driver's own 5 s stop 24 m before it waited", [w for w, _ in waits] == ["5"], str(waits))
         run.check("... and said only that one", any("Waiting 5 seconds" in t for t in texts) and not any(w in t for t in texts for w in ("Waiting 8", "Waiting 11", "Waiting 3")), " | ".join(texts)[-300:])
-        run.check("... over the border at a pace", any(28 <= a <= 45 and s >= 3 for a, s in paces) or "crossed into" in log and not re.search(r"waiting, the track", log), str(paces))
-        run.check("... and driven to its end", "route: the drive's end reached" in log and "isn't moving" not in log and "Stuck" not in " ".join(texts), " | ".join(texts)[-300:])
+        # (not how it went over the border: the local grid itself can hold the kart there, 13 s just into Atelier East in the
+        # broad run of one day, the drive waiting and backing off as it would for her; what's checked is the recording's
+        # stops, not the grid's crossing)
+        run.check("... and driven to its end", "route: the drive's end reached" in log, " | ".join(texts)[-300:])
+    finally:
+        back_to_chat()
+        say_in_app("//route stop")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        clear_kart(DRIVE_KART)
+
+
+def drive_in_neutral(run):
+    """A route's drive on a car left in neutral (Walk/WalkMode.Replay.cs > RouteBackOffTick; the blind tester's car, sat on
+    again in neutral, heard "Stuck: backing off a little" four times one day, and the gear hint only once): backed off
+    as any drive not moving is, nothing said of being stuck, and when that moves nothing either, let go of with the gear hint.
+    In the visitor's kart with gears on Atelier's east strip: Page Up (Gear 1) and a short drive, so its forward way is
+    learned, as her car's was from the drives before; Page Down (Neutral), and a drive. Needs no renderer."""
+    at = border_kart(run, visitor_x=110, row=-7, kart=DRIVE_KART, options="neutral 1")
+    if not at:
+        return
+    y = at[0]
+    drive = lambda: latest_app_log().rsplit("convoy: driving the route: ", 1)[-1]
+
+    def page(k, words, what):
+        m = mark()
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        key(k)
+        time.sleep(0.5)
+        key("esc")
+        wait_focus(lambda d: d["id"] == "chatInput", 5)
+        return run.expect(what, [words], m, 10)
+
+    def driven(points, secs):
+        before = latest_app_log().count("convoy: driving the route: ")
+        m = mark()
+        say_in_app(f"//drive {points}")
+        wait(lambda: latest_app_log().count("convoy: driving the route: ") > before
+             and re.search(r"the drive's end reached|convoy: ended driving", drive()) or None, secs, 0.3)
+        time.sleep(1.5)
+        return drive() if latest_app_log().count("convoy: driving the route: ") > before else "", [e.get("text") or "" for e in said_since(m)]
+
+    try:
+        if not page("pgup", "Gear 1", "(Page Up puts the kart in gear)"):
+            return
+        log, _ = driven(f"222,{y},0 226,{y},5 236,{y},5 240,{y},0", 30)
+        if not run.check("(in gear, a short drive: its forward way learned)", "route: the drive's end reached" in log, log[-300:]):
+            return
+        if not page("pgdn", "Neutral", "(Page Down, back in neutral)"):
+            return
+        log, texts = driven(f"240,{y},0 244,{y},5 250,{y},5 252,{y},0", 30)
+        print("     (in neutral: " + " | ".join(re.findall(r"convoy: ((?:route: (?:not moving|backed|the back-off)|ended).*)", log)) + ")")
+        run.check("in neutral: backed off first", re.search(r"route: not moving with Up held for 2.5 s at \d+ m along: backing off \(1 of 2\)", log), log[-400:])
+        run.check("... nothing said of being stuck", not any("Stuck" in t for t in texts), " | ".join(texts)[-300:])
+        # (a typed drive's end is said by a route playing it, so its words are read in the log: a route's card says them as
+        # "Route paused at step 1 of 1. Drive Kart isn't moving, ...")
+        run.check("... the back-off moving nothing, let go of with the gear hint", "route: the back-off moved it nothing backward of its own" in log
+                  and "ended driving the route: Drive Kart isn't moving, so I've let go of the keys. It hasn't moved at all since I took the keys: it may need a gear first" in log,
+                  log[-400:])
+        run.check("... once, not after a second back-off", "backing off (2 of 2)" not in log, "")
     finally:
         back_to_chat()
         say_in_app("//route stop")
@@ -21629,8 +21847,10 @@ def waypoints_fallen(run):
     its words as she sits, Page Up held flies it, Page Up and Page Down together land it), on a deck 40 m up at Atelier's east edge,
     a card along the deck ridden over the ground and the deck taken away under it: said to have fallen with nothing to press; once
     it's down, how far under the way; and Shift+E doesn't fly it up. Then a card that's flown, from under a roof: let go of there
-    with how its own words say to land it (WalkMode.Flight.cs > FlyingStill), and both keys held bring it down (WalkMode.Keys.cs >
-    DriveFlags: sent as their difference, they sent nothing). Needs no renderer."""
+    with how its own words say to land it (WalkMode.Flight.cs > FlyingStill: F in walk mode), and both keys held bring it down (WalkMode.Keys.cs >
+    DriveFlags: sent as their difference, they sent nothing). Flown up again by Page Up and staying up, F alone brings it down
+    (BothPageKeys: both Page keys in one press, the blind tester's Page keys being Fn with the arrows); standing, F says what
+    it's for. Needs no renderer."""
     names = []
     try:
         back_to_chat()
@@ -21661,6 +21881,11 @@ def waypoints_fallen(run):
         v(f"tp {COURSE_REGION} 110 {y} 22.5", timeout=40)
         if not go_tp(run, "(the tester on the deck beside it)", 215, y - 2, top + 1.5):
             return
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        m = mark()
+        key("f")
+        run.expect("F standing: says what it's for", ["You're not seated", "F presses Page Up and Page Down together", "to stop flying"], m, 5)
         m = mark()
         say_in_app(f"//sit {FALL_HORSE}")
         run.expect("(sitting on it)", [f"Sitting on {FALL_HORSE}"], m, 10)
@@ -21726,10 +21951,10 @@ def waypoints_fallen(run):
         wait_focus(lambda d: d["id"] == "walkPad", 5)
         key("up")
         run.expect("let go under the roof, with how its own words say to land it",
-                   [f"{FALL_HORSE} isn't going up any further", "may still be flying", "Page Up and Page Down together stop that", "hold Page Up, then press Page Down"], m, 40)
+                   [f"{FALL_HORSE} isn't going up any further", "may still be flying", "Page Up and Page Down together stop that", "in walk mode press F, which sends both"], m, 40)
         caught = here()
         run.check("(up under the roof)", caught[2] > low[2] + 4, f"{caught[2] - low[2]:.1f} m up")
-        log_at = len(latest_app_log())
+        log_at = both_at = len(latest_app_log())
         u("keydown focus | 33")
         time.sleep(0.15)
         u("keydown focus | 34")
@@ -21739,6 +21964,39 @@ def waypoints_fallen(run):
         run.check("Page Up and Page Down held together, as it said, bring it down", down, f"{here()[2] - low[2]:.1f} m up")
         run.check("and the log says both were sent", "seated: Page Up and Page Down held together, both sent" in latest_app_log()[log_at:], "")
         print("     (said: " + " | ".join(waypoint_texts(m)) + ")")
+
+        # F: both Page keys in one press. Flying again by Page Up held, by its own word (where it came down it may not rise: on
+        # 2027-01-01 it stayed put under 10 s of Page Up, 0.6 m lower than on the ground, by a garden prim at Atelier 239,83, tipped
+        # on it most likely); and F alone lands it, by its word too, which only both at once bring
+        u("keydown focus | 33")
+        time.sleep(1)
+        u("keyup focus | 33")
+        time.sleep(1)
+        def horse(at):
+            # (what it said in chat, from the app's log: an object's line again within 10 s is read out once (Announcer), and
+            # its second "landing" came 5 s after the first)
+            said = []
+            for line in latest_app_log()[at:].splitlines():
+                if "~words {" in line:
+                    try:
+                        w = json.loads(line.split("~words ", 1)[1])
+                    except ValueError:
+                        continue
+                    if w.get("name") == FALL_HORSE and w.get("text") in ("flying", "landing"):
+                        said.append(w["text"])
+            return said
+        if not run.check("(flying again, by Page Up held)", wait(lambda: horse(both_at)[-1:] == ["flying"] or None, 5, 0.2), " | ".join(horse(both_at))):
+            return
+        log_at = len(latest_app_log())
+        m = mark()
+        key("f")
+        run.expect("F seated: said as both Page keys", ["Page Up and Page Down together."], m, 5)
+        run.check("and its script has both at once: it lands", wait(lambda: horse(log_at) == ["landing"] or None, 5, 0.2), " | ".join(horse(log_at)))
+        print(f"     (F pressed {here()[2] - low[2]:.1f} m over where it first came down)")
+        log = latest_app_log()[log_at:]
+        run.check("logged as her key on the seat, and both sent", f"seated key: F on {FALL_HORSE}" in log
+                  and "seated: Page Up and Page Down together by F, both sent for 500 ms" in log,
+                  " | ".join(l[-120:] for l in log.splitlines() if "seated" in l)[-800:])
     finally:
         back_to_chat()
         say_in_app("//kill")

@@ -157,6 +157,7 @@ public sealed partial class AgentSession
         c.Objects.ObjectPropertiesFamily += (_, e) => Guard("propsfamily", () => OnProperties(e.Simulator, e.Properties, full: false));
         c.Friends.FriendOnline += (_, e) => Guard("friend", () => FriendNotice(e.Friend, true));
         c.Friends.FriendOffline += (_, e) => Guard("friend", () => FriendNotice(e.Friend, false));
+        c.Friends.FriendRightsUpdate += (_, e) => Guard("friendrights", () => People.OnRights(e.Friend));
         c.Network.SimChanged += (_, e) => Guard("simchanged", () => OnRegionChanged(c, e));
         c.Self.MuteListUpdated += (_, _) => Guard("mutelist", () => Mutes.Merge(c));
         Ears.Wire(c);
