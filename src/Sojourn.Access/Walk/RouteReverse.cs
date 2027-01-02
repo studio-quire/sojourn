@@ -414,6 +414,5 @@ public static class RouteReverse
     static string Short(string line) => line.Length <= 40 ? line : line[..37].TrimEnd() + "...";
 
     /// <summary>An SLurl as the recorder writes them (RouteRecorder.Slurl); without a height where none is known.</summary>
-    static string Slurl(string region, double x, double y, float? z) =>
-        Inv($"http://maps.secondlife.com/secondlife/{Uri.EscapeDataString(region)}/{Math.Round(x):0}/{Math.Round(y):0}") + (z is { } h ? Inv($"/{Math.Round(h):0}") : "");
+    static string Slurl(string region, double x, double y, float? z) => Places.Slurl(region, x, y, z);
 }

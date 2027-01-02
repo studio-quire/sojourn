@@ -849,9 +849,8 @@ public sealed class RouteRecorder
         return (m == 1 ? "1 minute" : $"{m} minutes") + (s == 0 ? "" : s == 1 ? " 1 second" : $" {s} seconds");
     }
 
-    /// <summary>An SLurl (maps.secondlife.com, as SLurls are shared), which `//tp` takes and Radegast's Control+G does.</summary>
-    static string Slurl(string region, Vector3 p) =>
-        Inv($"http://maps.secondlife.com/secondlife/{Uri.EscapeDataString(region)}/{Math.Round(p.X):0}/{Math.Round(p.Y):0}/{Math.Round(p.Z):0}");
+    /// <summary>An SLurl (Places.Slurl), which `//tp` takes and Radegast's Control+G does.</summary>
+    static string Slurl(string region, Vector3 p) => Places.Slurl(region, p.X, p.Y, p.Z);
 
     static string N(float v) => Math.Round(v, 1).ToString("0.#", CultureInfo.InvariantCulture);
     static string Inv(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);

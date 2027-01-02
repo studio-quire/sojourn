@@ -23,6 +23,9 @@ public sealed class WalkApi : LeapApi
         Op("bans", "-> {regions, parcels, closed: [{region, id, name, who (group, list, banned), regions_word (the region said, else by "
             + "its flags), sure, passes, reach (m over the ground)}], last_warning}: land she may not enter (ban lines) as the session has "
             + "learned it, and the last warning of one ahead", _ => Bans());
+        Op("rez", "-> {here: {region, id, name, who (everyone, group, group's land, owner, none), group?, tag_needed} or null, last_line}: "
+            + "whether she may rez on the parcel she's on as the region last described it (as the viewer decides: her group's tag counted), "
+            + "and the last line said of coming onto land where she may", _ => Rez());
         Op("sweep", "-> {words, distances}: the sonar sweep (as S in walk mode: walls on four sides, openings by clock face, doors near), said to the person too",
             async (_, ct) =>
             {
@@ -44,6 +47,18 @@ public sealed class WalkApi : LeapApi
     }
 
     JsonNode Status() => Status(_walk.Me());
+
+    JsonNode Rez()
+    {
+        JsonObject? here = null;
+        if (S.Client is { Network.CurrentSim: { } sim } c && _walk.Me() is { } b && _walk.Rez.At(sim, b.Pos.X, b.Pos.Y) is { } p)
+        {
+            var r = _walk.Rez.RightOn(c, p);
+            here = new JsonObject { ["region"] = sim.Name, ["id"] = p.LocalID, ["name"] = p.Name, ["who"] = r.Word.Replace(", its tag needed", ""), ["tag_needed"] = r.TagNeeded };
+            if (r.Group != LibreMetaverse.UUID.Zero) here["group"] = S.Parcels.GroupName(r.Group);
+        }
+        return new JsonObject { ["here"] = here, ["last_line"] = _walk.RezLastLine };
+    }
 
     JsonNode Bans()
     {

@@ -930,6 +930,9 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
     var drove = RouteRecorder.LinesOf([Go(A, 98, 100, 22), S(K.Sit, A, 99, 100, 22.5f, "Kart"), S(K.Drive, A, 180, 100, 41.5f, "Kart", track: hill),
         S(K.Stand, A, 181, 101, 41), Go(A, 190, 101, 41)]);
     Check("28. driven up a hill and stood up: the drive's end", H(drove, drove.Count - 1) is 41, $"{Hs(H(drove, drove.Count - 1))}: {Show(drove)}");
+    // a drive without heights (recorded before 2026-12-06, or by hand): none, not the height before it (Neon's audit, 2027-01-01)
+    List<string> flat = ["Starts in Atelier, at 98, 100, 22.", "//go xyz 98,100,22", "//sit Kart", "//drive 80 metres, about 12 seconds: 100,100,0 140,100,8 180,100,0", "//stand", "//go xyz 190,101"];
+    Check("28. past a drive recorded without heights: none (her own)", H(flat, flat.Count - 1) == null, Hs(H(flat, flat.Count - 1)));
     // a later loop's own start, written by hand; a hand-written route; a landmark's teleport
     List<string> loops = ["Starts in Atelier, at 10, 10, 22.", "//go xyz 20,10", "Starts in Concinna, at 30, 30, 40.", "//go xyz 40,30", "//go xyz 50,30"];
     Check("28. in a later loop: its start's height", H(loops, 4) is 40 && H(loops, 1) is 22, $"{Hs(H(loops, 4))}, {Hs(H(loops, 1))}");
@@ -971,6 +974,11 @@ bool Cmd(string l) => Sojourn.Access.Commands.IsCommand(l);
     foreach (var f in flies) Check($"30. says Page Up flies it: {f[..Math.Min(f.Length, 40)]}", WalkMode.PageUpFliesIn(f));
     foreach (var f in not) Check($"30. doesn't: {f}", !WalkMode.PageUpFliesIn(f));
     Check("30. nothing at all", !WalkMode.PageUpFliesIn(null));
+    // and whether it says Page Up and Page Down together land it (said when the app lets go of it in the air, 2027-01-01)
+    string[] lands = [flies[0], "Press PgDn + PgUp to land", "To stop flying, press Page Up and Page Down together", "PAGE UP & PAGE DOWN: land"];
+    string[] notLands = [flies[1], flies[2], "Page Up to fly up, Page Down to come down and land", "PgUp and PgDn change gear", "", "Stop flying with Home"];
+    foreach (var f in lands) Check($"30. says both keys land it: {f[..Math.Min(f.Length, 40)]}", WalkMode.BothLandIn(f));
+    foreach (var f in notLands) Check($"30. doesn't say both keys land it: {f}", !WalkMode.BothLandIn(f));
 }
 
 Console.WriteLine(failed == 0 ? "all passed" : $"{failed} failed");

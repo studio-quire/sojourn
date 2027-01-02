@@ -139,6 +139,7 @@ public sealed partial class MainForm
     async Task FavoriteAsync(InvPane p, bool? add = null)
     {
         var chosen = Chosen(p);
+        bool marks = TakesMarks(p);
         if (chosen.Count == 0) return;
         if (!Meta.Available) { Answer(FavoritesNotHere); return; }
         bool on = add ?? chosen.Any(c => !IsFavorite(c));
@@ -152,7 +153,7 @@ public sealed partial class MainForm
             else done.Add(n.Name);
         }
         if (done.Count > 0) Answer(on ? $"Added {Join(done)} to favorites." : $"Removed {Join(done)} from favorites.");
-        Unmark(p);
+        if (marks) Unmark(p);
         foreach (var pane in Panes)
         {
             if (!pane.ShownOnce) continue;

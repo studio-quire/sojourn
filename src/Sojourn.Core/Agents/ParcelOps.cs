@@ -162,6 +162,16 @@ public sealed partial class ParcelOps
             o["for_sale"] = sale;
         }
         if ((p.Flags & ParcelFlags.UsePassList) != 0) o["pass"] = new JsonObject { ["price"] = p.PassPrice, ["hours"] = Json.R(p.PassHours, 2) };
+        if (_s.Client is { } c) o["rez"] = RezJson(RezRights.Of(p, c.Self.AgentID, c.Self.ActiveGroup, _s.State.Groups));
+        return o;
+    }
+
+    /// <summary>Whether I may rez there, as the viewer decides (RezRights): may (now, or once I wear the group's tag), now,
+    /// who lets me, and the group where it's a group's doing.</summary>
+    JsonObject RezJson(RezRights.Right r)
+    {
+        var o = new JsonObject { ["may"] = r.May, ["now"] = r.Now, ["who"] = r.Word };
+        if (r.Group != UUID.Zero) { o["group_id"] = r.Group.ToString(); o["group"] = GroupName(r.Group); }
         return o;
     }
 

@@ -209,13 +209,14 @@ public sealed class LLAgent : SessionApi
         return null;
     }
 
-    /// <summary>A thing by id in a region beside the person's, in view, and that region. Never something worn: what she
-    /// wears is only where she is, and a copy the last region hasn't dropped yet after a crossing isn't it.</summary>
+    /// <summary>A thing by id in a region beside the person's (AgentSession.Beside: not one a teleport left behind, still
+    /// connected a while), in view, and that region. Never something worn: what she wears is only where she is, and a copy
+    /// the last region hasn't dropped yet after a crossing isn't it.</summary>
     (RegionWorld, Primitive)? Neighbouring(UUID id)
     {
         var here = S.Region;
         foreach (var rw in S.VisibleRegions())
-            if (!ReferenceEquals(rw, here) && rw.PrimById(id) is { } p && !S.Objects.IsAttachment(rw, p, out _, out _)) return (rw, p);
+            if (!ReferenceEquals(rw, here) && S.Beside(rw) && rw.PrimById(id) is { } p && !S.Objects.IsAttachment(rw, p, out _, out _)) return (rw, p);
         return null;
     }
 

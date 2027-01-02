@@ -185,6 +185,7 @@ class Log:
         self.memory = []       # (t, dict)
         self.holds = []        # (t, seconds, free GB or None, hard faults or None)
         self.late_keys = []    # (t, key, seconds)
+        self.stops = []        # (t, seconds, what held it): the whole app standing still
         self.has = Counter()
         self.cut = None        # (t, lines) where the relay's limit left lines out
         self._read()
@@ -358,6 +359,10 @@ class Log:
                 continue
             if x.startswith("convoy: "):
                 self.has["convoy"] += 1
+                # (builds before "app: stood still": the drive's own thread lets go at 0.3 s, 1.5 at most, so one this late was
+                # held with the rest)
+                if (m := re.match(r"^convoy: no decision for (\d+) ms \(the window's thread held up\)", x)) and int(m[1]) >= 2000:
+                    self.stops.append((ev.t, int(m[1]) / 1000, "the drive's own thread was as late; this build doesn't log what held it"))
                 if m := re.search(r"\bat (\d+(?:\.\d+)?) m/s.*?, in (.*?) (-?\d+),(-?\d+)", x):
                     self.positions.append((ev.t, m[2], float(m[3]), float(m[4])))
                     self.paces.append((ev.t, float(m[1])))
@@ -381,6 +386,9 @@ class Log:
                 free = re.search(r"([\d.]+) GB of its [\d.]+ GB memory free", x)
                 faults = re.search(r"this app ([\d,]+) hard faults?", x)
                 self.holds.append((ev.t, float(m[1]), float(free[1]) if free else None, num(faults[1]) if faults else None))
+                continue
+            if m := re.match(r"^app: stood still ([\d.]+) s, until [\d:.]+: none of its threads ran; (.*?)(?: \(its processor time|$)", x):
+                self.stops.append((ev.t, float(m[1]), m[2]))
                 continue
             if m := re.match(r"^window: (\S+) handled ([\d.]+) s after it was pressed", x):
                 self.late_keys.append((ev.t, m[1], float(m[2])))
@@ -907,6 +915,8 @@ def pc_section(log, t0, t1):
                    + (" (the longest five)" if len(holds) > 5 else ""))
     else:
         out.append("no window holds")
+    for t, secs, why in [s for s in log.stops if t0 <= s[0] <= t1]:
+        out.append(f"the whole app stood still {secs:g} s, logged at {hms(t)}: {why}")
     late = [k for k in log.late_keys if t0 <= k[0] <= t1]
     if late:
         out.append("keys handled late: " + ", ".join(f"{k[1]} {k[2]:g} s at {hms(k[0])}" for k in late[:6]))
@@ -922,7 +932,7 @@ def also_section(evs, used):
         if e.kind == "log":
             if e.lvl in ("warn", "fail", "crit"):
                 what = f"{e.lvl}, {e.cat}: {e.text}"
-            elif e.cat != "render" and not e.text.startswith(("switch: ", "convoy: ", "crossing into", "memory: ", "window: ", "voice", "webrtc")) \
+            elif e.cat != "render" and not e.text.startswith(("switch: ", "convoy: ", "crossing into", "memory: ", "window: ", "app: stood still", "voice", "webrtc")) \
                     and TROUBLE_LOGGED.search(e.text):
                 what = f"{e.cat}: {e.text}"
             else:

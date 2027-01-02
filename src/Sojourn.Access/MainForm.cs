@@ -163,6 +163,7 @@ public sealed partial class MainForm : Form
         {
             Links = () => BeginInvoke(ShowLinks),
             Clipboard = () => (string?)Invoke(() => { try { return System.Windows.Forms.Clipboard.ContainsText() ? System.Windows.Forms.Clipboard.GetText() : null; } catch { return null; } }),
+            Copy = text => (string?)Invoke(() => CopyText(text)),
         };
         _walk = new Sojourn.Access.Walk.WalkMode(host, _ops, _set, rays, line => Reader?.Answer(line, restores: false)) { StopOthers = () => _cmd.StopAll() };
         // a seated crossing (a train, a car) is a line in nearby chat's history, as a walked one is (Announce)
@@ -226,6 +227,7 @@ public sealed partial class MainForm : Form
         _walk.WalkTo = (at, what, level) => _cmd.WalkForAsync(new LibreMetaverse.Vector3(at.X, at.Y, at.Z), what, level);
         _walk.Quote = text => Answer(text, LineFrom.People);
         _walk.InTurn = text => Announce(text, LineFrom.People);
+        _walk.InTurnOwn = text => { if (InvokeRequired) BeginInvoke(() => Announce(text)); else Announce(text); };
         StartRouteRecording(rays);
         StartAutoSit();
         StartMedia(host);
@@ -419,7 +421,9 @@ public sealed partial class MainForm : Form
     bool _parcelAsking;
 
     /// <summary>The status bar's parcel and its no-fly and no-build marks, as //status parcel says them: asked again on moving a
-    /// few metres, reaching another region, or a minute on, as an owner may change them.</summary>
+    /// few metres, reaching another region, or a minute on, as an owner may change them. No build is where she may not rez
+    /// (RezRights: as the viewer decides, her own rights counted); where she may once she wears its group's tag, "build with
+    /// the Builders tag". (Until lately "no build" never showed: parcelInfo's options have no build.)</summary>
     async void RefreshParcelWords(LibreMetaverse.Vector3 pos, string region)
     {
         long now = Environment.TickCount64;
@@ -433,11 +437,29 @@ public sealed partial class MainForm : Form
             if (PersonOps.Error(r) != null) return;
             var options = r["options"] as JsonObject;
             bool Off(string option) => options?[option] is JsonValue v && v.TryGetValue<bool>(out var on) && !on;
-            var marks = new[] { ("fly", "no fly"), ("build", "no build") }.Where(m => Off(m.Item1)).Select(m => $", {m.Item2}");
+            var fly = Off("fly") ? ", no fly" : "";
+            var build = r["rez"] is JsonObject rez ? RezMark(rez) : "";
             _parcelDamage = options?["damage"] is JsonValue dv && dv.TryGetValue<bool>(out var damage) && damage;
-            _parcelWords = $", {r.Str("name") ?? "unnamed parcel"}{string.Concat(marks)}{(_parcelDamage ? ", damage on" : "")}";
+            _parcelWords = $", {r.Str("name") ?? "unnamed parcel"}{fly}{build}{(_parcelDamage ? ", damage on" : "")}";
         }
         finally { _parcelAsking = false; }
+    }
+
+    /// <summary>parcelInfo's rez as the status bar's mark: ", no build" where she may not rez, ", build with the Builders tag"
+    /// where she may once she wears it, else nothing (as "no fly" marks only what's shut).</summary>
+    static string RezMark(JsonObject rez)
+    {
+        bool Is(string k) => rez[k] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+        return !Is("may") ? ", no build" : !Is("now") ? $", build with the {rez.Str("group") ?? "group's"} tag" : "";
+    }
+
+    /// <summary>Text onto the clipboard for a command (Commands.Copy): null once it's there, Commands.TestCopy where
+    /// SOJOURN_TEST_NO_CLIPBOARD leaves it alone (it's the person's desktop's), else why not.</summary>
+    static string? CopyText(string text)
+    {
+        if (Environment.GetEnvironmentVariable("SOJOURN_TEST_NO_CLIPBOARD") == "1") return Commands.TestCopy;
+        try { Clipboard.SetText(text); return null; }
+        catch (System.Runtime.InteropServices.ExternalException) { return "the clipboard is busy; try again"; }
     }
 
     bool _closeByHand, _quitAsked, _closing;

@@ -54,6 +54,12 @@ public sealed partial class WalkMode
     // ground (higher and longer than a horse's jump), it lets go
     const float LegAloft = 5f;
     const long LegAloftFor = 2000;
+    // Let go of as it fell: down LegFellBy since it went up in the air, or falling faster than LegFellFast. Down once its height
+    // has held for LegLanded (LegFallMost at most). Further than LegFellBelow under the way where she is, it's off it: not
+    // flown up to the next point, and after a fall not driven on till it's back at the way's level. A point within
+    // LegLevelWithin of her height is at her level
+    const float LegFellBy = 1.5f, LegFellFast = 2f, LegFellBelow = 6f, LegLevelWithin = 3f;
+    const long LegLanded = 1000, LegFallMost = 20_000;
 
     sealed class LegRun
     {
@@ -72,6 +78,8 @@ public sealed partial class WalkMode
         public string Then = "";               // said at its end (a route's: what's left of it on foot)
         public bool OverLand;                  // being driven straight over the ground
         public long AloftSince;                // over the ground, the seat up in the air (LegAloft) since
+        public float AloftZ;                   // its height then
+        public LegFall? Fall;                  // let go of as it fell off the way, till it's back at the way's level
         public bool Hinted;                    // told that the points go on being said, and how to drive on
         public int Stop = -1;                  // the stop she's at or being taken to (its point), till she goes on
         public Vector2? StopAt;                // where the vehicle stood once there
@@ -94,6 +102,15 @@ public sealed partial class WalkMode
         /// <summary>The first stop at or after the next point, else the last point: how far a drive goes.</summary>
         public int End { get { for (int i = Next; i < Points.Count; i++) if (Points[i].Stop != null) return i; return Points.Count - 1; } }
         public string Last => To ?? Points[^1].Region;
+    }
+
+    /// <summary>A fall off the way, watched till the seat is down: its height as last seen, since when it's stayed there.</summary>
+    sealed class LegFall(long at)
+    {
+        public readonly long At = at;
+        public float LastZ = float.NaN;
+        public long StillSince;
+        public bool Down;                      // come to rest (or LegFallMost gone by), and said where
     }
 
     LegRun? _leg;
@@ -335,6 +352,17 @@ public sealed partial class WalkMode
         bool onRoad = snap is { Line.Count: > 0 } && (snap.Position is { On: true } || snap.Position is { OffBy: { } by } && by <= RoadOffBy);
         // (up in the air over a road, it isn't on it)
         bool aloft = rises && b.Pos.Z - MathF.Max(floor, water) > LegAloft;
+        // Ridden over the ground till now, and well under the way where she is: off it, not somewhere to fly up from. Her horse
+        // fell 12 m through a cave's floor, and Shift+E flew it straight up under that floor, where it stuck in the air for good
+        // (the blind tester). After a fall the app saw, not driven on at all till it's back at the way's level;
+        // otherwise only what would have been flown or refused as overhead (a card's way over a valley is above her too).
+        // Cards flown from the start (OverLand not set) fly as before
+        string seat = b.SeatName ?? "Your seat";
+        if (l.Fall is { Down: false }) { why = $"{seat} is still coming down: once it's down, I'll say where it is."; return LegWay.None; }
+        float? below = l.OverLand ? LegBelowWay(l, b) : null;
+        if (l.Fall != null && !(below >= LegFellBelow)) l.Fall = null;
+        bool fallen = below >= LegFellBelow;
+        string Fallen() => $"{seat} is {Bearings.Metres(below!.Value)} below the way here. {LegBelowDo(l, b)}";
         // A ground card is driven over the ground, never flown: a route's walks, ridden (near each other and where the ground is:
         // straight along them, whatever it's on), and a plain card's next point about level with her while she's on the ground.
         // Page Up raising her horse by hand made both fly: the trail's third point flown to at a pace of 2 m/s on a horse
@@ -342,15 +370,20 @@ public sealed partial class WalkMode
         // tester). Up in the air already on something that flies, it's hers to bring down first.
         if (l.Route)
         {
-            if (!aloft) return LegWay.Land;
-            why = $"{b.SeatName ?? "Your seat"} is up in the air, and the route is on the ground: bring it down first, then {DriveKey} drives on.";
-            return LegWay.None;
+            if (aloft)
+            {
+                why = $"{seat} is up in the air, and the route is on the ground: bring it down first, then {DriveKey} drives on.";
+                return LegWay.None;
+            }
+            if (fallen && (l.Fall != null || MathF.Abs(up) >= LegLandRise)) { why = Fallen(); return LegWay.None; }
+            return LegWay.Land;
         }
         // (on a road a point further up is a hill, unless it's steeper than any road)
         bool overhead = up > (onRoad ? 30 : 10) && up > off * LegSteep;
         bool onWater = floor < water - 0.5f && b.Pos.Z > water - 1 && b.Pos.Z < water + 4;
         bool byLand = !l.Hud && !onRoad && !onWater && !overhead && b.Pos.Z - MathF.Max(floor, water) <= LegAloft
             && off < LegLandMost && MathF.Abs(up) < LegLandRise;
+        if (fallen && (l.Fall != null || !byLand)) { why = Fallen(); return LegWay.None; }
         if (TakesUpDown && !byLand && (overhead || aloft || !onRoad && !onWater && (rises || b.Pos.Z - MathF.Max(ground, water) > 100))) return LegWay.Air;
         if (overhead) { why = $"The next point is {Bearings.Metres(up)} above you, and {b.SeatName ?? "your seat"} doesn't take Page Up and Page Down, so I can't take it there."; return LegWay.None; }
         if (onRoad)
@@ -461,13 +494,28 @@ public sealed partial class WalkMode
         done = false;
         r.Blocked = false;
         // over the ground, up in the air further and longer than a jump: let go, hers to bring down (no Down meanwhile, the
-        // convoy's air; on her horse in the air one sent it backward)
+        // convoy's air; on her horse in the air one sent it backward). Going down meanwhile, it fell off the way: said so, and
+        // watched till it's down (LegFallWatch), with nothing to press meanwhile: told to bring it down and drive on, the blind
+        // tester pressed Down as her horse fell 12 m through a cave's floor, then Shift+E, which flew it up under that floor
+        // to stick there.
+        // (Weighed and left, the outside audit of one day: SeatClear is the raw height over the floor the collision model
+        // has, without AirSample's guards (under 30 m, moving up or down), so a deck or bridge the model lacks, over 5 m above
+        // what it has, reads as the air under a vehicle sitting flat on it: a real risk, not mended yet. It wasn't that day's
+        // let-go, whose seat really fell, and the fall's words don't change it: a seat sitting flat doesn't go down.)
         if (!l.OverLand || !(SeatClear > LegAloft)) l.AloftSince = 0;
-        else if (l.AloftSince == 0) l.AloftSince = now;
+        else if (l.AloftSince == 0) (l.AloftSince, l.AloftZ) = (now, b.Pos.Z);
         else if (now - l.AloftSince > LegAloftFor)
         {
-            LegLog($"up in the air over the ground for {now - l.AloftSince} ms, {SeatClear:0.0} m over the floor: let go");
-            EndConvoy($"{b.SeatName ?? "The vehicle"} is up in the air, and the way to the points is on the ground, so I've let go of the keys. Bring it down, then {DriveKey} drives on.");
+            float dropped = l.AloftZ - b.Pos.Z;
+            bool falling = dropped > LegFellBy || b.Vel.Z < -LegFellFast;
+            LegLog($"up in the air over the ground for {now - l.AloftSince} ms, {SeatClear:0.0} m over the floor{(falling ? $", {dropped:0.0} m down since, falling" : "")}: let go");
+            string seat = b.SeatName ?? "The vehicle";
+            if (falling)
+            {
+                l.Fall = new LegFall(now);
+                EndConvoy($"{seat} fell off the way{(dropped >= 1 ? $", {Bearings.Metres(dropped)} so far" : "")}, so I've let go of the keys. Once it's down, I'll say where it is.");
+            }
+            else EndConvoy($"{seat} is up in the air, and the way to the points is on the ground, so I've let go of the keys. Bring it down, then {DriveKey} drives on.");
             return false;
         }
         if (l.Pace == 0)
@@ -652,8 +700,10 @@ public sealed partial class WalkMode
         if (l.Stop >= 0) l.StopAt = Me() is { } b ? Global(b) : null;
         if (line == null) return;
         if (line.Contains("isn't moving", StringComparison.Ordinal) && l.Point is { } to && Me() is { } at) line += LegBorder(at, to);
-        // ("... instead.": another drive's own words come next)
-        if (!line.EndsWith("instead.", StringComparison.Ordinal)) line += LegOnAgain(l);
+        // ("... instead.": another drive's own words come next; one saying how to drive on already has it, once, as "up in the
+        // air ... then Shift+E drives on." didn't; and while it falls there's nothing to drive on with)
+        if (!line.EndsWith("instead.", StringComparison.Ordinal) && !line.Contains($"{DriveKey} drives on", StringComparison.Ordinal) && l.Fall is not { Down: false })
+            line += LegOnAgain(l);
         LegSay(line);
     }
 
@@ -751,6 +801,49 @@ public sealed partial class WalkMode
         return p.Z is { } z && MathF.Abs(z - b.Pos.Z) >= 10 ? $"{where}, {LegDistance(MathF.Abs(z - b.Pos.Z))} {(z > b.Pos.Z ? "above" : "below")}" : where;
     }
 
+    /// <summary>How far the seat is under the card's way where she is: its height along the line from the point before the next
+    /// to the next, at the spot nearest her (the next's alone at the first). Null where they have no heights.</summary>
+    float? LegBelowWay(LegRun l, Body b)
+    {
+        if (l.Point is not { Z: { } to } p) return null;
+        if (l.Next == 0 || l.Points[l.Next - 1] is not { Z: { } from } q) return to - b.Pos.Z;
+        var (a, d) = (At(q), At(p) - At(q));
+        float t = d.LengthSquared() < 0.01f ? 1 : Math.Clamp(Vector2.Dot(Global(b) - a, d) / d.LengthSquared(), 0, 1);
+        return from + (to - from) * t - b.Pos.Z;
+    }
+
+    /// <summary>What she can do, under the way: it isn't flown up there; where the card's nearest point at her level is.</summary>
+    string LegBelowDo(LegRun l, Body b)
+    {
+        var me = Global(b);
+        int level = -1;
+        for (int i = 0; i < l.Points.Count; i++)
+            if (l.Points[i].Z is { } z && MathF.Abs(z - b.Pos.Z) <= LegLevelWithin && LegOff(l.Points[i], b) < LegLandMost && (level < 0 || LegOff(l.Points[i], b) < LegOff(l.Points[level], b)))
+                level = i;
+        string near = level >= 0 ? $" The nearest of its points at about your height is point {level + 1}, {LegWhere(l.Points[level], b)}." : "";
+        return $"The way is above you, and I won't try to take it up there: ride back to where the way is at your level, or stand up.{near}";
+    }
+
+    /// <summary>After a fall off the way: once the seat's height holds (LegLanded), or LegFallMost on, where it is said, and what to do.</summary>
+    void LegFallWatch(LegRun l, LegFall fall, Body b, long now)
+    {
+        if (!b.Sitting) { (fall.Down, l.Fall) = (true, null); return; }   // (stood up meanwhile: nothing to say of it)
+        if (float.IsNaN(fall.LastZ) || MathF.Abs(b.Pos.Z - fall.LastZ) > 0.3f) (fall.LastZ, fall.StillSince) = (b.Pos.Z, now);
+        bool still = now - fall.StillSince >= LegLanded;
+        if (!still && now - fall.At < LegFallMost) return;
+        fall.Down = true;
+        float? below = LegBelowWay(l, b);
+        LegLog($"after the fall: {b.Pos.Z:0.0} m up{(below is { } u ? $", {u:0.0} m under the way" : "")}, {(still ? "come to rest" : "not seen to")} in {(now - fall.At) / 1000.0:0.0} s");
+        string seat = b.SeatName ?? "Your seat";
+        if (!(below >= LegFellBelow))
+        {
+            l.Fall = null;
+            LegTell(l, $"{seat} is down{(below is { } u2 && MathF.Abs(u2) < LegLevelWithin ? ", about level with the way" : "")}.{LegOnAgain(l)}");
+            return;
+        }
+        LegTell(l, $"{seat} is {(still ? "down" : "still moving")}, {Bearings.Metres(below!.Value)} below the way. {LegBelowDo(l, b)}");
+    }
+
     /// <summary>"Next, Ross, 290 metres, ten o'clock."</summary>
     string LegNext(LegRun l, Body b) => l.Point is not { } p ? "" : $"Next, {Theirs(p.Region)}, {LegWhere(p, b)}{(p.Stop != null ? ", a stop" : l.Next == l.Points.Count - 1 ? ", the last" : "")}.";
 
@@ -762,6 +855,14 @@ public sealed partial class WalkMode
         if (_leg is not { } l || now < l.LookAt) return;
         l.LookAt = now + LegEvery;
         LegSpeak(l, false);
+        // fallen: no point counts while it falls, nor while it's under the way after (points count by the ground's metres: on the
+        // test's deck, taken away, the next two counted 40 m over the falling seat, and the leg ended)
+        if (l.Fall is { } fall)
+        {
+            if (!fall.Down && !LegDriving) LegFallWatch(l, fall, b, now);
+            if (l.Fall is { Down: false } || l.Fall != null && LegBelowWay(l, b) >= LegFellBelow) return;
+            l.Fall = null;
+        }
         if (l.Point is not { } p || SeatInDoubt(b)) return;
         // at a stop: the next doesn't count till she's gone on from it (they can be nearer each other than counts)
         if (l.Stop >= 0)
@@ -861,10 +962,10 @@ public sealed partial class WalkMode
         if (text.Length == 0) return;
         l.SaidAt = Environment.TickCount64;
         if (InTurn is not { } turn) { Line(text); return; }
-        LastLine = Sojourn.Core.Access.LineSources.Plain(text);
-        lock (_recent) { _recent.Enqueue(LastLine); while (_recent.Count > 20) _recent.Dequeue(); }
+        var plain = Sojourn.Core.Access.LineSources.Plain(text);
+        Kept(plain);
         turn(text);
-        Lines?.Invoke(LastLine);
+        Lines?.Invoke(plain);
     }
 
     /// <summary>A line from something of hers, in chat or to her alone, from the network's thread: a drive's HUD says the

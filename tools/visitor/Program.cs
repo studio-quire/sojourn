@@ -84,6 +84,12 @@
 //                                                         and slides, going on the way it went as it turns or is let go;
 //                                                         lift 4: that, turning as slowly to come and go as the
 //                                                         blind tester's carpet (a model fitted to her flights);
+//                                                         lift 5: a riding horse that flies as hers says it does:
+//                                                         on the ground till Page Up is held, then flying (held up
+//                                                         by itself, Page Up and Page Down raising and lowering it);
+//                                                         both held at once, it stops flying and falls ("landing"),
+//                                                         slowly (a quarter of gravity), as hers fell off a cave's floor;
+//                                                         said as she sits, in her horse's own words;
 //                                                         hover 1: shows "Throttle N%" and its speed as floating text;
 //                                                         lose N: every Nth press (forward or back) is ignored, as one
 //                                                         that never reached the script; start P: the throttle at P%
@@ -124,6 +130,11 @@
 //   land name X Y NAME | land access X Y on|off            for the test road: a parcel named, a parcel's access list used
 //                                                         (on, nobody on it: only its owner may enter, others meet ban lines);
 //                                                         refused for a parcel over 4096 square metres (the region's own)
+//   land build X Y everyone|group GROUP_UUID|none [RETURN_MINUTES]
+//                                                         for the rez land step: who may build on a fixture's parcel (About
+//                                                         Land's Create Objects for everyone, for its group, the group set
+//                                                         to that one, or only its owner), and its objects' auto return;
+//                                                         refused for the region's own parcel, as name and access are
 //   estate manager add|remove UUID | estate unban UUID     the estate owner's (Estate Keeper's) for the estate step
 //   point UUID | point clear | point UUID as SOURCE       select a thing as the official viewer does on a right click:
 //                                                         a PointAt and a LookAt of type select at it (clear: let go);
@@ -608,6 +619,24 @@ static class Program
                 var after = await ParcelAt(F(0), F(1));
                 return after == null ? "ERR the region didn't describe it" : ParcelWords(after);
             }
+            case "build":
+            {
+                var p = await ParcelAt(F(0), F(1));
+                if (p == null) return "ERR the region didn't describe it";
+                if (p.Area > 4096) return $"ERR not a fixture's parcel: {ParcelWords(p)}";
+                var who = a.Length > 2 ? a[2] : "";
+                p.Flags &= ~(ParcelFlags.CreateObjects | ParcelFlags.CreateGroupObjects);
+                int more = 3;
+                if (who == "everyone") p.Flags |= ParcelFlags.CreateObjects;
+                else if (who == "group" && a.Length > 3 && UUID.TryParse(a[3], out var group)) { p.Flags |= ParcelFlags.CreateGroupObjects; p.GroupID = group; more = 4; }
+                else if (who != "none") return "ERR land build X Y everyone|group GROUP_UUID|none [RETURN_MINUTES]";
+                if (a.Length > more && int.TryParse(a[more], out var minutes)) p.OtherCleanTime = minutes;
+                p.Update(client, sim, false);
+                await Task.Delay(1500);
+                var after = await ParcelAt(F(0), F(1));
+                return after == null ? "ERR the region didn't describe it"
+                    : ParcelWords(after) + $" flags 0x{(uint)after.Flags:x8} group {after.GroupID} return {after.OtherCleanTime}";
+            }
             case "name" or "access":
             {
                 var p = await ParcelAt(F(0), F(1));
@@ -645,7 +674,7 @@ static class Program
                 return $"tidied: {parcels.Count} parcels, {reclaimed} reclaimed; now {(whole == null ? "not known" : ParcelWords(whole))}";
             }
         }
-        return "ERR land show|divide|sell|pass|tidy|name|access";
+        return "ERR land show|divide|sell|pass|tidy|name|access|build";
     }
 
     /// <summary>The estate owner's chores (as Estate Keeper) for the estate step: someone made a manager or not, a ban
@@ -1264,7 +1293,7 @@ static class Program
     /// crossing into a region it stops and asks for the keys again, as at a sit.</summary>
     static async Task<string> Kart(string rest)
     {
-        const string usage = "ERR kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1] [restart 1] [pillion 1] [lift 1|2|3|4] [gait 1|3]";
+        const string usage = "ERR kart [NAME] X Y Z [facing DEG] [train SECS] [sound UUID] [throttle STEP] [endx X] [hover 1] [lose N] [start P] [quiet 1] [restart 1] [pillion 1] [lift 1|2|3|4|5] [gait 1|3]";
         // the options after the place, in any order
         var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
         string Option(string key)
@@ -1299,7 +1328,8 @@ static class Program
         // bike): the root's sit target is the driver's, whose keys it takes; someone sitting while that's taken
         // is put on the pillion
         bool pillion = Option("pillion") == "1";
-        // lift 1: a flying carpet (the blind tester's); 2: one whose Page Up and Page Down change gear, say
+        // lift 1: a flying carpet (the blind tester's); 2: one whose Page Up and Page Down change gear, say;
+        // 5: her riding horse's flying: "Hold PgUp to fly; press PgUp and PgDn at once to stop flying"
         int lift = Option("lift") is { } ls2 && int.TryParse(ls2, out var up) ? up : 0;
         // gait 1: a rezzed horse as the blind tester's, as far as her logs show one: not physical, moved by its script four
         // times a second, at its gait's pace however long Up is held; Up let go and pressed again within 0.8 s is a gait faster
@@ -1334,7 +1364,7 @@ static class Program
             + "integer thr; integer ended; integer nags; integer nagTicks; integer HOVER = " + (hover ? 1 : 0) + "; integer hoverTicks; "
             + "integer LOSE = " + lose + "; integer START = " + start + "; integer QUIET = " + (quiet ? 1 : 0) + "; integer presses; "
             + "integer RESTART = " + (restart ? 1 : 0) + "; string REG; integer STILL_NO_TURN; integer LIFT = " + lift + "; "
-            + "integer GAIT = " + gait + "; integer pace; integer up; float off; float turn; "
+            + "integer GAIT = " + gait + "; integer pace; integer up; float off; float turn; integer FLYING; "
             + "default { state_entry() { llSitTarget(<0, 0, 0.75>, ZERO_ROTATION); "
             + "if (HOVER) llSetText(\"Throttle 0%\\nSpeed 0 km/h\", <1, 1, 1>, 1.0); else llSetText(\"\", ZERO_VECTOR, 0); "
             + "K = CONTROL_FWD | CONTROL_BACK | CONTROL_ROT_LEFT | CONTROL_ROT_RIGHT | CONTROL_LEFT | CONTROL_RIGHT; if (LIFT) K = K | CONTROL_UP | CONTROL_DOWN; "
@@ -1342,6 +1372,9 @@ static class Program
             + "llSetVehicleFloatParam(VEHICLE_LINEAR_MOTOR_DECAY_TIMESCALE, 0.6); llSetVehicleFloatParam(VEHICLE_ANGULAR_MOTOR_TIMESCALE, 0.2); "
             + "llSetVehicleFloatParam(VEHICLE_ANGULAR_MOTOR_DECAY_TIMESCALE, 0.3); llSetVehicleVectorParam(VEHICLE_LINEAR_FRICTION_TIMESCALE, <100, 0.5, 100>); "
             + "if (LIFT == 1) llSetVehicleVectorParam(VEHICLE_LINEAR_FRICTION_TIMESCALE, <2, 0.5, 0.5>); "
+            // (5: falling slowly, about as hers did off a cave's floor: 7 m in its first 2 s. A vertical friction of 0.4 s held it
+            // up in the air altogether, its deck gone, on the local grid. And it stops within a second or so, let go, as a horse does)
+            + "if (LIFT == 5) { llSetVehicleFloatParam(VEHICLE_BUOYANCY, 0.75); llSetVehicleVectorParam(VEHICLE_LINEAR_FRICTION_TIMESCALE, <1, 0.5, 100>); } "
             // (3: as the blind tester's own did: it slides on the way it was going as it turns, and rises on once let go)
             + "if (LIFT == 3) { llSetVehicleFloatParam(VEHICLE_LINEAR_DEFLECTION_EFFICIENCY, 0.0); llSetVehicleFloatParam(VEHICLE_LINEAR_MOTOR_TIMESCALE, 2.0); llSetVehicleFloatParam(VEHICLE_LINEAR_MOTOR_DECAY_TIMESCALE, 1.5); llSetVehicleVectorParam(VEHICLE_LINEAR_FRICTION_TIMESCALE, <4, 6, 1.5>); llSetVehicleFloatParam(VEHICLE_ANGULAR_MOTOR_TIMESCALE, 0.4); llSetVehicleFloatParam(VEHICLE_ANGULAR_MOTOR_DECAY_TIMESCALE, 0.8); } "
             // (4: as her carpet does by a model fitted to her flights: over a second to turn at its 50 degrees a
@@ -1362,6 +1395,7 @@ static class Program
             + "else if (llGetSubString(msg, 0, 2) == \"go \" && !STEP && !TRAIN) { ticks = (integer)llGetSubString(msg, 3, -1) * 10; llSetTimerEvent(0.1); llSay(0, \"kart going\"); } } "
             + "changed(integer c) { if (c & CHANGED_LINK) { key who = llAvatarOnSitTarget(); "
             + "if (who != NULL_KEY) { if (GAIT) llSetTimerEvent(0.25); else llSetStatus(STATUS_PHYSICS, TRUE); llRequestPermissions(who, PERMISSION_TAKE_CONTROLS); if (LOOP != \"\") llLoopSound(LOOP, 1.0); "
+            + "if (LIFT == 5) llSay(0, \"Please turn off your AO. Hold PgUp to fly; press PgUp and PgDn at once to stop flying.\"); "
             // (restart: the region looked at every 0.2 s while sat on; OpenSim gave the script nothing usable at a crossing)
             + "if (RESTART && !STEP && !TRAIN) { REG = llGetRegionName(); llSetTimerEvent(0.2); } "
             + "if (STEP) { thr = START; if (START) llOwnerSay(\"throttle \" + (string)thr); llSetTimerEvent(0.1); } } "
@@ -1393,6 +1427,11 @@ static class Program
             + "llSetTimerEvent(0.1); llSay(0, \"kart driving\"); } return; } "
             + "vector m = ZERO_VECTOR; if (level & CONTROL_FWD) m.x = 10; if (level & CONTROL_BACK) m.x = -5; "
             + "if (LIFT == 1) { if (level & CONTROL_UP) m.z = 5; if (level & CONTROL_DOWN) m.z = -5; } "
+            + "if (LIFT == 5) { if ((level & CONTROL_UP) && (level & CONTROL_DOWN)) { if (FLYING) { FLYING = FALSE; llSetVehicleFlags(VEHICLE_FLAG_LIMIT_MOTOR_UP); "
+            + "llSetVehicleFloatParam(VEHICLE_BUOYANCY, 0.75); llSetVehicleVectorParam(VEHICLE_LINEAR_FRICTION_TIMESCALE, <1, 0.5, 100>); llSay(0, \"landing\"); } } "
+            + "else if (level & CONTROL_UP) { if (!FLYING) { FLYING = TRUE; llRemoveVehicleFlags(VEHICLE_FLAG_LIMIT_MOTOR_UP | VEHICLE_FLAG_HOVER_UP_ONLY); "
+            + "llSetVehicleFloatParam(VEHICLE_BUOYANCY, 1.0); llSetVehicleVectorParam(VEHICLE_LINEAR_FRICTION_TIMESCALE, <2, 0.5, 0.5>); llSay(0, \"flying\"); } m.z = 5; } "
+            + "else if ((level & CONTROL_DOWN) && FLYING) m.z = -5; } "
             + "if (LIFT == 4) { m.x = m.x * 1.5; if (level & CONTROL_UP) m.z = 10; if (level & CONTROL_DOWN) m.z = -10; } "
             + "if (LIFT == 3) { m.x = m.x * 1.8; if (level & CONTROL_UP) m.z = 10; if (level & CONTROL_DOWN) m.z = -10; } "
             + "llSetVehicleVectorParam(VEHICLE_LINEAR_MOTOR_DIRECTION, m); float t = 0; if (level & (CONTROL_ROT_LEFT | CONTROL_LEFT)) t = 1.5; "

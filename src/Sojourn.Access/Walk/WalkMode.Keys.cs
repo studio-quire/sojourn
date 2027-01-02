@@ -20,6 +20,9 @@ public sealed partial class WalkMode
         || (k == K.Back && StopHolding) || (k == K.Fwd && StopHoldingUp) || ConvoyDown(k);
     bool Held => Enumerable.Range(0, 8).Any(i => Down((K)i));
     bool HeldMove => Down(K.Fwd) || Down(K.Back) || Down(K.SideL) || Down(K.SideR);
+    /// <summary>Her own press of the key (a tap counting a moment), not a drive's.</summary>
+    bool Hers(K k, long now) => _k[(int)k] || now < _until[(int)k];
+    bool _bothSent;
     int Get(K k) => Down(k) ? 1 : 0;
 
     float _yaw;
@@ -47,6 +50,7 @@ public sealed partial class WalkMode
         Home: fly or land
         Space: stop; seated on something moving, stop it by its controls (also //stop)
         Seated on a vehicle, the arrows drive it: to the vehicle, Up and Down are W and S, Left and Right are A and D, Page Up and Page Down are E and C
+        Seated, Page Up and Page Down held together reach it as both at once (a riding horse that says to press both to stop flying: hold Page Up, then press Page Down)
         Driving it, a tap of Left or Right turns it a step, then says where it faces; held, it turns while the key is down (the step: Alt+0, Driving and trains)
         A HUD or anything else that has taken keys gets them here the same way (a HUD that says to press Page Down or C: Page Down)
         Enter: the mouse button, for a vehicle or weapon that takes clicks, held as long as Enter is
@@ -409,7 +413,17 @@ public sealed partial class WalkMode
 
         mv.AtPos = fwd > 0; mv.AtNeg = fwd < 0; mv.FastAt = fwd != 0;
         mv.LeftPos = side < 0; mv.LeftNeg = side > 0; mv.FastLeft = side != 0;
-        mv.UpPos = up > 0; mv.UpNeg = up < 0; mv.FastUp = up != 0;
+        // her own Page Up and Page Down both down, on something she drives: each flag sent, as the viewer sends them (each
+        // key sets its own), for a riding horse's "press PgUp and PgDn at once to stop flying": sent as their difference, they
+        // sent nothing, and the blind tester's Teegle stayed 32 m up under 70 Page Downs. Anything else is as it
+        // was: one key, or hers against a drive's own press (a flight's, which lets go while she holds either)
+        bool both = driving && Hers(K.Up, now) && Hers(K.Down, now);
+        if (both != _bothSent)
+        {
+            _bothSent = both;
+            if (both) S.Log.LogInformation("seated: Page Up and Page Down held together, both sent");
+        }
+        mv.UpPos = up > 0 || both; mv.UpNeg = up < 0 || both; mv.FastUp = up != 0 || both;
         mv.NudgeAtPos = mv.NudgeAtNeg = mv.NudgeLeftPos = mv.NudgeLeftNeg = mv.NudgeUpPos = mv.NudgeUpNeg = false;
         if (driving) { mv.YawPos = turn > 0; mv.YawNeg = turn < 0; mv.TurnLeft = turn > 0; mv.TurnRight = turn < 0; }
         else mv.YawPos = mv.YawNeg = mv.TurnLeft = mv.TurnRight = false;

@@ -265,7 +265,7 @@ public sealed partial class MainForm
     }
 
     /// <summary>Attach to a point the person picks, beside what's on it already: how to wear something whose own point is wrong.</summary>
-    async Task AttachToAsync(InvPane p, InventoryItem item)
+    async Task AttachToAsync(InvPane p, InventoryItem item, bool marks)
     {
         var r = await _ops.ReadAsync("TesselAgent", "attachPoints");
         if (PersonOps.Error(r) is { } re) { Answer($"Couldn't list them: {re}"); return; }
@@ -277,7 +277,7 @@ public sealed partial class MainForm
         var point = points[at.Value].Str("name") ?? "";
         var w = await _ops.DoAsync("TesselAgent", "attach", new JsonObject { ["item_id"] = item.UUID.ToString(), ["point"] = point, ["replace"] = false });
         Answer(PersonOps.Error(w) is { } e ? $"Didn't attach {item.Name}: {e}" : $"Wearing {item.Name} on {point}.");
-        Unmark(p);
+        if (marks) Unmark(p);
         await Task.Delay(1500);
         RefreshInventory(item.ParentUUID);
     }

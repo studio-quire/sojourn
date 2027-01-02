@@ -25,6 +25,8 @@ public sealed partial class MainForm
             Item("Teleport to the SLurl on the &clipboard", "Control+G", TeleportClipboard),
             Item("Set home h&ere", null, () => _ = SetHomeAsync()),
             Item("&Landmark here", null, () => _ = LandmarkHereAsync()),
+            // (the viewers' Copy SLurl: the blind tester made landmarks to read their SLurls)
+            Item("Copy SLurl", "//slurl", () => _ = _cmd.RunAsync("//slurl")),   // (no mnemonic: its letters are taken in World)
             new ToolStripSeparator(),
             _sitItem = Item("&Sit on the ground", null, () => _ = SitOrStandAsync()),
             _flyItem = Item("&Fly", null, ToggleFly),
@@ -46,6 +48,7 @@ public sealed partial class MainForm
             Later("The region's covenant", "covenant", () => { GoLand("Covenant"); }),
             Later("The estate", "estate", () => { GoLand("Estate"); }),   // (About Land's Estate tab: its tools for its owner and managers)
             Item("&Parcels in this region", null, () => _ = _cmd.RunAsync("//parcelinfo")),
+            Item("Where you can re&z in this region", "//rezzones", () => _ = _cmd.RunAsync("//rezzones")),
             Item("S&tatus", null, () => _ = _cmd.RunAsync("//status")),
             Item("What you're &wearing", "Control+Shift+W", () => _ = OutfitListAsync()),
             Later("Save your outfit...", "//saveoutfit", () => _ = SaveOutfitAsync("")),   // (no mnemonic: its letters are taken)

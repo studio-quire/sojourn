@@ -316,7 +316,20 @@ public sealed partial class WalkMode
     {
         bool moving = Moving(b);
         string? not = moving ? StartVehicleStop(b, "the track's height not had", heldUp: true) : null;
-        EndConvoy(words + (!moving ? "." : not == null ? " and I'm stopping." : $". {not}") + then);
+        EndConvoy(words + (!moving ? "." : not == null ? " and I'm stopping." : $". {not}") + then + FlyingStill(b));
         return false;
+    }
+
+    /// <summary>Let go of by a flight up in the air, a seat whose own words say Page Up flies it: that it may be flying still, and how
+    /// to land it where its words said. The blind tester's Teegle horse, flown up under a cave's floor and let go there, stayed 32 m
+    /// up for two minutes under 70 Page Downs; its words were "press PgUp and PgDn at once to stop flying".</summary>
+    string FlyingStill(Body b)
+    {
+        if (!SaysPageUpFlies(b) || S.Region is not { } w || w.Handle != b.Region) return "";
+        float under = MathF.Max(w.TerrainHeight(b.Pos.X, b.Pos.Y) ?? float.NegativeInfinity, w.Simulator?.WaterHeight ?? float.NegativeInfinity);
+        if (!(b.Pos.Z - under > LegAloft)) return "";
+        string seat = b.SeatName ?? "It";
+        return SaysBothLand(b) ? $" {seat} may still be flying: its own words say Page Up and Page Down together stop that, so in walk mode hold Page Up, then press Page Down."
+            : $" {seat} may still be flying.";
     }
 }

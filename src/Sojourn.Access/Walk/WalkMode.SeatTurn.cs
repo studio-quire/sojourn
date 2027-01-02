@@ -73,6 +73,7 @@ public sealed partial class WalkMode
         public volatile bool Holding;            // (changed under _controlsLock)
         public long Until, LapsedAt;             // (Volatile) the hold's end unless a tick moves it; when the thread let go
         public long UntilSetAt;
+        public long GuardLate;                   // (Volatile) the longest its own thread went without looking, ms: the whole app held
         public bool UntilFinal;                  // Until is the let-go predicted, not only the next tick's due
         public double UntilFacing, UntilRate;
     }
@@ -278,7 +279,7 @@ public sealed partial class WalkMode
         else
         {
             (t.LetGoFacing, t.LetGoRate, t.Learnable) = (t.Facing, t.Rate, false);
-            TurnLog($"no tick for {now - t.UntilSetAt} ms (the window's thread held up): the turn let go {t.LetGoAt - t.UntilSetAt} ms "
+            TurnLog($"no tick for {now - t.UntilSetAt} ms ({(Volatile.Read(ref t.GuardLate) >= ConvoyGuardAfter ? "the whole app held up" : "the window's thread held up")}): the turn let go {t.LetGoAt - t.UntilSetAt} ms "
                 + $"after the last, {t.LetGoAt - t.PressAt} ms into the press; facing {SlDeg(t.Facing)} now, of {SlDeg(t.Target)}");
         }
     }
@@ -348,8 +349,12 @@ public sealed partial class WalkMode
     /// whatever the window's thread is doing.</summary>
     void SeatTurnGuard(SeatTurn t)
     {
+        long looked = Environment.TickCount64;
         while (_seatTurn == t)
         {
+            long now = Environment.TickCount64;
+            if (now - looked > t.GuardLate) Volatile.Write(ref t.GuardLate, now - looked);
+            looked = now;
             if (t.Holding && Environment.TickCount64 >= Volatile.Read(ref t.Until))
                 lock (_controlsLock)
                 {

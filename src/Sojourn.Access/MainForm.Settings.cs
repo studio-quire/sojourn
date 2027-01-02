@@ -38,6 +38,9 @@ public sealed partial class MainForm
             ("announce_replies", "The assistant's replies read out"),
             ("announce_music", "Music titles read out"),
             ("access_read_mine", "My own lines read back"),
+            // (the blind tester's ask: which regions she could rez in, along a road)
+            ("walk_rez", "Land where you can rez, said as you come onto it"),
+            ("walk_rez_volume", "Land where you can rez, its sound's volume"),
             ("access_read_cut", "Lines cut off by my typing said again"),
             ("access_names", "People's names"),
             ("access_script_errors", "Script errors from my objects read out"),
@@ -88,6 +91,8 @@ public sealed partial class MainForm
             // (the blind tester put off her horse at a ban line over a border)
             ("walk_bans", "Ban lines ahead: land you may not enter, walking or driving"),
             ("walk_bans_volume", "Ban lines' volume"),
+            ("walk_rez", null),
+            ("walk_rez_volume", null),
             ("walk_turns", "Turns: where you face after one (walk mode)"),
             ("walk_turns_volume", "Turns' volume"),
             ("walk_sonar", "Sonar sweep (walk mode, S)"),

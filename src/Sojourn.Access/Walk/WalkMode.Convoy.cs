@@ -231,6 +231,7 @@ public sealed partial class WalkMode
         public string? EdgeIn;
         public long EdgeSince;
         public bool EdgeTold, EdgeSaid;
+        public bool BorderSaid;          // not moving at a border said as the crossing (BorderHold), since it last moved
         public long LeaptSince;          // her place further on than the vehicle could have gone, since (Leapt; 0: not)
         public long LastMeAt, DoubtSince, MapAt, MapFromAt, MapPressedFor, MapOffAt, MapPaceAt, TestDoubtUntil;
     }
@@ -396,16 +397,19 @@ public sealed partial class WalkMode
         float drop = MathF.Max(0f, !c.KickMovesKnown || byMoves >= bySaid / 4 ? bySaid : byMoves);
         var l = c.Learned;
         float was = l.Kick;
-        // brought to a standstill from going well: as likely something it ran into as the press (her bike into a ramp's
-        // side at 6.8 m/s, and later 5.6 to 0, each taken at once as Down's, held Down back below that for
-        // the rest of the drive, so it coasted on through stops): a third of the way only, so a vehicle whose Down
-        // does brake that hard is still learned over a few presses
-        bool dead = c.KickSaid >= ConvoyKickDeadFrom && c.KickMinSaid < ConvoyStill && (!c.KickMovesKnown || c.KickMinMoved < ConvoyStill);
-        l.Kick = drop > l.Kick && !dead ? drop : l.Kick + (drop - l.Kick) / 3;
+        // brought to a standstill by the region's word from going well: as likely something it ran into as the press (her
+        // bike into a ramp's side at 6.8 m/s, and later 5.6 to 0, each taken at once as Down's, held Down back
+        // below that for the rest of the drive, so it coasted on through stops), and not learned. Until lately a third
+        // of the way, and only where the moves over a quarter second came to a standstill too, which lag a crash: her car
+        // hit a parcel's edge at 12.8 m/s, the word 12.8 to -0.2 and its moves 12.3 to 5.1, taken as a Down of 12.9, and
+        // Down was held back for the next minute and a half of her driving
+        bool dead = c.KickSaid >= ConvoyKickDeadFrom && c.KickMinSaid < ConvoyStill;
+        if (!dead) l.Kick = drop > l.Kick ? drop : l.Kick + (drop - l.Kick) / 3;
         l.Kicks++;
-        if (l.Kicks == 1 || drop > was * 1.2f)
+        if (l.Kicks == 1 || drop > was * 1.2f || dead)
             ConvoyLog($"a Down took {drop:0.0} m/s off (the region's word {c.KickSaid:0.0} to {c.KickMinSaid:0.0}"
-                + $"{(c.KickMovesKnown ? $", its moves {c.KickMoved:0.0} to {c.KickMinMoved:0.0}" : "")}){(dead ? ", to a standstill, so a third of it" : "")}: one now taken to take {l.Kick:0.0} off");
+                + $"{(c.KickMovesKnown ? $", its moves {c.KickMoved:0.0} to {c.KickMinMoved:0.0}" : "")})"
+                + (dead ? $", to a standstill: as likely something it ran into, not learned (one still taken to take {l.Kick:0.0} off)" : $": one now taken to take {l.Kick:0.0} off"));
     }
 
     /// <summary>A convoy's own thread: lets go of a press when its time is up, as the stop's does, whatever the window's
@@ -414,8 +418,11 @@ public sealed partial class WalkMode
     void ConvoyPresses(Convoy c)
     {
         bool turnGone = false, upGone = false;
+        long looked = Environment.TickCount64;
         while (_convoy == c)
         {
+            long was = looked;
+            looked = Environment.TickCount64;
             if ((c.PressDown || c.PressUp) && Environment.TickCount64 >= Volatile.Read(ref c.PressUntil))
                 lock (_controlsLock)
                 {
@@ -430,14 +437,16 @@ public sealed partial class WalkMode
                     }
                 }
             if (Environment.TickCount64 - Volatile.Read(ref _drivenAt) < ConvoyGuardAfter) turnGone = upGone = false;
-            else if (!turnGone || !upGone) ConvoyGuard(c, ref turnGone, ref upGone);
+            else if (!turnGone || !upGone) ConvoyGuard(c, looked - was, ref turnGone, ref upGone);
             Thread.Sleep(5);
         }
     }
 
     /// <summary>No tick has driven the keys for ConvoyGuardAfter (the window's thread held): the turn let go, and Up once
-    /// its time without a decision is up (Convoy.UpFor), sent at once and logged. Each once until a tick drives them again.</summary>
-    void ConvoyGuard(Convoy c, ref bool turnGone, ref bool upGone)
+    /// its time without a decision is up (Convoy.UpFor), sent at once and logged. Each once until a tick drives them again.
+    /// <paramref name="late"/>: how long since this thread itself last looked, 5 ms before or so unless it was held too. Then
+    /// it's the whole app that stood still, and no thread of it could have let go sooner (AppStops says why it did).</summary>
+    void ConvoyGuard(Convoy c, long late, ref bool turnGone, ref bool upGone)
     {
         string what;
         long since;
@@ -471,7 +480,7 @@ public sealed partial class WalkMode
             Interlocked.CompareExchange(ref c.LetGoAt, Environment.TickCount64, 0);
             what = string.Join(" and ", new[] { turn ? "the turn" : null, up ? "Up" : null, lift ? "Page Up or Page Down" : null }.OfType<string>());
         }
-        ConvoyLog($"no decision for {since} ms (the window's thread held up): let go of {what}");
+        ConvoyLog($"no decision for {since} ms ({(late >= ConvoyGuardAfter ? $"the whole app held up, this thread {late} ms of it" : "the window's thread held up")}): let go of {what}");
     }
 
     /// <summary>Deciding again after the ticks stopped a while, or the guard let go meanwhile: the time between doesn't
@@ -516,6 +525,35 @@ public sealed partial class WalkMode
     // Till she's over, as after a crossing with the seat not sent: Up as it was, nothing else. EdgeMost, and it's looked at as anything is.
     const float EdgeWithin = 1.5f, EdgePace = 1f;
     const long EdgeAfter = 500, EdgeSayAfter = 6000, EdgeMost = 30_000;
+
+    // Not moving with Up held on a region's edge it's going out over, or just after crossing one: as likely the crossing held up
+    // as anything in its way. The blind tester's car on the Cryphia-Region 27 border sat on the line under Up and the
+    // turn 33 s, the region saying 0 m/s (so HeldAtEdge didn't take it), was backed off twice for nothing (Down only brakes that
+    // car) and let go of as stuck, and crossed when the region took it; 6 m into Region 22 another stood 15 s and went on. There
+    // it isn't backed off (RouteBackOffTick): Up stays held, it's said as the crossing after BorderHoldSay, and it's let go of
+    // only after BorderHoldMost.
+    const float BorderHoldNear = 3f, BorderHoldInto = 12f;
+    const long BorderHoldAfter = 15_000, BorderHoldSay = 3000, BorderHoldMost = 45_000;
+
+    /// <summary>At a border as above: the region it's waiting on ("" when not known), and whether it's going out over the
+    /// edge (else just in over it); null when not at one.</summary>
+    (string Into, bool Out)? BorderHold(Convoy c, Body b, long now)
+    {
+        if (S.World.Region(S.GridKey, b.Region) is not { } w) return null;
+        float x = b.Pos.X, y = b.Pos.Y;
+        var h = c.Heading;
+        int dx = x <= BorderHoldNear && h.X < -0.3f ? -1 : x >= w.SizeX - BorderHoldNear && h.X > 0.3f ? 1 : 0;
+        int dy = y <= BorderHoldNear && h.Y < -0.3f ? -1 : y >= w.SizeY - BorderHoldNear && h.Y > 0.3f ? 1 : 0;
+        if (dx != 0 || dy != 0)
+        {
+            var g = Global(b) + new Vector2(dx, dy) * (BorderHoldNear + 2);
+            if (g.X < 0 || g.Y < 0) return ("", true);
+            ulong next = Utils.UIntsToLong((uint)(Math.Floor(g.X / 256) * 256), (uint)(Math.Floor(g.Y / 256) * 256));
+            return (next != b.Region && S.World.Region(S.GridKey, next) is { } n ? n.Name : "", true);
+        }
+        float edge = MathF.Min(MathF.Min(x, w.SizeX - x), MathF.Min(y, w.SizeY - y));
+        return now - c.CrossedAt < BorderHoldAfter && edge <= BorderHoldInto ? (b.RegionName ?? "", false) : null;
+    }
 
     bool HeldAtEdge(Convoy c, Body b, long now)
     {
@@ -766,9 +804,12 @@ public sealed partial class WalkMode
             EndConvoy($"{b.SeatName ?? "The vehicle"} is going backward and Up didn't stop it, so I've let go of the keys.");
             return;
         }
-        // a route's drive: slowed where it's over the pace asked for by 1.5 m/s, not coming to a jump or in the air; driving
-        // after someone, closing on them within the room to slow. Either, over a turn's pace by 2
-        bool mayBrake = !backing && !air && !climbing && fwdLow > ConvoyBrakeFloor && now - c.BackedAt > ConvoyAfterBacking;
+        // a route's drive climbing steeply: the climb's allowance over the pace (below) only while Up is held and it's slowing
+        // on the climb all the same; no Down there unless it's well over the pace (RouteClimbOverPace). The allowance was for
+        // a bike that lost its speed on a ramp and stalled; the blind tester's car in third gained on one instead, to 11-13
+        // m/s where 6-7.7 was asked, with no Down, and jumped off its crest
+        bool climbSlowing = route != null && RouteSlowing(route, now, fwd) && climbing;
+        bool mayBrake = !backing && !air && (!climbing || fwd > target + RouteClimbOverPace) && fwdLow > ConvoyBrakeFloor && now - c.BackedAt > ConvoyAfterBacking;
         bool slower = mayBrake && (flies is { } fd ? fd.Down : paced
             ? !approach && (fwd > target + (road is { Stopping: true } || route is { Blocked: true } ? 0.8f : 1.5f) || fwd > most + 2f)
             : closing > 1f && dist < c.Gap + room * 0.6f || fwd > most + 2f);
@@ -785,12 +826,16 @@ public sealed partial class WalkMode
         c.Back = due && ConvoyMayPress(c, fwdLow) && !under;
         if (due && !c.Back) c.HeldBack++;
         // Up: in the air as it was; a route's drive, while under the pace asked for (by 1.5 coming to a jump, so a small
-        // overshoot doesn't cost the jump its speed; by RouteClimbOverPace climbing steeply, which slows it by itself; going
+        // overshoot doesn't cost the jump its speed; by RouteClimbOverPace climbing steeply while it slows with Up held; going
         // down, let go sooner by what the slope adds), not waiting out a stop; driving after someone, while further than the gap
         // and the room to slow
+        // In the air Up stays as it was, but for a paced drive well over its pace where nothing recorded a jump: the tester's car
+        // off a ramp's crest at 11 m/s with Up held went on gaining in the air, and landed faster and further off its way
+        bool airOver = paced && fwdHigh > target + RouteAirOverPace && !approach && route?.AirAt(route.Along) != true;
         c.Fwd = flies is { } fu ? fu.Up && !backing && !waiting && (route!.Leg == null || target >= 0.3f)
-            : air ? c.Fwd && !backing
-            : paced ? !backing && !waiting && (road == null && route?.Leg == null || target >= 0.3f) && fwd < target + (approach ? 1.5f : climbing ? RouteClimbOverPace : 0.3f - early) && fwdHigh < most
+            : air ? c.Fwd && !backing && !airOver
+            : paced ? !backing && !waiting && (road == null && route?.Leg == null || target >= 0.3f)
+                && fwd < target + (approach ? 1.5f : climbSlowing && c.FwdWas ? RouteClimbOverPace : 0.3f - early) && fwdHigh < most
             : !backing && dist > c.Gap + roomUp && fwdHigh < most;
         ConvoySteps(c);
         if (c.Learned.Stepping && flies == null)
@@ -833,7 +878,23 @@ public sealed partial class WalkMode
         c.Furthest = MathF.Max(c.Furthest, Vector2.Distance(me, c.StartMe.Value));
         if (c.Fwd && (crawl < 0.3f || route != null && crawl < 0.6f && now - route.GotOnAt > RouteGotOnFor) && c.KeysLostSince == 0)
         {
+            var border = c.StuckSince == 0 ? null : BorderHold(c, b, now);
             if (c.StuckSince == 0) c.StuckSince = now;
+            else if (border is { } bh && now - c.StuckSince <= BorderHoldMost)
+            {
+                if (!c.BorderSaid && now - c.StuckSince > BorderHoldSay)
+                {
+                    c.BorderSaid = true;
+                    ConvoyLog(Inv($"not moving with Up held {(bh.Out ? "on the edge of" : "just into")} {b.RegionName} at {b.Pos.X:0.0},{b.Pos.Y:0.0}: waited as the crossing, up to {BorderHoldMost / 1000} s"));
+                    Line(bh.Out ? bh.Into.Length > 0 ? $"Crossing into {bh.Into}: waiting for the region." : "At the border: waiting for the next region."
+                        : $"Just over the border into {bh.Into}: waiting for the region.");
+                }
+            }
+            else if (border != null)
+            {
+                EndConvoy($"{b.SeatName ?? "The vehicle"} hasn't moved at the border for {BorderHoldMost / 1000} seconds, so I've let go of the keys.");
+                return;
+            }
             else if (now - c.StuckSince > ConvoyStuckAfter)
             {
                 // never got going at all, Up held: most likely the vehicle wants something first, which nothing here can
@@ -844,11 +905,11 @@ public sealed partial class WalkMode
                 string first = c.Furthest >= 1 ? "" : c.Learned.Stepping || SaysPageUpFlies(b)
                     ? " It hasn't moved at all since I took the keys: it may need starting, or something of its own may be holding it, such as a follow or stay mode on its menu or HUD."
                     : " It hasn't moved at all since I took the keys: it may need a gear first (Page Up on many vehicles), or starting.";
-                EndConvoy($"{b.SeatName ?? "The vehicle"} isn't moving, so I've let go of the keys.{first}");
+                EndConvoy($"{b.SeatName ?? "The vehicle"} isn't moving, so I've let go of the keys.{first}{(flight != null ? FlyingStill(b) : "")}");
                 return;
             }
         }
-        else c.StuckSince = 0;
+        else (c.StuckSince, c.BorderSaid) = (0, false);
 
         if (!paced && _set.WalkText("follow") && !guessing)
         {

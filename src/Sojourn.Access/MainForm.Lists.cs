@@ -76,8 +76,9 @@ public sealed partial class MainForm
         // on the thing the menu was opened on, whatever the list holds by the time she picks: a refresh under the open
         // menu (Show changing, F5's answer coming late) had Take off act on the row in its place, a pose ball she'd sat
         // on rather than the bag she wore (the blind tester)
+        // (and where it is now, StillBeside: the row may be from before she moved)
         void Item(string text, Action<PersonOps.Thing> act) =>
-            _objectMenu.Items.Add(new ToolStripMenuItem(text, null, (_, _) => { if (_objectMenuThing is { } t) act(t); }));
+            _objectMenu.Items.Add(new ToolStripMenuItem(text, null, (_, _) => { if (_objectMenuThing is { } t && StillBeside(t) is { } now) act(now); }));
         Item("&Touch", t => _ = TouchThingAsync(t));
         Item("&Sit", t => _ = ThingOpAsync("requestSit", t, $"Sitting on {t.Name}."));
         var sitItem = _objectMenu.Items[^1];
@@ -223,9 +224,15 @@ public sealed partial class MainForm
                 return;
             }
             if (e.KeyData == (Keys.Alt | Keys.Enter) && _objects.FocusedItem?.Tag is PersonOps.Thing d) { e.Handled = e.SuppressKeyPress = true; _ = ThingDetailsAsync(d.Id, d.Name); return; }
-            if (e.KeyData == (Keys.Control | Keys.P) && _objects.FocusedItem?.Tag is PersonOps.Thing pt) { e.Handled = e.SuppressKeyPress = true; PointThing(pt); return; }
-            if (e.KeyData != Keys.Delete || _objects.FocusedItem?.Tag is not PersonOps.Thing t) return;
+            if (e.KeyData == (Keys.Control | Keys.P) && _objects.FocusedItem?.Tag is PersonOps.Thing pt)
+            {
+                e.Handled = e.SuppressKeyPress = true;
+                if (StillBeside(pt) is { } ptNow) PointThing(ptNow);
+                return;
+            }
+            if (e.KeyData != Keys.Delete || _objects.FocusedItem?.Tag is not PersonOps.Thing row) return;
             e.Handled = e.SuppressKeyPress = true;
+            if (StillBeside(row) is not { } t) return;
             if (t.Hud) _ = TakeOffWornAsync(t);
             else _ = DeleteThingAsync(t);
         };
@@ -301,6 +308,27 @@ public sealed partial class MainForm
 
     /// <summary>The thing the objects list's menu was last opened on (its items act on it).</summary>
     PersonOps.Thing? _objectMenuThing;
+
+    /// <summary>A row's thing as an action on it is to act on it: where it is now, in her region's metres (the row's
+    /// place is where it was as the list was filled, from wherever she was then), if it's in her region or one beside
+    /// it. Else null, said, and the list read again: back in a region she's teleported away from, whose connection
+    /// lingers a while, Touch on a row 18 s after the teleport rezzed her horse there (the blind tester), and
+    /// Walk to or Face would have gone by the old region's metres in the new one. What's worn is as it is, where it's worn.</summary>
+    PersonOps.Thing? StillBeside(PersonOps.Thing t)
+    {
+        if (t.Hud || t.WornBy != UUID.Zero || Host?.Session is not { } s) return t;
+        foreach (var w in s.VisibleRegions())
+        {
+            if (w.PrimById(t.Id) is not { } p) continue;
+            if (!s.Beside(w)) break;
+            var at = w.RegionPosition(p) + s.FrameOffset(w);
+            return t with { Pos = at, Dist = _ops.Me() is { } me ? Vector3.Distance(at, me.Pos) : t.Dist };
+        }
+        var left = s.VisibleRegions().FirstOrDefault(w => w.PrimById(t.Id) != null)?.Name;
+        Answer(left is { Length: > 0 } ? $"{t.Name} is in {left}, which isn't beside you now; the list is read again." : $"{t.Name} isn't near you any more; the list is read again.");
+        _ = RefreshObjects(false);
+        return null;
+    }
 
     /// <summary>Something worn taken off, back into the inventory (Delete on it, or Take off): never deleted. Only what she
     /// wears now, and "Took off" only once the region no longer has it on her (it once said so of a pose ball).</summary>

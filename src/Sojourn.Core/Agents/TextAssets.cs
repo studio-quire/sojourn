@@ -24,7 +24,14 @@ static class TextAssets
 
     /// <param name="assetId">The item's asset id, or the one our own last save made (the region's listing can lag it).</param>
     /// <param name="where">For the log: "" for her inventory, " in Zephyr" for a thing's contents.</param>
-    internal static async Task<Read> FetchAsync(AgentSession s, InventoryItem item, UUID assetId, UUID taskId, UUID owner,
+    /// <remarks>On the pool from its first step: the cache is files, looked for and read before anything is awaited, and the
+    /// caller is often the window's thread. Her PC's disk kept it 4.3 s in the first of them, File.Exists, as she pressed Play
+    /// as a route (the blind tester, one day 11:33).</remarks>
+    internal static Task<Read> FetchAsync(AgentSession s, InventoryItem item, UUID assetId, UUID taskId, UUID owner,
+        AssetType type, string kind, string where, CancellationToken ct) =>
+        Task.Run(() => FetchOnPoolAsync(s, item, assetId, taskId, owner, type, kind, where, ct), ct);
+
+    static async Task<Read> FetchOnPoolAsync(AgentSession s, InventoryItem item, UUID assetId, UUID taskId, UUID owner,
         AssetType type, string kind, string where, CancellationToken ct)
     {
         var c = s.Client ?? throw new InvalidOperationException("not logged in");

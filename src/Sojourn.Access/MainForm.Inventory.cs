@@ -852,11 +852,16 @@ public sealed partial class MainForm
     /// again; nothing on the route's row or in its menu said anything was marked.</summary>
     List<InventoryBase> Chosen(InvPane p)
     {
-        var marked = Marked(p);
         var at = p.Tree.SelectedNode;
-        if (marked.Count > 0 && (at?.Tag is not InventoryBase || marked.Contains(at))) return marked.Select(n => (InventoryBase)n.Tag).ToList();
+        if (TakesMarks(p) && Marked(p) is { Count: > 0 } marked) return marked.Select(n => (InventoryBase)n.Tag).ToList();
         return at?.Tag is InventoryBase b ? new() { b } : new();
     }
+
+    /// <summary>Whether an action now takes the marked ones (Chosen): then it unmarks them once done, and one on the row
+    /// she's on alone (or Enter's, always the row's) leaves the marks elsewhere as they are. Until Neon's audit,
+    /// every action unmarked all, so a Wear or Delete on one thing wiped, unsaid, what she'd marked in another folder.
+    /// Read as Chosen is: as the action starts, or for the menu's, as it's filled.</summary>
+    bool TakesMarks(InvPane p) => p.Marked.Count > 0 && (p.Tree.SelectedNode is not { Tag: InventoryBase } at || p.Marked.Contains(at.Name));
 
     void Unmark(InvPane p)
     {
@@ -955,7 +960,8 @@ public sealed partial class MainForm
         _invMenu.Items.Clear();
         var chosen = Chosen(p);
         if (chosen.Count == 0) return false;
-        var actions = chosen.Count == 1 && chosen[0] is InventoryFolder f ? FolderActions(p, f) : ItemActions(p, chosen);
+        bool marks = TakesMarks(p);
+        var actions = chosen.Count == 1 && chosen[0] is InventoryFolder f ? FolderActions(p, f, marks) : ItemActions(p, chosen, marks);
         foreach (var a in actions)
         {
             if (a.Text == "-") { _invMenu.Items.Add(new ToolStripSeparator()); continue; }
@@ -974,7 +980,8 @@ public sealed partial class MainForm
         return _invMenu.Items.Count > 0;
     }
 
-    List<InvAction> ItemActions(InvPane p, List<InventoryBase> chosen)
+    /// <param name="marks">what's chosen is what's marked (TakesMarks): an action on it unmarks them once done</param>
+    List<InvAction> ItemActions(InvPane p, List<InventoryBase> chosen, bool marks = false)
     {
         var list = new List<InvAction>();
         var items = chosen.OfType<InventoryItem>().ToList();
@@ -1019,16 +1026,16 @@ public sealed partial class MainForm
         // (an object in the outfit but not on the avatar can be worn again: Wear attaches it)
         var notWorn = wearable.Where(i => !worn.Ids.Contains(i.UUID) || i.AssetType == AssetType.Object && !worn.Points.ContainsKey(i.UUID)).ToList();
         var isWorn = wearable.Where(i => worn.Ids.Contains(i.UUID)).ToList();
-        if (notWorn.Count > 0) list.Add(new("&Wear", () => _ = WearAsync(p, notWorn, replace: true)));
-        if (notWorn.Any(i => i.AssetType is AssetType.Object or AssetType.Clothing)) list.Add(new("&Add to outfit", () => _ = WearAsync(p, notWorn, replace: false)));
-        if (isWorn.Count > 0) list.Add(new("Ta&ke off", () => _ = TakeOffAsync(p, isWorn)));
+        if (notWorn.Count > 0) list.Add(new("&Wear", () => _ = WearAsync(p, notWorn, replace: true, marks)));
+        if (notWorn.Any(i => i.AssetType is AssetType.Object or AssetType.Clothing)) list.Add(new("&Add to outfit", () => _ = WearAsync(p, notWorn, replace: false, marks)));
+        if (isWorn.Count > 0) list.Add(new("Ta&ke off", () => _ = TakeOffAsync(p, isWorn, marks)));
         if (one && target!.AssetType == AssetType.Object && !worn.Ids.Contains(target.UUID))
         {
             list.Add(new("&Rez on the ground", () => _ = RezAsync(target)));
             // (no letter: every letter of its words is taken here)
             list.Add(new("Rez facing the way you face", () => _ = RezAsync(target, _ops.Me()?.Heading)));
             list.Add(new("Rez where you &say...", () => _ = RezAtAsync(target)));
-            list.Add(new("Attach t&o...", () => _ = AttachToAsync(p, target)));   // (H is Copy to's, with the second pane open)
+            list.Add(new("Attach t&o...", () => _ = AttachToAsync(p, target, marks)));   // (H is Copy to's, with the second pane open)
             list.Add(new("&Unbox", () => _ = UnboxAsync(target)));
             // (the new folder straight into the other pane's, where the blind tester moved each one by hand after unboxing
             // a dozen boxes of sounds)
@@ -1038,7 +1045,7 @@ public sealed partial class MainForm
         list.Add(new("-", () => { }));
         // (not Enter's, which takes what's above the line)
         if (one && target!.AssetType == AssetType.Texture) list.Add(new("&Use as your profile picture", () => _ = SetPictureAsync(target.UUID, target.Name)));
-        list.Add(new("&Give to...", () => _ = GiveAsync(p, chosen)));
+        list.Add(new("&Give to...", () => _ = GiveAsync(p, chosen, marks)));
         list.Add(new("Cu&t", () => Clip(p, cut: true), "Control+X"));
         list.Add(new("&Copy", () => Clip(p, cut: false), "Control+C"));
         if (_invClip.Count > 0) list.Add(new("&Paste", () => _ = PasteAsync(p), "Control+V"));
@@ -1058,16 +1065,20 @@ public sealed partial class MainForm
         list.Add(new("&Delete", () => _ = DeleteAsync(p), "Delete"));
         if (chosen.All(InTrash)) list.Add(new("E&mpty the Trash", () => _ = EmptyTrashAsync(), "//emptytrash"));
         if (chosen.All(InLostAndFound)) list.Add(new("E&mpty Lost and Found", () => _ = EmptyLostAndFoundAsync(), "//emptylostandfound"));
-        // (on something not marked, the menu is its own: the marks elsewhere are said here, so they aren't forgotten)
-        if (Marked(p) is { Count: > 0 } marks)
-            list.Add(new(marks.Contains(p.Tree.SelectedNode!) ? "Unmark a&ll" : $"Unmark a&ll ({marks.Count} marked elsewhere)",
-                () => { Unmark(p); Reader?.Answer("Nothing marked.", keep: false); }));
+        if (UnmarkAll(p) is { } unmark) list.Add(unmark);
         // what Enter does, the first action, says so (one item chosen: Enter acts on the selected one)
         if (one && list.Count > 0 && list[0].Text != "-") list[0] = list[0] with { Key = "Enter" };
         return list;
     }
 
-    List<InvAction> FolderActions(InvPane p, InventoryFolder f)
+    /// <summary>Unmark all, where anything's marked. On something not marked the menu is its own, so the marks elsewhere
+    /// are said here, and aren't forgotten: an item's menu, and a folder's too since Neon's audit, 2027-01-01.</summary>
+    InvAction? UnmarkAll(InvPane p) => Marked(p) is { Count: > 0 } marks
+        ? new(marks.Contains(p.Tree.SelectedNode!) ? "Unmark a&ll" : $"Unmark a&ll ({marks.Count} marked elsewhere)",
+            () => { Unmark(p); Reader?.Answer("Nothing marked.", keep: false); })
+        : null;
+
+    List<InvAction> FolderActions(InvPane p, InventoryFolder f, bool marks)
     {
         var list = new List<InvAction>
         {
@@ -1079,7 +1090,7 @@ public sealed partial class MainForm
             new("New n&otecard", () => _ = NewNotecardAsync(p, f)),   // (Re&name has N)
             new("New scr&ipt", () => _ = NewScriptAsync(p, f)),
             new("&Upload a file here...", () => _ = UploadAsync(f, null), "Control+U"),
-            new("&Give to...", () => _ = GiveAsync(p, new() { f })),
+            new("&Give to...", () => _ = GiveAsync(p, new() { f }, marks)),
             new("Cu&t", () => Clip(p, cut: true), "Control+X"),
             new("&Copy", () => Clip(p, cut: false), "Control+C"),
         };
@@ -1110,6 +1121,7 @@ public sealed partial class MainForm
         // Lost and Found's the same (what's returned from the world lands there, and fills up)
         if (f.PreferredType == FolderType.LostAndFound) list.Insert(0, new("E&mpty Lost and Found", () => _ = EmptyLostAndFoundAsync(), "//emptylostandfound"));
         else if (InLostAndFound(f)) list.Add(new("E&mpty Lost and Found", () => _ = EmptyLostAndFoundAsync(), "//emptylostandfound"));
+        if (UnmarkAll(p) is { } unmark) list.Add(unmark);
         return list;
     }
 
@@ -1187,7 +1199,7 @@ public sealed partial class MainForm
 
     // --- actions --------------------------------------------------------------------------------------------------------
 
-    async Task WearAsync(InvPane p, List<InventoryItem> items, bool replace)
+    async Task WearAsync(InvPane p, List<InventoryItem> items, bool replace, bool marks)
     {
         var shown = OutfitFolders(p, items);
         var done = new List<string>();
@@ -1205,12 +1217,12 @@ public sealed partial class MainForm
         }
         if (done.Count > 0) Answer($"{(replace ? "Wearing" : "Added")} {Join(done)}.");
         if (done.Count > 0) LogOutfitLater(20_000);
-        Unmark(p);
+        if (marks) Unmark(p);
         await Task.Delay(1500);
         RefreshInventory(shown);
     }
 
-    async Task TakeOffAsync(InvPane p, List<InventoryItem> items)
+    async Task TakeOffAsync(InvPane p, List<InventoryItem> items, bool marks)
     {
         var shown = OutfitFolders(p, items);
         var done = new List<string>();
@@ -1222,7 +1234,7 @@ public sealed partial class MainForm
         }
         if (done.Count > 0) Answer($"Took off {Join(done)}.");
         if (done.Count > 0) LogOutfitLater(20_000);
-        Unmark(p);
+        if (marks) Unmark(p);
         await Task.Delay(1500);
         RefreshInventory(shown);
     }
@@ -1408,7 +1420,7 @@ public sealed partial class MainForm
             await _cmd.PlayLoopAsync(card.Name, text, loops[k].Title);
     }
 
-    async Task GiveAsync(InvPane p, List<InventoryBase> chosen)
+    async Task GiveAsync(InvPane p, List<InventoryBase> chosen, bool marks)
     {
         var people = new List<Dialogs.Someone>();
         foreach (var x in await _ops.PeopleAsync(96)) people.Add(new(x.Id, x.Name, _ops.Where(x.Pos) ?? "nearby"));
@@ -1421,7 +1433,7 @@ public sealed partial class MainForm
         var who = Dialogs.Pick(this, $"Give {Named(chosen)} to", people, FindSomeoneAsync);
         if (who == null) { Reader?.Answer("Not given.", keep: false); return; }
         foreach (var n in chosen) await GiveOneAsync(n, who.Id, who.Name);
-        Unmark(p);
+        if (marks) Unmark(p);
         RefreshInventory(chosen.Select(c => c.ParentUUID).ToArray());
     }
 
@@ -1480,7 +1492,7 @@ public sealed partial class MainForm
         _invClip.Clear();
         _invClip.AddRange(chosen.Select(c => c.UUID));
         _invClipCut = cut;
-        Unmark(p);
+        if (TakesMarks(p)) Unmark(p);
         Reader?.Answer($"{(cut ? "Cut" : "Copied")} {Named(chosen)}. Control+V on a folder puts {(chosen.Count == 1 ? "it" : "them")} there, or in an object's Contents, inside it.", keep: false);
     }
 
@@ -1566,9 +1578,10 @@ public sealed partial class MainForm
     {
         if (!SecondOpen) { Reader?.Answer("There's one pane: Alt+4 again opens a second, to move things between folders.", keep: false); return; }
         var chosen = Chosen(p);
+        bool marks = TakesMarks(p);
         if (chosen.Count == 0 || FolderAt(Other(p)) is not { } folder) return;
         if (chosen.Any(c => c.UUID == folder.UUID)) { Reader?.Answer($"{folder.Name} can't go into itself: select another folder in the other pane.", keep: false); return; }
-        if (await MoveOrCopyAsync(chosen.Select(c => c.UUID).ToList(), folder, copy)) Unmark(p);
+        if (await MoveOrCopyAsync(chosen.Select(c => c.UUID).ToList(), folder, copy) && marks) Unmark(p);
     }
 
     /// <summary>Items and folders moved (or copied) into a folder, said, and every pane showing the folders involved
@@ -1686,6 +1699,7 @@ public sealed partial class MainForm
     async Task DeleteAsync(InvPane p)
     {
         var chosen = Chosen(p);
+        bool marks = TakesMarks(p);
         if (chosen.Count == 0) return;
         // a row whose thing has left the inventory since it was shown (a link in Current Outfit, gone with what it linked
         // to taken off): said, and its folder read again, rather than "no such item"
@@ -1695,7 +1709,7 @@ public sealed partial class MainForm
             Answer(gone.Count > 1 ? $"{gone.Count} of these aren't in your inventory any more; the list is read again."
                 : gone[0].ParentUUID == cof ? $"{gone[0].Name}'s link in Current Outfit went when it was taken off; the list is read again."
                 : $"{gone[0].Name} isn't in your inventory any more; the list is read again.");
-            Unmark(p);
+            if (marks) Unmark(p);
             RefreshInventory(gone.Select(c => c.ParentUUID).Distinct().ToArray());
             return;
         }
@@ -1728,7 +1742,7 @@ public sealed partial class MainForm
         }
         var took = worn != null ? " Taken off first." : "";
         Answer(forGood ? $"Deleted {Named(chosen)} for good." : $"Deleted {Named(chosen)} (in the Trash).{took}");
-        Unmark(p);
+        if (marks) Unmark(p);
         await Task.Delay(500);
         RefreshInventory(from.Append(trash).ToArray());
     }

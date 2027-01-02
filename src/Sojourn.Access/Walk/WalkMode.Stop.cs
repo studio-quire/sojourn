@@ -810,31 +810,51 @@ public sealed partial class WalkMode
             if (e.SourceType != ChatSourceType.Object || e.Type is ChatType.StartTyping or ChatType.StopTyping or ChatType.Debug) return;
             if (ThrottleIn(e.Message) is { } thr) _thrLinesHeard.Enqueue((e.SourceID, e.FromName ?? "", thr));
             GearHeard(e.SourceID, e.FromName ?? "", e.Message);
-            if (PageUpFliesIn(e.Message)) _pageUpFlies[e.SourceID] = e.FromName ?? "";
+            FliesHeard(e.SourceID, e.FromName ?? "", e.Message);
             if (!IsTrackEnd(e.Message)) return;
             _heardLines.Enqueue(new HeardLine(e.SourceID, e.OwnerID, e.FromName ?? "", e.Message, e.Type == ChatType.OwnerSay));
         };
         c.Self.IM += (_, e) =>
         {
             if (e.IM.Dialog == InstantMessageDialog.MessageFromObject && e.IM.FromAgentID == c.Self.AgentID) LegHear(e.IM.Message);
-            if (e.IM.Dialog == InstantMessageDialog.MessageFromObject && PageUpFliesIn(e.IM.Message)) _pageUpFlies[e.IM.IMSessionID] = e.IM.FromAgentName ?? "";
+            if (e.IM.Dialog == InstantMessageDialog.MessageFromObject) FliesHeard(e.IM.IMSessionID, e.IM.FromAgentName ?? "", e.IM.Message);
             if (e.IM.Dialog != InstantMessageDialog.MessageFromObject || !IsTrackEnd(e.IM.Message)) return;
             _heardLines.Enqueue(new HeardLine(e.IM.IMSessionID, e.IM.FromAgentID, e.IM.FromAgentName ?? "", e.IM.Message, true));
         };
     }
 
     // Things that have said Page Up flies them (a riding horse's "Hold PgUp to fly; press PgUp and PgDn at once to stop flying"),
-    // by id and the name they spoke under: for those Page Up isn't a gear to try (SaysPageUpFlies)
-    readonly ConcurrentDictionary<UUID, string> _pageUpFlies = new();
+    // by id: the name they spoke under, and whether they said Page Up and Page Down together stop it. For those Page Up isn't a
+    // gear to try (SaysPageUpFlies), and let go of in the air, how to land it is said (FlyingStill)
+    readonly ConcurrentDictionary<UUID, (string Name, bool BothLand)> _pageUpFlies = new();
     static readonly Regex PageUpFliesWords = new(@"\b(pg ?up|page ?up)\b[^.;!?]{0,24}\bfl(y|ies|ying)\b|\bfl(y|ies|ying)\b[^.;!?]{0,24}\b(pg ?up|page ?up)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    const string BothKeys = @"(?:(?:pg ?up|page ?up)\s*(?:and|\+|&|with)\s*(?:pg ?dn|pg ?down|page ?down)|(?:pg ?dn|pg ?down|page ?down)\s*(?:and|\+|&|with)\s*(?:pg ?up|page ?up))";
+    static readonly Regex BothLandWords = new(@"\b" + BothKeys + @"\b[^.;!?]{0,30}\b(?:stop|land)|\b(?:stop|land)\w*\b[^.;!?]{0,30}\b" + BothKeys + @"\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    /// <summary>Whether a line says Page Up flies the thing that said it (tools/routecheck, 28).</summary>
+    /// <summary>Whether a line says Page Up flies the thing that said it (tools/routecheck, 30).</summary>
     public static bool PageUpFliesIn(string? text) => text != null && PageUpFliesWords.IsMatch(text);
+    /// <summary>Whether a line says Page Up and Page Down together stop it flying (tools/routecheck, 30).</summary>
+    public static bool BothLandIn(string? text) => text != null && BothLandWords.IsMatch(text);
+
+    void FliesHeard(UUID id, string name, string text)
+    {
+        bool flies = PageUpFliesIn(text), lands = BothLandIn(text);
+        if (!flies && !lands) return;
+        bool knew = _pageUpFlies.TryGetValue(id, out var was) && (was.BothLand || !lands);
+        _pageUpFlies[id] = (name, lands || was.BothLand);
+        // (its words may be left out of a log sent: her horse's were, its name taken for a person's)
+        if (!knew) S.Log.LogInformation("flies: {Name} says Page Up flies it{Lands}", name, lands ? ", and Page Up and Page Down together land it" : "");
+    }
+
+    IEnumerable<(string Name, bool BothLand)> SeatFlies(Body b) => _pageUpFlies.Where(kv => S.Region?.PrimById(kv.Key) is { } p && b.Linkset?.Contains(p.LocalID) == true
+        || b.SeatName is { } n && kv.Value.Name.Trim().Equals(n.Trim(), StringComparison.OrdinalIgnoreCase)).Select(kv => kv.Value);
 
     /// <summary>Whether the seat has said Page Up flies it: a part of it, or something speaking under its name.</summary>
-    bool SaysPageUpFlies(Body b) => _pageUpFlies.Any(kv => S.Region?.PrimById(kv.Key) is { } p && b.Linkset?.Contains(p.LocalID) == true
-        || b.SeatName is { } n && kv.Value.Trim().Equals(n.Trim(), StringComparison.OrdinalIgnoreCase));
+    bool SaysPageUpFlies(Body b) => SeatFlies(b).Any();
+    /// <summary>And that Page Up and Page Down together land it.</summary>
+    bool SaysBothLand(Body b) => SeatFlies(b).Any(f => f.BothLand);
 
     bool IsTrackEnd(string? text)
     {

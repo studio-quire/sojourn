@@ -156,6 +156,9 @@ public sealed class AccessSettings
         // (the blind tester put off her horse at a ban line: Walk/WalkMode.BanLines.cs)
         ("bans", "both", "ban lines: land ahead you may not enter, said once as you head for it (the app's own driving stops "
             + "before it either way)"),
+        // (the blind tester's ask, driving a long road: which regions she could rez in; Walk/WalkMode.RezLand.cs)
+        ("rez", "both", "land where you may rez objects, said as you come onto it with its name, and whether it's for a group "
+            + "of yours and needs its tag on (//rezzones lists the region's)"),
     };
     public static readonly string[] WalkModes = { "both", "text", "sound", "off" };
     public static readonly string[] WalkLevels = { "quiet", "medium", "loud", "full" };

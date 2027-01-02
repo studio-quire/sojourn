@@ -91,6 +91,34 @@ public sealed partial class WalkMode
         var braked = Verdict(i => (7f, 11.4f, i % 20 != 0), 60, out _, downEvery: 20);
         Check("slow from the drive's own hard Downs, Up held between: nothing", braked == null, $"{braked}");
 
+        // --- at a border (DriveTrack.Played) --------------------------------------------------------------------------------
+        // along x at 10 m/s from 256100 over the border at 256256 (Cryphia into Region 27's, mirrored): stops of 8 s 0.5 m before
+        // it and 3 s 2 m past it, as the crossing held the recording's car; one of 5 s 40 m before it, the driver's own
+        {
+            var pts = new List<DriveTrack.Point>();
+            for (float x = 256100; x <= 256400; x += 10)
+            {
+                float v = x is 256210 ? 0 : x is 256200 or 256220 ? 5 : 10;
+                pts.Add(new DriveTrack.Point(x, 256050, v, false, x is 256210 ? 5 : 0));
+                if (x == 256250) { pts.Add(new DriveTrack.Point(256254, 256050, 3)); pts.Add(new DriveTrack.Point(256255.5, 256050, 0, false, 8)); pts.Add(new DriveTrack.Point(256258, 256050, 0, false, 3)); }
+            }
+            var played = new DriveTrack(pts).Played(out var changes);
+            var at = played.Points.Where(p => p.X is > 256240 and < 256275).ToList();
+            var own = played.Points.Single(p => p.X == 256210);
+            Check("stops at a border: not made, their dip lifted; the driver's own 40 m before it kept",
+                at.All(p => p.Wait == 0 && p.V >= 9.5f) && own.Wait == 5 && own.V == 0,
+                Inv($"{string.Join(" ", at.Select(p => $"{p.X - 256000:0.#}:{p.V:0.#}{(p.Wait > 0 ? $"w{p.Wait}" : "")}"))}; {string.Join("; ", changes)}"));
+            // the pace dipping from 11 to 4.5 just past a border and back to 12 (Pak into Gangwon, 2027-01-01), and a dip in the
+            // middle of a region left as it is
+            var dips = new List<DriveTrack.Point>();
+            for (float x = 256180; x <= 256400; x += 6)
+                dips.Add(new DriveTrack.Point(x, 256050, x is > 256255 and < 256266 ? 4.5f : x is > 256330 and < 256345 ? 4f : x < 256256 ? 11 : 12));
+            var dipped = new DriveTrack(dips).Played(out var dipChanges);
+            float past = dipped.Points.Where(p => p.X is > 256255 and < 256266).Min(p => p.V), inside = dipped.Points.Where(p => p.X is > 256330 and < 256345).Min(p => p.V);
+            Check("the pace's dip just past a border: lifted to the slower side's; one inside a region: as recorded", past == 11 && inside == 4,
+                Inv($"{past:0.#} m/s past the border, {inside:0.#} inside; {string.Join("; ", dipChanges)}"));
+        }
+
         // --- the gear a line says --------------------------------------------------------------------------------------------
         var gears = new (string Line, int? Gear)[] { ("Gear 2", 2), ("Gear -1", -1), ("GEAR: 3", 3), ("Shifted to gear 4", 4), ("Gears grind", null), ("Engine on", null), ("Throttle 40%", null) };
         Check("the gear a line says", gears.All(g => GearIn(g.Line) == g.Gear), string.Join(", ", gears.Select(g => $"{g.Line}: {GearIn(g.Line)?.ToString() ?? "none"}")));

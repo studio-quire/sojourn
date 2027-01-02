@@ -54,7 +54,7 @@ public sealed class TesselAgent : SessionApi
         });
         Op("regions", "sojourn: {range=8} -> {regions: [{name, x, y, agents, here}]}: regions on the world map around me (x, y in region units; teleport by name)",
             RegionsAsync);
-        Op("parcelInfo", "sojourn: -> {name, desc, music_url, media_url, landing, landing_point, options, owner_id, area}: About Land here", (_, ct) => Wrap(S.Parcels.InfoAsync(ct)));
+        Op("parcelInfo", "sojourn: -> {name, desc, music_url, media_url, landing, landing_point, options, owner_id, area, rez: {may, now, who, group?}}: About Land here (rez: whether I may rez objects, as the viewer decides: now, or once I wear the group's tag)", (_, ct) => Wrap(S.Parcels.InfoAsync(ct)));
         Op("parcelSet", "sojourn: {name?, desc?, music_url?, media_url?, snapshot_id?, landing? (here|anywhere|blocked), options? {fly, scripts, group_scripts, landmark, damage, push, show_in_search, object_entry, terraform, sound_local}} -> About Land",
             // the parcel I stand on, as its confirmation describes it (SojournLand set takes `at`)
             (a, ct) => { a.Remove("at"); a.Remove("local_id"); a.Remove("region"); return Wrap(S.Parcels.SetAsync(a, ct)); });

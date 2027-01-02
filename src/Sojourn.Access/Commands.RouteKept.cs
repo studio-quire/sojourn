@@ -179,8 +179,10 @@ public sealed partial class Commands
                     return null;
                 case "tp":
                     return Places.Parse(string.Join(" ", rest)) is { } to ? (float)to.Z : null;
-                case "drive" when Walk.DriveTrack.Parse(rest, 0) is { Points: [.., { Z: { } end }] }:
-                    return end;
+                // (a drive recorded without heights, before 2026-12-06, or written by hand: where it ended isn't known in
+                // height, and the lines before it are of somewhere else. Until Neon's audit, 2027-01-01, it read on past it)
+                case "drive":
+                    return Walk.DriveTrack.Parse(rest, 0) is { Points: [.., { Z: { } end }] } ? end : null;
             }
         }
         return null;

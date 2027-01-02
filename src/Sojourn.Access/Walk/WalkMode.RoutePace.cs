@@ -156,7 +156,7 @@ public sealed partial class WalkMode
         string text = (sign < 0
             ? $"{who} is going slower than the route: about {SpeedWords(speed)}, where the route goes at {MathF.Round(asked):0}."
             : $"{who} is going faster than the route: about {SpeedWords(speed)}, where the route goes at {MathF.Round(asked):0}{(downs > PaceDownsMost ? ", so I keep braking" : "")}.") + hint;
-        if (InTurn is { } turn) { LastLine = text; turn(text); } else ByItself(text);
+        if (InTurn is { } turn) { Kept(text, recent: false); turn(text); } else ByItself(text);
     }
 
     // --- the gear the seat says --------------------------------------------------------------------------------------------

@@ -1942,6 +1942,7 @@ def session(run, procs):
                SOJOURN_TEST_UNSEEN="1",   # SojournCollision unseen: things the model leaves out, the region keeping them (steps it hasn't got)
                SOJOURN_VOICE_OUT_FILE=str(HEARD), SOJOURN_WALK_LOG=str(OUT / "walk.log"),   # world audio to a file (local grid only), never the speakers
                SOJOURN_TEST_SHORT_PILOT="1",   # //shortpilot METRES: the region's autopilot stopping short of its points, as Second Life's does
+               SOJOURN_TEST_REZ="1",   # //rezforget: nothing said of land where she may rez remembered (the rez land step starts afresh)
                SOJOURN_TEST_GROUPS_PAGE="1",   # a page of groups so short that any search has a further one
                SOJOURN_LOGINS=str(OUT / "logins"),   # remembered passwords in the run's own folder, not the repo's saved logins
                SOJOURN_TEST_NAMES="1",   # SojournTestNames: a display name set by the names step (the local grid has none)
@@ -2279,6 +2280,9 @@ def step_list(run, nonce, tester_id, procs):
         ("a drive's waypoints, flown", lambda: waypoints_flown(run)),
         ("a region slow to take a driven vehicle", lambda: slow_border(run)),
         ("a driven route round a corner, and its place said wrong at a border", lambda: drive_bends(run)),
+        ("a drive's stops recorded on a border", lambda: drive_border_stops(run)),
+        ("a route chosen while one drives, that can't start there", lambda: route_chosen_driving(run)),
+        ("a route played where it finishes", lambda: route_at_end(run)),
         ("a drive's waypoints on foot", lambda: waypoints_on_foot(run)),
         ("a trail card's points on open water, on foot", lambda: waypoints_over_water(run)),
         ("a route's notes heard to their end", lambda: notes_heard_out(run)),
@@ -2290,6 +2294,7 @@ def step_list(run, nonce, tester_id, procs):
         ("taking something back by its name", lambda: take_by_name(run)),
         ("a route's point down a ledge", lambda: point_down_a_ledge(run)),
         ("a trail card's point over a border, a wall in the way", lambda: waypoints_over_border(run)),
+        ("a trail card ridden off a deck: fallen and not flown up; a flying horse landed", lambda: waypoints_fallen(run)),
         ("a drive's waypoints on the water", lambda: waypoints_water(run)),
         ("a drive's waypoints along a road", lambda: waypoints_road(run)),
         ("recording a ride someone else drives", lambda: ride_with_someone(run)),
@@ -2301,6 +2306,7 @@ def step_list(run, nonce, tester_id, procs):
         ("steering onto a road from a lay-by", lambda: road_layby(run)),
         ("a route driven along the road's lane, not its weaving", lambda: route_lane(run)),
         ("ban lines: said ahead, a drive stopped before, a walk and a sit over the border", lambda: ban_lines(run)),
+        ("land where she may rez: said as she comes onto it, listed, and SLurls copied", lambda: rez_land(run)),
         ("a seat letting go of the keys", lambda: seat_keys(run)),
         ("a seat's script starting over at a border", lambda: seat_restart(run)),
         ("stopping a train just over a border", lambda: border_stop(run)),
@@ -8580,6 +8586,17 @@ def window_held(run):
     run.check("and what it was doing: the stack names the command that held it",
               stacks and "Commands" in stacks[-1] and "Sleep" in stacks[-1],
               (stacks[-1] if stacks else "; ".join(re.findall(r"window: held [^\r\n]*", text)[-2:]) or "no stack logged")[:700])
+    # the whole app held (AppStops.cs), by the runtime and not for a collection, as on the blind tester's PC: the window
+    # watch is held with the rest and says nothing, the line says how long, and by the runtime's own events what held it
+    holds = log_text().count("window: its thread was held")
+    say_in_app("//holdapp 4")
+    got = wait(lambda: re.findall(r"app: stood still (\d+\.\d) s, [^\r\n]*", log_text()), 12, 0.5)
+    line = (re.findall(r"app: stood still [^\r\n]*", log_text()) or ["no line"])[-1]
+    run.check("the whole app held 4 s: logged", got and 3.5 <= float(got[-1]) <= 5.5, line[:700])
+    run.check("and what held it: the runtime, not for a collection, waiting for a thread to stop",
+              re.search(r"suspended them (?:\d+ times, the longest )?for (3[5-9]|4\d|5[0-5])\d\d ms from [\d:.]+, not for a collection", line), line[:700])
+    run.check("(the window watch, held too, doesn't put it on the window's thread)", log_text().count("window: its thread was held") == holds,
+              "; ".join(re.findall(r"window: its thread [^\r\n]*", log_text())[-2:]))
 
 
 def places(run, nonce):
@@ -17158,10 +17175,15 @@ def walk_unseen_steps(run):
         m, n = mark(), visitor_n()
         say_in_app("/follow")
         run.expect("one slash for two runs the command", ["Not following anyone"], m, 5)
+        # (and before another word one's run by: her "/unsit" went out into nearby chat)
+        m = mark()
+        say_in_app("/version")
+        run.expect("... and before another word it's run by", ["Sojourn Access", "Made by Claude models"], m, 5)
         say_in_app(" /77 quiet please")
         time.sleep(2)
-        loud = [d for d in (json.loads(l) for l in v(f"heard 50 since {n}").splitlines() if l.startswith("{")) if "follow" in d.get("msg", "") or "quiet please" in d.get("msg", "")]
-        run.check("neither it nor a channel line with a space before it is said aloud", not loud, f"{loud}")
+        loud = [d for d in (json.loads(l) for l in v(f"heard 50 since {n}").splitlines() if l.startswith("{"))
+                if any(w in d.get("msg", "") for w in ("follow", "version", "quiet please"))]
+        run.check("none of them, nor a channel line with a space before it, is said aloud", not loud, f"{loud}")
         time.sleep(2)
 
         # with it at the foot of the steps as it walks up them (her log at 20:11 one day: "With ..., 2 metres",
@@ -20866,6 +20888,123 @@ def drive_bends(run):
         clear_kart(DRIVE_KART)
 
 
+def drive_border_stops(run):
+    """Stops a recording kept on a region border not made (Walk/DriveTrack.cs > Played; the blind tester's partner's route: stops of 8, 8 and 3 s on the Cryphia-Region 27 line, where her car was stopped and then held, 33 s, and let go
+    of as stuck). In the visitor's kart on Atelier's east strip, a typed drive over the border into Atelier East with an 8 s
+    stop half a metre before it and a 3 s one 2 m past, and the driver's own 5 s stop 24 m before it: the two at the border
+    left out, by the session log, nothing waited there, over the border at a pace, the own stop waited, driven to its end.
+    Needs no renderer."""
+    at = border_kart(run, visitor_x=110, row=-5, kart=DRIVE_KART)
+    if not at:
+        return
+    y = at[0]
+    drive = lambda: latest_app_log().rsplit("convoy: driving the route: ", 1)[-1]
+    try:
+        before = latest_app_log().count("convoy: driving the route: ")
+        m = mark()
+        say_in_app(f"//drive 222,{y},0 226,{y},7 228,{y},7 232,{y},0,w5 236,{y},7 250,{y},7 254,{y},3 255.5,{y},0,w8 258,{y},0,w3 262,{y},7 290,{y},7 296,{y},0")
+        ended = lambda: latest_app_log().count("convoy: driving the route: ") > before and re.search(r"the drive's end reached|convoy: ended driving", drive())
+        wait(lambda: ended() or None, 90, 0.3)
+        time.sleep(1)
+        log = drive() if latest_app_log().count("convoy: driving the route: ") > before else ""
+        texts = [e.get("text") or "" for e in said_since(m)]
+        waits = re.findall(r"route: waiting (\d+) s at (\d+) m along", log)
+        paces = [(int(a), float(s)) for a, s in re.findall(r"route: (\d+) m along of \d+, [\d.]+ m off it, the pace asked [\d.]+ m/s[^\n]*?at ([\d.]+) m/s", log)]
+        print(f"     (waits: {waits}; along and speed: {paces}; said: {' | '.join(texts)[-300:]})")
+        run.check("the two stops at the border left out, by the session log", re.search(r"2 stops at a border not made \(a crossing held up, most likely\): 8 s at 3\d m along, 3 s at 3\d m along", log), log[:400])
+        run.check("... nothing waited there, the driver's own 5 s stop 24 m before it waited", [w for w, _ in waits] == ["5"], str(waits))
+        run.check("... and said only that one", any("Waiting 5 seconds" in t for t in texts) and not any(w in t for t in texts for w in ("Waiting 8", "Waiting 11", "Waiting 3")), " | ".join(texts)[-300:])
+        run.check("... over the border at a pace", any(28 <= a <= 45 and s >= 3 for a, s in paces) or "crossed into" in log and not re.search(r"waiting, the track", log), str(paces))
+        run.check("... and driven to its end", "route: the drive's end reached" in log and "isn't moving" not in log and "Stuck" not in " ".join(texts), " | ".join(texts)[-300:])
+    finally:
+        back_to_chat()
+        say_in_app("//route stop")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        clear_kart(DRIVE_KART)
+
+
+def route_chosen_driving(run):
+    """A route chosen while another route's drive goes on, that can't start where she is on her seat (Commands.PlayLinesAsync,
+    RidingStartAsync; the blind tester picked her next piece 2527 m into a 3956 m drive: the drive stopped, and the
+    new one was refused as a teleport would stand her up): said, and the drive left going. In the visitor's kart on Atelier's
+    east strip, a card's slow drive along it; meanwhile a card starting in a region the grid hasn't got (as far as a
+    region out of view: the map can't place it near her way) played. Needs no renderer."""
+    at = border_kart(run, visitor_x=110, row=-6, kart=DRIVE_KART)
+    if not at:
+        return
+    y = at[0]
+    name, strip = f"Elsewhere {uuid.uuid4().hex[:6]}", f"Strip {uuid.uuid4().hex[:6]}"
+    notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+    text = "Starts in Nowhere Vale, at 60, 60, 22.\n//drive 60,60,0 64,60,5 90,60,5 94,60,0"
+    drive = lambda: latest_app_log().rsplit("convoy: driving the route: ", 1)[-1]
+    try:
+        if not run.check("(the cards: one along the strip, one starting in a region not on the grid)",
+                         api("TesselInventory", "createNotecard", name=name, text=text, folder_id=notes).get("item_id")
+                         and api("TesselInventory", "createNotecard", name=strip, text=f"//drive 222,{y},0 226,{y},1.5 250,{y},1.5 254,{y},0", folder_id=notes).get("item_id"), name):
+            return
+        before = latest_app_log().count("convoy: driving the route: ")
+        say_in_app(f"//route {strip}")
+        if not run.check("(the strip's drive under way)", wait(lambda: latest_app_log().count("convoy: driving the route: ") > before or None, 20, 0.3), ""):
+            return
+        time.sleep(2)
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("the card chosen while driving: said it can't start here, and that the drive goes on",
+                   [f"{name} starts in Nowhere Vale, and a teleport there would take you off", "so I haven't played it. Still driving the route."], m, 20)
+        run.check("... and the session log says why", re.search(rf"route: {re.escape(name)} chosen while driving the route: it starts in Nowhere Vale, not on her way, so not played", latest_app_log()), "")
+        wait(lambda: re.search(r"the drive's end reached|convoy: ended driving", drive()) or None, 40, 0.3)
+        log = drive()
+        run.check("... the strip's drive not stopped: driven to its end", "route: the drive's end reached" in log and "convoy: ended driving" not in log, log[-300:])
+    finally:
+        back_to_chat()
+        say_in_app("//route stop")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        clear_kart(DRIVE_KART)
+        delete_by_search(run, name)
+        delete_by_search(run, strip)
+
+
+def route_at_end(run):
+    """A route played from the top where its only drive finishes (the blind tester played another person's "Rte 1.4 Didugua to
+    Region 25 Jctn backwards" in Didugua, where it finishes, and heard "Route finished" at once, twice): said so,
+    nothing driven, with the way round that starts here; played that way round, it drives from here. A card of one drive,
+    100 m west to east along Atelier's east strip to the visitor's kart, she seated in it. Needs no renderer."""
+    at = border_kart(run, visitor_x=110, row=-4, kart=DRIVE_KART)
+    if not at:
+        return
+    y = at[0]
+    name = f"Ends Here {uuid.uuid4().hex[:6]}"
+    notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+    text = f"//drive 122,{y},0 126,{y},7 218,{y},7 222,{y},0"
+    try:
+        if not run.check("(the route's notecard: one drive, ending at the kart)", api("TesselInventory", "createNotecard", name=name, text=text, folder_id=notes).get("item_id"), name):
+            return
+        before = latest_app_log().count("convoy: driving the route")
+        m = mark()
+        say_in_app(f"//route {name}")
+        run.expect("played where it finishes: said so, with how far back it starts and the way round that starts here",
+                   [f"You're where {name} finishes", "starts 100 metres back along the way", f"Played backwards, it starts here: //route {name} backwards."], m, 20)
+        time.sleep(1)
+        texts = [e.get("text") or "" for e in said_since(m)]
+        run.check("... not driven, nor said finished or paused", latest_app_log().count("convoy: driving the route") == before
+                  and not any(w in t for t in texts for w in ("Route finished", "Route paused")), " | ".join(texts)[-400:])
+        run.check("... and the session log says why", re.search(r"route: played where it finishes, (9\d|10\d) m along its drive: not driven", latest_app_log()), "")
+        m = mark()
+        say_in_app(f"//route {name} backwards")
+        run.expect("played backwards from there", [f"Playing {name} backwards: 1 step"], m, 20)
+        run.expect("... it drives", ["Step 1 of 1: driving 100 metres"], m, 10)
+        started = wait(lambda: re.search(r"convoy: driving the route: \d+ points, 100 m, [\d.]+ s as recorded, from (\d+) m along", latest_app_log().rsplit("route: played backwards", 1)[-1]), 15, 0.3)
+        run.check("... from its start, where she is", started and int(started.group(1)) < 5, started.group(0) if started else "no drive begun")
+    finally:
+        say_in_app("//route stop")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        clear_kart(DRIVE_KART)
+        delete_by_search(run, name)
+
+
 def waypoints_flown(run):
     """A leg's card played on something that flies (Walk/WalkMode.Leg.cs; the blind tester asked whether a vehicle could
     follow a group drive's HUD): a made-up card of six points round Atelier's east border, 30 m up. On the
@@ -21480,6 +21619,138 @@ def waypoints_over_border(run):
         delete_by_search(run, name)
 
 
+FALL_HORSE, FALL_DECK, FALL_ROOF = "Fall Horse", "Fall Deck", "Fall Roof"
+
+
+def waypoints_fallen(run):
+    """A trail card ridden over a raised deck, its seat fallen off it (Walk/WalkMode.Leg.cs > LegPace, LegHow, LegFallWatch; the
+    blind tester's Teegle horse fell 12 m through a cave's floor one day, and Shift+E flew it straight up under that floor,
+    where it stuck in the air two minutes under 70 Page Downs). The visitor's kart as a riding horse that flies as hers says (lift 5:
+    its words as she sits, Page Up held flies it, Page Up and Page Down together land it), on a deck 40 m up at Atelier's east edge,
+    a card along the deck ridden over the ground and the deck taken away under it: said to have fallen with nothing to press; once
+    it's down, how far under the way; and Shift+E doesn't fly it up. Then a card that's flown, from under a roof: let go of there
+    with how its own words say to land it (WalkMode.Flight.cs > FlyingStill), and both keys held bring it down (WalkMode.Keys.cs >
+    DriveFlags: sent as their difference, they sent nothing). Needs no renderer."""
+    names = []
+    try:
+        back_to_chat()
+        m = mark()
+        say_in_app(f"//tp {REGION}/230/100/30")
+        if not run.expect("(to Atelier's east edge)", ["Arrived", REGION], m, 40):
+            return
+        time.sleep(2)
+        ys, xs = list(range(20, 120, 6)), [214, 222, 230, 238, 246, 253]
+        h = api("TesselAgent", "ground", points=[[x, y] for y in ys for x in xs])["heights"]
+        rows = {y: h[i * len(xs):(i + 1) * len(xs)] for i, y in enumerate(ys)}
+        land = [y for y, hs in rows.items() if all(z is not None and 21 < z < 23 for z in hs)]
+        if not run.check("(flat land at Atelier's east edge to fall onto)", land, f"rows: {rows}"):
+            return
+        y = land[min(len(land) - 1, len(land) // 2 + 5)]
+        gz = max(rows[y])
+        top = gz + 40
+        # (square: a strip 8 m wide was read as a road, and steered along)
+        deck = api("TesselBuild", "create", timeout=20, shape="box", pos=[232, y, top - 0.25], scale=[44, 40, 0.5], material="wood", name=FALL_DECK).get("id")
+        under = lambda: api("SojournCollision", "collide", **{"from": [216, y, top + 2], "dir": [0, 0, -1], "max": 6}).get("distance") or 99
+        if not run.check("(a deck 40 m up)", deck and wait(lambda: under() < 2.5 or None, 20, 0.5), str(deck)):
+            return
+        v(f"tp {REGION} 230 {y + 3} {top + 1.5}", timeout=40)
+        time.sleep(2)
+        made = v(f"kart {FALL_HORSE} 216 {y} {top + 0.4} facing 0 lift 5", timeout=60)
+        if not run.check("(the visitor's horse on the deck)", made.startswith("kart"), made):
+            return
+        v(f"tp {COURSE_REGION} 110 {y} 22.5", timeout=40)
+        if not go_tp(run, "(the tester on the deck beside it)", 215, y - 2, top + 1.5):
+            return
+        m = mark()
+        say_in_app(f"//sit {FALL_HORSE}")
+        run.expect("(sitting on it)", [f"Sitting on {FALL_HORSE}"], m, 10)
+        if not run.expect("(its script takes the keys)", ["kart controls taken"], m, 15):
+            return
+        run.check("its words as she sits: Page Up flies it, and both keys land it",
+                  wait(lambda: f"flies: {FALL_HORSE} says Page Up flies it, and Page Up and Page Down together land it" in latest_app_log() or None, 10, 0.5), "")
+        time.sleep(2)
+        here = lambda: api("LLAgent", "getPosition")["region"]
+        p0 = api("LLAgent", "getPosition")
+        cx, cy = p0["global"][0] - p0["region"][0], p0["global"][1] - p0["region"][1]
+        on = here()
+        name = f"Fallen {uuid.uuid4().hex[:6]}"
+        names.append(name)
+        notes = api("LLInventory", "getBasicFolderID", ft_name="notecard")["id"]
+        api("TesselInventory", "createNotecard", name=name, folder_id=notes,
+            text=f"{REGION}/{on[0]:.0f}/{y}/{on[2]:.0f}, 3m\n{REGION}/246/{y}/{on[2]:.0f}, 3m\n{REGION}/251/{y}/{on[2]:.0f}, the end of the deck, 3m")
+        m = mark()
+        say_in_app(f"//route {name}")
+        if not run.expect("ridden over the ground", [f"{name}: 3 points", "Going straight from point to point"], m, 15):
+            return
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        key("up")
+        if not run.check("(on along the deck)", wait(lambda: here()[0] > on[0] + 5 or None, 30, 0.2), f"at {here()[0]:.1f}"):
+            return
+        log_at = len(latest_app_log())
+        m = mark()
+        clear_kart(FALL_DECK)
+        run.expect("the deck gone under it: it fell off the way, said, and let go", [f"{FALL_HORSE} fell off the way", "I've let go of the keys", "Once it's down, I'll say where it is"], m, 15)
+        fell = next((t for t in waypoint_texts(m) if "fell off the way" in t), "")
+        run.check("nothing to press while it falls", "Shift+E" not in fell and "Bring it down" not in fell, fell)
+        run.expect("once it's down: how far under the way, and what she can do", [f"{FALL_HORSE} is down", "metres below the way", "ride back to where the way is at your level, or stand up"], m, 25)
+        low = here()
+        run.check("(down on the ground)", low[2] < gz + 4, f"{low[2] - gz:.1f} m up")
+        m = mark()
+        key("shift+e")
+        run.expect("Shift+E: not flown up to the next point, said why", [f"{FALL_HORSE} is ", "metres below the way here", "won't try to take it up there"], m, 5)
+        time.sleep(3)
+        log = latest_app_log()[log_at:]
+        run.check("and not flown: no Page Up tried, still on the ground", "to drive: air" not in log and "trying Page Up" not in log and here()[2] < gz + 4,
+                  f"{here()[2] - gz:.1f} m up; " + " | ".join(l[-160:] for l in log.splitlines() if "leg: " in l)[-1500:])
+
+        # a card that is flown, from under a roof: let go of in the air with how its words say to land it, and landed so
+        low = here()
+        g = api("LLAgent", "getPosition")["global"]
+        in_east = g[0] - cx >= 256
+        run.check("(it came down in Atelier)", not in_east, f"at {g[0] - cx:.1f}, {g[1] - cy:.1f}")
+        roof = api("TesselBuild", "create", timeout=20, shape="box", pos=[low[0], low[1], low[2] + 9], scale=[10, 10, 0.5], material="wood", name=FALL_ROOF).get("id")
+        over = lambda: api("SojournCollision", "collide", **{"from": [low[0], low[1], low[2] + 1], "dir": [0, 0, 1], "max": 14}).get("distance") or 99
+        if not run.check("(a roof over it)", roof and wait(lambda: over() < 10 or None, 20, 0.5), str(roof)):
+            return
+        flown = f"Flown {uuid.uuid4().hex[:6]}"
+        names.append(flown)
+        api("TesselInventory", "createNotecard", name=flown, folder_id=notes,
+            text=f"{REGION}/{low[0] + 2:.0f}/{low[1]:.0f}/{low[2] + 40:.0f}, 3m\n{REGION}/{min(low[0] + 25, 250):.0f}/{low[1]:.0f}/{low[2] + 40:.0f}, 3m")
+        back_to_chat()
+        m = mark()
+        say_in_app(f"//route {flown}")
+        if not run.expect("(a card begun under its first point: flown)", [f"{flown}: 2 points", "Flying straight from point to point"], m, 15):
+            return
+        key("f3")
+        wait_focus(lambda d: d["id"] == "walkPad", 5)
+        key("up")
+        run.expect("let go under the roof, with how its own words say to land it",
+                   [f"{FALL_HORSE} isn't going up any further", "may still be flying", "Page Up and Page Down together stop that", "hold Page Up, then press Page Down"], m, 40)
+        caught = here()
+        run.check("(up under the roof)", caught[2] > low[2] + 4, f"{caught[2] - low[2]:.1f} m up")
+        log_at = len(latest_app_log())
+        u("keydown focus | 33")
+        time.sleep(0.15)
+        u("keydown focus | 34")
+        down = wait(lambda: here()[2] < low[2] + 1.5 or None, 10, 0.2)
+        u("keyup focus | 34")
+        u("keyup focus | 33")
+        run.check("Page Up and Page Down held together, as it said, bring it down", down, f"{here()[2] - low[2]:.1f} m up")
+        run.check("and the log says both were sent", "seated: Page Up and Page Down held together, both sent" in latest_app_log()[log_at:], "")
+        print("     (said: " + " | ".join(waypoint_texts(m)) + ")")
+    finally:
+        back_to_chat()
+        say_in_app("//kill")
+        say_in_app("//route stop")
+        say_in_app("//stand")
+        time.sleep(1.5)
+        for thing in (FALL_HORSE, FALL_DECK, FALL_ROOF):
+            clear_kart(thing)
+        for n in names:
+            delete_by_search(run, n)
+
+
 def waypoints_water(run):
     """A leg's card on open water: on the visitor's carpet a metre over Atelier's sea (so what floats), a cruise's plain card
     copied to the clipboard: straight from point to point, its words said; the last point up the shore: stopped short of
@@ -22055,6 +22326,218 @@ def ban_lines(run):
             clear_land(COURSE_REGION)
         except Exception as x:
             print(f"     (the karts taken and Atelier East's land joined back: {x})")
+
+
+REZ_ROW = (176, 192)              # the rez land step's row of 16 m fixture parcels in Atelier East, south and north
+REZ_PLOTS = [(64, "Closed Plot", "none"), (80, "Rez Zone North", "everyone 10"), (96, "Rez Zone South", "everyone"),
+             (112, "Builders Corner", "group")]   # each from x to x + 16
+
+
+def rez_land(run):
+    """Land where she may rez (Walk/WalkMode.RezLand.cs, Walk/RezLand.cs, Walk/RezCue.cs, Commands.RezZones.cs; the blind
+    tester's ask, driving a long road: which regions she could rez in, and their hubs' SLurls for a game's map).
+    In Atelier East, Estate Keeper (a second bot, put in the visitor's notices group, which the tester is in) divides off a
+    row of four 16 m parcels (REZ_PLOTS): Closed Plot (only its owner may build), Rez Zone North (anyone, objects returned
+    after 10 minutes), Rez Zone South (anyone) and Builders Corner (its group's, the notices group). Her tag off, she's
+    teleported onto the region's own land west of them and walks east along the row: Rez Zone North said with its sound,
+    Rez Zone South not (a string of such land), Builders Corner said with the tag she'd need, Closed Plot never; each in the
+    session log's `rez land:` lines with why. Walked back onto Builders Corner: not said again; //status parcel and the
+    status bar say the tag; with its tag on, //status parcel says she may as a member. //rezzones lists them nearest first
+    (Builders Corner here, Rez Zone South before North, not Closed Plot) with the log's `rez zones:` line of what it asked;
+    //rezzones slurl N copies Rez Zone North's SLurl (said, the clipboard left alone: SOJOURN_TEST_NO_CLIPBOARD) and
+    World > Copy SLurl and //slurl hers; //rezzones N walks onto it, //rezzones tp N teleports onto Builders Corner. Then
+    the land joined back into one: where the region's own land lets anyone build, a teleport in says "anywhere in Atelier
+    East" once. //rezforget (SOJOURN_TEST_REZ) starts it as a fresh session. Undone after: the land joined back, no tag.
+    Needs no renderer."""
+    clear_land(COURSE_REGION)
+    tester = api("LLAgent", "getID")["id"]
+    gid = notice_group(run, tester)
+    if not gid:
+        return
+    group = NOTICE_GROUP
+    proc = None
+    kept_return = False
+    try:
+        proc = keeper_login((COURSE_REGION, 30, 30, 23))
+        if not run.check("(Estate Keeper logged in for the land)", proc, "" if proc else "the account in use (another step, tools/land.py), or it didn't come up"):
+            return
+        # (the Keeper in the group, so the land can be set to it: the visitor invites, the Keeper takes it)
+        import sqlite3
+        keeper_id = account_id(*KEEPER)
+        db = sqlite3.connect(LOCAL / os.environ.get("SOJOURN_GRID", "grid") / "bin" / "groups.db", timeout=10)
+        try:
+            member = db.execute("select 1 from os_groups_membership where GroupID = ? and PrincipalID = ?", (gid, keeper_id)).fetchone()
+        finally:
+            db.close()
+        if not member:
+            v(f"group invite {gid} {keeper_id}", timeout=10)
+            print(f"     (the Keeper joins {group}: {keeper(f'group accept {gid}', 30)})")
+        s0, n0 = REZ_ROW
+        for x0, name, who in REZ_PLOTS:
+            cx, cy = x0 + 8, (s0 + n0) / 2
+            try:
+                keeper(f"land divide {x0} {s0} {x0 + 16} {n0}")
+            except ToolError as x:
+                print(f"     (divide: {x})")
+            shown = wait(lambda: "area 256 " in keeper(f"land show {cx} {cy}") or None, 30, 1)
+            if not run.check(f"({name}: {x0},{s0} to {x0 + 16},{n0} divided off)", shown, keeper(f"land show {cx} {cy}")):
+                return
+            named = keeper(f"land name {cx} {cy} {name}")
+            if f"name {name}" not in named:
+                wait(lambda: f"name {name}" in keeper(f"land show {cx} {cy}") or None, 8, 1)
+            words = who.split()
+            built = keeper(f"land build {cx} {cy} {words[0]}{f' {gid}' if words[0] == 'group' else ''}{f' {words[1]}' if len(words) > 1 else ''}")
+            flags = int(built.rsplit("flags 0x", 1)[1].split()[0], 16) if "flags 0x" in built else 0
+            if len(words) > 1:
+                returns = re.search(r" return (\d+)", built)
+                kept_return = returns and returns[1] == words[1]
+            want = {"none": 0, "everyone": 0x40, "group": 1 << 26}[words[0]]
+            if not run.check(f"({name}: {words[0]} may build)", flags & (0x40 | 1 << 26) == want and (words[0] != "group" or gid in built), built):
+                return
+        keeper_logout(proc)
+        proc = None
+
+        if not kept_return:
+            print("     (the grid kept no auto return on Rez Zone North: OpenSim takes the flags, not ParcelSetOtherCleanTime; its words are checked offline)")
+        api("TesselAgent", "activateGroup", group_id="00000000-0000-0000-0000-000000000000")   # (no tag: Builders Corner needs one)
+        say_in_app("//rezforget")
+        time.sleep(1)
+        gz = api("TesselAgent", "ground", points=[[56, 184]])["heights"][0] or 21.0
+        m, t0 = mark(), time.time()
+        say_in_app(f"//tp {COURSE_REGION}/56/184/{gz + 1.5:.0f}")
+        run.expect("(on the region's own land, west of the row)", ["Arrived", COURSE_REGION], m, 40)
+        time.sleep(5)
+        here = api("SojournWalk", "rez").get("here") or {}
+        main_open = here.get("who") == "everyone"
+        print(f"     (the region's own land: {json.dumps(here)})")
+        if main_open:
+            got = run.expect("arriving on land anyone may rez on: said after the arrival, with its name", ["You can rez here", here.get("name") or ""], m, 12)
+            said = [e.get("text") or "" for e in said_since(m)]
+            arrived = next((i for i, l in enumerate(said) if l.startswith("Arrived")), None)
+            run.check("(the arrival first, not cut in on)", got and arrived is not None and arrived < said.index(got["text"]), " | ".join(said))
+            run.check("(with its sound)", cues_since(t0, "RezLand"), json.dumps(cues_since(t0))[:300])
+
+        # walking east along the row: said onto Rez Zone North and Builders Corner, not Rez Zone South (a string), not Closed Plot
+        start = len(latest_app_log())
+        m, t0 = mark(), time.time()
+        say_in_app("//go xyz 136,184")
+        walk_said(m, ["Finished walking"], 60)
+        time.sleep(4)
+        said = [e.get("text") or "" for e in said_since(m)]
+        rez = [l for l in said if l.startswith("You can rez")]
+        print(f"     (said along the row: {rez})")
+        run.check("onto Rez Zone North: said by name", "You can rez here: Rez Zone North." in said, " | ".join(rez) or "none")
+        run.check(f"onto Builders Corner, her tag off: said with the tag she'd need", f"You can rez here once you wear the {group} tag: Builders Corner." in said, " | ".join(rez) or "none")
+        run.check("not Rez Zone South, straight after North (a string), nor Closed Plot", not any("Rez Zone South" in l or "Closed Plot" in l for l in rez), " | ".join(rez))
+        run.check("(a sound with each said)", len(cues_since(t0, "RezLand")) >= 2, json.dumps(cues_since(t0, "RezLand"))[:300])
+        log = latest_app_log()[start:]
+        lines = re.findall(r"rez land: (.*)", log)
+        for l in lines:
+            print(f"     (log: {l[:200]})")
+        run.check("the log: each such parcel judged, with why", any(l.startswith("Rez Zone North (") and "; said:" in l for l in lines)
+                  and any(l.startswith("Rez Zone South (") and "not said: a string" in l for l in lines)
+                  and any(l.startswith("Builders Corner (") and "its tag needed" in l for l in lines)
+                  and not any(l.startswith("Closed Plot (") for l in lines), " | ".join(lines)[:600] or "none")
+
+        # back onto Builders Corner: not again; //status parcel and the status bar say the tag, then with it on, as a member
+        m = mark()
+        say_in_app("//go xyz 120,184")
+        walk_said(m, ["Finished walking"], 30)
+        time.sleep(4)
+        run.check("back onto Builders Corner: not said again", not any(l.startswith("You can rez") for l in (e.get("text") or "" for e in said_since(m))),
+                  " | ".join(e.get("text") or "" for e in said_since(m)))
+        m = mark()
+        say_in_app("//status parcel")
+        run.expect("//status parcel: the tag she'd need", ["Parcel Builders Corner", f"You can rez here once you wear the {group} tag."], m, 10)
+        bar = lambda: " ".join(x["name"] for x in find("type=Text;name~=Location: "))
+        run.check("the status bar: build with the tag", wait(lambda: "Builders Corner" in bar() and f", build with the {group} tag" in bar(), 15), bar())
+        api("TesselAgent", "activateGroup", group_id=gid)
+        run.check("(her tag on, as the region has it)", wait(lambda: (api("SojournWalk", "rez").get("here") or {}).get("tag_needed") is False, 15),
+                  json.dumps(api("SojournWalk", "rez")))
+        m = mark()
+        say_in_app("//status parcel")
+        run.expect("... its tag on: as a member", ["Parcel Builders Corner", f"You can rez here as a member of {group}."], m, 10)
+
+        # the list, nearest first, and one's SLurl; hers (what's been described forgotten first, so the list asks the region)
+        say_in_app("//rezforget")
+        time.sleep(1)
+        start = len(latest_app_log())
+        m = mark()
+        say_in_app("//rezzones")
+        got = run.expect("//rezzones: the parcels where she may rez, in the region's words", ["let you rez, the nearest first", "Builders Corner, here"], m, 60)
+        text = got["text"] if got else ""
+        print(f"     (the list: {text[:500]})")
+        north, south = text.find("Rez Zone North,"), text.find("Rez Zone South,")
+        run.check("(Rez Zone South, 8 m off, before North, 24 m; not Closed Plot)", 0 < south < north and "Closed Plot" not in text, text[:400])
+        run.check("(Rez Zone North for anyone" + (", its objects returned after 10 minutes)" if kept_return else ")"),
+                  re.search(r"Rez Zone North, 2\d metres, [a-z]+ o'clock, to the [a-z-]+: for anyone" + (", objects returned after 10 minutes" if kept_return else r"\."), text), text[:400])
+        asked = re.findall(r"rez zones: (.*)", latest_app_log()[start:])
+        got = re.search(r": (\d+) parcels, (\d+) pieces by its overlay; (\d+) known already, (\d+) asked, all described", asked[0] if asked else "")
+        run.check("the log: the parcels asked of the region by its overlay, about once each, all described, and how long it took",
+                  got and got[1] == got[2] and int(got[3]) <= 1 and int(got[2]) - int(got[3]) <= int(got[4]) <= int(got[2]) - int(got[3]) + 2,
+                  asked[0] if asked else "none")
+        n = re.search(r"(\d+), Rez Zone North,", text)
+        if n:
+            start = len(latest_app_log())
+            m = mark()
+            say_in_app(f"//rezzones slurl {n[1]}")
+            got = run.expect("//rezzones slurl N: said, the clipboard left alone", ["SLurl of Rez Zone North copied to the clipboard: Atelier East", "(not onto the clipboard: a test)"], m, 10)
+            at = re.search(r"Atelier East (\d+), (\d+)", got["text"] if got else "")
+            run.check("(a place in it)", at and 80 <= int(at[1]) <= 96 and s0 <= int(at[2]) <= n0, got["text"] if got else "")
+            url = re.findall(r"slurl: copied (\S+)", latest_app_log()[start:])
+            run.check("(the SLurl as a route writes one)", url and url[0].startswith("http://maps.secondlife.com/secondlife/Atelier%20East/"), url[0] if url else "none")
+        x, y, z, _ = tester_where()
+        m = mark()
+        say_in_app("//slurl")
+        got = run.expect("//slurl: hers, said with the place", ["SLurl copied to the clipboard: Atelier East"], m, 10)
+        at = re.search(r"Atelier East (\d+), (\d+), (\d+)", got["text"] if got else "")
+        run.check("(where she is)", at and abs(int(at[1]) - x) <= 1.5 and abs(int(at[2]) - y) <= 1.5, f"{got['text'] if got else ''} against {x:.0f}, {y:.0f}")
+        key("alt+w")
+        if run.check("World has Copy SLurl", menu_open("Copy SLurl"), focus_label()):
+            m = mark()
+            u("invoke type=MenuItem;name=Copy SLurl")
+            run.expect("... and it copies hers", ["SLurl copied to the clipboard: Atelier East"], m, 10)
+        back_to_chat()
+
+        # going to one: walked onto Rez Zone North, teleported onto Builders Corner
+        if n:
+            m = mark()
+            say_in_app(f"//rezzones {n[1]}")
+            walk_said(m, ["Finished walking"], 40)
+            x, y, *_ = tester_where()
+            run.check("//rezzones N: walked onto it", 80 <= x <= 96 and s0 <= y <= n0, f"at {x:.1f}, {y:.1f}")
+        b = re.search(r"(\d+), Builders Corner,", text)
+        if b:
+            m = mark()
+            say_in_app(f"//rezzones tp {b[1]}")
+            run.expect("//rezzones tp N: teleported there", ["Teleported to Builders Corner"], m, 30)
+            time.sleep(1.5)
+            x, y, *_ = tester_where()
+            run.check("(onto it)", 112 <= x <= 128 and s0 <= y <= n0, f"at {x:.1f}, {y:.1f}")
+
+        # the land one parcel again: a teleport in, where anyone may build all of it, says so once for the region
+        clear_land(COURSE_REGION)
+        if main_open:
+            say_in_app(f"//tp {REGION}/128/128/30")
+            time.sleep(6)
+            say_in_app("//rezforget")
+            m = mark()
+            say_in_app(f"//tp {COURSE_REGION}/100/100/30")
+            run.expect("all the region open to anyone: said once, for the region", [f"You can rez anywhere in {COURSE_REGION}."], m, 40)
+            m = mark()
+            say_in_app("//go xyz 110,100")
+            walk_said(m, ["Finished walking"], 20)
+            run.check("(and nothing more as she goes)", not any(l.startswith("You can rez") for l in (e.get("text") or "" for e in said_since(m))), "")
+        back_to_chat()
+    finally:
+        back_to_chat()
+        if proc:
+            keeper_logout(proc)
+        try:
+            clear_land(COURSE_REGION)
+            api("TesselAgent", "activateGroup", group_id="00000000-0000-0000-0000-000000000000")
+        except Exception as x:
+            print(f"     (Atelier East's land joined back, no tag: {x})")
 
 
 def clear_kart(name):

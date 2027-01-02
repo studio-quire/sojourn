@@ -36,6 +36,18 @@ public sealed partial class AgentSession
             if (sim.Handle != cur.Handle && sim.Connected && World.Region(GridKey, sim.Handle) is { } w) yield return w;
     }
 
+    /// <summary>Whether a region in view is the agent's own or touches it at an edge or a corner. A region a teleport left
+    /// behind stays connected a while, so VisibleRegions has it, but it isn't beside her: the blind tester's horse was
+    /// rezzed back there from a row of the Objects list 18 s after she'd teleported away.</summary>
+    public bool Beside(RegionWorld w)
+    {
+        if (Region is not { } here) return false;
+        if (w.Handle == here.Handle) return true;
+        Utils.LongToUInts(w.Handle, out var wx, out var wy);
+        Utils.LongToUInts(here.Handle, out var hx, out var hy);
+        return wx <= hx + here.SizeX && hx <= wx + w.SizeX && wy <= hy + here.SizeY && hy <= wy + w.SizeY;
+    }
+
     /// <summary>Add to a position in <paramref name="w"/>'s frame to get it in the agent's region frame.</summary>
     public Vector3 FrameOffset(RegionWorld w)
     {

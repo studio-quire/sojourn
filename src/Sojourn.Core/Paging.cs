@@ -67,10 +67,30 @@ public static class Paging
         {
             while (!_broken)
             {
-                if (Read() is { } s) lock (Ring) Ring[_next++ % Kept] = s;
+                lock (Gate)
+                {
+                    if (Read() is { } s)
+                    {
+                        lock (Ring) Ring[_next++ % Kept] = s;
+                        (_threadsBefore, _threadsLast) = (_threadsLast, new(OwnThreads(), s.At));   // (the same list, still in the buffer)
+                    }
+                }
                 Thread.Sleep(1000);
             }
         }) { IsBackground = true, Name = "paging" }.Start();
+    }
+
+    sealed record ThreadsAt(Dictionary<int, OsThread>? Threads, long At);
+    static volatile ThreadsAt? _threadsLast, _threadsBefore;
+
+    /// <summary>This process's threads as the later of the last two once-a-second reads that was before <paramref name="ts"/>
+    /// had them, and its Stopwatch timestamp: what each had used before something that held the app (Access's AppStops),
+    /// the last read being perhaps the first thing to run after it.</summary>
+    public static (Dictionary<int, OsThread>? Threads, long At) ThreadsBefore(long ts)
+    {
+        foreach (var t in new[] { _threadsLast, _threadsBefore })
+            if (t != null && t.At <= ts) return (t.Threads, t.At);
+        return (null, 0);
     }
 
     /// <summary>This process's hard faults and the PC's from the last read at or before <paramref name="from"/> to the
@@ -107,33 +127,38 @@ public static class Paging
         {
             try
             {
-                if (!Query()) return null;
-                long me = Environment.ProcessId;
-                for (int off = 0; off < _size;)
-                {
-                    nint e = _buf + off;
-                    if (Marshal.ReadIntPtr(e, OffPid) == me)
-                    {
-                        int n = Marshal.ReadInt32(e, OffThreads);
-                        var threads = new Dictionary<int, OsThread>(n);
-                        for (int i = 0; i < n; i++)
-                        {
-                            nint t = e + ProcessSize + i * ThreadSize;
-                            threads[(int)Marshal.ReadIntPtr(t, OffTid)] = new OsThread(Marshal.ReadInt32(t, OffState),
-                                Marshal.ReadInt32(t, OffWaitReason), Marshal.ReadInt64(t, OffKernel), Marshal.ReadInt64(t, OffUser),
-                                (uint)Marshal.ReadInt32(t, OffSwitches));
-                        }
-                        // (a layout that doesn't fit wouldn't have this thread, running as it reads)
-                        return threads.TryGetValue(GetCurrentThreadId(), out var self) && self.State == 2 ? threads : null;
-                    }
-                    int next = Marshal.ReadInt32(e, OffNext);
-                    if (next <= 0) break;
-                    off += next;
-                }
-                return null;
+                return Query() ? OwnThreads() : null;
             }
             catch (Exception) { return null; }
         }
+    }
+
+    /// <summary><see cref="Threads"/> from the list in the buffer (under Gate).</summary>
+    static Dictionary<int, OsThread>? OwnThreads()
+    {
+        long me = Environment.ProcessId;
+        for (int off = 0; off < _size;)
+        {
+            nint e = _buf + off;
+            if (Marshal.ReadIntPtr(e, OffPid) == me)
+            {
+                int n = Marshal.ReadInt32(e, OffThreads);
+                var threads = new Dictionary<int, OsThread>(n);
+                for (int i = 0; i < n; i++)
+                {
+                    nint t = e + ProcessSize + i * ThreadSize;
+                    threads[(int)Marshal.ReadIntPtr(t, OffTid)] = new OsThread(Marshal.ReadInt32(t, OffState),
+                        Marshal.ReadInt32(t, OffWaitReason), Marshal.ReadInt64(t, OffKernel), Marshal.ReadInt64(t, OffUser),
+                        (uint)Marshal.ReadInt32(t, OffSwitches));
+                }
+                // (a layout that doesn't fit wouldn't have this thread, running as it reads)
+                return threads.TryGetValue(GetCurrentThreadId(), out var self) && self.State == 2 ? threads : null;
+            }
+            int next = Marshal.ReadInt32(e, OffNext);
+            if (next <= 0) break;
+            off += next;
+        }
+        return null;
     }
 
     /// <summary>"this app 1,234 hard faults (pages read back from disk), the PC's programs 5,678, over 3.1 s" over

@@ -828,12 +828,10 @@ public sealed class BuildOps
         }
         catch { }
         if (p == null) return null;
-        var me = c.Self.AgentID;
-        if (p.OwnerID == UUID.Zero || p.OwnerID == me || (p.Flags & ParcelFlags.CreateObjects) != 0) return null;
-        var group = c.Self.ActiveGroup;
-        if ((p.Flags & ParcelFlags.CreateGroupObjects) != 0 && group != UUID.Zero && p.GroupID == group) return null;
-        if (_s.State.Groups.TryGetValue(p.OwnerID, out var owner) && (owner.Powers & GroupPowers.AllowRez) != 0) return null;
-        return $"no building on this parcel ({p.Name})";
+        var right = RezRights.Of(p, c.Self.AgentID, c.Self.ActiveGroup, _s.State.Groups);
+        if (right.Now) return null;
+        return right.TagNeeded ? $"no building on this parcel ({p.Name}) without its group's tag on ({_s.Parcels.GroupName(right.Group)})"
+            : $"no building on this parcel ({p.Name})";
     }
 
     public async Task<JsonObject> DuplicateAsync(JsonObject a, CancellationToken ct)

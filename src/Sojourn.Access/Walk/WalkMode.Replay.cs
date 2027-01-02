@@ -25,6 +25,7 @@ public sealed partial class WalkMode
     // RouteEndWithin of it; at least RouteFloor asked for where the track goes on (a crawl recorded isn't a stall). A start
     // within RouteStartWithin of the track. In the air as the seat's height says: for at most RouteAirFor (a floor the
     // collision model has only partly isn't a jump that long), and RouteAirAfter after a landing
+    const float RouteAtEnd = 40f;
     const float RouteWide = 12f, RouteWideNow = 25f, RouteEndWithin = 2.5f, RouteFloor = 1.5f, RouteStartWithin = 25f, RouteWideRoom = 5f;
     const long RouteWideFor = 2000, RouteAirFor = 1500, RouteAirAfter = 400, RouteEndStopFor = 15_000;
     // Where the track was in the air, its word is taken only for RouteMarkTrust, till the seat's height can say (with no
@@ -47,11 +48,16 @@ public sealed partial class WalkMode
     const long RouteStuckFor = 2500, RouteBackFor = 3000;
     const float RouteBackOff = 2f, RouteBackPace = 2.5f, RouteStuckAgain = 15f;
     // Climbing steeper than DriveTrack.SlopeStop by the seat's own moves over RouteClimbOver ms on the ground (at least
-    // RouteClimbRun of them): no Down, and Up let go only RouteClimbOverPace over the pace asked. Letting go of Up there
+    // RouteClimbRun of them): no Down unless RouteClimbOverPace over the pace asked, and while it slows with Up held, Up let
+    // go only that far over it (since then: before, always, and a car that gained on a climb ran on to 11-13 m/s where
+    // 6-7.7 was asked and jumped off the ramp's crest; WalkMode.Convoy.cs). Letting go of Up there
     // slows it by itself (a 1 in 7 climb takes 1.5 m/s off a second, before any friction), and a vehicle slowed to a crawl
     // on a steep climb can stall and roll back down it: her bike, landing on a ramp at Region 26 at 10 m/s, had a Down press as the pace asked came down for a stop there, stopped, and rolled back down
     const long RouteClimbOver = 500;
     const float RouteClimbRun = 1.5f, RouteClimbOverPace = 4f;
+    // ... and that allowance only while it slows on the climb with Up held, by this much over RouteClimbOver (WalkMode.Convoy.cs);
+    // in the air, Up let go this far over the pace where the track records no jump
+    const float RouteClimbSlowing = 0.2f, RouteAirOverPace = 1f;
     // A stop on the way: waited from up to RouteWaitWithin before its point; while waiting, steered as long as it's still
     // going faster than RouteWaitSteer (a stop come to at speed, past its point)
     const float RouteWaitWithin = 6f, RouteWaitSteer = 2f;
@@ -82,6 +88,7 @@ public sealed partial class WalkMode
         public bool Rejoins;               // off its height, not counted as fallen: the track comes back to hers ahead (RouteRejoins; the log)
         public float StartOff;             // how far off it began (a resume beside the track), till it's back within RouteWide
         public readonly Queue<(long T, Vector2 P, float Z)> Rise = new();   // the seat on the ground lately, for how steeply it climbs
+        public readonly Queue<(long T, float Fwd)> Fwds = new();             // ... and how fast it went, for whether it's slowing
         public long MarkedSince, MarkedFor;   // on a stretch recorded in the air since (0: not), and how long it was there
         public bool ByMark;                   // in the air by the track's word alone (the log)
         public float StuckAt = float.NegativeInfinity;   // where along it last backed off, how often there, and from where
@@ -326,9 +333,12 @@ public sealed partial class WalkMode
     /// <paramref name="from"/> along it when resuming, else within its first 60 m, else where it passes her nearest along
     /// to that or its start), within 25 m. <paramref name="flown"/> (WasFlown), on a vehicle that takes Page Up and Page
     /// Down: at whatever height, and flown to the track's. Null, with why, when it can't; else a task ending once it's done.</summary>
-    public Task<RouteDriveEnd>? DriveRoute(DriveTrack track, float? from, bool flown, out string? why)
+    /// <param name="fresh">The route's first step, played from the top: one found at its far end is left to the route to
+    /// say (<paramref name="atEnd"/>, how far along it she is), not driven.</param>
+    public Task<RouteDriveEnd>? DriveRoute(DriveTrack track, float? from, bool flown, bool fresh, out string? why, out float? atEnd)
     {
         why = null;
+        atEnd = null;
         if (Me() is not { Sitting: true } b) { why = "You're not seated: the drive needs you on the vehicle. Sit on it, then //route resume."; return null; }
         string seat = b.SeatName ?? "your seat";
         string? cant = !KeysKept ? $"{seat} hasn't taken your keys" : _railTrack != null ? $"{seat} runs on rails"
@@ -368,6 +378,13 @@ public sealed partial class WalkMode
             var first = run.P[0] - me;
             why = $"You're {Bearings.Metres(ground.Off)} from the drive's track; it starts {Bearings.Relative(first.X, first.Y, 0, Compass(b.Yaw))}. "
                 + $"Within {Bearings.Metres(within)} of it, //route resume drives it.";
+            return null;
+        }
+        // played from the top where it finishes, its start well away (the card for the other way, or this one the wrong way
+        // round: her "Rte 1.4 Didugua to Region 25 Jctn backwards" played in Didugua said "Route finished" at once, twice). A loop's start is its end, and is found first
+        if (fresh && start.Along >= played.Length - RouteAtEnd && Vector2.Distance(run.P[0], run.P[^1]) > 2 * RouteAtEnd)
+        {
+            atEnd = start.Along;
             return null;
         }
         if (start.Along >= played.Length - RouteEndWithin) return Task.FromResult(new RouteDriveEnd(null, played.Length, true));
@@ -566,7 +583,7 @@ public sealed partial class WalkMode
         if (now - r.ToldAt < RouteTellEvery || r.S[^1] - r.Along < 50) return;
         r.ToldAt = now;
         string far = $"{DriveTrack.LengthWords(r.Along)} of {DriveTrack.LengthWords(r.S[^1])}, {(r.WaitUntil != 0 ? "waiting as recorded" : SpeedWords(Going(b)))}.";
-        if (InTurn is { } turn) { LastLine = far; turn(far); } else ByItself(far);
+        if (InTurn is { } turn) { Kept(far, recent: false); turn(far); } else ByItself(far);
     }
 
     /// <summary>How a route's drive under way is going, for //route and E: "Driving at 1.5 metres a second, 340 metres of 4.5
@@ -611,6 +628,17 @@ public sealed partial class WalkMode
         var (_, p0, z0) = q.Peek();
         float run = Vector2.Distance(p0, me);
         return run >= RouteClimbRun ? (z - z0) / run : null;
+    }
+
+    /// <summary>Slowing by the drive's speed forward over the last RouteClimbOver ms on the ground (at least 300 ms of it): for
+    /// the climb's allowance over the pace, which is only for a vehicle the climb is slowing. Kept while RouteClimb's is.</summary>
+    static bool RouteSlowing(RouteRun r, long now, float fwd)
+    {
+        var q = r.Fwds;
+        if (r.Rise.Count == 0) { q.Clear(); return false; }
+        q.Enqueue((now, fwd));
+        while (now - q.Peek().T > RouteClimbOver) q.Dequeue();
+        return now - q.Peek().T >= 300 && fwd < q.Peek().Fwd - RouteClimbSlowing;
     }
 
     /// <summary>The seat not sent over a crossing for longer than a moment (WalkMode.Convoy.cs > ConvoyByMap for driving
@@ -670,7 +698,8 @@ public sealed partial class WalkMode
             // (only a vehicle that has gone forward for the drive before: one that never moved wants its engine started, not a
             // wall. Seen a few times is enough: waiting for the 10 that teach its forward way, the test's kart, driven 45 m
             // just before, was let go of against a rise it backs off from as often as not, 2026-12-17)
-            if (c.StuckSince == 0 || now - c.StuckSince < RouteStuckFor || c.Learned.OffsetSeen < 3) return false;
+            // (nor at a border, where the crossing is as likely what holds it, and it's waited: BorderHold)
+            if (c.StuckSince == 0 || now - c.StuckSince < RouteStuckFor || c.Learned.OffsetSeen < 3 || BorderHold(c, b, now) != null) return false;
             if (MathF.Abs(r.Along - r.StuckAt) > RouteStuckAgain) r.BackOffs = 0;
             if (r.BackOffs == 2) return false;
             r.BackOffs++;

@@ -46,6 +46,8 @@ public sealed partial class CueSounds
         ImCat, ImDuck, ImFrog, ImTrainWhistle, ImCarHorn, ImBongos, ImBoing, ImBee,
         // (not made: a sound from the person's inventory given to someone, recorded as this when it plays; Sound/InventorySounds.cs)
         ImInventory,
+        // coming onto land where she may rez (CueSounds.Rez.cs, Walk/WalkMode.RezLand.cs)
+        RezLand,
     }
 
     const int Rate = 48000;
@@ -230,6 +232,7 @@ public sealed partial class CueSounds
             Cue.RoadJunction => Mix(Len(0.42), At(0, Tone(440, 0.12, 0.004, 0.08, 0.26f)), At(0.1, Glide(440, 370, 0.3, 0.22f)), At(0.1, Glide(440, 554, 0.3, 0.22f))),
             _ when Own(cue, rnd) is { } own => own,
             _ when OwnMore(cue, rnd) is { } more => more,
+            _ when Rez(cue, rnd) is { } rez => rez,
             _ => Tone(440, 0.05, 0.002, 0.02, 0.2f),
         };
     }

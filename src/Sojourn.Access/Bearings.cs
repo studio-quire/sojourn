@@ -85,7 +85,7 @@ public sealed record Place(string Region, double X, double Y, double Z)
 
 public static class Places
 {
-    static readonly Regex Slurl = new(
+    static readonly Regex SlurlForm = new(
         @"^(?:secondlife:///app/(?:teleport|region|worldmap)/|secondlife://(?:/)?|https?://(?:maps|slurl)\.secondlife\.com/secondlife/|https?://(?:www\.)?slurl\.com/secondlife/|hop://[^/]+/)?" +
         @"(?<region>[^/]+?)(?:/(?<x>-?[\d.]+)(?:/(?<y>-?[\d.]+)(?:/(?<z>-?[\d.]+))?)?)?/?$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -113,7 +113,7 @@ public static class Places
         if (linked && t.IndexOfAny(['?', '#']) is var q and > 0) t = t[..q];
         // a link with more on its end than the place (the blind tester's of one day, from a group's chat, said it
         // couldn't be opened) is read as the viewer would; typed words stay strict, as a region alone could be anything
-        var m = Slurl.Match(t);
+        var m = SlurlForm.Match(t);
         if (!m.Success && linked) m = LooseLink.Match(t);
         if (!m.Success) return null;
         var region = Uri.UnescapeDataString(m.Groups["region"].Value.Replace('+', ' ')).Trim();
@@ -124,4 +124,10 @@ public static class Places
     }
 
     static double N(string? s, double dflt) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : dflt;
+
+    /// <summary>An SLurl (maps.secondlife.com, as SLurls are shared), which `//tp` takes and Radegast's Control+G does: the one
+    /// form the app writes (a route's teleports, `//slurl`, a place to rez); without a height where none is known.</summary>
+    public static string Slurl(string region, double x, double y, double? z) =>
+        string.Create(CultureInfo.InvariantCulture, $"http://maps.secondlife.com/secondlife/{Uri.EscapeDataString(region)}/{Math.Round(x):0}/{Math.Round(y):0}")
+        + (z is { } h && double.IsFinite(h) ? string.Create(CultureInfo.InvariantCulture, $"/{Math.Round(h):0}") : "");
 }

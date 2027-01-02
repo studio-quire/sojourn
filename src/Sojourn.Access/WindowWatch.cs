@@ -75,7 +75,7 @@ sealed class WindowWatch
         {
             Thread.Sleep(Poll);
             long now = Environment.TickCount64;
-            // the watch itself didn't run for a while (the PC asleep, or everything starved): that says nothing of the window;
+            // the watch itself didn't run for a while (the PC asleep, or the whole app held: AppStops logs that): that says nothing of the window;
             // nor does a hold of every thread by HeapReturn, whose own line has it, unless the window's was held already: a
             // stack read then (a copy of the whole process) would take the memory it had just given back
             if (now - last > 3000 || heldFrom == 0 && (HeapReturn.Holding || HeapReturn.Holds != heapHolds)) Interlocked.Exchange(ref _stamp, now);

@@ -582,7 +582,88 @@ public sealed class DriveTrack
             pts = Lifted(pts, sloped);
             changes.Add($"{sloped.Count} {(sloped.Count == 1 ? "stop" : "stops")} on a slope not made: {string.Join(", ", said)}");
         }
+        at = AlongOf(pts);
+        var bordered = new List<int>();
+        said.Clear();
+        for (int i = 1; i + 1 < pts.Count; i++)
+        {
+            if (pts[i].Wait <= 0 || pts[i].Fly || FromBorder(pts[i].X, pts[i].Y) > BorderStop) continue;
+            bordered.Add(i);
+            said.Add(string.Create(CultureInfo.InvariantCulture, $"{pts[i].Wait} s at {at[i]:0} m along"));
+        }
+        if (bordered.Count > 0)
+        {
+            pts = Lifted(pts, bordered);
+            changes.Add($"{bordered.Count} {(bordered.Count == 1 ? "stop" : "stops")} at a border not made (a crossing held up, most likely): {string.Join(", ", said)}");
+        }
+        if (BorderDips(pts) is { Count: > 0 } dips) changes.Add($"the pace's dip at {(dips.Count == 1 ? "a border" : dips.Count + " borders")} lifted: {string.Join(", ", dips)}");
         return changes.Count == 0 ? this : new DriveTrack(pts);
+    }
+
+    // --- at a border ---------------------------------------------------------------------------------------------------
+    // A vehicle crossing into another region is often held on the line a second or several while the region hands it over,
+    // and a recording keeps that as a stop (the blind tester's partner's, with the route recorder HUD: stops of
+    // 8, 8 and 3 s within 6 m at the Cryphia-Region 27 border, and 6 of the 19 in his routes that day within 5 m of one). Played
+    // as recorded, the drive brought her car to rest on the line, where it was held again, 22 to 38 s, and read as stuck.
+    // So a stop within BorderStop of a border isn't made (as one on a slope isn't: Lifted), which also keeps the car from
+    // resting within a few metres of one (a stop is waited from up to 6 m before its point, and overrun by a metre or two).
+    // And the pace's dip there, the vehicle slowed as it was handed over (9.5-11.9, then 4.5, then 10-12.4 m/s within 30 m
+    // at the Pak-Gangwon border, played as a Down to a standstill), is lifted within BorderDip of the border to the slower of
+    // the paces BorderDipFrom either side of it. A region's edges are every 256 m of the grid, as on Second Life (an OpenSim
+    // region larger than that has lines inside it treated as borders too: a stop there left out, a dip lifted).
+    const double BorderStop = 8;
+    const float BorderDip = 10f, BorderDipFrom = 15f, BorderDipBy = 1f;
+
+    /// <summary>How far a place of the grid is from the nearest region edge (every 256 m), metres.</summary>
+    internal static double FromBorder(double x, double y)
+    {
+        double fx = x - Math.Floor(x / 256) * 256, fy = y - Math.Floor(y / 256) * 256;
+        return Math.Min(Math.Min(fx, 256 - fx), Math.Min(fy, 256 - fy));
+    }
+
+    /// <summary>The pace within BorderDip of each border the track crosses on the ground lifted to the slower of the paces
+    /// BorderDipFrom before and after the crossing, where it's at least BorderDipBy under that (not at a stop or in the
+    /// air): where along each was lifted, and to what.</summary>
+    static List<string> BorderDips(List<Point> pts)
+    {
+        var said = new List<string>();
+        if (pts.Count < 3 || pts[0].Fly) return said;
+        var s = AlongOf(pts);
+        float end = s[^1];
+        float Pace(float along)
+        {
+            if (along <= 0) return pts[0].V;
+            if (along >= end) return pts[^1].V;
+            int i = Array.FindLastIndex(s, x => x <= along);
+            if (i >= pts.Count - 1) return pts[^1].V;
+            float len = s[i + 1] - s[i];
+            return len > 1e-3f ? pts[i].V + (pts[i + 1].V - pts[i].V) * (along - s[i]) / len : pts[i].V;
+        }
+        for (int i = 0; i + 1 < pts.Count; i++)
+        {
+            var (a, b) = (pts[i], pts[i + 1]);
+            if (Math.Floor(a.X / 256) == Math.Floor(b.X / 256) && Math.Floor(a.Y / 256) == Math.Floor(b.Y / 256)) continue;
+            // where along the segment the line is met (the nearer, where it crosses both)
+            double t = 1;
+            foreach (var (p, q) in new[] { (a.X, b.X), (a.Y, b.Y) })
+            {
+                if (Math.Floor(p / 256) == Math.Floor(q / 256)) continue;
+                double line = Math.Floor(Math.Max(p, q) / 256) * 256;
+                t = Math.Min(t, Math.Abs(q - p) > 1e-6 ? (line - p) / (q - p) : 0);
+            }
+            float at = s[i] + (float)(Math.Clamp(t, 0, 1) * (s[i + 1] - s[i]));
+            if (at - BorderDipFrom < 0 || at + BorderDipFrom > end) continue;   // (setting off or coming to a stand there)
+            float floor = MathF.Round(MathF.Min(Pace(at - BorderDipFrom), Pace(at + BorderDipFrom)), 1);
+            bool any = false;
+            for (int k = 0; k < pts.Count; k++)
+            {
+                if (MathF.Abs(s[k] - at) > BorderDip || pts[k].Air || pts[k].Wait > 0 || pts[k].V > floor - BorderDipBy) continue;
+                pts[k] = pts[k] with { V = floor };
+                any = true;
+            }
+            if (any) said.Add(string.Create(CultureInfo.InvariantCulture, $"{at:0} m along, to {floor:0.#} m/s"));
+        }
+        return said;
     }
 
     const double FallWithin = 6;        // stuck: all within this of one place ...

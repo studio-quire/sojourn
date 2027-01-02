@@ -85,6 +85,8 @@ default
         if (llGetSubString(q, 0, 1) == "p=") p = (integer)llGetSubString(q, 2, -1);
         string t = page(p);
         if (t == "") { llHTTPResponse(id, 404, "No such page."); return; }
+        // (a whole page at once: an audit's worry that Second Life cuts a response at 2,048 bytes was weighed against the
+        // first routes recorded there, 2027-01-01: a 4,557-byte page and drives of 831 points reached the app whole)
         llHTTPResponse(id, 200, t);
         if (DEBUG) llOwnerSay("rr debug: page " + (string)p + ", " + (string)llStringLength(t) + " characters; memory " + (string)llGetUsedMemory()
             + " used, " + (string)llGetFreeMemory() + " free");

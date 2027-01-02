@@ -60,6 +60,7 @@ public sealed partial class WalkMode
         HookChat();
         HookWalkNews();
         Bans = new BanLand(host.Session, Note);
+        Rez = new RezLand(host.Session, Note);
     }
 
     /// <summary>The own footsteps are ours (by surface) unless the steps cue is off or text only.</summary>
@@ -223,8 +224,7 @@ public sealed partial class WalkMode
         // (someone's words in it, marked for the log: a waypoint card's)
         var marked = text;
         text = Sojourn.Core.Access.LineSources.Plain(text);
-        LastLine = text;
-        lock (_recent) { _recent.Enqueue(text); while (_recent.Count > 20) _recent.Dequeue(); }
+        Kept(text);
         // an answer to her key while a switch's line is being heard: what comes by itself waits for that answer too
         lock (_after) if (Environment.TickCount64 < _quietUntil) _quietUntil = Math.Max(_quietUntil, Environment.TickCount64 + Hearing(text));
         (marked == text ? _say : Quote ?? _say)(marked);
@@ -298,10 +298,29 @@ public sealed partial class WalkMode
     /// typing are judged: MainForm.CutLines.cs), at least a second.</summary>
     static long Hearing(string text) => Math.Clamp(text.Length * 30L, 1000, 6000);
 
-    public string? LastLine { get; private set; }
-    readonly Queue<string> _recent = new();
+    /// <summary>The last line walk mode said (the status and sweep ops).</summary>
+    public string? LastLine => Shown(_last);
     /// <summary>The last twenty lines walk mode said (the status op).</summary>
-    public string[] RecentLines { get { lock (_recent) return _recent.ToArray(); } }
+    public string[] RecentLines { get { lock (_recent) return _recent.Select(Shown).OfType<string>().ToArray(); } }
+    volatile SaidIn? _last;   // (a reference, whole: the agent API reads it off the walk's thread)
+    readonly Queue<SaidIn> _recent = new();
+
+    /// <summary>A line said, with the incognito spell it was said in (0: none).</summary>
+    sealed record SaidIn(string Line, int Spell);
+
+    /// <summary>A line said, for the agent API as it's given: one from an incognito spell only while that spell lasts and
+    /// lets the assistant see, as IM lines from one are (PrivateMode.ShownSpell). Until Neon's audit, 2027-01-01, the
+    /// status op's last_line and lines kept a spell's (names of things, people and places said) after it.</summary>
+    string? Shown(SaidIn? said) => said is { } s && S.Private.ShownSpell(s.Spell) ? s.Line : null;
+
+    /// <summary>A line said kept as the last (and among the recent twenty, unless <paramref name="recent"/> is false).</summary>
+    void Kept(string text, bool recent = true)
+    {
+        var said = new SaidIn(text, S.Private.Spell);
+        _last = said;
+        if (recent) lock (_recent) { _recent.Enqueue(said); while (_recent.Count > 20) _recent.Dequeue(); }
+    }
+
     /// <summary>The surface underfoot as last probed (ground, water, wood, stone ...), or null.</summary>
     public string? Surface => _surface;
     public event Action<string>? Lines;
@@ -326,6 +345,7 @@ public sealed partial class WalkMode
         StopTick(b, now);
         AirTick(b, now);
         BanTick(b, now);
+        RezTick(b, now);
         ConvoyTick(b, now);
         HandLiftTick(b, now);
         RouteEndTick(now);

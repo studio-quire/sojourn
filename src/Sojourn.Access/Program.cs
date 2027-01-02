@@ -24,6 +24,7 @@ static class Program
         if (args.Length > 0 && args[0] == Walk.WalkMode.LaneCheckArg) return Walk.WalkMode.LaneCheck();
         if (args.Length > 0 && args[0] == Walk.WalkMode.BendsCheckArg) return Walk.WalkMode.BendsCheck(args);
         if (args.Length > 0 && args[0] == Walk.WalkMode.PaceCheckArg) return Walk.WalkMode.PaceCheck(args);
+        if (args.Length > 0 && args[0] == RezCheck.Arg) return RezCheck.Run();
         var opt = AccessOptions.Parse(args);
         ApplicationConfiguration.Initialize();
         AppIcon.Apply();
@@ -119,6 +120,7 @@ sealed class AccessApp : ApplicationContext
         _login.FormClosed += (_, _) => { if (!_shown) _ = QuitAsync(); };
         _watch.Tick += (_, _) => Watch();
         _held = new WindowWatch(SayWhileHeld, LogWhileHeld, RestartWhileHeld);
+        _ = new AppStops(LogWhileHeld);   // (every thread of the app held, the watch's too)
         RealInput.Late = LogWhileHeld;   // (the keys pressed meanwhile, as the window's thread gets to them)
         // what the thread pool's threads are doing when work waits there half a second (a crossing's among it)
         _ = new PoolWatch(LogWhileHeld);
